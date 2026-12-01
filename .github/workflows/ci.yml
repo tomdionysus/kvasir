@@ -67,7 +67,7 @@ jobs:
       # The tests' MySQL client libraries, built from Oracle's source once
       # per pin and architecture (cmake/mysql_client.cmake).
       - name: MySQL client libraries
-        uses: actions/cache@v4
+        uses: actions/cache@v6
         with:
           path: build-ci/mysql-client
           key: mysql-client-${{ matrix.arch }}-${{ hashFiles('cmake/mysql_client.cmake') }}
@@ -126,7 +126,7 @@ jobs:
         run: git config --global --add safe.directory "$GITHUB_WORKSPACE"
 
       - name: MySQL client libraries
-        uses: actions/cache@v4
+        uses: actions/cache@v6
         with:
           path: build-ci/mysql-client
           key: mysql-client-x86-64-${{ hashFiles('cmake/mysql_client.cmake') }}
