@@ -299,14 +299,17 @@ TEST(ProtocolMessages, OkIsTheManualsExample) {
   EXPECT_EQ(encode(ok), bytes({0x00, 0x00, 0x00, 0x02, 0x00, 0x00, 0x00}));
 }
 
-TEST(ProtocolMessages, OkCarriesItsCountsAndItsInfoToTheEnd) {
+// The info text length-encoded, as the server sends it whatever the
+// capabilities, so that a client reads it (MariaDB's client refuses the
+// packet otherwise).
+TEST(ProtocolMessages, OkCarriesItsCountsAndItsInfoLengthEncoded) {
   Ok ok;
   ok.affected_rows = 300;
   ok.last_insert_id = 7;
   ok.status = status::autocommit | status::in_transaction;
   ok.warnings = 2;
   ok.info = "Rows matched: 300";
-  Bytes expected = bytes({0x00, 0xfc, 0x2c, 0x01, 0x07, 0x03, 0x00, 0x02, 0x00});
+  Bytes expected = bytes({0x00, 0xfc, 0x2c, 0x01, 0x07, 0x03, 0x00, 0x02, 0x00, 0x11});
   for (char c : ok.info) expected.push_back(static_cast<uint8_t>(c));
   EXPECT_EQ(encode(ok), expected);
 }
