@@ -53,16 +53,21 @@ cmake --build build -j2
 ./build/kvasir_tests
 ```
 
-or `tools/ci.sh release`, which does the same. Dannan is fetched at its pinned
-tag from the sibling checkout (`../dannan`), or from the repository
-`KVASIR_DANNAN_REPOSITORY` names. Run the test binary rather than `ctest`.
+or `tools/ci.sh release`, which does the same. Dannan is the installed
+`libdannan-dev` from the tomcully.com apt repository, found by `find_package`
+at the release `KVASIR_DANNAN_VERSION` names; it is never copied in or
+fetched. A move to a new Dannan release changes that one line, and
+`debian/control`'s bounds. Run the test binary rather than `ctest`.
 A real MySQL client library (libmysqlclient 8.4.13 and Connector/C++ 26.10.0,
 built from Oracle's source by `cmake/mysql_client.cmake`) drives a node in the
 tests only, never in Kvasir itself; it is built once into
 `KVASIR_MYSQL_CLIENT_ROOT` (`build-ci/mysql-client` for `tools/ci.sh`).
 ASan and TSan (`tools/ci.sh asan`, `tsan`) run once before a feature with code
-changes is merged, and to hunt a bug; they build Dannan from source,
-instrumented. Hosted CI runs `tools/ci.sh`'s `check`, `release`, `clang`,
+changes is merged, and to hunt a bug. Until Dannan ships sanitized packages
+(Dannan 0.16.0) they, and `fuzz`, build Dannan from its tag with
+its own switch, `DANNAN_SANITIZE`, into a prefix under `build-ci/` (cloned
+from `../dannan` when there is one, else from the repository
+`KVASIR_DANNAN_REPOSITORY` names), and check that the test binary loads it. Hosted CI runs `tools/ci.sh`'s `check`, `release`, `clang`,
 `tidy`, `coverage`, `fuzz` and `deb` steps on pushes to `develop` and `main`.
 The differential gate replays MySQL 8.4's recorded answers inside
 `kvasir_tests`; recording them against a MySQL 8.4 server

@@ -22,17 +22,23 @@ endif()
 option(KVASIR_BUILD_TESTING "Build kvasir_tests (GoogleTest)" OFF)
 option(KVASIR_BUILD_FUZZING "Build the libFuzzer targets in kvasir/fuzz; needs a clang that ships libFuzzer" OFF)
 option(KVASIR_WARNINGS_AS_ERRORS "Treat compiler warnings as errors" OFF)
-# On: Dannan is the installed package (find_package), never a copy; the
-# library is linked into kvasir-node, and the install rules are defined, as
-# the Debian build has it (docs/packaging.md).
-option(KVASIR_SYSTEM_DANNAN "Build against the installed Dannan and define the install rules" OFF)
+include(GNUInstallDirs)
 
-find_package(Boost 1.83 CONFIG REQUIRED COMPONENTS headers)
+# Dannan, the network layer, is always an installed package, found by its
+# CMake config: libdannan-dev from the apt repository or, for a sanitizer or
+# fuzz build, Dannan built from its tag with the same sanitizers and
+# installed into a prefix on CMAKE_PREFIX_PATH (tools/ci.sh). Never a copy
+# and never fetched. Its version file is SameMinorVersion: 0.14.1 takes any
+# 0.14.x from 0.14.1. Its config brings the Boost it was built with, exactly
+# (Boost's types are in Dannan's ABI), so Kvasir finds no Boost of its own.
+set(KVASIR_DANNAN_VERSION "0.14.1" CACHE STRING "The Dannan release Kvasir is built against")
+find_package(dannan ${KVASIR_DANNAN_VERSION} CONFIG REQUIRED)
 find_package(OpenSSL 3 REQUIRED COMPONENTS Crypto SSL)
 find_package(Threads REQUIRED)
 
-# A fuzz build runs under its sanitizers, Dannan included: instrumented and
-# plain code sharing containers give ASan false reports. AddressSanitizer
+# A fuzz build runs under its sanitizers, and links a Dannan built with the
+# same ones: instrumented and plain code sharing containers give ASan false
+# reports. AddressSanitizer
 # cannot start on a kernel with a 39-bit address space; there, "undefined".
 set(KVASIR_FUZZ_SANITIZERS "address,undefined" CACHE STRING "The -fsanitize= list a fuzz build is compiled with")
 if(KVASIR_BUILD_FUZZING)
@@ -40,27 +46,6 @@ if(KVASIR_BUILD_FUZZING)
   # Clang's UBSan checks a widening multiply with __muloti4, which only
   # compiler-rt's builtins hold (libclang-rt-19-dev).
   add_link_options(-fsanitize=${KVASIR_FUZZ_SANITIZERS} --rtlib=compiler-rt -unwindlib=libgcc)
-endif()
-
-# Dannan, the network layer, at its tag, cloned from the sibling checkout into
-# the build tree, so building Kvasir never touches ../dannan.
-# STRING, not PATH: a PATH entry mangles a URL passed on the command line.
-set(KVASIR_DANNAN_REPOSITORY "${CMAKE_CURRENT_SOURCE_DIR}/../dannan" CACHE STRING "Dannan's repository: a path or a URL")
-# Not a cache variable: a moved pin must take effect in a build tree that
-# already exists.
-set(KVASIR_DANNAN_TAG "0.12.1")
-include(FetchContent)
-include(GNUInstallDirs)
-# The installed one is found by minor, at least the pinned patch (Dannan's
-# SameMinorVersion).
-if(KVASIR_SYSTEM_DANNAN)
-  find_package(dannan ${KVASIR_DANNAN_TAG} CONFIG REQUIRED)
-elseif(NOT TARGET dannan::dannan)
-  FetchContent_Declare(dannan GIT_REPOSITORY "${KVASIR_DANNAN_REPOSITORY}" GIT_TAG "${KVASIR_DANNAN_TAG}")
-  set(DANNAN_BUILD_TESTING OFF CACHE BOOL "" FORCE)
-  # The library alone: Kvasir runs none of Dannan's tools.
-  set(DANNAN_BUILD_TOOLS OFF CACHE BOOL "" FORCE)
-  FetchContent_MakeAvailable(dannan)
 endif()
 
 # Only Kvasir's own code is instrumented for libFuzzer's coverage, so the

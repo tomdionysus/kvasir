@@ -54,9 +54,13 @@ jobs:
       - name: Install packages
         run: |
           apt-get update
+          apt-get install -y --no-install-recommends curl ca-certificates
+          # Dannan's packages, from the stack's apt repository.
+          curl -fsSLo /etc/apt/sources.list.d/tomcully.sources https://tomcully.com/apt/tomcully.sources
+          apt-get update
           apt-get install -y --no-install-recommends \
-            g++ clang clang-format clang-tidy cmake ninja-build pkg-config git ca-certificates openssl \
-            libboost-dev libssl-dev libyaml-cpp-dev libgtest-dev libtirpc-dev libncurses-dev \
+            g++ clang clang-format clang-tidy cmake ninja-build pkg-config git openssl \
+            libdannan-dev libssl-dev libgtest-dev libtirpc-dev libncurses-dev zlib1g-dev \
             libclang-rt-19-dev  # clang's sanitizer and libFuzzer runtimes
 
       - uses: actions/checkout@v4
@@ -76,8 +80,8 @@ jobs:
         run: tools/ci.sh ${{ matrix.step }}
 
   # The Debian package, on both architectures (arm64 as a build node builds it),
-  # against Dannan's packages built from its tag: the tests run inside the
-  # build, and lintian fails it on any error or warning.
+  # against Dannan's packages from the apt repository: the tests run inside
+  # the build, and lintian fails it on any error or warning.
   deb:
     name: deb (${{ matrix.arch }})
     runs-on: ${{ matrix.runner }}
@@ -94,7 +98,7 @@ jobs:
       - name: Install packages
         run: |
           apt-get update
-          apt-get install -y --no-install-recommends dpkg-dev lintian git ca-certificates
+          apt-get install -y --no-install-recommends dpkg-dev lintian git ca-certificates curl
 
       - uses: actions/checkout@v4
         with:
@@ -115,9 +119,13 @@ jobs:
       - name: Install packages
         run: |
           apt-get update
+          apt-get install -y --no-install-recommends curl ca-certificates
+          # Dannan's packages, from the stack's apt repository.
+          curl -fsSLo /etc/apt/sources.list.d/tomcully.sources https://tomcully.com/apt/tomcully.sources
+          apt-get update
           apt-get install -y --no-install-recommends \
-            g++ cmake ninja-build pkg-config git ca-certificates openssl \
-            libboost-dev libssl-dev libyaml-cpp-dev libgtest-dev libtirpc-dev libncurses-dev lcov \
+            g++ cmake ninja-build pkg-config git openssl \
+            libdannan-dev libssl-dev libgtest-dev libtirpc-dev libncurses-dev lcov \
             curl gnupg  # Codecov's uploader verifies its own signature
 
       - uses: actions/checkout@v4
