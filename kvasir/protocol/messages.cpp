@@ -94,7 +94,11 @@ Bytes encode(const Ok& ok) {
   w.lenenc(ok.last_insert_id);
   w.u16(ok.status);
   w.u16(ok.warnings);
-  w.raw(std::string_view(ok.info));
+  // The info text is length-encoded, as MySQL's server sends it and its
+  // client and MariaDB's read it, whether or not CLIENT_SESSION_TRACK was
+  // agreed (the manual's string<EOF> is not what goes on the wire); none is
+  // sent when there is no text.
+  if (!ok.info.empty()) w.lenenc_string(ok.info);
   return w.take();
 }
 
