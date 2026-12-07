@@ -2,6 +2,53 @@
 
 The record, newest first. Each entry says what landed, with its gate counts.
 
+## 2026-12-07: handoff, back after the stack's pause
+
+- Nothing built since 316ccb3 (2026-11-24); develop is clean, its hosted
+  CI run green. Kvasir answered Dagda's four AcceptorStore questions
+  (Dagda's `TODO/2026-12-01-acceptor-store.md`), asked Dannan what its
+  0.13.0 lenient decoding touches, and sent the coordinating session its
+  need and owe lists and four read-only audits (crypto, IoC, linking,
+  the forge remote). The findings and the relayed standing orders are in
+  ACTIVE.md, "Decisions" and "Audit findings".
+
+## 2026-11-22 (evening) to 2026-11-24: the SQL surface while the store waits
+
+Each step on its own branch, observed on MySQL 8.4.13 first, its tests
+watched failing first (T4b's were not, recorded), squash-merged with the
+gate line below. Gate counts are release, ASan and TSan alike, on a build
+node: tests and differential statements.
+
+- ORDER BY under DISTINCT naming a column the list lacks (409, 993).
+- INSERT IGNORE (410, 1033); REPLACE (411, 1052); ON DUPLICATE KEY UPDATE
+  (412, 1076); shared and range locks, locking reads (FOR UPDATE, FOR
+  SHARE, NOWAIT, SKIP LOCKED, OF) and INSERT ... SELECT (418, 1115).
+- FLOAT shown with six significant digits (419, 1139); grouped columns
+  typed as MySQL types them off an index (419, 1151); old row versions
+  folded as snapshots let go (420, 1151); SERIALIZABLE (420, 1165).
+- Joins, on the fixed plan: the parser (421, 1165), inner (422, 1188),
+  outer, USING and NATURAL (423, 1207), grouping (424, 1218), locking reads
+  and SERIALIZABLE (425, 1224), multiple-table UPDATE and DELETE (427,
+  1250), coverage (427, 1268).
+- Temporal types: CAST and CONVERT (429, 1289); temporal literals (433,
+  1321); NOW() and its kin from Dannan's wall clock (434, 1326); the five
+  column types (434, 1355); DEFAULT and ON UPDATE CURRENT_TIMESTAMP (435,
+  1372); TIMESTAMP in UTC shown in the session's zone (435, 1390); the part
+  functions (435, 1398); INTERVAL, TIMESTAMPDIFF, EXTRACT (437, 1419);
+  DATE_FORMAT and the week functions (437, 1432); STR_TO_DATE (437, 1441);
+  ADDTIME, TIMEDIFF, UNIX_TIMESTAMP, FROM_UNIXTIME (437, 1454); the binary
+  protocol's temporal values (439, 1454).
+- Dannan 0.12.0 then 0.12.1 pinned, NOW(6) in microseconds, accounts'
+  credentials as Dannan's PHC stored passwords (437 to 440).
+- Set operations UNION, INTERSECT, EXCEPT (440, 1912); derived tables (441,
+  1974); subqueries, scalar, IN, EXISTS, ANY and ALL, correlated (442,
+  2005); derived tables in joins (442, 2018); row comparisons and row
+  subqueries (442, 2039); derived tables in multiple-table UPDATE and
+  DELETE (442, 2054). Coverage 99.0% of lines; hosted CI green.
+- Notes: `TODO/2026-11-23-temporal-notes.md`,
+  `TODO/2026-11-24-set-operations-notes.md`,
+  `TODO/2026-11-24-subquery-notes.md`.
+
 ## 2026-11-22 (evening): STRCMP checked, LIMIT placeholders as MySQL reads them
 
 - With the reference server back (its container had stopped with Docker):
