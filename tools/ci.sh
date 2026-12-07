@@ -28,10 +28,9 @@
 # tag with its own switch, DANNAN_SANITIZE, and install it into a prefix under
 # build-ci/ that the build finds first; the tag is cloned from the sibling
 # checkout when there is one, else from its repository
-# (KVASIR_DANNAN_REPOSITORY to name another). The tests' MySQL client libraries
-# are built once, into build-ci/mysql-client, and every step after finds them
-# there (cmake/mysql_client.cmake). Needs g++ cmake ninja-build pkg-config
-# libdannan-dev libssl-dev libgtest-dev libtirpc-dev libncurses-dev, zlib1g-dev
+# (KVASIR_DANNAN_REPOSITORY to name another). The tests drive a node with
+# Debian's MariaDB client library. Needs g++ cmake ninja-build pkg-config
+# libdannan-dev libssl-dev libgtest-dev libmariadb-dev, zlib1g-dev
 # for the steps that build Dannan, and for its step clang, libclang-rt-19-dev,
 # clang-format, clang-tidy or lcov.
 
@@ -57,10 +56,9 @@ fi
 configure() {
   dir="$1"
   shift
-  cmake -S "$top" -B "$out/$dir" -G Ninja -DKVASIR_BUILD_TESTING=ON -DKVASIR_WARNINGS_AS_ERRORS=ON $client "$@"
+  cmake -S "$top" -B "$out/$dir" -G Ninja -DKVASIR_BUILD_TESTING=ON -DKVASIR_WARNINGS_AS_ERRORS=ON "$@"
   cmake --build "$out/$dir" -j "$jobs"
 }
-client="-DKVASIR_MYSQL_CLIENT_ROOT=$out/mysql-client -DKVASIR_MYSQL_CLIENT_JOBS=$jobs"
 
 # Dannan from its tag, instrumented by its own switch (address or thread),
 # built with the compiler of the step and installed into a prefix the step's
@@ -169,10 +167,7 @@ case "$step" in
     # Configured, not built: clang-tidy reads the compile commands. Use after
     # move counts the unsequenced kind too, a value moved into one argument
     # and read in another (the stack's rule, 2026-11-20).
-    # The client test's headers come from the MySQL client build, so it runs
-    # first (once; later configures find it).
-    CXX=clang++ cmake -S "$top" -B "$out/tidy" -G Ninja -DKVASIR_BUILD_TESTING=ON -DCMAKE_EXPORT_COMPILE_COMMANDS=ON $client
-    cmake --build "$out/tidy" -j "$jobs" --target kvasir_mysql_client
+    CXX=clang++ cmake -S "$top" -B "$out/tidy" -G Ninja -DKVASIR_BUILD_TESTING=ON -DCMAKE_EXPORT_COMPILE_COMMANDS=ON
     tidy=$(command -v run-clang-tidy || command -v run-clang-tidy-19)
     "$tidy" -p "$out/tidy" -j "$jobs" -quiet -checks='-*,bugprone-use-after-move' -warnings-as-errors='*' -header-filter="$top/kvasir/.*" "$top/kvasir/.*"
     ;;

@@ -27,13 +27,16 @@ it. What landed, and how, is in `TODO/COMPLETED.md`; this file is the plan.
   a cluster; no package is published.
 - **`develop`** is ahead of `main` by the SQL writes, SERIALIZABLE, joins,
   temporal types, set operations, derived tables and subqueries, and since
-  2026-12-07 links libdannan-dev 0.14.1 from the apt repository (step 1's
-  Dannan half; COMPLETED.md). Last gate: release **442 tests, 2054 of
-  2054** differential statements and the fuzz step on node-a; ASan and TSan
-  last ran at 316ccb3 (442, 2054). Pushed to origin and the forge. No
-  claims held.
+  2026-12-07 links libdannan-dev 0.14.1 from the apt repository and drives
+  its client tests with Debian's MariaDB client (step 1, done;
+  COMPLETED.md), which found and fixed the OK packet's info encoding. Last
+  gate: release **442 tests, 2054 of 2054** differential statements on
+  node-a; ASan and TSan last ran at 316ccb3 (442, 2054). No claims held.
+- **Open from step 1, when Docker runs on the Mac**: capture MySQL 8.4's
+  OK packet bytes for a multiple-row INSERT (the length-encoded info), and
+  probe the client metadata test's information_schema queries.
 - **Paused** (the maintainer's order, 2026-12-07, see "Decisions"):
-  everything but the MariaDB client step, next.
+  everything; next is Dannan 0.15.0 when it is on apt (P0 crypto, below).
 - **Lugh** scheduled item 3 (`ApiClient::verify_app_password`) after its
   P8.1, beside item 2, with Kvasir's contract as given (2026-12-07, Lugh
   develop 5e2b1f4); it says when lugh-dev 0.8.0 lands.
@@ -49,15 +52,9 @@ it. What landed, and how, is in `TODO/COMPLETED.md`; this file is the plan.
 
 ## Next, in order
 
-1. **The tests' client from Debian's MariaDB client** (the maintainer,
-   2026-12-07; the rest of the linking order, done on 2026-12-07): libmariadb-dev
-   by find_package or pkg-config, dropping `cmake/mysql_client.cmake`, the
-   Oracle download and `KVASIR_MYSQL_CLIENT_ROOT`/`_JOBS`. The nine tests in
-   `server_mysql_client_test.cpp` use Connector/C++'s JDBC API; each is kept
-   by name and ported to the C API (the metadata test by what a connector
-   asks a server for its tables and columns). The test then runs in the
-   Debian package's build too, as nothing is downloaded. Dagda: Kvasir does
-   not link it yet; Dagda 0.8.1 joins when it is on apt if it does by then.
+1. **Dannan 0.15.0** when it is on apt: step 3 below (P0 crypto). Dagda:
+   Kvasir does not link it yet; Dagda 0.8.1 joins when it is on apt if it
+   does by then.
 2. **IoC** (the absolute rule): the fixes in "Audit findings", ending with
    an IoC check test, as Lugh's `node_ioc_check_test.cpp`.
 3. **P0 crypto**: a test that an RSA certificate on the MySQL listener is
@@ -151,7 +148,7 @@ The maintainer's, on the date given; relayed ones say who relayed them.
 - **Hosted CI: kept.** The 2026-11-20 ruling stands for Kvasir; the
   stack's "no hosted CI" does not apply here.
 - **The tests' MySQL client: Debian's MariaDB client** (libmariadb-dev by
-  find_package), replacing the ExternalProject build of Oracle's
+  pkg-config, module `libmariadb`), replacing the ExternalProject build of Oracle's
   Connector/C++ and libmysqlclient. Why: dependencies are linked, never
   built from their sources.
 
@@ -180,9 +177,8 @@ The maintainer's, on the date given; relayed ones say who relayed them.
 - **Settings** (2026-11-20): YAML the source; flags and variables override,
   named from the key.
 - **A real MySQL client library in the tests only** (2026-11-20, 2026-11-21;
-  source changed 2026-12-07): Debian's MariaDB client, linked; until that
-  lands, Connector/C++ and libmysqlclient by ExternalProject
-  (`cmake/mysql_client.cmake`).
+  source changed 2026-12-07): Debian's MariaDB Connector/C
+  (libmariadb-dev), linked by pkg-config.
 - **Nothing identifying in tracked files** (2026-11-20).
 - **DNS** (2026-11-23, relayed): no project depends on Manannan or cluster
   DNS; the system resolver, or Dannan's DNS client.
@@ -211,10 +207,9 @@ The maintainer's, on the date given; relayed ones say who relayed them.
   injected source. Function-static const tables (collation weights,
   collation and variable lists, information_schema's) are immutable domain
   data, kept unless the check rules otherwise. No IoC check test exists.
-- **Linking.** Dannan by FetchContent from `../dannan` or GitHub by
-  default (`KVASIR_SYSTEM_DANNAN` off); `tools/ci.sh deb` clones Dannan and
-  builds its debs; the tests' MySQL client libraries by ExternalProject
-  from Oracle's source (a ruled exception, tests only). Nothing vendored.
+- **Linking.** Found then: Dannan by FetchContent, the tests' client by
+  ExternalProject from Oracle's source. Fixed 2026-12-07: Dannan is the
+  libdannan-dev deb, the tests' client libmariadb-dev. Nothing vendored.
 
 ## Known differences from MySQL 8.4
 
@@ -278,8 +273,9 @@ Each to be closed, or kept by a decision.
   runs in Docker: `sh tools/record_mysql.sh kvasir/test/differential/session.sql
   > build/session.expected.new`, check additions only, copy it over.
   Probes: `cd build/mysql84 && sh probe.sh` with SQL on stdin.
-- The tests' MySQL client libraries build once per node into
-  `build-ci/mysql-client` (about 11 minutes at -j1).
+- The tests' MySQL client is libmariadb-dev (installed on node-a
+  2026-12-07); install it on another node, with a board note, before
+  building there.
 - A shell hook blocks grep, sed, awk, head, tail and cat on code: basemind
   and the Read tool.
 - Commit when a step's gate passes; no Claude attribution; push `develop`;

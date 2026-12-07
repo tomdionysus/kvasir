@@ -9,6 +9,8 @@ Build-Depends:
  libdannan-dev (<< 0.15~),
  libssl-dev,
  libgtest-dev <!nocheck>,
+ libmariadb-dev <!nocheck>,
+ pkgconf <!nocheck>,
 Standards-Version: 4.7.0
 Homepage: https://github.com/tomdionysus/kvasir
 Vcs-Git: https://github.com/tomdionysus/kvasir.git

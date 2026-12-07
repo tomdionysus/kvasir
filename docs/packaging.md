@@ -44,8 +44,10 @@ sudo apt build-dep ./
 tools/build-deb.sh
 ```
 
-The packages are written to `build-deb/`. The tests run inside the build;
-`DEB_BUILD_OPTIONS=nocheck` skips them.
+The packages are written to `build-deb/`. The tests run inside the build,
+all of them, those that drive a node with Debian's MariaDB client included
+(`libmariadb-dev` is a build dependency for them); `DEB_BUILD_OPTIONS=nocheck`
+skips them.
 
 `tools/ci.sh deb` does all of it in a clean trixie (GitHub's container, or
 `docker run debian:trixie` on a build node): the apt repository added, Dannan's

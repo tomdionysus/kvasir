@@ -2,6 +2,29 @@
 
 The record, newest first. Each entry says what landed, with its gate counts.
 
+## 2026-12-07: the tests' client is Debian's MariaDB client (step 1 done)
+
+- The client tests (`server_mysql_client_test.cpp`, ten, by the same names)
+  drive a node through MariaDB Connector/C, libmariadb-dev 3.4.10 on
+  Debian 13, found by pkg-config (`libmariadb`); the JDBC-API metadata test
+  now queries information_schema.TABLES and COLUMNS as a connector does.
+  `cmake/mysql_client.cmake`, the Oracle download, `KVASIR_MYSQL_CLIENT_*`
+  and hosted CI's client cache are gone; the tests now run in the Debian
+  package's build too (libmariadb-dev and pkgconf in Build-Depends,
+  `<!nocheck>`). README, CONTRIBUTING and docs/packaging.md follow.
+- Found by it: an OK packet's info text ("Records: 2  Duplicates: 0
+  Warnings: 0", "Rows matched: ...") was sent to the packet's end, as the
+  manual's string<EOF> reads; MySQL's server sends it length-encoded
+  whatever the capabilities, and both client libraries read it so, so
+  MariaDB's refused the packet ("Received malformed packet") after every
+  multiple-row INSERT, UPDATE or DELETE. Fixed in the encoder; the protocol
+  test corrected to the server's form (renamed
+  `OkCarriesItsCountsAndItsInfoLengthEncoded`), and the client test reads
+  `mysql_info()`. Still to confirm with a byte capture on the reference
+  server, and the metadata test's answers by a probe, when Docker is up.
+- Gate on node-a (libmariadb-dev installed there, board note): release
+  **442 tests, 2054 of 2054** differential statements.
+
 ## 2026-12-07: Dannan linked from its deb (step 1, the Dannan half)
 
 - Dannan is found with `find_package(dannan ${KVASIR_DANNAN_VERSION}

@@ -70,11 +70,11 @@ add_subdirectory(tools)
 
 if(KVASIR_BUILD_TESTING)
   find_package(GTest 1.14 CONFIG REQUIRED)
-  # Off where nothing may be downloaded (the Debian package's build).
-  option(KVASIR_MYSQL_CLIENT_TESTS "Drive a node with a real MySQL client library in kvasir_tests, built from Oracle's source" ON)
-  if(KVASIR_MYSQL_CLIENT_TESTS)
-    include(cmake/mysql_client.cmake)
-  endif()
+  # A real MySQL client library drives a node in the tests, never in Kvasir
+  # itself: the MariaDB Connector/C Debian ships (libmariadb-dev), found by
+  # pkg-config (the maintainer, 2026-12-07).
+  find_package(PkgConfig REQUIRED)
+  pkg_check_modules(kvasir_mariadb REQUIRED IMPORTED_TARGET libmariadb)
   add_subdirectory(kvasir/test)
 endif()
 

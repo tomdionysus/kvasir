@@ -7,8 +7,8 @@
 #
 # The CMake install rules say where the binary goes; the rest (the settings,
 # the unit, the user) is debian/'s. Dannan is the installed package, never a
-# copy, and Kvasir's own library is linked into kvasir-node. The tests that drive a node with a real MySQL client
-# library are left out: a package build downloads nothing.
+# copy, and Kvasir's own library is linked into kvasir-node. The tests drive
+# a node with Debian's MariaDB client library, a build dependency.
 
 export DEB_BUILD_MAINT_OPTIONS = hardening=+all
 
@@ -24,8 +24,7 @@ endif
 override_dh_auto_configure:
 	dh_auto_configure -- \
 		-DCMAKE_BUILD_TYPE=RelWithDebInfo \
-		-DKVASIR_BUILD_TESTING=$(TESTS) \
-		-DKVASIR_MYSQL_CLIENT_TESTS=OFF
+		-DKVASIR_BUILD_TESTING=$(TESTS)
 
 # The test binary rather than ctest. Every connection the tests make is on
 # the loopback interface.

@@ -24,17 +24,15 @@ Kvasir is not published as a package; build it from source. It needs a C++20
 compiler (GCC 14 or Clang 19), CMake 3.24 or later, OpenSSL 3, Dannan's
 development package (`libdannan-dev` 0.14, which brings the Boost, 1.92.0, and
 yaml-cpp it was built with) from the tomcully.com apt repository, and
-GoogleTest for the tests. Dannan is always the installed package, found by
-`find_package`; `-DKVASIR_DANNAN_VERSION` names another release.
-The tests drive a node with a real MySQL client library, which the first test
-build downloads from Oracle and builds (about 480 MB of source, needing
-pkg-config and the headers of libtirpc and ncurses);
-`-DKVASIR_MYSQL_CLIENT_TESTS=OFF` leaves those tests out. On Debian 13:
+GoogleTest and Debian's MariaDB client library (`libmariadb-dev`, which the
+tests drive a node with) for the tests. Dannan is always the installed
+package, found by `find_package`; `-DKVASIR_DANNAN_VERSION` names another
+release. On Debian 13:
 
 ```
 sudo curl -fsSLo /etc/apt/sources.list.d/tomcully.sources https://tomcully.com/apt/tomcully.sources
 sudo apt update
-sudo apt install g++ cmake ninja-build pkg-config libdannan-dev libssl-dev libgtest-dev libtirpc-dev libncurses-dev
+sudo apt install g++ cmake ninja-build pkg-config libdannan-dev libssl-dev libgtest-dev libmariadb-dev
 cmake -S . -B build -G Ninja -DCMAKE_BUILD_TYPE=Release -DKVASIR_BUILD_TESTING=ON
 cmake --build build
 ./build/kvasir_tests
@@ -143,10 +141,7 @@ and `asan` and `tsan`, run before a release. `deb` builds a Debian package
 (`docs/packaging.md`) to keep the packaging working; no package is published while
 Kvasir is a prototype. Build options are
 `KVASIR_BUILD_TESTING`, `KVASIR_BUILD_FUZZING` (clang with libFuzzer),
-`KVASIR_WARNINGS_AS_ERRORS`, `KVASIR_DANNAN_VERSION` (the Dannan release), and
-for the tests `KVASIR_MYSQL_CLIENT_TESTS`, `KVASIR_MYSQL_CLIENT_ROOT` (where the
-MySQL client libraries are built once and found after) and
-`KVASIR_MYSQL_CLIENT_JOBS`.
+`KVASIR_WARNINGS_AS_ERRORS` and `KVASIR_DANNAN_VERSION` (the Dannan release).
 
 Conventions: [CONTRIBUTING.md](CONTRIBUTING.md). Everyone taking part follows the
 [Code of Conduct](CODE_OF_CONDUCT.md).
