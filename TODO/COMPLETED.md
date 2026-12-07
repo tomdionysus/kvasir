@@ -2,6 +2,28 @@
 
 The record, newest first. Each entry says what landed, with its gate counts.
 
+## 2026-12-07: Dannan linked from its deb (step 1, the Dannan half)
+
+- Dannan is found with `find_package(dannan ${KVASIR_DANNAN_VERSION}
+  CONFIG)` against libdannan-dev 0.14.1 from the tomcully.com apt
+  repository; FetchContent, `KVASIR_DANNAN_TAG` and `KVASIR_SYSTEM_DANNAN`
+  are gone. Boost is Dannan's exact 1.92.0, which its config brings
+  (`/opt/dannan/boost-1.92.0`); Kvasir finds no Boost of its own. Kvasir's
+  library is static everywhere and the install rule is always defined.
+- `tools/ci.sh`: asan, tsan and fuzz build Dannan from its tag with
+  `DANNAN_SANITIZE` into a prefix under build-ci/ and check that the test
+  binary loads it; TSan's suppressions come from that install. The deb
+  step adds the apt repository instead of cloning Dannan. Hosted CI and
+  CodeQL install libdannan-dev from the repository; debian/control bounds
+  libdannan-dev to 0.14.x. README, CONTRIBUTING and docs/packaging.md
+  follow.
+- The 0.12.2 to 0.14.1 changes needed no code. Gate on node-a: release
+  **442 tests, 2054 of 2054** differential statements, as before; the fuzz
+  step, with Dannan 0.14.1 cloned from GitHub and built with ASan into its
+  prefix, ran its four targets 60 s each with no findings, the binaries
+  loading that prefix's libdannan.
+- The forge remote is set up (Ilmarinen, the maintainer's approval).
+
 ## 2026-12-07: handoff, back after the stack's pause
 
 - Nothing built since 316ccb3 (2026-11-24); develop is clean, its hosted

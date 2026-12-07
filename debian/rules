@@ -6,9 +6,8 @@
 # Licensed under the GNU GPLv3 - see <https://www.gnu.org/licenses/gpl-3.0.html>
 #
 # The CMake install rules say where the binary goes; the rest (the settings,
-# the unit, the user) is debian/'s. Dannan is the installed package
-# (KVASIR_SYSTEM_DANNAN), never a copy, and Kvasir's own library is linked
-# into kvasir-node. The tests that drive a node with a real MySQL client
+# the unit, the user) is debian/'s. Dannan is the installed package, never a
+# copy, and Kvasir's own library is linked into kvasir-node. The tests that drive a node with a real MySQL client
 # library are left out: a package build downloads nothing.
 
 export DEB_BUILD_MAINT_OPTIONS = hardening=+all
@@ -25,7 +24,6 @@ endif
 override_dh_auto_configure:
 	dh_auto_configure -- \
 		-DCMAKE_BUILD_TYPE=RelWithDebInfo \
-		-DKVASIR_SYSTEM_DANNAN=ON \
 		-DKVASIR_BUILD_TESTING=$(TESTS) \
 		-DKVASIR_MYSQL_CLIENT_TESTS=OFF
 

@@ -38,8 +38,12 @@ jobs:
       - name: Install packages
         run: |
           apt-get update
+          apt-get install -y --no-install-recommends curl ca-certificates
+          # Dannan's packages, from the stack's apt repository.
+          curl -fsSLo /etc/apt/sources.list.d/tomcully.sources https://tomcully.com/apt/tomcully.sources
+          apt-get update
           apt-get install -y --no-install-recommends \
-            g++ cmake ninja-build git ca-certificates libboost-dev libssl-dev libyaml-cpp-dev
+            g++ cmake ninja-build git libdannan-dev libssl-dev
 
       - uses: actions/checkout@v4
 
@@ -54,7 +58,7 @@ jobs:
 
       - name: Build
         run: |
-          cmake -S . -B build -G Ninja -DCMAKE_BUILD_TYPE=Release -DKVASIR_DANNAN_REPOSITORY=https://github.com/tomdionysus/dannan.git
+          cmake -S . -B build -G Ninja -DCMAKE_BUILD_TYPE=Release
           cmake --build build -j "$(nproc)"
 
       - uses: github/codeql-action/analyze@v4

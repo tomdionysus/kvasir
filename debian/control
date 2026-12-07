@@ -5,11 +5,9 @@ Maintainer: tomdionysus <tomdionysus@users.noreply.github.com>
 Build-Depends:
  debhelper-compat (= 13),
  cmake,
- libdannan-dev (>= 0.12.1),
- libdannan-dev (<< 0.13~),
- libboost-dev (>= 1.83),
+ libdannan-dev (>= 0.14.1),
+ libdannan-dev (<< 0.15~),
  libssl-dev,
- libyaml-cpp-dev,
  libgtest-dev <!nocheck>,
 Standards-Version: 4.7.0
 Homepage: https://github.com/tomdionysus/kvasir

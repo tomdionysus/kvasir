@@ -5,14 +5,14 @@ Kvasir is packaged for Debian trixie, on x86-64 and arm64, as:
 - `kvasir`: `kvasir-node`, its settings, its systemd unit and its manual page.
   Kvasir's own library is linked into the binary: no other program links it, so
   there is no library or development package. Dannan's shared library comes
-  from Dannan's package, `libdannan0.12`, through `${shlibs:Depends}`.
+  from Dannan's package, `libdannan0.14`, through `${shlibs:Depends}`.
 - `kvasir-dbgsym`: its debug symbols.
 
 The package is built with debhelper from `debian/`, driving the CMake build.
-Dannan is always the installed package, never a copy:
-`-DKVASIR_SYSTEM_DANNAN=ON` finds it with `find_package(dannan <pin> CONFIG)`,
-links Kvasir's library into `kvasir-node`, and defines the install rule for the
-binary. `debian/` adds the rest.
+Dannan is always the installed package, never a copy: the build finds it with
+`find_package(dannan <version> CONFIG)`, links Kvasir's static library into
+`kvasir-node`, and defines the install rule for the binary. `debian/` adds the
+rest.
 
 ## What it installs
 
@@ -33,9 +33,12 @@ account to `secrets.yaml`; the README's "Run a node" says how.
 ## Building
 
 On Debian trixie, natively for the machine's architecture, from a git
-checkout, with Dannan's `libdannan-dev` installed:
+checkout, with the tomcully.com apt repository, which holds Dannan's
+packages, in apt's sources:
 
 ```sh
+sudo curl -fsSLo /etc/apt/sources.list.d/tomcully.sources https://tomcully.com/apt/tomcully.sources
+sudo apt update
 sudo apt install dpkg-dev
 sudo apt build-dep ./
 tools/build-deb.sh
@@ -45,9 +48,9 @@ The packages are written to `build-deb/`. The tests run inside the build;
 `DEB_BUILD_OPTIONS=nocheck` skips them.
 
 `tools/ci.sh deb` does all of it in a clean trixie (GitHub's container, or
-`docker run debian:trixie` on a build node): Dannan's packages from its pinned
-tag, built and installed by Dannan's own `tools/ci.sh install-debs <tag>`, then
-Kvasir's, then lintian. CI runs it on x86-64 and arm64 and fails on any lintian error or
+`docker run debian:trixie` on a build node): the apt repository added, Dannan's
+packages installed from it by the build dependencies, then Kvasir's, then
+lintian. CI runs it on x86-64 and arm64 and fails on any lintian error or
 warning.
 
 ## Versions

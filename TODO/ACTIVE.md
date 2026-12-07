@@ -25,13 +25,20 @@ it. What landed, and how, is in `TODO/COMPLETED.md`; this file is the plan.
 - **Release 0.1.0** (tag on `main`, 2026-11-20): one node, in memory,
   `ephemeral` only. A prototype until it has a durable store and has run on
   a cluster; no package is published.
-- **`develop`** (316ccb3) is ahead of `main` by the SQL writes, SERIALIZABLE,
-  joins, temporal types, set operations, derived tables and subqueries, on
-  Dannan 0.12.1 fetched by FetchContent. Last gate: release, ASan and TSan
-  each **442 tests, 2054 of 2054** differential statements; coverage 99.0%;
-  hosted CI green. Nothing in progress; no claims held.
-- **Answered by the maintainer** (2026-12-07): forge mirror yes (waits on
-  a repository and token), self-tagging and staged debs yes, hosted CI
+- **`develop`** is ahead of `main` by the SQL writes, SERIALIZABLE, joins,
+  temporal types, set operations, derived tables and subqueries, and since
+  2026-12-07 links libdannan-dev 0.14.1 from the apt repository (step 1's
+  Dannan half; COMPLETED.md). Last gate: release **442 tests, 2054 of
+  2054** differential statements and the fuzz step on node-a; ASan and TSan
+  last ran at 316ccb3 (442, 2054). Pushed to origin and the forge. No
+  claims held.
+- **Paused** (the maintainer's order, 2026-12-07, see "Decisions"):
+  everything but the MariaDB client step, next.
+- **Lugh** scheduled item 3 (`ApiClient::verify_app_password`) after its
+  P8.1, beside item 2, with Kvasir's contract as given (2026-12-07, Lugh
+  develop 5e2b1f4); it says when lugh-dev 0.8.0 lands.
+- **Answered by the maintainer** (2026-12-07): forge mirror yes (remote
+  "forge" set up 2026-12-07), self-tagging and staged debs yes, hosted CI
   kept, the tests' client Debian's MariaDB client. See "Decisions".
 - **Answered 2026-12-07**: Dagda folded Kvasir's AcceptorStore answers
   into its design (DurableStore in Dagda 0.11.0); Dannan answered what its
@@ -42,26 +49,15 @@ it. What landed, and how, is in `TODO/COMPLETED.md`; this file is the plan.
 
 ## Next, in order
 
-1. **Link the stack from the debs** (the coordinator's linking order,
-   2026-12-07): `find_package(dannan ${KVASIR_DANNAN_VERSION} CONFIG)`
-   against libdannan-dev 0.14.1, the version an overridable cache variable
-   (the package's version file is SameMinorVersion, so 0.14 takes any
-   0.14.x); link `dannan::dannan`, and in the tests `dannan::testing` (the
-   fuzz harness and `dannan::sim_checkers`); the fixtures' headers
-   (`dannan/test/fixtures/...`) and `dannan/fuzz/fuzz.h` are in the deb.
-   Boost is Dannan's exact 1.92.0 from `dannan-boost1.92-dev`
-   (`/opt/dannan/boost-1.92.0`), not Debian's 1.83: Kvasir finds that one.
-   yaml-cpp is public from 0.13.0. Drop FetchContent and `tools/ci.sh
-   deb`'s clone; the sanitizer steps build Dannan from its tag until its
-   sanitized debs come (the release after 0.15.0). Adopt 0.12.2 to 0.14.1:
-   base64, base64url, base32 and percent decoding lenient; `Certificates`
-   refuses RSA anywhere in the chain (0.12.3) and an encrypted key needs a
-   passphrase source (0.13.0); config node blocks. Then one build and suite
-   on a build node. debian/control, docs/packaging.md and the man page
-   follow. The tests' client moves to libmariadb-dev by find_package (the
-   maintainer, 2026-12-07), dropping `cmake/mysql_client.cmake`; its own
-   step, after the Dannan link. Dagda: the Pis carry libdagda-dev 0.7.1; 0.8.0 is tagged, and
-   whether it is on apt is checked when step 2b starts.
+1. **The tests' client from Debian's MariaDB client** (the maintainer,
+   2026-12-07; the rest of the linking order, done on 2026-12-07): libmariadb-dev
+   by find_package or pkg-config, dropping `cmake/mysql_client.cmake`, the
+   Oracle download and `KVASIR_MYSQL_CLIENT_ROOT`/`_JOBS`. The nine tests in
+   `server_mysql_client_test.cpp` use Connector/C++'s JDBC API; each is kept
+   by name and ported to the C API (the metadata test by what a connector
+   asks a server for its tables and columns). The test then runs in the
+   Debian package's build too, as nothing is downloaded. Dagda: Kvasir does
+   not link it yet; Dagda 0.8.1 joins when it is on apt if it does by then.
 2. **IoC** (the absolute rule): the fixes in "Audit findings", ending with
    an IoC check test, as Lugh's `node_ioc_check_test.cpp`.
 3. **P0 crypto**: a test that an RSA certificate on the MySQL listener is
@@ -73,7 +69,9 @@ it. What landed, and how, is in `TODO/COMPLETED.md`; this file is the plan.
    re-sealed; TLS groups from the Suite, a classical certificate only under
    a named `crypto::Relaxation`; `steady_time_source()` and the overloads
    without a TimeSource removed (Dannan's step 4), which Kvasir's IoC step
-   has already stopped using.
+   has already stopped using. 0.15.0 needs OpenSSL 3.5 or later (Dannan,
+   2026-12-07): Kvasir's `find_package(OpenSSL 3.5)` and debian/control's
+   `libssl-dev (>= 3.5)` move with it; Debian 13 has 3.5.10.
 4. **SQL, while the store and cluster wait**: utf8mb4_unicode_ci and the
    other character sets; then the recorded differences (a character past
    U+FFFF in a name; an intermediate DECIMAL past 65 digits); coverage's
@@ -106,6 +104,14 @@ The maintainer's, on the date given; relayed ones say who relayed them.
 
 ### Standing orders relayed by the coordinating session (2026-12-07)
 
+- **Up to date on Dannan and Dagda first; other work paused.** The
+  maintainer's order, relayed later on 2026-12-07: every project updates to
+  current Dannan and Dagda, and development unrelated to that waits. For
+  Kvasir, the Dannan link (step 1) and the MariaDB client step go ahead;
+  everything else, IoC fixes included, is paused until the coordinator lifts
+  it. Dagda 0.8.1 joins when it is on apt, if Kvasir links Dagda by then (it
+  does not yet). lugh-dev 0.8.0 is now a repin-only Lugh release.
+
 - **P0, outranks everything**: all cryptography to post-quantum algorithms
   behind IoC ports, RSA/ECC and PQ implementations swappable unseen; the
   existing RSA and ECC code kept; no RSA in anything run or served.
@@ -116,7 +122,9 @@ The maintainer's, on the date given; relayed ones say who relayed them.
   environment; an IoC check test.
 - **Linking**: stack dependencies are found with find_package against the
   apt -dev debs, never copied in or fetched. Sanitizer builds use sanitized
-  debs (Dannan's after 0.15.0, Dagda's in 0.9.0); until then they build the
+  debs (Dannan's in 0.16.0, with libsha1dc-dev; Dagda's, libdagda-asan-dev and
+  libdagda-tsan-dev under /opt/dagda, with its first release on Dannan
+  0.16.0, not 0.9.0: Dagda, 2026-12-07); until then they build the
   siblings from source. This supersedes "pin Dagda exactly, fetched as
   Dannan is" below.
 - **Questions to the maintainer** through the question tool only, with a
@@ -131,9 +139,11 @@ The maintainer's, on the date given; relayed ones say who relayed them.
 ### The maintainer's answers to the conflicts (2026-12-07, question tool)
 
 - **Mirror to the forge: yes.** Every branch pushed to origin and to the
-  forge (`git.tomcully.com`, remote "forge"). Waits on the forge repository
-  and a Kvasir token (none in `~/.claude/git.tomcully.com/`); until then
-  origin only.
+  forge (`git.tomcully.com`, remote "forge"): origin first, then
+  `git push forge 'refs/heads/*:refs/heads/*'`, tags with `--tags`; never
+  force, `--mirror`, or remote refs (Ilmarinen, which runs the forge). The
+  token is `~/.claude/git.tomcully.com/kvasir.token`, read by the
+  repository's credential helper; never printed.
 - **Self-tag and stage debs: yes.** A minor or patch is tagged by Kvasir
   when its full gate passes, the tag reported to the coordinator and the
   debs staged to `tomcully-apt/incoming`; majors and `main`'s merges as
@@ -205,8 +215,6 @@ The maintainer's, on the date given; relayed ones say who relayed them.
   default (`KVASIR_SYSTEM_DANNAN` off); `tools/ci.sh deb` clones Dannan and
   builds its debs; the tests' MySQL client libraries by ExternalProject
   from Oracle's source (a ruled exception, tests only). Nothing vendored.
-- **Forge remote.** None: only `origin` (GitHub), and no forge token for
-  Kvasir; waits on the maintainer's answer above.
 
 ## Known differences from MySQL 8.4
 
@@ -292,7 +300,7 @@ Each to be closed, or kept by a decision.
 | Suite, custody v2, HKDF-SHA384 | 0.15.0 | on feature/crypto-ports: StandardSuite, `dannan-custody upgrade`, `derive_local_v1` to 0.16.0 | MATCHES |
 | TLS groups, Relaxation | not in plan | 0.15.0 step 3: classical only under a named Relaxation | MISSING from plan (added) |
 | transact() | 0.15.0, item 26 | "then, still in 0.15.0"; design at 2026-11-29-atomic-commit.md | MATCHES; Kvasir owes its confirmation |
-| Sanitized Dannan debs | after 0.15.0 | the release after 0.15.0 | MATCHES |
+| Sanitized Dannan debs | after 0.15.0 | 0.16.0, with libsha1dc-dev (Dagda, 2026-12-07) | MATCHES |
 | Named subcommands, default port, drain deadline, DNS PTR | asked | not in Dannan's plan | MISSING (unanswered) |
 | libdagda-dev 0.8.0 on apt | on apt | tagged; the Pis carry 0.7.1 | CHANGED (check at 2b) |
 | DurableStore | waits on answers | design revised to them; Dagda 0.11.0, after the v20 cut on Dannan 0.15 | MATCHES |
@@ -337,7 +345,6 @@ This plan names them by Lugh's reconciled item numbers from now on.
 
 ## Waiting on the maintainer
 
-- The forge repository for Kvasir and its token.
 - Two figures given to Dannan as proposals: a range splits at about 64 MiB
   of folded data; a range is unavailable to writes for at most about 1 s
   while it moves.
