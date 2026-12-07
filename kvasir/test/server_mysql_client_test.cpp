@@ -6,22 +6,14 @@
 //
 
 // A node on a loopback port, driven by a real MySQL client library as an
-// application would: Connector/C++ 26.10.0's classic API over libmysqlclient
-// 8.4.13, built from Oracle's source for the tests only (the maintainer,
-// 2026-11-20 and 21). TLS first, caching_sha2_password's full path and then
+// application would: the MariaDB Connector/C that Debian ships as
+// libmariadb-dev, for the tests only (the maintainer, 2026-11-20, and its
+// source, 2026-12-07). TLS first, caching_sha2_password's full path and then
 // its fast path, text and prepared statements and their metadata, a rollback,
 // and errors as MySQL 8.4 reports them.
 
 #include <gtest/gtest.h>
-#include <jdbc/cppconn/connection.h>
-#include <jdbc/cppconn/datatype.h>
-#include <jdbc/cppconn/exception.h>
-#include <jdbc/cppconn/metadata.h>
-#include <jdbc/cppconn/prepared_statement.h>
-#include <jdbc/cppconn/resultset.h>
-#include <jdbc/cppconn/resultset_metadata.h>
-#include <jdbc/cppconn/statement.h>
-#include <jdbc/mysql_driver.h>
+#include <mysql.h>
 #include <openssl/bio.h>
 #include <openssl/pem.h>
 
@@ -30,13 +22,15 @@
 #include <boost/asio/ip/tcp.hpp>
 #include <boost/asio/read.hpp>
 #include <chrono>
+#include <cstdlib>
 #include <filesystem>
 #include <fstream>
-#include <list>
 #include <memory>
 #include <string>
 #include <thread>
 #include <tuple>
+#include <variant>
+#include <vector>
 
 #include "dannan/identity/certificate.h"
 #include "dannan/identity/signing.h"
@@ -47,9 +41,6 @@
 
 namespace kvasir::server {
 namespace {
-
-// Connector/C++'s namespace; sql:: here is Kvasir's own parser's.
-namespace jdbc = ::sql;
 
 constexpr const char* password = "kvasir-client-test";
 
@@ -73,6 +64,136 @@ dannan::identity::Argon2Costs cheap() {
   costs.iterations = 1;
   costs.lanes = 1;
   return costs;
+}
+
+using Connection = std::unique_ptr<MYSQL, decltype(&mysql_close)>;
+using Statement = std::unique_ptr<MYSQL_STMT, decltype(&mysql_stmt_close)>;
+
+// An error as the client reports it: its code, its SQLSTATE and its message.
+using Refusal = std::tuple<unsigned, std::string, std::string>;
+
+Refusal refusal_of(MYSQL* c) { return {mysql_errno(c), mysql_sqlstate(c), mysql_error(c)}; }
+Refusal refusal_of(MYSQL_STMT* s) { return {mysql_stmt_errno(s), mysql_stmt_sqlstate(s), mysql_stmt_error(s)}; }
+
+// One parameter of a prepared statement: NULL, a 32- or 64-bit integer, a
+// double or a string, each sent in the binary protocol as its own type.
+using Parameter = std::variant<std::nullptr_t, int32_t, int64_t, double, std::string>;
+
+// One cell of a binary row, read by the column's type: integers as 64-bit,
+// floating types as double, temporal types as MYSQL_TIME, the rest as text.
+struct Cell {
+  bool null = false;
+  int64_t integer = 0;
+  double real = 0;
+  MYSQL_TIME time{};
+  std::string text;
+};
+using Row = std::vector<Cell>;
+
+Statement prepare(MYSQL* c, const std::string& text) {
+  Statement s(mysql_stmt_init(c), mysql_stmt_close);
+  EXPECT_EQ(mysql_stmt_prepare(s.get(), text.data(), text.size()), 0) << text << ": " << mysql_stmt_error(s.get());
+  return s;
+}
+
+// Binds the parameters and executes; false with the statement's error kept
+// when the server refuses it.
+bool execute(MYSQL_STMT* s, const std::vector<Parameter>& parameters) {
+  std::vector<MYSQL_BIND> binds(parameters.size());
+  std::vector<my_bool> nulls(parameters.size(), 0);
+  std::vector<int32_t> ints(parameters.size());
+  std::vector<int64_t> longs(parameters.size());
+  std::vector<double> doubles(parameters.size());
+  std::vector<unsigned long> lengths(parameters.size());
+  for (size_t i = 0; i < parameters.size(); ++i) {
+    MYSQL_BIND& b = binds[i];
+    if (std::holds_alternative<std::nullptr_t>(parameters[i])) {
+      nulls[i] = 1;
+      b.buffer_type = MYSQL_TYPE_NULL;
+      b.is_null = &nulls[i];
+    } else if (const auto* i32 = std::get_if<int32_t>(&parameters[i])) {
+      ints[i] = *i32;
+      b.buffer_type = MYSQL_TYPE_LONG;
+      b.buffer = &ints[i];
+    } else if (const auto* i64 = std::get_if<int64_t>(&parameters[i])) {
+      longs[i] = *i64;
+      b.buffer_type = MYSQL_TYPE_LONGLONG;
+      b.buffer = &longs[i];
+    } else if (const auto* real = std::get_if<double>(&parameters[i])) {
+      doubles[i] = *real;
+      b.buffer_type = MYSQL_TYPE_DOUBLE;
+      b.buffer = &doubles[i];
+    } else {
+      const auto& text = std::get<std::string>(parameters[i]);
+      lengths[i] = static_cast<unsigned long>(text.size());
+      b.buffer_type = MYSQL_TYPE_STRING;
+      b.buffer = const_cast<char*>(text.data());
+      b.buffer_length = lengths[i];
+      b.length = &lengths[i];
+    }
+  }
+  if (!binds.empty()) {
+    EXPECT_EQ(mysql_stmt_bind_param(s, binds.data()), 0) << mysql_stmt_error(s);
+  }
+  return mysql_stmt_execute(s) == 0;
+}
+
+// Every row of the statement's result, each column read by its type.
+std::vector<Row> fetch(MYSQL_STMT* s) {
+  std::unique_ptr<MYSQL_RES, decltype(&mysql_free_result)> meta(mysql_stmt_result_metadata(s), mysql_free_result);
+  if (!meta) return {};
+  const unsigned count = mysql_num_fields(meta.get());
+  const MYSQL_FIELD* fields = mysql_fetch_fields(meta.get());
+  std::vector<MYSQL_BIND> binds(count);
+  std::vector<my_bool> nulls(count);
+  std::vector<unsigned long> lengths(count);
+  std::vector<std::array<char, 1024>> texts(count);
+  Row cells(count);
+  for (unsigned i = 0; i < count; ++i) {
+    MYSQL_BIND& b = binds[i];
+    b.is_null = &nulls[i];
+    b.length = &lengths[i];
+    switch (fields[i].type) {
+      case MYSQL_TYPE_TINY:
+      case MYSQL_TYPE_SHORT:
+      case MYSQL_TYPE_INT24:
+      case MYSQL_TYPE_LONG:
+      case MYSQL_TYPE_LONGLONG:
+        b.buffer_type = MYSQL_TYPE_LONGLONG;
+        b.buffer = &cells[i].integer;
+        break;
+      case MYSQL_TYPE_FLOAT:
+      case MYSQL_TYPE_DOUBLE:
+        b.buffer_type = MYSQL_TYPE_DOUBLE;
+        b.buffer = &cells[i].real;
+        break;
+      case MYSQL_TYPE_DATE:
+      case MYSQL_TYPE_TIME:
+      case MYSQL_TYPE_DATETIME:
+      case MYSQL_TYPE_TIMESTAMP:
+        b.buffer_type = fields[i].type;
+        b.buffer = &cells[i].time;
+        break;
+      default:
+        b.buffer_type = MYSQL_TYPE_STRING;
+        b.buffer = texts[i].data();
+        b.buffer_length = static_cast<unsigned long>(texts[i].size());
+        break;
+    }
+  }
+  EXPECT_EQ(mysql_stmt_bind_result(s, binds.data()), 0) << mysql_stmt_error(s);
+  std::vector<Row> rows;
+  int status = 0;
+  while ((status = mysql_stmt_fetch(s)) == 0) {
+    Row row = cells;
+    for (unsigned i = 0; i < count; ++i) {
+      row[i].null = nulls[i] != 0;
+      if (binds[i].buffer_type == MYSQL_TYPE_STRING && !row[i].null) row[i].text.assign(texts[i].data(), lengths[i]);
+    }
+    rows.push_back(std::move(row));
+  }
+  EXPECT_EQ(status, MYSQL_NO_DATA) << mysql_stmt_error(s);
+  return rows;
 }
 
 // One node serving on its own threads for the test's length, its certificate
@@ -106,24 +227,28 @@ class MysqlClient : public ::testing::Test {
 
   uint16_t port() const { return _node->port(); }
 
-  std::unique_ptr<jdbc::Connection> connect(const std::string& pass = password) {
-    jdbc::ConnectOptionsMap options;
-    options["hostName"] = jdbc::SQLString("tcp://127.0.0.1:" + std::to_string(_node->port()));
-    options["userName"] = jdbc::SQLString("root");
-    options["password"] = jdbc::SQLString(pass);
-    options["OPT_SSL_MODE"] = jdbc::SSL_MODE_REQUIRED;
-    return std::unique_ptr<jdbc::Connection>(jdbc::mysql::get_mysql_driver_instance()->connect(options));
-  }
-
-  // The SQLException `run` throws: its code, its SQLSTATE and its message.
-  template <typename F>
-  static std::tuple<int, std::string, std::string> refusal(F run) {
-    try {
-      run();
-    } catch (const jdbc::SQLException& e) {
-      return {e.getErrorCode(), e.getSQLState(), e.what()};
+  // A connection over TLS, required, signing in with caching_sha2_password
+  // as a MySQL 8.4 client does by default. The node's certificate is the
+  // test's own, so the client does not verify it; the 64 MiB packet bound is
+  // the server's max_allowed_packet. Null, with `refused` filled, when the
+  // sign-in fails.
+  Connection connect(const std::string& pass = password, Refusal* refused = nullptr) {
+    Connection c(mysql_init(nullptr), mysql_close);
+    const my_bool on = 1;
+    const my_bool off = 0;
+    const unsigned long packet = 64ul * 1024 * 1024;
+    mysql_options(c.get(), MYSQL_OPT_SSL_ENFORCE, &on);
+    mysql_options(c.get(), MYSQL_OPT_SSL_VERIFY_SERVER_CERT, &off);
+    mysql_options(c.get(), MYSQL_DEFAULT_AUTH, "caching_sha2_password");
+    mysql_options(c.get(), MYSQL_OPT_MAX_ALLOWED_PACKET, &packet);
+    if (mysql_real_connect(c.get(), "127.0.0.1", "root", pass.c_str(), nullptr, _node->port(), nullptr, 0) == nullptr) {
+      if (refused != nullptr)
+        *refused = refusal_of(c.get());
+      else
+        ADD_FAILURE() << "connect: " << mysql_error(c.get());
+      return Connection(nullptr, mysql_close);
     }
-    return {0, "", "nothing thrown"};
+    return c;
   }
 
  private:
@@ -132,11 +257,37 @@ class MysqlClient : public ::testing::Test {
   std::thread _serving;
 };
 
-int64_t single_int(jdbc::Connection& c, const std::string& query) {
-  std::unique_ptr<jdbc::Statement> statement(c.createStatement());
-  std::unique_ptr<jdbc::ResultSet> rows(statement->executeQuery(query));
-  EXPECT_TRUE(rows->next()) << query;
-  return rows->getInt64(1);
+void run(MYSQL* c, const std::string& text) { ASSERT_EQ(mysql_real_query(c, text.data(), text.size()), 0) << text << ": " << mysql_error(c); }
+
+int64_t single_int(MYSQL* c, const std::string& query) {
+  EXPECT_EQ(mysql_real_query(c, query.data(), query.size()), 0) << query << ": " << mysql_error(c);
+  std::unique_ptr<MYSQL_RES, decltype(&mysql_free_result)> result(mysql_store_result(c), mysql_free_result);
+  if (!result) return -1;
+  MYSQL_ROW row = mysql_fetch_row(result.get());
+  EXPECT_NE(row, nullptr) << query;
+  return row != nullptr && row[0] != nullptr ? std::strtoll(row[0], nullptr, 10) : -1;
+}
+
+void expect_time(const MYSQL_TIME& t, unsigned year, unsigned month, unsigned day, unsigned hour, unsigned minute, unsigned second, unsigned long micro,
+                 bool negative = false) {
+  EXPECT_EQ(t.year, year);
+  EXPECT_EQ(t.month, month);
+  EXPECT_EQ(t.day, day);
+  EXPECT_EQ(t.hour, hour);
+  EXPECT_EQ(t.minute, minute);
+  EXPECT_EQ(t.second, second);
+  EXPECT_EQ(t.second_part, micro);
+  EXPECT_EQ(t.neg != 0, negative);
+}
+
+// A TIME's days and hours as one count of hours: clients differ in whether
+// they fold the binary value's days into its hours.
+void expect_duration(const MYSQL_TIME& t, unsigned hours, unsigned minute, unsigned second, unsigned long micro, bool negative) {
+  EXPECT_EQ(t.day * 24 + t.hour, hours);
+  EXPECT_EQ(t.minute, minute);
+  EXPECT_EQ(t.second, second);
+  EXPECT_EQ(t.second_part, micro);
+  EXPECT_EQ(t.neg != 0, negative);
 }
 
 // The first sign-in of an account takes caching_sha2_password's full path
@@ -146,156 +297,163 @@ int64_t single_int(jdbc::Connection& c, const std::string& query) {
 TEST_F(MysqlClient, SignsInOverTlsByTheFullPathAndThenTheFastPath) {
   for (int i = 0; i < 2; ++i) {
     auto c = connect();
-    EXPECT_EQ(single_int(*c, "SELECT 1 + 1"), 2) << "sign-in " << i;
+    ASSERT_TRUE(c) << "sign-in " << i;
+    EXPECT_NE(mysql_get_ssl_cipher(c.get()), nullptr) << "sign-in " << i;
+    EXPECT_EQ(single_int(c.get(), "SELECT 1 + 1"), 2) << "sign-in " << i;
   }
 }
 
 // ER_ACCESS_DENIED_ERROR, 1045, SQLSTATE 28000 (manual, "Server Error
 // Message Reference").
 TEST_F(MysqlClient, AWrongPasswordIsRefused) {
-  const auto [code, state, message] = refusal([&] { connect("not the password"); });
-  EXPECT_EQ(code, 1045) << message;
+  Refusal refused;
+  EXPECT_FALSE(connect("not the password", &refused));
+  const auto& [code, state, message] = refused;
+  EXPECT_EQ(code, 1045u) << message;
   EXPECT_EQ(state, "28000");
   EXPECT_EQ(message.rfind("Access denied for user 'root'@'", 0), 0u) << message;
 }
 
 TEST_F(MysqlClient, RunsTextStatementsAndReadsTheirMetadata) {
   auto c = connect();
-  std::unique_ptr<jdbc::Statement> statement(c->createStatement());
-  statement->execute("CREATE DATABASE kv_client");
-  c->setSchema("kv_client");
-  statement->execute("CREATE TABLE t (a INT PRIMARY KEY, b VARCHAR(10))");
-  EXPECT_EQ(statement->executeUpdate("INSERT INTO t VALUES (1, 'one'), (2, NULL)"), 2);
+  ASSERT_TRUE(c);
+  run(c.get(), "CREATE DATABASE kv_client");
+  ASSERT_EQ(mysql_select_db(c.get(), "kv_client"), 0) << mysql_error(c.get());
+  run(c.get(), "CREATE TABLE t (a INT PRIMARY KEY, b VARCHAR(10))");
+  run(c.get(), "INSERT INTO t VALUES (1, 'one'), (2, NULL)");
+  EXPECT_EQ(mysql_affected_rows(c.get()), 2u);
+  // A multiple-row INSERT's OK carries its info text (mysql_info()).
+  const char* info = mysql_info(c.get());
+  ASSERT_NE(info, nullptr);
+  EXPECT_STREQ(info, "Records: 2  Duplicates: 0  Warnings: 0");
 
-  std::unique_ptr<jdbc::ResultSet> rows(statement->executeQuery("SELECT a, b FROM t ORDER BY a"));
-  auto* meta = rows->getMetaData();
-  ASSERT_EQ(meta->getColumnCount(), 2u);
-  EXPECT_EQ(meta->getColumnName(1), "a");
-  EXPECT_EQ(meta->getColumnTypeName(1), "INT");
-  EXPECT_EQ(meta->getColumnName(2), "b");
-  EXPECT_EQ(meta->getColumnTypeName(2), "VARCHAR");
-  EXPECT_EQ(meta->getTableName(1), "t");
-  EXPECT_EQ(meta->getSchemaName(1), "kv_client");
-  ASSERT_TRUE(rows->next());
-  EXPECT_EQ(rows->getInt(1), 1);
-  EXPECT_EQ(rows->getString(2), "one");
-  ASSERT_TRUE(rows->next());
-  EXPECT_EQ(rows->getInt(1), 2);
-  rows->getString(2);
-  EXPECT_TRUE(rows->wasNull());
-  EXPECT_FALSE(rows->next());
+  run(c.get(), "SELECT a, b FROM t ORDER BY a");
+  std::unique_ptr<MYSQL_RES, decltype(&mysql_free_result)> rows(mysql_store_result(c.get()), mysql_free_result);
+  ASSERT_TRUE(rows);
+  ASSERT_EQ(mysql_num_fields(rows.get()), 2u);
+  const MYSQL_FIELD* fields = mysql_fetch_fields(rows.get());
+  EXPECT_STREQ(fields[0].name, "a");
+  EXPECT_EQ(fields[0].type, MYSQL_TYPE_LONG);
+  EXPECT_STREQ(fields[1].name, "b");
+  EXPECT_EQ(fields[1].type, MYSQL_TYPE_VAR_STRING);
+  EXPECT_STREQ(fields[0].table, "t");
+  EXPECT_STREQ(fields[0].db, "kv_client");
+  MYSQL_ROW row = mysql_fetch_row(rows.get());
+  ASSERT_NE(row, nullptr);
+  EXPECT_STREQ(row[0], "1");
+  EXPECT_STREQ(row[1], "one");
+  row = mysql_fetch_row(rows.get());
+  ASSERT_NE(row, nullptr);
+  EXPECT_STREQ(row[0], "2");
+  EXPECT_EQ(row[1], nullptr);
+  EXPECT_EQ(mysql_fetch_row(rows.get()), nullptr);
 }
 
-// Connector/C++'s prepared statements are the server's (COM_STMT_PREPARE
-// and COM_STMT_EXECUTE, the binary protocol): parameters of each type, a
-// NULL, and rows read back in binary. The statements are Connector/J's
-// earlier probe's, which MySQL 8.4.13 answered so.
+// Prepared statements are the server's (COM_STMT_PREPARE and
+// COM_STMT_EXECUTE, the binary protocol): parameters of each type, a NULL,
+// and rows read back in binary.
 TEST_F(MysqlClient, RunsPreparedStatementsInTheBinaryProtocol) {
   auto c = connect();
-  std::unique_ptr<jdbc::Statement> statement(c->createStatement());
-  statement->execute("CREATE DATABASE kv_prep");
-  c->setSchema("kv_prep");
-  statement->execute("CREATE TABLE t (a INT PRIMARY KEY, b VARCHAR(10))");
-  statement->execute("INSERT INTO t VALUES (1, 'x'), (2, 'zz'), (3, 'y')");
+  ASSERT_TRUE(c);
+  run(c.get(), "CREATE DATABASE kv_prep");
+  ASSERT_EQ(mysql_select_db(c.get(), "kv_prep"), 0) << mysql_error(c.get());
+  run(c.get(), "CREATE TABLE t (a INT PRIMARY KEY, b VARCHAR(10))");
+  run(c.get(), "INSERT INTO t VALUES (1, 'x'), (2, 'zz'), (3, 'y')");
 
-  std::unique_ptr<jdbc::PreparedStatement> select(c->prepareStatement("SELECT a, b FROM t WHERE a > ? AND b <> ? ORDER BY a"));
-  select->setInt(1, 1);
-  select->setString(2, "zz");
-  std::unique_ptr<jdbc::ResultSet> rows(select->executeQuery());
-  ASSERT_TRUE(rows->next());
-  EXPECT_EQ(rows->getInt(1), 3);
-  EXPECT_EQ(rows->getString(2), "y");
-  EXPECT_FALSE(rows->next());
+  auto select = prepare(c.get(), "SELECT a, b FROM t WHERE a > ? AND b <> ? ORDER BY a");
+  ASSERT_TRUE(execute(select.get(), {int32_t{1}, std::string("zz")})) << mysql_stmt_error(select.get());
+  auto rows = fetch(select.get());
+  ASSERT_EQ(rows.size(), 1u);
+  EXPECT_EQ(rows[0][0].integer, 3);
+  EXPECT_EQ(rows[0][1].text, "y");
 
-  std::unique_ptr<jdbc::PreparedStatement> insert(c->prepareStatement("INSERT INTO t VALUES (?, ?)"));
-  insert->setInt(1, 9);
-  insert->setNull(2, jdbc::DataType::VARCHAR);
-  EXPECT_EQ(insert->executeUpdate(), 1);
-  std::unique_ptr<jdbc::PreparedStatement> remove(c->prepareStatement("DELETE FROM t WHERE a = ?"));
-  remove->setInt64(1, 9);
-  EXPECT_EQ(remove->executeUpdate(), 1);
+  auto insert = prepare(c.get(), "INSERT INTO t VALUES (?, ?)");
+  ASSERT_TRUE(execute(insert.get(), {int32_t{9}, nullptr})) << mysql_stmt_error(insert.get());
+  EXPECT_EQ(mysql_stmt_affected_rows(insert.get()), 1u);
+  auto remove = prepare(c.get(), "DELETE FROM t WHERE a = ?");
+  ASSERT_TRUE(execute(remove.get(), {int64_t{9}})) << mysql_stmt_error(remove.get());
+  EXPECT_EQ(mysql_stmt_affected_rows(remove.get()), 1u);
 
-  std::unique_ptr<jdbc::PreparedStatement> values(c->prepareStatement("SELECT ?, ? + 1, CONCAT(?, 'x')"));
-  values->setInt64(1, -5);
-  values->setDouble(2, 2.5);
-  values->setString(3, "ab");
-  std::unique_ptr<jdbc::ResultSet> row(values->executeQuery());
-  ASSERT_TRUE(row->next());
-  EXPECT_EQ(row->getString(1), "-5");
-  // Read as a double: the connector writes any binary DOUBLE as "%f" would.
-  EXPECT_EQ(row->getDouble(2), 3.5);
-  EXPECT_EQ(row->getString(3), "abx");
+  auto values = prepare(c.get(), "SELECT ?, ? + 1, CONCAT(?, 'x')");
+  ASSERT_TRUE(execute(values.get(), {int64_t{-5}, 2.5, std::string("ab")})) << mysql_stmt_error(values.get());
+  rows = fetch(values.get());
+  ASSERT_EQ(rows.size(), 1u);
+  EXPECT_EQ(rows[0][0].integer, -5);
+  EXPECT_EQ(rows[0][1].real, 3.5);
+  EXPECT_EQ(rows[0][2].text, "abx");
 
-  // Dates and times in binary rows, read back by the connector from their
-  // fields (the manual's Binary Protocol Value).
-  statement->execute("CREATE TABLE w (id INT PRIMARY KEY, d DATE, dt DATETIME(6), t TIME(3))");
-  statement->execute("INSERT INTO w VALUES (1, '2024-02-29', '2024-02-29 12:34:56.789', '-26:02:03.5'), (2, '2024-01-01', '2024-01-01 00:00:00', '10:00:00')");
-  std::unique_ptr<jdbc::PreparedStatement> dates(c->prepareStatement("SELECT d, dt, t FROM w WHERE d >= ? ORDER BY id"));
-  dates->setDateTime(1, "2024-01-01");
-  std::unique_ptr<jdbc::ResultSet> when(dates->executeQuery());
-  ASSERT_TRUE(when->next());
-  EXPECT_EQ(when->getString(1), "2024-02-29");
-  EXPECT_EQ(when->getString(2), "2024-02-29 12:34:56.789000");
-  EXPECT_EQ(when->getString(3), "-26:02:03.500000");
-  ASSERT_TRUE(when->next());
-  EXPECT_EQ(when->getString(2), "2024-01-01 00:00:00");
-  EXPECT_EQ(when->getString(3), "10:00:00");
-  EXPECT_FALSE(when->next());
+  // Dates and times in binary rows, read from their fields (the manual's
+  // Binary Protocol Value).
+  run(c.get(), "CREATE TABLE w (id INT PRIMARY KEY, d DATE, dt DATETIME(6), t TIME(3))");
+  run(c.get(), "INSERT INTO w VALUES (1, '2024-02-29', '2024-02-29 12:34:56.789', '-26:02:03.5'), (2, '2024-01-01', '2024-01-01 00:00:00', '10:00:00')");
+  auto dates = prepare(c.get(), "SELECT d, dt, t FROM w WHERE d >= ? ORDER BY id");
+  ASSERT_TRUE(execute(dates.get(), {std::string("2024-01-01")})) << mysql_stmt_error(dates.get());
+  rows = fetch(dates.get());
+  ASSERT_EQ(rows.size(), 2u);
+  expect_time(rows[0][0].time, 2024, 2, 29, 0, 0, 0, 0);
+  expect_time(rows[0][1].time, 2024, 2, 29, 12, 34, 56, 789000);
+  expect_duration(rows[0][2].time, 26, 2, 3, 500000, true);
+  expect_time(rows[1][1].time, 2024, 1, 1, 0, 0, 0, 0);
+  expect_duration(rows[1][2].time, 10, 0, 0, 0, false);
 }
 
-// DatabaseMetaData's getTables and getColumns, which Connector/C++ answers
-// with its own prepared queries over information_schema (STRCMP, IF, UCASE,
-// LOCATE, SUBSTRING): one row per table and per column, in JDBC's shape.
+// A connector's metadata calls in the shape JDBC's DatabaseMetaData
+// getTables and getColumns take (Connector/C++ asked them so until
+// 2026-12-07): prepared queries over information_schema with STRCMP, IF,
+// UCASE, LOCATE and SUBSTRING, one row per table and per column.
 TEST_F(MysqlClient, ReadsTablesAndColumnsThroughDatabaseMetaData) {
   auto c = connect();
-  std::unique_ptr<jdbc::Statement> statement(c->createStatement());
-  statement->execute("CREATE DATABASE kv_meta");
-  c->setSchema("kv_meta");
-  statement->execute("CREATE TABLE t (a INT PRIMARY KEY, b VARCHAR(10))");
-  auto* meta = c->getMetaData();
+  ASSERT_TRUE(c);
+  run(c.get(), "CREATE DATABASE kv_meta");
+  ASSERT_EQ(mysql_select_db(c.get(), "kv_meta"), 0) << mysql_error(c.get());
+  run(c.get(), "CREATE TABLE t (a INT PRIMARY KEY, b VARCHAR(10))");
 
-  std::list<jdbc::SQLString> types = {"TABLE"};
-  std::unique_ptr<jdbc::ResultSet> tables(meta->getTables("", "kv_meta", "%", types));
-  ASSERT_TRUE(tables->next());
-  EXPECT_EQ(tables->getString("TABLE_CAT"), "def");
-  EXPECT_EQ(tables->getString("TABLE_SCHEM"), "kv_meta");
-  EXPECT_EQ(tables->getString("TABLE_NAME"), "t");
-  EXPECT_EQ(tables->getString("TABLE_TYPE"), "TABLE");
-  EXPECT_FALSE(tables->next());
+  auto tables = prepare(c.get(),
+                        "SELECT TABLE_CATALOG, TABLE_SCHEMA, TABLE_NAME, IF(TABLE_TYPE = 'BASE TABLE', 'TABLE', TABLE_TYPE) AS TABLE_TYPE "
+                        "FROM information_schema.TABLES WHERE TABLE_SCHEMA = ? AND TABLE_NAME LIKE ? ORDER BY TABLE_NAME");
+  ASSERT_TRUE(execute(tables.get(), {std::string("kv_meta"), std::string("%")})) << mysql_stmt_error(tables.get());
+  auto rows = fetch(tables.get());
+  ASSERT_EQ(rows.size(), 1u);
+  EXPECT_EQ(rows[0][0].text, "def");
+  EXPECT_EQ(rows[0][1].text, "kv_meta");
+  EXPECT_EQ(rows[0][2].text, "t");
+  EXPECT_EQ(rows[0][3].text, "TABLE");
 
-  std::unique_ptr<jdbc::ResultSet> columns(meta->getColumns("", "kv_meta", "t", "%"));
-  ASSERT_TRUE(columns->next());
-  EXPECT_EQ(columns->getString("COLUMN_NAME"), "a");
-  EXPECT_EQ(columns->getInt("DATA_TYPE"), jdbc::DataType::INTEGER);
-  EXPECT_EQ(columns->getString("TYPE_NAME"), "INT");
-  EXPECT_EQ(columns->getInt("COLUMN_SIZE"), 10);
-  EXPECT_EQ(columns->getInt("NULLABLE"), jdbc::DatabaseMetaData::columnNoNulls);
-  EXPECT_EQ(columns->getInt("ORDINAL_POSITION"), 1);
-  EXPECT_EQ(columns->getString("IS_NULLABLE"), "NO");
-  ASSERT_TRUE(columns->next());
-  EXPECT_EQ(columns->getString("COLUMN_NAME"), "b");
-  EXPECT_EQ(columns->getInt("DATA_TYPE"), jdbc::DataType::VARCHAR);
-  EXPECT_EQ(columns->getString("TYPE_NAME"), "VARCHAR");
-  EXPECT_EQ(columns->getInt("COLUMN_SIZE"), 10);
-  EXPECT_EQ(columns->getInt("NULLABLE"), jdbc::DatabaseMetaData::columnNullable);
-  EXPECT_EQ(columns->getInt("ORDINAL_POSITION"), 2);
-  EXPECT_EQ(columns->getString("IS_NULLABLE"), "YES");
-  EXPECT_FALSE(columns->next());
+  auto columns = prepare(c.get(),
+                         "SELECT COLUMN_NAME, UCASE(SUBSTRING(COLUMN_TYPE, 1, IF(LOCATE('(', COLUMN_TYPE) > 0, LOCATE('(', COLUMN_TYPE) - 1, "
+                         "LENGTH(COLUMN_TYPE)))) AS TYPE_NAME, IF(STRCMP(DATA_TYPE, 'varchar') = 0, CHARACTER_MAXIMUM_LENGTH, NUMERIC_PRECISION) "
+                         "AS COLUMN_SIZE, IF(IS_NULLABLE = 'NO', 0, 1) AS NULLABLE, ORDINAL_POSITION, IS_NULLABLE FROM information_schema.COLUMNS "
+                         "WHERE TABLE_SCHEMA = ? AND TABLE_NAME = ? ORDER BY ORDINAL_POSITION");
+  ASSERT_TRUE(execute(columns.get(), {std::string("kv_meta"), std::string("t")})) << mysql_stmt_error(columns.get());
+  rows = fetch(columns.get());
+  ASSERT_EQ(rows.size(), 2u);
+  EXPECT_EQ(rows[0][0].text, "a");
+  EXPECT_EQ(rows[0][1].text, "INT");
+  EXPECT_EQ(rows[0][2].integer, 10);
+  EXPECT_EQ(rows[0][3].integer, 0);
+  EXPECT_EQ(rows[0][4].integer, 1);
+  EXPECT_EQ(rows[0][5].text, "NO");
+  EXPECT_EQ(rows[1][0].text, "b");
+  EXPECT_EQ(rows[1][1].text, "VARCHAR");
+  EXPECT_EQ(rows[1][2].integer, 10);
+  EXPECT_EQ(rows[1][3].integer, 1);
+  EXPECT_EQ(rows[1][4].integer, 2);
+  EXPECT_EQ(rows[1][5].text, "YES");
 }
 
 // A negative LIMIT bound through COM_STMT_EXECUTE: 1690, as MySQL 8.4.13
 // answers it (observed through mysql-connector-python).
 TEST_F(MysqlClient, ANegativeLimitParameterIsOutOfRange) {
   auto c = connect();
-  std::unique_ptr<jdbc::PreparedStatement> select(c->prepareStatement("SELECT 1 LIMIT ?"));
-  select->setInt(1, -1);
-  const auto [code, state, message] = refusal([&] { std::unique_ptr<jdbc::ResultSet>(select->executeQuery()); });
-  EXPECT_EQ(code, 1690) << message;
+  ASSERT_TRUE(c);
+  auto select = prepare(c.get(), "SELECT 1 LIMIT ?");
+  EXPECT_FALSE(execute(select.get(), {int32_t{-1}}));
+  const auto [code, state, message] = refusal_of(select.get());
+  EXPECT_EQ(code, 1690u) << message;
   EXPECT_EQ(state, "22003");
   EXPECT_EQ(message, "signed integer value is out of range in 'mysqld_stmt_execute'");
-  select->setInt(1, 1);
-  std::unique_ptr<jdbc::ResultSet> rows(select->executeQuery());
-  EXPECT_TRUE(rows->next());
+  ASSERT_TRUE(execute(select.get(), {int32_t{1}})) << mysql_stmt_error(select.get());
+  EXPECT_EQ(fetch(select.get()).size(), 1u);
 }
 
 // A statement of 16 MiB or more comes in fragments of 16 MiB - 1 bytes, the
@@ -303,9 +461,10 @@ TEST_F(MysqlClient, ANegativeLimitParameterIsOutOfRange) {
 // (64 MiB) it is one statement.
 TEST_F(MysqlClient, AStatementPast16MiBArrivesInFragments) {
   auto c = connect();
+  ASSERT_TRUE(c);
   const std::string text(17 * 1024 * 1024, 'a');
-  EXPECT_EQ(single_int(*c, "SELECT LENGTH('" + text + "')"), static_cast<int64_t>(text.size()));
-  EXPECT_EQ(single_int(*c, "SELECT 1"), 1);
+  EXPECT_EQ(single_int(c.get(), "SELECT LENGTH('" + text + "')"), static_cast<int64_t>(text.size()));
+  EXPECT_EQ(single_int(c.get(), "SELECT 1"), 1);
 }
 
 // A peer that connects and goes without a word ends its connection; the node
@@ -320,35 +479,37 @@ TEST_F(MysqlClient, APeerThatHangsUpEndsOnlyItsConnection) {
     socket.close();
   }
   auto c = connect();
-  EXPECT_EQ(single_int(*c, "SELECT 1"), 1);
+  ASSERT_TRUE(c);
+  EXPECT_EQ(single_int(c.get(), "SELECT 1"), 1);
 }
 
 // A transaction rolled back leaves nothing behind (manual, "START
 // TRANSACTION, COMMIT, and ROLLBACK Statements").
 TEST_F(MysqlClient, ARolledBackTransactionLeavesNothing) {
   auto c = connect();
-  std::unique_ptr<jdbc::Statement> statement(c->createStatement());
-  statement->execute("CREATE DATABASE kv_txn");
-  c->setSchema("kv_txn");
-  statement->execute("CREATE TABLE t (a INT PRIMARY KEY)");
-  c->setAutoCommit(false);
-  statement->execute("INSERT INTO t VALUES (1)");
-  c->rollback();
-  c->setAutoCommit(true);
-  EXPECT_EQ(single_int(*c, "SELECT COUNT(*) FROM t"), 0);
+  ASSERT_TRUE(c);
+  run(c.get(), "CREATE DATABASE kv_txn");
+  ASSERT_EQ(mysql_select_db(c.get(), "kv_txn"), 0) << mysql_error(c.get());
+  run(c.get(), "CREATE TABLE t (a INT PRIMARY KEY)");
+  ASSERT_EQ(mysql_autocommit(c.get(), 0), 0) << mysql_error(c.get());
+  run(c.get(), "INSERT INTO t VALUES (1)");
+  ASSERT_EQ(mysql_rollback(c.get()), 0) << mysql_error(c.get());
+  ASSERT_EQ(mysql_autocommit(c.get(), 1), 0) << mysql_error(c.get());
+  EXPECT_EQ(single_int(c.get(), "SELECT COUNT(*) FROM t"), 0);
 }
 
 // ER_NO_SUCH_TABLE, 1146, SQLSTATE 42S02; the connection stays usable.
 TEST_F(MysqlClient, AnUnknownTableIsAnErrorAndTheConnectionGoesOn) {
   auto c = connect();
-  std::unique_ptr<jdbc::Statement> statement(c->createStatement());
-  statement->execute("CREATE DATABASE kv_err");
-  c->setSchema("kv_err");
-  const auto [code, state, message] = refusal([&] { std::unique_ptr<jdbc::ResultSet>(statement->executeQuery("SELECT * FROM missing")); });
-  EXPECT_EQ(code, 1146) << message;
+  ASSERT_TRUE(c);
+  run(c.get(), "CREATE DATABASE kv_err");
+  ASSERT_EQ(mysql_select_db(c.get(), "kv_err"), 0) << mysql_error(c.get());
+  EXPECT_NE(mysql_query(c.get(), "SELECT * FROM missing"), 0);
+  const auto [code, state, message] = refusal_of(c.get());
+  EXPECT_EQ(code, 1146u) << message;
   EXPECT_EQ(state, "42S02");
   EXPECT_EQ(message, "Table 'kv_err.missing' doesn't exist");
-  EXPECT_EQ(single_int(*c, "SELECT 7"), 7);
+  EXPECT_EQ(single_int(c.get(), "SELECT 7"), 7);
 }
 
 }  // namespace

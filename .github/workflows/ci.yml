@@ -60,21 +60,13 @@ jobs:
           apt-get update
           apt-get install -y --no-install-recommends \
             g++ clang clang-format clang-tidy cmake ninja-build pkg-config git openssl \
-            libdannan-dev libssl-dev libgtest-dev libtirpc-dev libncurses-dev zlib1g-dev \
+            libdannan-dev libssl-dev libgtest-dev libmariadb-dev zlib1g-dev \
             libclang-rt-19-dev  # clang's sanitizer and libFuzzer runtimes
 
       - uses: actions/checkout@v4
 
       - name: Trust the checkout
         run: git config --global --add safe.directory "$GITHUB_WORKSPACE"
-
-      # The tests' MySQL client libraries, built from Oracle's source once
-      # per pin and architecture (cmake/mysql_client.cmake).
-      - name: MySQL client libraries
-        uses: actions/cache@v4
-        with:
-          path: build-ci/mysql-client
-          key: mysql-client-${{ matrix.arch }}-${{ hashFiles('cmake/mysql_client.cmake') }}
 
       - name: ${{ matrix.step }}
         run: tools/ci.sh ${{ matrix.step }}
@@ -125,19 +117,13 @@ jobs:
           apt-get update
           apt-get install -y --no-install-recommends \
             g++ cmake ninja-build pkg-config git openssl \
-            libdannan-dev libssl-dev libgtest-dev libtirpc-dev libncurses-dev lcov \
+            libdannan-dev libssl-dev libgtest-dev libmariadb-dev lcov \
             curl gnupg  # Codecov's uploader verifies its own signature
 
       - uses: actions/checkout@v4
 
       - name: Trust the checkout
         run: git config --global --add safe.directory "$GITHUB_WORKSPACE"
-
-      - name: MySQL client libraries
-        uses: actions/cache@v4
-        with:
-          path: build-ci/mysql-client
-          key: mysql-client-x86-64-${{ hashFiles('cmake/mysql_client.cmake') }}
 
       - name: Build and test
         run: tools/ci.sh coverage

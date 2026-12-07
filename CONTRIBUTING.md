@@ -58,10 +58,9 @@ or `tools/ci.sh release`, which does the same. Dannan is the installed
 at the release `KVASIR_DANNAN_VERSION` names; it is never copied in or
 fetched. A move to a new Dannan release changes that one line, and
 `debian/control`'s bounds. Run the test binary rather than `ctest`.
-A real MySQL client library (libmysqlclient 8.4.13 and Connector/C++ 26.10.0,
-built from Oracle's source by `cmake/mysql_client.cmake`) drives a node in the
-tests only, never in Kvasir itself; it is built once into
-`KVASIR_MYSQL_CLIENT_ROOT` (`build-ci/mysql-client` for `tools/ci.sh`).
+A real MySQL client library, the MariaDB Connector/C Debian ships
+(`libmariadb-dev`, found by pkg-config), drives a node in the tests only,
+never in Kvasir itself.
 ASan and TSan (`tools/ci.sh asan`, `tsan`) run once before a feature with code
 changes is merged, and to hunt a bug. Until Dannan ships sanitized packages
 (Dannan 0.16.0) they, and `fuzz`, build Dannan from its tag with
@@ -82,11 +81,11 @@ the laws, not from the current behaviour.
 
 Dannan, Dagda (from the persistence stage), Boost (Asio), OpenSSL, yaml-cpp
 (through Dannan's configuration reader), plus GoogleTest for the test build,
-which is also gaining Oracle's MySQL Connector/C++, to drive a node as a client
-would (tests only, never linked by Kvasir).
+and Debian's MariaDB client library, to drive a node as a client would (tests
+only, never linked by Kvasir).
 Prefer writing something by hand over adding a library, and say so if a
 dependency really is the right call. The SQL parser is written by hand, and
-nothing of MySQL or MariaDB is linked or copied.
+nothing of MySQL or MariaDB is linked into Kvasir or copied.
 
 ## Layout
 
