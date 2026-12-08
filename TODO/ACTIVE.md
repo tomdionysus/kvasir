@@ -53,7 +53,7 @@ it. What landed, and how, is in `TODO/COMPLETED.md`; this file is the plan.
 ## Next, in order
 
 1. **Dannan 0.15.0** when it is on apt: step 3 below (P0 crypto). Dagda:
-   Kvasir does not link it yet; Dagda 0.8.1 joins when it is on apt if it
+   Kvasir does not link it yet; Dagda 0.8.2 (the stack's repin target; 0.8.1 was never packaged) joins when it is on apt if it
    does by then.
 2. **IoC** (the absolute rule): the fixes in "Audit findings", ending with
    an IoC check test, as Lugh's `node_ioc_check_test.cpp`.
@@ -106,7 +106,7 @@ The maintainer's, on the date given; relayed ones say who relayed them.
   current Dannan and Dagda, and development unrelated to that waits. For
   Kvasir, the Dannan link (step 1) and the MariaDB client step go ahead;
   everything else, IoC fixes included, is paused until the coordinator lifts
-  it. Dagda 0.8.1 joins when it is on apt, if Kvasir links Dagda by then (it
+  it. Dagda 0.8.2 (the stack's repin target; 0.8.1 was never packaged) joins when it is on apt, if Kvasir links Dagda by then (it
   does not yet). lugh-dev 0.8.0 is now a repin-only Lugh release.
 
 - **P0, outranks everything**: all cryptography to post-quantum algorithms
