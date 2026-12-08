@@ -20,8 +20,10 @@ it. What landed, and how, is in `TODO/COMPLETED.md`; this file is the plan.
 7. The SQL notes: `TODO/2026-11-23-temporal-notes.md`,
    `TODO/2026-11-24-set-operations-notes.md`, `TODO/2026-11-24-subquery-notes.md`.
 
-## Resume here (2026-12-07)
+## Resume here (2026-12-08)
 
+- **Paused by the coordinator** (the maintainer's order, 2026-12-08):
+  nothing running, no claims or waits held; resume only at its word.
 - **Release 0.1.0** (tag on `main`, 2026-11-20): one node, in memory,
   `ephemeral` only. A prototype until it has a durable store and has run on
   a cluster; no package is published.
