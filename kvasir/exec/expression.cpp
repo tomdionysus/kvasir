@@ -670,10 +670,20 @@ Evaluator::Derivation Evaluator::aggregate_collations(const std::vector<Derivati
   };
   const int held = width(chosen.first);
   for (size_t i = 0; held != 0 && i < strings.size(); ++i) {
-    if (strings[i].second >= numeric_coercibility || width(strings[i].first) <= held) continue;
+    if (strings[i].second >= numeric_coercibility) continue;
+    const bool wider = width(strings[i].first) > held;
+    const auto* from = find_collation(strings[i].first);
+    const auto* to = find_collation(chosen.first);
+    // A narrower set's literal may still hold what is no character of it: a
+    // byte past 7F in ascii, four bytes in utf8mb3. Nothing else takes it.
+    const bool malformed =
+        !wider && strings[i].second == coercible_coercibility && from && from->charset != to->charset && (from->charset == "ascii" || from->charset == "utf8mb3");
+    if (!wider && !malformed) continue;
     if (strings[i].second == implicit_coercibility) throw illegal_mix();
     const auto text = operand(i);
-    const bool refused = text.constant ? !charset_holds(find_collation(chosen.first)->charset, *text.constant) : gives_string && !text.ascii;
+    bool lost = false;
+    if (text.constant) converted(from->charset, to->charset, *text.constant, &lost);
+    const bool refused = text.constant ? lost : wider && gives_string && !text.ascii;
     if (refused && text.parameter)
       throw SqlError(3988, "HY000",
                      "Conversion from collation " + collation_text(strings[i].first) + " into " + collation_text(chosen.first) + " impossible for parameter");
@@ -714,6 +724,7 @@ bool Evaluator::ascii_only(const Expr& e) const {
     default:
       break;
   }
+  if (e.kind == ExprKind::call && e.value == "HEX") return true;
   const auto each = [&](const sql::ExprPtr& a) { return !a || ascii_only(*a); };
   return !is_string(type(e)) || (std::all_of(e.args.begin(), e.args.end(), each) && each(e.otherwise));
 }
@@ -735,7 +746,9 @@ Value Evaluator::under(Value v, const std::string& charset, std::optional<uint16
     if (!charset_holds(info->charset, *text)) throw cannot();
     return v;
   }
-  if (!charset_holds(info->charset, *text)) throw cannot();
+  bool lost = false;
+  converted(charset, info->charset, *text, &lost);
+  if (lost) throw cannot();
   return v;
 }
 

@@ -565,6 +565,41 @@ TEST(ExecExpression, ConcatAndLength) {
   expect_error("LENGTH(1,2)", 1582, "42000", "Incorrect parameter count in the call to native function 'LENGTH'");
 }
 
+// HEX, observed on MySQL 8.4.13, 2026-12-10: a string's bytes, a number's 64
+// bits; in the connection's collation, and never NOT NULL.
+TEST(ExecExpression, Hex) {
+  check({
+      {"HEX('a\xC3\xA9')", "VAR_STRING", 255, 64, 31, "", "61C3A9"},
+      {"HEX('')", "VAR_STRING", 255, 0, 31, "", ""},
+      {"HEX(NULL)", "VAR_STRING", 255, 0, 31, "", "NULL"},
+      {"HEX(x'0F')", "VAR_STRING", 255, 8, 31, "", "0F"},
+      {"HEX(_latin1'\xC3\xA9' COLLATE latin1_bin)", "VAR_STRING", 255, 16, 31, "", "C3A9"},
+      {"HEX('a' COLLATE utf8mb4_bin)", "VAR_STRING", 255, 32, 31, "", "61"},
+      {"HEX(HEX('a'))", "VAR_STRING", 255, 256, 31, "", "3631"},
+      {"HEX(CONCAT('a',1))", "VAR_STRING", 255, 96, 31, "", "6131"},
+      {"HEX(DATE '2024-01-02')", "VAR_STRING", 255, 80, 31, "", "323032342D30312D3032"},
+      {"HEX(255)", "VAR_STRING", 255, 64, 31, "", "FF"},
+      {"HEX(0)", "VAR_STRING", 255, 64, 31, "", "0"},
+      {"HEX(-1)", "VAR_STRING", 255, 64, 31, "", "FFFFFFFFFFFFFFFF"},
+      {"HEX(18446744073709551615)", "VAR_STRING", 255, 64, 31, "", "FFFFFFFFFFFFFFFF"},
+      {"HEX(2.5)", "VAR_STRING", 255, 64, 31, "", "3"},
+      {"HEX(-1.5)", "VAR_STRING", 255, 64, 31, "", "FFFFFFFFFFFFFFFE"},
+      {"HEX(-0.4)", "VAR_STRING", 255, 64, 31, "", "0"},
+      {"HEX(2.5e0)", "VAR_STRING", 255, 64, 31, "", "2"},
+  });
+  // Past a BIGINT: its nearest end, with a warning for a DECIMAL and none for
+  // a constant DOUBLE.
+  Evaluator evaluator;
+  EXPECT_EQ(std::get<std::string>(evaluator.value(*select("HEX(99999999999999999999.0)").select.items[0].expr)), "7FFFFFFFFFFFFFFF");
+  ASSERT_EQ(evaluator.warnings().size(), 1u);
+  EXPECT_EQ(evaluator.warnings()[0].code, 1292);
+  EXPECT_EQ(evaluator.warnings()[0].message, "Truncated incorrect DECIMAL value: '99999999999999999999.0'");
+  EXPECT_EQ(std::get<std::string>(evaluator.value(*select("HEX(1e30)").select.items[0].expr)), "7FFFFFFFFFFFFFFF");
+  EXPECT_EQ(evaluator.warnings().size(), 1u);
+  expect_error("HEX()", 1582, "42000", "Incorrect parameter count in the call to native function 'HEX'");
+  expect_error("HEX(1,2)", 1582, "42000", "Incorrect parameter count in the call to native function 'HEX'");
+}
+
 // SUBSTRING (SUBSTR, MID), LEFT and RIGHT, observed on MySQL 8.4.13,
 // 2026-11-17: in characters (bytes of a binary string), a position from 1,
 // or from the end when negative, 0 giving nothing; a number rounded to an

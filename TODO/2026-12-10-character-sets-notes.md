@@ -684,3 +684,7 @@ All observed on 8.4.13.
   (nor are SHOW PROCESSLIST's, GRANTS' and CREATE TABLE's strings), while a
   string expression is. `show_warnings` (`exec/session.cpp`) takes `text_type`,
   which sets it.
+
+All three are written (2026-12-10). HEX(-1e30) and HEX(1e30+0) answer
+8000000000000000 and 7FFFFFFFFFFFFFFF here, where MySQL gives 1690: a
+recorded difference.
