@@ -11,9 +11,11 @@ tag 0.1.0, the same on both; nothing was missing on the forge.
 - Deleted, its tip an ancestor of `develop` on both servers:
   `feature/character-sets`, a8a92d4d405b1ffafa04b4aa9a949cdf4d13b201 (forge
   and local; it was never on GitHub).
+- Deleted after a check, at the maintainer's ruling on squash-merged
+  branches: `feature/ioc`, d6c9f76b5b0ccea47665213d4b0ec3b62bd18fe0 (local
+  only), the same tree as 387fe2d on `develop`.
 - Kept: `feature/utf8mb3-unicode-ci` (b8dd582) and `feature/utf8mb3-merge`,
-  unmerged and in worktrees; `feature/ioc` (d6c9f76, local only), which
-  went to `develop` as 387fe2d and so is no ancestor of it;
+  unmerged and in worktrees;
   `dependabot/github_actions/actions/cache-6` (f8450ce, forge only), the
   unmerged commit of closed pull request 3.
 - GitHub's refs/pull/1 and /2 hold commits found nowhere else: one
