@@ -15,14 +15,15 @@
 // (checked against the reference server, test/differential/casing.tsv):
 // Unicode's simple mappings, one character to one, from Unicode 9.0.0 under
 // utf8mb4's 0900 collations, and from Unicode 3.0.0 in the BMP only under
-// every other collation (utf8mb4_bin and _general_ci, the utf8mb3 ones); a
+// every other collation (utf8mb4_bin and _general_ci, the utf8mb3 ones), but
+// for latin1's, which map only the letters whose two cases are 20 apart; a
 // binary string is never changed. MySQL maps in place, in a buffer the
 // argument's length, so a mapping that lengthens a character can end the
 // result early (observed; upper()'s comment). The tables are compiled from
 // kvasir/data/unicode/ by kvasir-casing at build time.
 namespace kvasir::exec {
 
-enum class Casing : uint8_t { none, unicode3, unicode9 };
+enum class Casing : uint8_t { none, latin1, unicode3, unicode9 };
 
 // The mapping a collation's UPPER() and LOWER() use.
 Casing casing_of(uint16_t collation);

@@ -17,6 +17,7 @@
 #include <utility>
 
 #include "kvasir/exec/aggregate.h"
+#include "kvasir/exec/charset.h"
 #include "kvasir/exec/collation.h"
 #include "kvasir/exec/ddl.h"
 #include "kvasir/exec/rows.h"
@@ -42,6 +43,13 @@ std::string lower(std::string_view s) {
   std::string out(s);
   for (auto& ch : out) ch = static_cast<char>(std::tolower(static_cast<unsigned char>(ch)));
   return out;
+}
+
+// The character set a result column's text is in (binary for a table's
+// number or date, whose digits are ASCII in every set).
+std::string operand_charset(const TextOperand& text) {
+  const auto* info = find_collation(text.derivation.first);
+  return info ? info->charset : "binary";
 }
 
 bool has_mode(const std::string& modes, std::string_view name) {
@@ -307,28 +315,57 @@ EvalSettings Session::eval_settings() const {
   return e;
 }
 
-Outcome Session::nested_select(const sql::Select& query, const ColumnSource* outer, bool describe) {
+ResultSet Session::select_with_text(const sql::Select& query) {
+  struct Restore {
+    bool& wants;
+    bool before;
+    ~Restore() { wants = before; }
+  } restore{_wants_text, _wants_text};
+  _wants_text = true;
+  return std::move(*select(query).result);
+}
+
+TextOperand Session::item_text(const Evaluator& evaluator, const sql::Expr& item, const ResultType& type) const {
+  if (!_wants_text) return {};
+  // A literal whose introducer names a character set no session speaks is
+  // still the session's here.
+  if (item.kind == sql::ExprKind::string && !item.charset.empty() && type.collation != protocol::collation::binary)
+    return {{type.collation, coercible_coercibility}, item.value, charset_holds("ascii", item.value)};
+  return evaluator.text_operand(item);
+}
+
+Outcome Session::nested_select(const sql::Select& query, const ColumnSource* outer, bool describe, bool wants_text) {
   struct Restore {
     Session& s;
     const ColumnSource* outer;
     const View* view;
     bool describing;
+    bool wants_text;
     std::vector<Warning> warnings;
     ~Restore() {
       --s._nested;
       s._outer = outer;
       s._view = view;
       s._describing = describing;
+      s._wants_text = wants_text;
       // The subquery's warnings join the statement's.
       warnings.insert(warnings.end(), s._warnings.begin(), s._warnings.end());
       s._warnings = std::move(warnings);
     }
-  } restore{*this, _outer, _view, _describing, _warnings};
+  } restore{*this, _outer, _view, _describing, _wants_text, _warnings};
   ++_nested;
   _outer = outer;
   _describing = _describing || describe;
+  _wants_text = wants_text;
   _warnings.clear();
   return select(query);
+}
+
+std::vector<TextOperand> Session::Queries::query_operands(const sql::Select& query, const ColumnSource* outer) {
+  const auto out = _session.nested_select(query, outer, true, true);
+  std::vector<TextOperand> operands;
+  for (const auto& column : out.result->columns) operands.push_back(column.text);
+  return operands;
 }
 
 std::vector<ResultType> Session::Queries::query_types(const sql::Select& query, const ColumnSource* outer) {
@@ -1014,6 +1051,10 @@ class TableColumns : public IndexedColumns {
     out.table = qualifier();
     out.original_table = _table.name;
     out.original_name = _table.columns[i].name;
+    const bool string = is_string_type(out.type);
+    out.text.derivation = {string ? out.type.collation : uint16_t{0}, implicit_coercibility};
+    const auto* info = string ? find_collation(out.type.collation) : nullptr;
+    out.text.ascii = !string || (info && info->charset == "ascii");
     return out;
   }
 
@@ -1230,12 +1271,13 @@ bool mentions_column(const sql::Expr& e) {
   return (e.operand && mentions_column(*e.operand)) || (e.otherwise && mentions_column(*e.otherwise));
 }
 
-// Text a column's character set cannot hold, as error 1366 shows it: from
-// the first byte past ASCII, each such byte as \xHH, at most six, then
-// "..." when more follow (observed).
-std::string escaped_bytes(const std::string& s) {
+// Text in `charset` a column's character set cannot hold, as error 1366
+// shows it: its own bytes from the first character the column's set lacks,
+// each past ASCII as \xHH, at most six, then "..." when more follow
+// (observed).
+std::string escaped_bytes(const std::string& text, const std::string& charset, const std::string& column_charset) {
+  const std::string s = to_charset(charset, std::string_view(text).substr(charset_end(column_charset, text)));
   size_t i = 0;
-  while (i < s.size() && static_cast<uint8_t>(s[i]) < 0x80) ++i;
   std::string out;
   static const char* const hex = "0123456789ABCDEF";
   for (size_t n = 0; i < s.size() && n < 6; ++i, ++n) {
@@ -1256,10 +1298,11 @@ std::string escaped_bytes(const std::string& s) {
 // (strict mode). A statement that ignores errors (INSERT IGNORE) is given
 // each as a warning instead, and the value MySQL stores in its place
 // (observed on MySQL 8.4.13).
-std::string stored_text(const catalog::Column& column, const Value& value, const ResultType& from, size_t row_number, std::vector<Warning>& warnings,
-                        bool ignore = false, bool field = false, int32_t zone_seconds = 0) {
+// `charset` is the character set the value's text is in.
+std::string stored_text(const catalog::Column& column, const Value& value, const ResultType& from, const std::string& charset, size_t row_number,
+                        std::vector<Warning>& warnings, bool ignore = false, bool field = false, int32_t zone_seconds = 0) {
   const std::string at_row = " at row " + std::to_string(row_number);
-  const auto stored = store(column.type, value, from, zone_seconds);
+  const auto stored = store(column.type, value, from, charset, zone_seconds);
   const auto value_text = [&]() { return to_text(value, from).value_or("NULL"); };
   const auto failed = [&](const char* level, uint16_t code, const char* sqlstate, const std::string& message) -> std::string {
     if (!ignore) throw SqlError(code, sqlstate, message);
@@ -1304,7 +1347,8 @@ std::string stored_text(const catalog::Column& column, const Value& value, const
       break;
   }
   if (catalog::is_text(column.type.kind))
-    return failed("Warning", 1366, "HY000", "Incorrect string value: '" + escaped_bytes(value_text()) + "' for column '" + column.name + "'" + at_row);
+    return failed("Warning", 1366, "HY000",
+                  "Incorrect string value: '" + escaped_bytes(value_text(), charset, column.type.charset) + "' for column '" + column.name + "'" + at_row);
   return failed("Warning", 1366, "HY000",
                 std::string("Incorrect ") + (column.type.kind == catalog::TypeKind::decimal ? "decimal" : "integer") + " value: '" + value_text() +
                     "' for column '" + column.name + "'" + at_row);
@@ -1629,7 +1673,7 @@ txn::Store::KeyRange key_range(const sql::Expr* where, const catalog::Table& tab
       if (!integer) return std::nullopt;
       const auto v = evaluator.value(e);
       if (!std::holds_alternative<int64_t>(v) && !std::holds_alternative<uint64_t>(v)) return std::nullopt;
-      const auto stored = store(column.type, v, t);
+      const auto stored = store(column.type, v, t, "binary");
       if (stored.result != Stored::Result::stored) return std::nullopt;
       txn::Row row(table.columns.size());
       row[pk] = stored.text;
@@ -1974,7 +2018,7 @@ Outcome Session::select_from_table(const sql::Select& select) {
       outputs.push_back({i, item.expr.get(), type});
     } else {
       if (_view && through_temporary_table(select) && mentions_column(*item.expr)) type = as_view_field(type);
-      result.columns.push_back({column_name(item), type});
+      result.columns.push_back({column_name(item), type, item_text(evaluator, *item.expr, type)});
       outputs.push_back({std::nullopt, item.expr.get(), type});
     }
   }
@@ -2828,7 +2872,7 @@ Outcome Session::select_joined(const sql::Select& select) {
       add_column(*columns.place(item.expr->path), item.has_alias ? alias_name(item.alias) : item.expr->path.back(), item.expr.get());
     } else {
       if (temporary && mentions_column(*item.expr)) type = as_field(type);
-      result.columns.push_back({column_name(item), type});
+      result.columns.push_back({column_name(item), type, item_text(evaluator, *item.expr, type)});
       outputs.push_back({std::nullopt, item.expr.get(), type});
     }
   }
@@ -3275,7 +3319,7 @@ Outcome Session::select_groups(const sql::Select& select, const catalog::Table* 
       }
     }
     if (_view && through_temporary_table(select) && !contains_aggregate(*o.expr) && mentions_column(*o.expr)) type = as_view_field(type);
-    result.columns.push_back({o.name, type});
+    result.columns.push_back({o.name, type, item_text(items, *o.expr, type)});
   }
 
   if (_describing) return described(std::move(result));
@@ -3514,7 +3558,7 @@ Outcome Session::insert(const sql::Statement& statement) {
       auto before = std::move(_warnings);
       _insert_source = true;
       try {
-        source = std::move(*select(*in.select).result);
+        source = select_with_text(*in.select);
       } catch (...) {
         _insert_source = false;
         throw;
@@ -3566,12 +3610,14 @@ Outcome Session::insert(const sql::Statement& statement) {
         const auto& column = table->columns[i];
         ResultType from;
         Value value;
+        std::string charset;
         // A source column that is a table's own is copied field to field.
         bool field = false;
         if (source) {
           from = source->columns[j].type;
           value = value_from_text(source->rows[r][j], from);
           field = !source->columns[j].original_name.empty();
+          charset = operand_charset(source->columns[j].text);
         } else {
           const auto& e = *in.rows[r][j];
           if (e.kind == sql::ExprKind::default_value) {
@@ -3580,6 +3626,7 @@ Outcome Session::insert(const sql::Statement& statement) {
           }
           from = evaluator.type(e);
           value = evaluator.value(e);
+          charset = evaluator.text_charset(e);
         }
         set[i] = true;
         if (is_null(value)) {
@@ -3590,7 +3637,7 @@ Outcome Session::insert(const sql::Statement& statement) {
           }
           continue;
         }
-        row[i] = stored_text(column, value, from, r + 1, _warnings, in.ignore, field, zone_seconds());
+        row[i] = stored_text(column, value, from, charset, r + 1, _warnings, in.ignore, field, zone_seconds());
         // 0 in an AUTO_INCREMENT column asks for the next value.
         if (column.auto_increment) {
           if (*row[i] == "0") {
@@ -3691,7 +3738,7 @@ Outcome Session::insert(const sql::Statement& statement) {
                 }
                 continue;
               }
-              updated[i] = stored_text(column, value, from, r + 1, _warnings, in.ignore, false, zone_seconds());
+              updated[i] = stored_text(column, value, from, upserting.text_charset(*assignment.value), r + 1, _warnings, in.ignore, false, zone_seconds());
               if (column.auto_increment && (*updated[i])[0] != '-') _rows.saw_auto(table->id, table->auto_increment, std::stoull(*updated[i]));
             }
           } catch (...) {
@@ -3796,7 +3843,7 @@ void Session::assign(const catalog::Table& table, size_t index, const sql::Expr&
     row[index].reset();
     return;
   }
-  row[index] = stored_text(column, v, from, number, _warnings, false, false, zone_seconds());
+  row[index] = stored_text(column, v, from, evaluator.text_charset(value), number, _warnings, false, false, zone_seconds());
   if (column.auto_increment && (*row[index])[0] != '-') _rows.saw_auto(table.id, table.auto_increment, std::stoull(*row[index]));
 }
 
@@ -4115,68 +4162,51 @@ class SetColumns : public ColumnSource {
 
 }  // namespace
 
-Session::SetPart Session::set_part(const sql::Select& query, std::vector<Warning>& warnings) {
-  SetPart part;
-  if (query.set) {
-    part.result = *select_set(query).result;
-    warnings.insert(warnings.end(), _warnings.begin(), _warnings.end());
-    // A set operation's column holds its joined collation, as a column does.
-    for (const auto& column : part.result.columns) part.derivations.emplace_back(column.type.collation, implicit_coercibility);
-    return part;
-  }
-  part.result = *select(query).result;
-  warnings.insert(warnings.end(), _warnings.begin(), _warnings.end());
-  for (size_t i = 0; i < part.result.columns.size(); ++i) {
-    const sql::Expr* e = i < query.items.size() && !query.items[i].star ? query.items[i].expr.get() : nullptr;
-    // COLLATE is explicit, a string literal coercible, anything else as a
-    // column holds its collation.
-    const int coercibility = e && e->kind == sql::ExprKind::collate  ? explicit_coercibility
-                             : e && e->kind == sql::ExprKind::string ? coercible_coercibility
-                                                                     : implicit_coercibility;
-    part.derivations.emplace_back(part.result.columns[i].type.collation, coercibility);
-  }
-  return part;
-}
-
 Outcome Session::select_set(const sql::Select& query) {
   using Op = sql::Select::SetOperation::Op;
   const auto& set = *query.set;
   std::vector<Warning> warnings;
-  std::vector<SetPart> parts;
-  parts.push_back(set_part(set.left, warnings));
+  std::vector<ResultSet> parts;
+  const auto part_of = [&](const sql::Select& part) {
+    auto out = select_with_text(part);
+    warnings.insert(warnings.end(), _warnings.begin(), _warnings.end());
+    return out;
+  };
+  parts.push_back(part_of(set.left));
   if (set.op != Op::none) {
-    parts.push_back(set_part(set.right, warnings));
-    if (parts[0].result.columns.size() != parts[1].result.columns.size())
-      throw SqlError(1222, "21000", "The used SELECT statements have a different number of columns");
+    parts.push_back(part_of(set.right));
+    if (parts[0].columns.size() != parts[1].columns.size()) throw SqlError(1222, "21000", "The used SELECT statements have a different number of columns");
   }
   const auto settings = eval_settings();
   Evaluator evaluator(settings);
   // Each column: the first part's name, the parts' types joined, strings
   // under their collations aggregated.
   ResultSet result;
-  std::vector<std::pair<uint16_t, int>> derivations;
   std::vector<uint16_t> collations;
-  for (size_t i = 0; i < parts[0].result.columns.size(); ++i) {
+  for (size_t i = 0; i < parts[0].columns.size(); ++i) {
     std::vector<ResultType> types;
-    std::vector<std::pair<uint16_t, int>> strings;
+    std::vector<TextOperand> strings;
+    bool ascii = true;
     for (const auto& part : parts) {
-      const auto& type = part.result.columns[i].type;
+      const auto& type = part.columns[i].type;
       types.push_back(type);
-      if (is_string_type(type) && type.field_type != f::null) strings.push_back(part.derivations[i]);
+      ascii = ascii && part.columns[i].text.ascii;
+      if (is_string_type(type) && type.field_type != f::null) strings.push_back(part.columns[i].text);
     }
     const auto derivation = strings.empty() ? std::pair<uint16_t, int>{settings.result_collation, implicit_coercibility}
                                             : evaluator.aggregated_collation(strings, set.op == Op::intersect ? "INTERSECT"
                                                                                       : set.op == Op::except  ? "EXCEPT"
                                                                                                               : "UNION");
-    auto column = parts[0].result.columns[i];
+    auto column = parts[0].columns[i];
     // A parenthesised query alone keeps its columns (no temporary table).
     if (set.op != Op::none) column.type = joined_type(types, derivation.first);
     column.schema.clear();
     column.table.clear();
     column.original_table.clear();
     column.original_name.clear();
+    // The joined column holds its collation as a table's does.
+    column.text = {{is_string_type(column.type) ? column.type.collation : uint16_t{0}, implicit_coercibility}, std::nullopt, ascii};
     result.columns.push_back(std::move(column));
-    derivations.push_back(derivation);
     collations.push_back(is_string_type(result.columns.back().type) ? result.columns.back().type.collation : 0);
   }
 
@@ -4229,11 +4259,19 @@ Outcome Session::select_set(const sql::Select& query) {
     }
   };
   using Row = std::vector<std::optional<std::string>>;
-  const auto rows_of = [&](const SetPart& part) {
+  const auto rows_of = [&](const ResultSet& part) {
     std::vector<Row> out;
-    for (const auto& row : part.result.rows) {
+    for (const auto& row : part.rows) {
       Row converted;
-      for (size_t i = 0; i < row.size(); ++i) converted.push_back(as_joined(row[i], part.result.columns[i].type, result.columns[i].type));
+      for (size_t i = 0; i < row.size(); ++i) {
+        const auto& from = part.columns[i];
+        const auto& to = result.columns[i].type;
+        auto text = as_joined(row[i], from.type, to);
+        // A string in the joined column's character set (3854).
+        if (text && is_string_type(from.type) && is_string_type(to))
+          text = std::get<std::string>(evaluator.under(Value{std::move(*text)}, operand_charset(from.text), to.collation));
+        converted.push_back(std::move(text));
+      }
       out.push_back(std::move(converted));
     }
     return out;
@@ -4354,7 +4392,8 @@ Outcome Session::select(const sql::Select& select) {
   ResultSet result;
   for (const auto& item : select.items) {
     if (item.star) throw SqlError(er_no_tables_used, "HY000", "No tables used");
-    result.columns.push_back({column_name(item), evaluator.type(*item.expr)});
+    const auto type = evaluator.type(*item.expr);
+    result.columns.push_back({column_name(item), type, item_text(evaluator, *item.expr, type)});
   }
   for (const auto& order : select.order) {
     // An item's alias names that item (observed: SELECT 3 a ORDER BY a).

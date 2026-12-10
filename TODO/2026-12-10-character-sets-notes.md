@@ -1,8 +1,9 @@
 # Character sets after utf8mb3: what MySQL 8.4.13 does (observed 2026-12-10)
 
-latin1 and ascii are being built (the plan says how far). MySQL has 41 character sets. The order proposed here: latin1 and
-ascii first, with their default and `_bin` collations, as older schemas and
-tools use them most; the rest by demand, each refused (1235) until then.
+MySQL has 41 character sets. latin1 and ascii come first, with their default
+and `_bin` collations, as older schemas and tools use them most: columns and
+databases in them are built, sessions speaking them are next. The rest by
+demand, each refused (1235) until then.
 
 ## Bytes
 
@@ -205,10 +206,7 @@ latin1 bytes instead, each of them would need to know the set.
 
 ## Step (a), by file (read 2026-12-10, under `kvasir/`)
 
-Written, not yet built or committed: utf8.h, charset, collation, casing,
-variables and their unit tests (the first four items), `expression.{h,cpp}`
-and `functions.cpp`. "Where the code stands", at the end, says what is left.
-`catalog/table.cpp`, `exec/ddl.cpp` and `create_database` need no change.
+What it was to change, built as the last section says. `catalog/table.cpp`, `exec/ddl.cpp` and `create_database` need no change.
 
 - New `exec/utf8.h`: one decoder (over Dannan's `encoding::utf8_length`) and
   encoder, in place of the copies in `casing.cpp` and `collation.cpp`; then
@@ -279,10 +277,10 @@ Found reading the rest of the code (2026-12-10):
 - `expression.h`'s opening comment says 1270 for IN and BETWEEN: bring it up to
   date with 1270, 1271 and 3854.
 - Kvasir has no HEX, COLLATION or COERCIBILITY, so the differential statements
-  show bytes by LENGTH and by comparing. SHOW CREATE TABLE goes in the session
-  tests, as the recorder keeps only its first line.
+  show bytes by LENGTH and by comparing. Nor has it SHOW CREATE TABLE: what
+  a column and a table hold is shown by information_schema.
 
-### Where the code stands (2026-12-10, compiled; see ACTIVE.md for the runs)
+### How step (a) is written (done 2026-12-10, COMPLETED.md)
 
 - `TextOperand` (derivation, a constant's text, whether it is ASCII only,
   whether it is a parameter, for 3988) is what choosing a collation asks of a
@@ -308,9 +306,50 @@ Found reading the rest of the code (2026-12-10):
   INSERT ... SELECT's source; `nested_select` clears it unless
   `query_operands` asks; both restore it when they throw. `item_text` gives
   nothing without it.
-
 - LOCATE's window is as long as the needle in the searched string's set's
   bytes, so in latin1 and ascii it counts characters: POSITION('e' IN 'éxé')
   in a latin1 column is 1.
 
-Still to check: that a row subquery's types and operands are the same length.
+## Step (b): sessions that speak latin1 and ascii (probed 2026-12-10)
+
+The client here sends UTF-8 bytes whatever it names, so 'é' is C3 A9.
+
+- The statement's bytes are read in character_set_client, then each literal is
+  converted to character_set_connection: under latin1 'é' is two characters
+  (LENGTH 2, HEX C3A9), and with a utf8mb4 connection HEX C383C2A9.
+- An introducer takes the bytes as sent, whatever the client's set:
+  `_utf8mb4'é'` and `_binary'é'` are C3A9, `_latin1'é'` two characters from a
+  utf8mb4 client. Bytes that are not the named set's: `_utf8mb4 x'E9'` is 1300,
+  "Invalid utf8mb4 character string: 'E9'"; `_ascii'é'` is taken. N'é' alone is
+  read in the client's set first.
+- A literal the connection's set lacks becomes `?` with warning 1300, "Cannot
+  convert string '\xE4\xB8\xAD' from utf8mb4 to latin1", once per literal.
+- ascii keeps bytes past 7F: HEX('é') is C3A9, LENGTH 2, equal to itself,
+  UPPER leaves them, CONCAT joins them, and a client in ascii gets them back as
+  they were. Converted to utf8mb4 each is `?`: by CONVERT or CAST with warning
+  1300 "Invalid ascii character string: 'C3A9'", by the connection's set with
+  "Cannot convert string '\xC3\xA9' from ascii to utf8mb4". Beside a utf8mb4
+  value that is not a literal it is an illegal mix, 1267.
+- Expressions with no string of their own (CONCAT(1), CAST(1 AS CHAR),
+  DATE_FORMAT) are in the connection's collation; USER() stays
+  utf8mb3_general_ci.
+- Results: values and names go out in character_set_results, `?` for what it
+  lacks, lengths of one byte a character, collation id 8 or 11. With it NULL
+  each column goes in its own set's bytes and under its own collation. Messages
+  are converted too (1292 shows the text as sent).
+- `SET NAMES latin1 COLLATE latin1_bin` compares by byte; COLLATE of another
+  set is 1253. SET CHARACTER SET latin1 sets client and results, and the
+  connection to the database's set. character_set_client = ucs2 is 1231.
+
+### Design
+
+- A statement's text becomes UTF-8 as it arrives, from the client's set, before
+  the lexer, and everything goes out through one conversion in `reported()`'s
+  place. The functions in between do not change.
+- An introducer's literal, and a binary one, needs the bytes as sent: made
+  again from the UTF-8 by `charset.h`'s conversion, which is exact for latin1.
+- ascii's bytes past 7F have no character, so they need a stand-in that the
+  conversion back recognises. Proposed: the code points U+DC80 to U+DCFF, which
+  no valid UTF-8 text holds, made only by `charset.cpp` from ascii bytes, kept
+  by ascii, and `?` to any other set. To prove first: that no path lets one
+  into a utf8mb4 column, and that a client cannot send one.

@@ -26,16 +26,21 @@ a syntax error (1064).
   and temporal types.
 - **Functions.** The aggregate, flow control, string and date functions, and the
   basic arithmetic ones.
-- **Character sets.** utf8mb4, utf8mb3 and binary.
+- **Character sets.** utf8mb4, utf8mb3, latin1, ascii and binary. latin1 and
+  ascii are for columns, tables and databases; a session speaks utf8mb4,
+  utf8mb3 or binary, and their text is converted for it.
 - **Collations.** utf8mb4_0900_ai_ci and utf8mb4_0900_as_cs, from Unicode's UCA
   9.0.0 table with every character weighed; utf8mb4_unicode_ci and
-  utf8mb3_unicode_ci, from the UCA 4.0.0 table; the general_ci collations; and
-  the binary ones. Language tailorings are not built.
+  utf8mb3_unicode_ci, from the UCA 4.0.0 table; the general_ci collations;
+  latin1_swedish_ci; and the binary ones. Language tailorings are not built.
 - **information_schema.** SCHEMATA, TABLES and COLUMNS.
 
 ## SQL not covered
 
-- ALTER TABLE, CREATE INDEX, TRUNCATE TABLE and temporary tables.
+- ALTER TABLE, ALTER DATABASE, CREATE INDEX, TRUNCATE TABLE and temporary
+  tables.
+- SHOW CREATE TABLE, SHOW CREATE DATABASE, and the BINARY operator (CAST(... AS
+  BINARY) is served).
 - Foreign keys, CHECK constraints, generated columns and partitioning.
 - Common table expressions, window functions, GROUP_CONCAT, the JSON aggregates,
   WITH ROLLUP and regular expressions.
@@ -85,8 +90,6 @@ tests do not check which is chosen. Certificates and sign-in are not changed by 
 - A handshake asking for latin1 or utf8mb3 leaves utf8mb4; character set
   and collation variables refuse what Kvasir does not convert (1235) and
   collation ids (1232).
-- A utf8mb3 string beside a literal holding a character past the BMP: MySQL
-  refuses the mix of collations (1267), Kvasir compares them.
 - REPEAT of a utf8mb3 system variable past 16 MB is a LONG_BLOB (MySQL: a
   MEDIUM_BLOB).
 - A constant string read as an integer ('2x') warns once; MySQL twice.

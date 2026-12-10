@@ -23,32 +23,14 @@ it. What landed, and how, is in `TODO/COMPLETED.md`; this file is the plan.
 
 ## Resume here (2026-12-10)
 
-- **In progress: step 4, SQL character sets.** utf8mb4_unicode_ci and
-  utf8mb3_unicode_ci are done (COMPLETED.md). Step 1 waits on Dannan 0.15.0,
-  not tagged yet; it goes first when it lands. Next, in order:
-  1. latin1 and ascii, on `feature/latin1-ascii`, designed in
-     `TODO/2026-12-10-character-sets-notes.md` (MySQL's behaviour fully
-     probed). Two steps, each with its own gate:
-     a. Columns and databases in either set, with the refusals (1267, 1270,
-        1271, 3854, 3988) of text a column's set cannot hold, which also
-        closes utf8mb3's known difference past the BMP. Written in the
-        main checkout, not built and not committed: the pure units
-        (`exec/utf8.h`, `exec/charset.{h,cpp}`, the four collations, the
-        latin1 case mapping) and `test/exec_charset_test.cpp`. All probing
-        is done, and the differential statements are written and recorded
-        (database kv_l1 in `session.sql`, uncommitted with the rest; the
-        latin1 block ends by restoring `SET NAMES ... utf8mb4_unicode_ci`,
-        which the statements after it were recorded under).
-        All of it compiles. First run (node-b, 2026-12-10): 460 of 464
-        tests, 2289 of 2294 statements. The misses are dealt with in the
-        tree, not yet rerun: LOCATE's window is in the searched string's
-        set's bytes; three statements used syntax Kvasir lacks and were
-        rewritten and recorded again; tests that named latin1 as refused
-        now name latin2. Next: rebuild and run; clang-format (node-c); the
-        red run, with develop's `kvasir/exec` laid over the tree; the gate;
-        one commit with the docs, README and LLMS.yaml, already edited;
-        merge to develop and push.
-     b. Sessions that speak them: SET NAMES, the handshake, introducers.
+- **In progress: step 4, SQL character sets.** utf8mb4_unicode_ci,
+  utf8mb3_unicode_ci and columns and databases in latin1 and ascii are done
+  (COMPLETED.md). Step 1 waits on Dannan 0.15.0, not tagged yet; it goes
+  first when it lands. Next, in order:
+  1. Sessions that speak latin1 and ascii: SET NAMES, the handshake (ids 8
+     and 11), introducers, as designed in
+     `TODO/2026-12-10-character-sets-notes.md`, on a new feature branch, with
+     its own gate.
   2. The status flags of a reply (found 2026-12-10 by capturing the
      reference server's packets; not built): MySQL sets 0x0020, no index
      used, on a statement that scans a whole table (SELECT, UPDATE and
@@ -65,9 +47,7 @@ it. What landed, and how, is in `TODO/COMPLETED.md`; this file is the plan.
   4. Syntax found missing 2026-12-10, to plan: the BINARY operator
      (`BINARY c`, which clients do send), SHOW CREATE TABLE and SHOW CREATE
      DATABASE (mysqldump needs both), and ALTER DATABASE.
-- **Where the work is**: the main checkout, on `feature/latin1-ascii`.
-  `build/wt-develop` is a spare worktree, detached at 98674ed, holding only
-  a copy of the new test; remove it when that test is committed.
+- **Where the work is**: `develop`; no feature branch is open.
 - Probing a collation: a literal with an introducer (`_utf8mb4 0x...`) has
   the character set's default collation, not the connection's; state COLLATE
   on every operand. This misled the first LOCATE probes.
@@ -79,8 +59,8 @@ it. What landed, and how, is in `TODO/COMPLETED.md`; this file is the plan.
   2026-12-07 links libdannan-dev 0.14.1 from the apt repository and drives
   its client tests with Debian's MariaDB client (step 1, done;
   COMPLETED.md), which found and fixed the OK packet's info encoding. Last
-  gate: release **456 tests, 2166 of 2166** differential statements on
-  node-a (2026-12-10); ASan and TSan last at 449 tests, before step 4.
+  gate: release **464 tests, 2296 of 2296** differential statements on
+  node-b (2026-12-10); ASan and TSan last at 449 tests, before step 4.
 - **Waits on Dannan**: 0.15.0 on apt, which brings P0 crypto (step 3); it
   goes ahead of everything else the day it lands.
 - **Lugh** 0.8.0 is tagged (2026-12-10, a repin; arm64 only so far) and

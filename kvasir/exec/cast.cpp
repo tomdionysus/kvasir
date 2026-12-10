@@ -16,6 +16,7 @@
 #include <optional>
 #include <string>
 
+#include "kvasir/exec/charset.h"
 #include "kvasir/exec/expression.h"
 #include "kvasir/exec/temporal.h"
 #include "kvasir/protocol/types.h"
@@ -580,8 +581,10 @@ Value Evaluator::cast_value(const Expr& e) {
     return r;
   }
   // CHAR and BINARY: the operand's text, cut to the length asked with
-  // warning 1292 (observed: "Truncated incorrect CHAR(2) value: '123'").
+  // warning 1292 (observed: "Truncated incorrect CHAR(2) value: '123'"). As
+  // binary, text is its own set's bytes.
   std::string out = text ? *text : *to_text(v, from);
+  if (text && t.collation == binary_collation) out = to_charset(text_charset(*e.args[0]), out);
   if (const auto n = written(e, 1)) {
     const bool binary = t.collation == binary_collation;
     const size_t keep = binary ? std::min<uint64_t>(*n, out.size()) : utf8_prefix(out, *n);

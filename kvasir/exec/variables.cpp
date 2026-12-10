@@ -97,14 +97,19 @@ const std::array<CollationInfo, 7> collations = {{
     {"utf8mb4_0900_bin", 309, "utf8mb4", false},
     {"binary", 63, "binary", true},
 }};
-// Those databases and columns hold, though no session yet speaks utf8mb3.
-const std::array<CollationInfo, 3> utf8mb3_collations = {{
+// Those databases and columns hold, though no session yet speaks their
+// character sets.
+const std::array<CollationInfo, 7> column_collations = {{
     {"utf8mb3_general_ci", 33, "utf8mb3", true},
     {"utf8mb3_unicode_ci", 192, "utf8mb3", false},
     {"utf8mb3_bin", 83, "utf8mb3", false},
+    {"latin1_swedish_ci", 8, "latin1", true},
+    {"latin1_bin", 47, "latin1", false},
+    {"ascii_general_ci", 11, "ascii", true},
+    {"ascii_bin", 65, "ascii", false},
 }};
 
-// Character sets MySQL has that Kvasir does not yet convert to.
+// Character sets MySQL has that no session of Kvasir's yet speaks.
 constexpr std::array<std::string_view, 12> other_charsets = {"latin1",  "utf8mb3", "utf8",   "ascii",  "ucs2",   "utf16",
                                                              "utf16le", "utf32",   "latin2", "cp1250", "cp1251", "gbk"};
 
@@ -173,14 +178,14 @@ const CollationInfo* default_collation(std::string_view charset) {
 
 const CollationInfo* find_column_collation(std::string_view name) {
   if (const auto* found = find_collation(name)) return found;
-  for (const auto& c : utf8mb3_collations)
+  for (const auto& c : column_collations)
     if (sql::same_word(c.name, name)) return &c;
   return nullptr;
 }
 
 const CollationInfo* default_column_collation(std::string_view charset) {
   if (const auto* found = default_collation(charset)) return found;
-  for (const auto& c : utf8mb3_collations)
+  for (const auto& c : column_collations)
     if (c.is_default && sql::same_word(c.charset, charset)) return &c;
   return nullptr;
 }
@@ -188,7 +193,7 @@ const CollationInfo* default_column_collation(std::string_view charset) {
 const CollationInfo* find_collation(uint16_t id) {
   for (const auto& c : collations)
     if (c.id == id) return &c;
-  for (const auto& c : utf8mb3_collations)
+  for (const auto& c : column_collations)
     if (c.id == id) return &c;
   return nullptr;
 }
