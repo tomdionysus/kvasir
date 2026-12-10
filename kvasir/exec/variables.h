@@ -119,7 +119,7 @@ class SessionVariables {
   std::map<std::string, Value> _session;
 };
 
-// The collations Kvasir knows, by name: their id and character set.
+// The collations a session can choose, by name: their id and character set.
 struct CollationInfo {
   std::string name;
   uint16_t id = 0;
@@ -128,9 +128,11 @@ struct CollationInfo {
 };
 const CollationInfo* find_collation(std::string_view name);
 const CollationInfo* default_collation(std::string_view charset);
-// By id; utf8mb3_general_ci and utf8mb3_bin too, which system variables,
-// session functions and columns hold but which no session can choose.
-// Nothing for an id Kvasir does not know.
+// The same, and utf8mb3's, which databases, columns, system variables and
+// session functions hold but which no session can choose.
+const CollationInfo* find_column_collation(std::string_view name);
+const CollationInfo* default_column_collation(std::string_view charset);
+// By id, utf8mb3's too. Nothing for an id Kvasir does not know.
 const CollationInfo* find_collation(uint16_t id);
 // Whether MySQL has this character set and Kvasir does not yet convert to it.
 bool charset_not_converted(std::string_view charset);

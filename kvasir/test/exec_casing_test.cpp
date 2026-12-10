@@ -68,6 +68,7 @@ TEST(ExecCasing, EachCollationsMapping) {
   EXPECT_EQ(casing_of(45), Casing::unicode3);   // utf8mb4_general_ci
   EXPECT_EQ(casing_of(224), Casing::unicode3);  // utf8mb4_unicode_ci
   EXPECT_EQ(casing_of(33), Casing::unicode3);   // utf8mb3_general_ci
+  EXPECT_EQ(casing_of(192), Casing::unicode3);  // utf8mb3_unicode_ci
   EXPECT_EQ(casing_of(83), Casing::unicode3);   // utf8mb3_bin
   EXPECT_EQ(casing_of(63), Casing::none);       // binary
   EXPECT_EQ(upper("aé\xc3\x9f", Casing::unicode9), "AÉ\xc3\x9f");
