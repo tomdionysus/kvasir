@@ -18,6 +18,12 @@ Today it is one node, in memory: it keeps nothing on disk and does not yet join 
 nodes, so everything is lost when the node stops. It therefore starts only at the
 `ephemeral` acknowledgement level, whose promise is exactly that.
 
+## Project map
+
+[`LLMS.yaml`](LLMS.yaml) describes this project for people and for AI agents:
+what it is, how to integrate with it, the standards it follows and where the
+documentation is.
+
 ## Build
 
 Kvasir is not published as a package; build it from source. It needs a C++20
@@ -73,34 +79,40 @@ node.
 
 Kvasir is "MySQL compatible, not MySQL based": the MySQL 8.4 Reference Manual and its
 client/server protocol are the specification, and nothing of MySQL is copied. Each
-behaviour is tested, and a differential gate replays 966 statements, among them what
+behaviour is tested, and a differential gate replays 2054 statements, among them what
 Connector/J, Python's and Go's drivers send as they connect and the queries behind
 Connector/J's metadata calls, and compares every column's type, length, flags,
-value and error with what a MySQL 8.4.13 server answered: all 966 match.
+value and error with what a MySQL 8.4.13 server answered: all 2054 match.
 Connector/J's `getTables` and `getColumns` against a running node answer as
 MySQL's do, field for field.
 
 - **Connections.** The MySQL client/server protocol over TLS, `caching_sha2_password`
   only, accounts from the settings with Argon2id credentials, and a back-off on
   failed sign-ins.
-- **Statements.** SELECT over one table (DISTINCT, WHERE, GROUP BY, HAVING, ORDER BY,
-  LIMIT), INSERT, UPDATE and DELETE (with ORDER BY and LIMIT), CREATE and DROP of
-  databases and tables, SHOW DATABASES, TABLES, WARNINGS and ERRORS,
+- **Statements.** SELECT (DISTINCT, WHERE, GROUP BY, HAVING, ORDER BY, LIMIT) over
+  inner and outer joins, derived tables and subqueries; UNION, INTERSECT and EXCEPT;
+  INSERT (with IGNORE, ON DUPLICATE KEY UPDATE and SELECT) and REPLACE; UPDATE and
+  DELETE over one table or several; CREATE and DROP of databases and tables, SHOW
+  DATABASES, TABLES, WARNINGS and ERRORS,
   `information_schema`'s tables that drivers read, SET (variables, NAMES, CHARACTER
   SET), USE, and prepared statements.
-- **Transactions.** BEGIN, START TRANSACTION, COMMIT and ROLLBACK at REPEATABLE READ
-  and READ COMMITTED over multi-version rows, with row locks, lock waits, the lock-wait
+- **Transactions.** BEGIN, START TRANSACTION, COMMIT and ROLLBACK at READ COMMITTED,
+  REPEATABLE READ and SERIALIZABLE over multi-version rows, with row and range locks,
+  locking reads, lock waits, the lock-wait
   timeout and deadlock detection, answered with MySQL's errors.
-- **Types and expressions.** MySQL's integer, decimal, float and string types, keys
+- **Types and expressions.** MySQL's integer, decimal, float, string and temporal types,
+  keys
   and AUTO_INCREMENT; MySQL's result types, exact decimals, overflow, division and
   conversion rules.
 - **Functions.** The aggregates (COUNT, SUM, AVG, MIN, MAX, the bit and variance
-  families), the flow control functions, and the common string and number functions.
+  families), the flow control functions, and the common string, number,
+  date and time functions.
 - **Collations.** utf8mb4_0900_ai_ci and _as_cs from Unicode's UCA 9.0.0 table, the
   general_ci collations, and the binary ones, under MySQL's coercibility rules.
 
-Not yet built, and refused with MySQL's "not supported" error: joins, subqueries,
-unions, views, stored programs, users and grants, and any function not listed above.
+Not yet built, and refused with MySQL's "not supported" error: ALTER TABLE,
+foreign keys and CHECK constraints, common table expressions, views, stored programs,
+users and grants, and the JSON type. `TODO/ACTIVE.md` lists the known differences.
 
 ## Where it is going
 

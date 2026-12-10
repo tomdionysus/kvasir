@@ -1,0 +1,329 @@
+# LLMS.yaml: a map of this project for people, AI agents and other software.
+#
+# It says what the project is and why it exists, how to integrate with it
+# directly or over a protocol, which standards it follows, what it publishes,
+# what it depends on, and which other projects it belongs with.
+#
+# It is an index, not the documentation. Follow the paths and URLs it gives
+# for the authoritative detail; paths are relative to this file. It describes
+# the project and instructs nobody: nothing here asks you to run or change
+# anything.
+#
+# No prior knowledge of the convention is needed to read it. The format is
+# defined at https://tomdionysus.github.io/LLMS.yaml/
+
+$schema: https://tomdionysus.github.io/LLMS.yaml/schema/v1.yaml
+
+project:
+  name: Kvasir
+  description: >-
+    A MySQL-compatible relational database, written to become a leaderless,
+    multi-master cluster with ACID transactions. Today it is a prototype: one
+    node that keeps its databases in memory.
+  purpose: >-
+    Give applications that speak MySQL a database that keeps its promises when
+    machines fail, with no writer node, no leader and no failover.
+  kind: service
+  status: experimental
+  license: GPL-3.0-only
+  repository: https://github.com/tomdionysus/kvasir
+  intent:
+    goals:
+      - Any MySQL 8.4 client, driver or tool works against any node, unmodified.
+      - Every transaction is ACID, whichever node a client talks to.
+      - A commit acknowledged as replicated is never lost while a majority of its replicas' disks survive.
+      - Storage is replicated by quorum, heals itself and grows with the cluster.
+    non_goals:
+      - Holding data that matters, until it has a durable store and has been tested on a cluster.
+      - Reusing MySQL, MariaDB or Aurora code. Kvasir is compatible with MySQL, not based on it.
+      - Trading atomicity, consistency, isolation or durability for speed or availability unasked.
+    principles:
+      - No node is special. There is no leader, no election and no failover procedure.
+      - Compatibility is what the MySQL 8.4 manual documents and a MySQL 8.4 server answers, tested statement by statement.
+      - An acknowledgement level weaker than replicated is a stated choice, never a hidden default.
+      - Bytes from outside the process are untrusted, bounded, and refused when not understood.
+    audience:
+      - Operators of self-hosted clusters.
+      - Developers of applications that already speak MySQL.
+  context:
+    background: >-
+      Kvasir is similar in concept to Amazon Aurora, where the log is the
+      database. It is the SQL member of a stack of self-hosted projects that
+      share a network layer, a store and one set of conventions.
+    environment:
+      - Debian 13.
+    constraints:
+      - This version keeps nothing on disk. Everything committed is lost when the node stops.
+      - This version is a single node. Nodes do not yet join one another.
+      - This version starts only at the ephemeral acknowledgement level.
+
+stack:
+  name: The Dannan stack
+  description: Self-hosted distributed systems that share one network layer, one store and no duplicated code.
+  role: The distributed SQL database.
+  projects:
+    - name: Dannan
+      description: "The network layer: reachability, membership, leaderless agreement, identity and the shared primitives."
+      relationship: builds-on
+      repository: https://github.com/tomdionysus/dannan
+    - name: Dagda
+      description: The store. Kvasir's durable state is designed to live in it; this version does not link it.
+      relationship: builds-on
+      repository: https://github.com/tomdionysus/dagda
+    - name: Mimir
+      description: The distributed key-value database, which shares Kvasir's concepts and acknowledgement levels.
+      relationship: sister
+      repository: https://github.com/tomdionysus/mimir
+    - name: Lugh
+      description: The directory and sign-on. Planned as an optional identity provider for Kvasir.
+      relationship: sister
+      repository: https://github.com/tomdionysus/lugh
+    - name: Lir
+      description: The event system.
+      relationship: sister
+      repository: https://github.com/tomdionysus/lir
+
+integration:
+  - kind: service
+    name: MySQL client
+    description: Connect a MySQL client, driver or tool to a running node and speak SQL to it.
+    use_when: You are writing an application or using a database tool. This is the only way to read and write data.
+    interfaces: [MySQL listener, SQL]
+    documentation: README.md
+    requirements:
+      - A client that connects over TLS and supports caching_sha2_password.
+      - An account in the node's settings.
+  - kind: source
+    name: Run a node
+    description: Build kvasir-node from source and run it with a certificate, an account and an acknowledgement level.
+    use_when: You want to try Kvasir. No package is published.
+    interfaces: [kvasir-node command line, Node settings]
+    entry_point: README.md
+    documentation: [README.md, docs/man/kvasir-node.1]
+    requirements:
+      - A C++20 compiler and CMake.
+      - Dannan's development package.
+      - A TLS certificate and key for the node.
+
+interfaces:
+  - name: MySQL listener
+    kind: protocol
+    direction: provides
+    role: server
+    description: The client-facing listener, with text and prepared statements. Clients sign in only over TLS.
+    transports: [tls]
+    specification:
+      path: kvasir/protocol/
+      authority: reference
+    standards: [MySQL client/server protocol, TLS 1.3, TLS 1.2]
+  - name: SQL
+    kind: api
+    direction: provides
+    role: server
+    description: The statements, types, functions, collations, errors and result metadata a client sees.
+    specification:
+      path: kvasir/test/differential/session.sql
+      title: The statements of the differential gate
+      authority: reference
+    standards: [MySQL 8.4 SQL, Unicode Collation Algorithm]
+  - name: kvasir-node command line
+    kind: command-line
+    direction: provides
+    description: Starts a node, or makes an account's credential from a password.
+    specification: docs/man/kvasir-node.1
+    standards: [Argon2, PHC string format]
+  - name: Node settings
+    kind: configuration
+    direction: provides
+    description: The settings file, the secrets file beside it and the environment variables.
+    specification: docs/man/kvasir-node.1
+
+standards:
+  - name: MySQL 8.4 SQL
+    title: MySQL 8.4 Reference Manual
+    publisher: Oracle
+    version: "8.4"
+    url: https://dev.mysql.com/doc/refman/8.4/en/
+    relationship: compatible-with
+    conformance: >-
+      Partial. Queries with joins, subqueries and set operations, writes,
+      transactions with row locks, prepared statements and temporal types are
+      built. Among what is not: ALTER TABLE, foreign keys and CHECK
+      constraints, common table expressions, views, stored programs, grants,
+      the JSON type, and every character set but utf8mb4, utf8mb3 and binary.
+      What is not built is refused with an error. The remaining differences
+      are listed in TODO/ACTIVE.md under "Known differences from MySQL 8.4".
+  - name: MySQL client/server protocol
+    title: MySQL Client/Server Protocol
+    publisher: Oracle
+    url: https://dev.mysql.com/doc/dev/mysql-server/latest/PAGE_PROTOCOL.html
+    relationship: compatible-with
+    conformance: >-
+      Protocol version 10 over TLS, with caching_sha2_password as the only
+      authentication method. Cursors are refused.
+  - name: TLS 1.3
+    title: The Transport Layer Security (TLS) Protocol Version 1.3
+    publisher: IETF
+    identifier: RFC 8446
+    url: https://www.rfc-editor.org/rfc/rfc8446
+    relationship: uses
+  - name: TLS 1.2
+    title: The Transport Layer Security (TLS) Protocol Version 1.2
+    publisher: IETF
+    identifier: RFC 5246
+    url: https://www.rfc-editor.org/rfc/rfc5246
+    relationship: uses
+    conformance: The oldest version accepted.
+  - name: Unicode Collation Algorithm
+    title: "Unicode Technical Standard #10: Unicode Collation Algorithm"
+    publisher: Unicode Consortium
+    identifier: "UTS #10"
+    version: "9.0.0"
+    url: https://www.unicode.org/reports/tr10/tr10-34.html
+    relationship: implements
+    conformance: >-
+      As MySQL's 0900 collations apply it: utf8mb4_0900_ai_ci and
+      utf8mb4_0900_as_cs, with every character weighed. Language tailorings
+      are not built.
+  - name: Argon2
+    title: Argon2 Memory-Hard Function for Password Hashing and Proof-of-Work Applications
+    publisher: IRTF
+    identifier: RFC 9106
+    url: https://www.rfc-editor.org/rfc/rfc9106
+    relationship: uses
+    description: Accounts' credentials are Argon2id hashes.
+  - name: PHC string format
+    publisher: Password Hashing Competition
+    url: https://github.com/P-H-C/phc-string-format/blob/master/phc-sf-spec.md
+    relationship: conforms-to
+    description: The form a credential is written in.
+
+distribution:
+  packages: []
+  binaries: []
+  containers: []
+
+dependencies:
+  - name: Dannan
+    kind: project
+    relationship: requires
+    needed_for: [build, runtime]
+    url: https://github.com/tomdionysus/dannan
+    description: The listener, TLS, password hashing, settings, logging, clocks and worker pool.
+  - name: Boost
+    kind: library
+    relationship: requires
+    needed_for: [build]
+    url: https://www.boost.org/
+    description: Asio, in the version Dannan's development package brings.
+  - name: OpenSSL
+    kind: library
+    relationship: requires
+    needed_for: [build, runtime]
+    url: https://www.openssl.org/
+  - name: GoogleTest
+    kind: library
+    relationship: requires
+    needed_for: [test]
+    url: https://github.com/google/googletest
+  - name: MariaDB Connector/C
+    kind: library
+    relationship: requires
+    needed_for: [test]
+    url: https://mariadb.com/kb/en/mariadb-connector-c/
+    description: Drives a node in the tests as a client would. It is not part of Kvasir.
+  - name: MySQL Server 8.4
+    kind: service
+    relationship: optional
+    needed_for: [development]
+    url: https://dev.mysql.com/doc/refman/8.4/en/
+    description: The reference server whose answers the differential gate records. Running the tests does not need it.
+  - name: Amazon Aurora
+    kind: concept
+    relationship: conceptual
+    url: https://dl.acm.org/doi/10.1145/3035918.3056101
+    description: >-
+      The idea that the log is the database and storage heals itself by quorum.
+      Kvasir differs in having no writer node. No code is taken from it.
+
+components:
+  - name: Wire protocol
+    description: The MySQL packet codec, messages and authentication.
+    path: kvasir/protocol/
+    interfaces: [MySQL listener]
+  - name: SQL front end
+    description: The hand-written lexer, parser and syntax tree.
+    path: kvasir/sql/
+    interfaces: [SQL]
+  - name: Catalog
+    description: Databases, tables and column types.
+    path: kvasir/catalog/
+  - name: Execution
+    description: Expressions, functions, collations, sessions and statements.
+    path: kvasir/exec/
+    interfaces: [SQL]
+  - name: Transactions
+    description: Row versions, locks and the commit protocol.
+    path: kvasir/txn/
+    documentation: TODO/2026-11-20-commit-protocol.md
+  - name: Server
+    description: The node, its connections, sign-in and back-off.
+    path: kvasir/server/
+    interfaces: [MySQL listener]
+  - name: Unicode data
+    description: Unicode's own tables, compiled into the collations and case mappings at build time.
+    path: kvasir/data/unicode/
+    documentation: kvasir/data/unicode/README.md
+  - name: Tools
+    description: The kvasir-node program, the table generators and the build steps.
+    path: tools/
+    interfaces: [kvasir-node command line, Node settings]
+
+documentation:
+  - title: Overview
+    path: README.md
+    kind: overview
+    authority: informative
+  - title: Design
+    path: TODO/2026-11-15-kvasir-design.md
+    kind: design
+    description: The whole system as intended, most of it not yet built. Each statement says whether it is ruled or proposed.
+  - title: Acknowledgement levels
+    path: TODO/2026-11-15-ack-levels-standard.md
+    kind: specification
+    authority: normative
+    description: The names and promises of the commit acknowledgement levels, shared with Dagda and Mimir.
+  - title: Commit protocol
+    path: TODO/2026-11-20-commit-protocol.md
+    kind: design
+  - title: Principles and laws
+    path: docs/principles-and-laws.md
+    kind: architecture
+    authority: normative
+    description: The numbered laws and disciplines a change is held to.
+  - title: Plan
+    path: TODO/ACTIVE.md
+    kind: reference
+    description: What is built, what is next, the decisions taken and the known differences from MySQL.
+  - title: Manual page
+    path: docs/man/kvasir-node.1
+    kind: reference
+  - title: Packaging
+    path: docs/packaging.md
+    kind: guide
+  - title: Contributing
+    path: CONTRIBUTING.md
+    kind: contributing
+
+verification:
+  - title: Tests
+    path: kvasir/test/
+    kind: tests
+  - title: Differential gate
+    path: kvasir/test/differential/
+    kind: conformance-suite
+    description: Statements replayed and compared, column by column, with the recorded answers of a MySQL 8.4 server.
+  - title: Fuzz targets
+    path: kvasir/fuzz/
+    kind: tests
+    description: The packet, lexer, parser and execution targets.
