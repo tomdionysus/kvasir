@@ -246,6 +246,24 @@ TEST(ExecCollation, Like) {
       {45, sharp_s, "s", "\\", true},
       {45, "a ", "a", "\\", false},
       {45, e_acute, "E", "\\", true},
+      // Observed 2026-12-10: general_ci matches any two characters past the
+      // BMP, as it compares them; unicode_ci only the same one.
+      {45, emoji, bytes("F09F9881"), "\\", true},
+      {45, emoji, bytes("EFBFBD"), "\\", true},
+      {224, emoji, emoji, "\\", true},
+      {224, emoji, bytes("F09F9881"), "\\", false},
+      {224, emoji, bytes("EFBFBD"), "\\", false},
+      {224, emoji, "_", "\\", true},
+      {224, sharp_s, "ss", "\\", false},
+      {224, "ss", sharp_s, "\\", false},
+      {224, sharp_s, "s", "\\", false},
+      {224, "a ", "a", "\\", false},
+      {224, "a", "a ", "\\", false},
+      {224, a_acute, "A", "\\", true},
+      {224, bytes("CC81"), "", "\\", false},
+      {224, bytes("CC81"), "_", "\\", true},
+      {224, std::string(1, '\0'), bytes("CC81"), "\\", true},
+      {224, std::string(1, '\0'), " ", "\\", false},
       {63, "a", "A", "\\", false},
       {63, e_acute, "_", "\\", false},
       {63, e_acute, "__", "\\", true},
@@ -262,21 +280,27 @@ TEST(ExecCollation, Like) {
 // past the BMP.
 TEST(ExecCollation, UnicodeCiSortKeys) {
   const std::vector<std::pair<const char*, const char*>> keys = {
-      {"61", "0E33"},                    // a
-      {"41", "0E33"},                    // A
-      {"C3A1", "0E33"},                  // á
-      {"42", "0E4A"},                    // B
-      {"C39F", "0FEA0FEA"},              // ß, an expansion
-      {"C4B2", "0EFB0F10"},              // Ĳ, an expansion
-      {"20", "0209"},                    // space weighs
-      {"00", ""},                        // NUL, ignorable
-      {"D380", "12DD"},                  // U+04C0, palochka
-      {"D38F", "FBC084CF"},              // U+04CF, not in the table (the manual's example)
-      {"E39080", "FB80B400"},            // U+3400, Han extension A
-      {"E4B8AD", "FB40CE2D"},            // U+4E2D, Han
-      {"E9BEA5", "FB419FA5"},            // U+9FA5, the last Han of the manual's range
-      {"E9BEA6", "FBC19FA6"},            // U+9FA6, past it
-      {"EFBFBD", "0DC6"},                // U+FFFD
+      {"61", "0E33"},          // a
+      {"41", "0E33"},          // A
+      {"C3A1", "0E33"},        // á
+      {"42", "0E4A"},          // B
+      {"C39F", "0FEA0FEA"},    // ß, an expansion
+      {"C4B2", "0EFB0F10"},    // Ĳ, an expansion
+      {"20", "0209"},          // space weighs
+      {"00", ""},              // NUL, ignorable
+      {"D380", "12DD"},        // U+04C0, palochka
+      {"D38F", "FBC084CF"},    // U+04CF, not in the table (the manual's example)
+      {"E39080", "FB80B400"},  // U+3400, Han extension A
+      {"E4B8AD", "FB40CE2D"},  // U+4E2D, Han
+      {"E9BEA5", "FB419FA5"},  // U+9FA5, the last Han of the manual's range
+      {"E9BEA6", "FBC19FA6"},  // U+9FA6, past it
+      {"EFBFBD", "0DC6"},      // U+FFFD
+      // Observed 2026-12-10, where the manual is silent: no contraction
+      // applies (Cyrillic a with a breve), a Hangul syllable is not its jamo,
+      // and U+FDFA, 18 weights in the table, weighs as if not listed.
+      {"D0B0CC86", "1114"},
+      {"EAB080", "FBC1AC00"},
+      {"EFB7BA", "FBC1FDFA"},
       {"F0909092", "FFFD"},              // U+10412 (the manual's example)
       {"F0909093", "FFFD"},              // U+10413
       {"41F0928D9D42", "0E33FFFD0E4A"},  // A, a cuneiform sign, B

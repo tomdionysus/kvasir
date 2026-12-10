@@ -42,8 +42,7 @@ struct Token {
 
 bool Collation::like(std::string_view subject, std::string_view pattern, std::string_view escape) const {
   const bool bytes = characters_are_bytes();
-  // Under a collation two characters are equal when their sort keys are.
-  const auto key = [&](std::string_view c) { return bytes ? std::string(c) : sort_key(c); };
+  const auto key = [&](std::string_view c) { return bytes ? std::string(c) : like_key(c); };
 
   std::vector<Token> tokens;
   const auto parts = characters(pattern, bytes);

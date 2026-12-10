@@ -29,11 +29,10 @@
 // Unicode 3.0.0's character database (ruling 33). utf8mb4_unicode_ci compares
 // the primary weights of UCA 4.0.0's table (allkeys-4.0.0.txt), with the
 // MySQL 8.4 manual's implicit weights and FFFD for every character past the
-// BMP; each code point weighs alone. The manual says it supports contractions
-// without naming them: none is applied until the reference server has been
-// observed. utf8mb4_bin, the general_ci collations and utf8mb4_unicode_ci are
-// PAD SPACE: the shorter string compares as if padded with spaces. Bytes that
-// are not UTF-8 count as U+FFFD.
+// BMP; each code point weighs alone, for none of that table's contractions
+// applies either (observed). utf8mb4_bin, the general_ci collations and
+// utf8mb4_unicode_ci are PAD SPACE: the shorter string compares as if padded
+// with spaces. Bytes that are not UTF-8 count as U+FFFD.
 namespace kvasir::exec {
 
 class Collation {
@@ -44,15 +43,24 @@ class Collation {
   // What MySQL's WEIGHT_STRING() gives: the weights, two bytes each, high
   // byte first, levels after the first each preceded by 0000.
   virtual std::string sort_key(std::string_view s) const = 0;
+  // Bytes for an index key: two strings' order, and are equal, exactly as
+  // compare() has the strings, whatever is written after them.
+  virtual std::string key_image(std::string_view s) const;
   // LIKE (observed): the pattern against the subject one character at a
-  // time, each pair compared under this collation and never padded; '%'
+  // time, each pair compared under this collation and never padded (under
+  // utf8mb4_unicode_ci a character past the BMP matches only itself); '%'
   // matches any run of characters and '_' exactly one; `escape`, one
   // character or empty for none, makes the character after it literal (at
   // the pattern's end it is itself). Under the binary character set a
   // character is a byte.
   bool like(std::string_view subject, std::string_view pattern, std::string_view escape) const;
+  // Whether LOCATE, whose window is bytes, overlooks a character cut off at
+  // the window's end; if not, such a window matches nothing (observed).
+  virtual bool overlooks_cut_character() const { return false; }
 
  protected:
+  // What LIKE compares of one character: its sort key.
+  virtual std::string like_key(std::string_view character) const { return sort_key(character); }
   // Whether a character is a byte rather than a UTF-8 code point.
   virtual bool characters_are_bytes() const { return false; }
 };

@@ -181,6 +181,7 @@ class Uca : public Collation {
     }
     return key;
   }
+  bool overlooks_cut_character() const override { return true; }
 
  private:
   int _levels;
@@ -221,8 +222,27 @@ class Padded : public Collation {
   // Each weight in `width` bytes, high byte first, trailing spaces kept.
   std::string sort_key(std::string_view s) const override {
     std::string key;
-    for (const uint32_t w : weights(s))
-      for (int byte = width() - 1; byte >= 0; --byte) key.push_back(static_cast<char>((w >> (8 * byte)) & 0xff));
+    for (const uint32_t w : weights(s)) put_weight(key, w);
+    return key;
+  }
+  // The weights without the trailing spaces, each space's followed by a byte
+  // that says what comes after the run of spaces: 00 a lower weight, 02 a
+  // higher, 01 nothing more, where one space's weight is written to end the
+  // key. So a string sorts among longer ones as if padded.
+  std::string key_image(std::string_view s) const override {
+    const uint32_t space = weights(" ").front();
+    auto all = weights(s);
+    while (!all.empty() && all.back() == space) all.pop_back();
+    std::string key;
+    for (size_t i = 0; i < all.size(); ++i) {
+      put_weight(key, all[i]);
+      if (all[i] != space) continue;
+      size_t next = i + 1;
+      while (all[next] == space) ++next;
+      key.push_back(all[next] < space ? '\0' : '\2');
+    }
+    put_weight(key, space);
+    key.push_back('\1');
     return key;
   }
 
@@ -233,6 +253,9 @@ class Padded : public Collation {
   virtual int width() const = 0;
 
  private:
+  void put_weight(std::string& key, uint32_t w) const {
+    for (int byte = width() - 1; byte >= 0; --byte) key.push_back(static_cast<char>((w >> (8 * byte)) & 0xff));
+  }
   std::vector<uint32_t> weights(std::string_view s) const {
     std::vector<uint32_t> out;
     for (size_t i = 0; i < s.size();) weigh(decode(s, i), out);
@@ -261,13 +284,18 @@ class General : public Padded {
 // Han ranges are older, and a Hangul syllable is not decomposed). Every
 // character past the BMP weighs FFFD, listed or not.
 class Unicode : public Padded {
+ public:
+  bool overlooks_cut_character() const override { return true; }
+
  protected:
   void weigh(char32_t cp, std::vector<uint32_t>& out) const override {
     if (cp > 0xFFFF) {
       out.push_back(0xFFFD);
       return;
     }
-    if (const auto* entry = find(ducet::uca4, cp, 0, 0)) {
+    // An expansion of more than eight weights (only U+FDFA's, of 18) counts
+    // as not listed (observed).
+    if (const auto* entry = find(ducet::uca4, cp, 0, 0); entry && entry->count <= 8) {
       for (uint16_t i = 0; i < entry->count; ++i)
         if (const uint16_t primary = ducet::uca4.elements[entry->offset + i].primary) out.push_back(primary);
       return;
@@ -277,9 +305,27 @@ class Unicode : public Padded {
     out.push_back((cp & 0x7FFF) | 0x8000);
   }
   int width() const override { return 2; }
+  // LIKE tells characters past the BMP apart (observed). Their UTF-8 begins
+  // F0 to F4, as no weight does.
+  std::string like_key(std::string_view character) const override {
+    size_t i = 0;
+    return !character.empty() && decode(character, i) > 0xFFFF ? std::string(character) : sort_key(character);
+  }
 };
 
 }  // namespace
+
+// The sort key, ended so that a shorter one sorts first: each 00 becomes
+// 00 01, and 00 00 ends it.
+std::string Collation::key_image(std::string_view s) const {
+  std::string key;
+  for (const char ch : sort_key(s)) {
+    key.push_back(ch);
+    if (ch == '\0') key.push_back('\1');
+  }
+  key.append(2, '\0');
+  return key;
+}
 
 const Collation* collation_by_id(uint16_t id) {
   static const Uca accent_and_case_insensitive(1);
