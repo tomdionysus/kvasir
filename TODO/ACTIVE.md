@@ -38,7 +38,7 @@ it. What landed, and how, is in `TODO/COMPLETED.md`; this file is the plan.
      not yet compiled: HEX (`Evaluator::hex_value`, `exec/functions.cpp`), a
      constant its own set cannot convert refused 1267 (3988 for a parameter;
      `aggregate_collations`), SHOW WARNINGS never BINARY, with unit tests and
-     39 more recorded statements (2456 in all; database `kv_hex`).
+     37 more recorded statements (2454 in all; database `kv_hex`).
      Decided: a literal is converted once, as it is parsed, by a function the
      session gives the parser; a statement's bytes are read by one method,
      `Session::parse`; HEX was built rather than the statements rewritten,

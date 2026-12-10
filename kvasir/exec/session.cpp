@@ -4577,12 +4577,10 @@ void Session::set(const std::vector<sql::Assignment>& assignments) {
         // The results' collation is then its character set's default.
         if (sql::same_word(a.name, "character_set_results")) _results_collation.clear();
         if (sql::same_word(a.name, "character_set_connection") && !p.use_default) {
-          if (const auto* d = default_collation(_variables.text("character_set_connection")))
-            _variables.assign("collation_connection", d->name);
+          if (const auto* d = default_collation(_variables.text("character_set_connection"))) _variables.assign("collation_connection", d->name);
         }
         if (sql::same_word(a.name, "collation_connection")) {
-          if (const auto* col = find_collation(_variables.text("collation_connection")))
-            _variables.assign("character_set_connection", col->charset);
+          if (const auto* col = find_collation(_variables.text("collation_connection"))) _variables.assign("character_set_connection", col->charset);
         }
         if (sql::same_word(a.name, "character_set_database") || sql::same_word(a.name, "collation_database")) {
           // DEFAULT is the current database's pair; a character set brings

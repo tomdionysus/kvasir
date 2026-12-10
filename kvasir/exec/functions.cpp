@@ -191,7 +191,7 @@ std::optional<Evaluator::Merged> Evaluator::string_function(const Expr& e) const
        {"SUBSTRING", 2, 3}, {"SUBSTR", 2, 3},      {"MID", 2, 3},     {"LEFT", 2, 2},         {"RIGHT", 2, 2},       {"TRIM", 1, 2},
        {"LTRIM", 1, 1},     {"RTRIM", 1, 1},       {"REPLACE", 3, 3}, {"LOCATE", 2, 3},       {"INSTR", 2, 2},       {"POSITION", 2, 2},
        {"LPAD", 3, 3},      {"RPAD", 3, 3},        {"REPEAT", 2, 2},  {"REVERSE", 1, 1},      {"UPPER", 1, 1},       {"UCASE", 1, 1},
-       {"LOWER", 1, 1},     {"LCASE", 1, 1},       {"STRCMP", 2, 2},      {"HEX", 1, 1}}};
+       {"LOWER", 1, 1},     {"LCASE", 1, 1},       {"STRCMP", 2, 2},  {"HEX", 1, 1}}};
   const auto found = std::find_if(arities.begin(), arities.end(), [&](const Arity& a) { return a.name == name; });
   if (found == arities.end()) return std::nullopt;
   if (e.args.size() < found->least || e.args.size() > found->most) wrong_count(name);
@@ -384,8 +384,9 @@ Value Evaluator::hex_value(const Expr& x) {
     bits = static_cast<uint64_t>(below ? least : above ? most : static_cast<int64_t>(whole));
   }
   if (outside)
-    _warnings.push_back({"Warning", er_truncated_wrong_value,
-                         std::string("Truncated incorrect ") + (std::holds_alternative<Decimal>(v) ? "DECIMAL" : "INTEGER") + " value: '" + to_text(v, t).value_or("") + "'"});
+    _warnings.push_back(
+        {"Warning", er_truncated_wrong_value,
+         std::string("Truncated incorrect ") + (std::holds_alternative<Decimal>(v) ? "DECIMAL" : "INTEGER") + " value: '" + to_text(v, t).value_or("") + "'"});
   std::string out;
   do out.insert(out.begin(), digits[bits & 0xf]);
   while (bits >>= 4);

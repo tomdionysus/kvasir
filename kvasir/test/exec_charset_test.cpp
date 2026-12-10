@@ -116,8 +116,12 @@ TEST(ExecCharset, AsciiKeepsTheBytesItHasNoCharacterFor) {
     }
     EXPECT_FALSE(charset_holds("ascii", held));
   }
-  const auto held = from_charset("ascii", "a\xc3\xa9" "b");
-  EXPECT_EQ(to_charset("ascii", held), "a\xc3\xa9" "b");
+  const auto held = from_charset("ascii",
+                                 "a\xc3\xa9"
+                                 "b");
+  EXPECT_EQ(to_charset("ascii", held),
+            "a\xc3\xa9"
+            "b");
   EXPECT_EQ(to_charset("utf8mb4", held), "a??b");
   EXPECT_EQ(charset_end("ascii", held), 1u);
 }

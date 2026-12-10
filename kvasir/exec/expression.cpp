@@ -676,8 +676,8 @@ Evaluator::Derivation Evaluator::aggregate_collations(const std::vector<Derivati
     const auto* to = find_collation(chosen.first);
     // A narrower set's literal may still hold what is no character of it: a
     // byte past 7F in ascii, four bytes in utf8mb3. Nothing else takes it.
-    const bool malformed =
-        !wider && strings[i].second == coercible_coercibility && from && from->charset != to->charset && (from->charset == "ascii" || from->charset == "utf8mb3");
+    const bool malformed = !wider && strings[i].second == coercible_coercibility && from && from->charset != to->charset &&
+                           (from->charset == "ascii" || from->charset == "utf8mb3");
     if (!wider && !malformed) continue;
     if (strings[i].second == implicit_coercibility) throw illegal_mix();
     const auto text = operand(i);
@@ -739,7 +739,9 @@ Value Evaluator::under(Value v, const std::string& charset, std::optional<uint16
   const auto* info = collation ? find_collation(*collation) : nullptr;
   if (!text || !info || info->charset == charset) return v;
   if (info->charset == "binary") return own_bytes(charset, *text);
-  const auto cannot = [&]() { return SqlError(3854, "HY000", "Cannot convert string '" + shown_bytes(own_bytes(charset, *text)) + "' from " + charset + " to " + info->charset); };
+  const auto cannot = [&]() {
+    return SqlError(3854, "HY000", "Cannot convert string '" + shown_bytes(own_bytes(charset, *text)) + "' from " + charset + " to " + info->charset);
+  };
   if (charset == "binary") {
     // latin1 and ascii have a character for a byte; UTF-8 must be well formed.
     if (info->charset == "latin1" || info->charset == "ascii") return from_charset(info->charset, *text);

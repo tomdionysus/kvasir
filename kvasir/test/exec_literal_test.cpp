@@ -48,11 +48,13 @@ TEST(ExecLiteral, OneSetReadsWhatItSends) {
   auto r = read("'\xc3\xa9'", "ascii", "ascii");
   EXPECT_EQ(own_bytes("ascii", r.value), "\xc3\xa9");
   EXPECT_EQ(messages(r), (V{"1300 Invalid ascii character string: 'C3A9'"}));
-  r = read("'a\xf0\x9f\x98\x80"
-           "b'",
-           "utf8mb3", "utf8mb3");
-  EXPECT_EQ(r.value, "a\xf0\x9f\x98\x80"
-                     "b");
+  r = read(
+      "'a\xf0\x9f\x98\x80"
+      "b'",
+      "utf8mb3", "utf8mb3");
+  EXPECT_EQ(r.value,
+            "a\xf0\x9f\x98\x80"
+            "b");
   EXPECT_EQ(messages(r), (V{"1300 Invalid utf8mb3 character string: 'F09F98'"}));
 }
 
@@ -66,9 +68,10 @@ TEST(ExecLiteral, AnotherConnectionsSetConverts) {
   r = read("'\xc3\xa9'", "ascii", "utf8mb4");
   EXPECT_EQ(r.value, "??");
   EXPECT_EQ(messages(r), (V{"1300 Cannot convert string '\\xC3\\xA9' from ascii to utf8mb4"}));
-  r = read("'a\xf0\x9f\x98\x80"
-           "b'",
-           "utf8mb3", "utf8mb4");
+  r = read(
+      "'a\xf0\x9f\x98\x80"
+      "b'",
+      "utf8mb3", "utf8mb4");
   EXPECT_EQ(r.value, "a????b");
 }
 
