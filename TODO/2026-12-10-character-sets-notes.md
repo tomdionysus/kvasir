@@ -306,19 +306,12 @@ Written: `expression`, `functions`, `cast`, `store` and `ddl`, all of them.
   `operand_charset`. `derived_view` needs no change: a column's `type` is in
   its own collation already (`reported()` alone gives the client's).
 
-Left to write, all in `session.{h,cpp}` (the tree does not compile until then):
-
-1. `select_set` calls `part_of`, not yet written. The parts are now plain
-   ResultSets: drop `SetPart` and `set_part` from session.h, make `part_of` a
-   lambda that runs `select`, adds `_warnings` to `warnings` and gives the
-   result, and read `part.columns` and `part.rows` for `part.result.*`.
-2. `item_operand` only where operands are wanted: a member flag, false inside
-   `nested_select` unless `query_operands` asks (restored by its `Restore`),
-   true while `select_set` runs its parts and INSERT ... SELECT its source,
-   and restored when either throws. The four places that push an expression's
-   column leave `text` empty without it.
+- `_wants_text` (session.h) says whether a SELECT fills its expression
+  columns' `text`. `select_with_text` sets it, for a set operation's parts and
+  INSERT ... SELECT's source; `nested_select` clears it unless
+  `query_operands` asks; both restore it when they throw. `item_text` gives
+  nothing without it.
 
 To check when it first compiles: that STRCMP evaluates both arguments before a
 mix matters; that a row subquery's types and operands are the same length;
-that `store.cpp` includes `charset.h`, and Dannan's `base.h` only if used; that
-`lower_text` is defined before its first use.
+that `lower_text` is defined before its first use.

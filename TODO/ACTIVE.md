@@ -39,10 +39,9 @@ it. What landed, and how, is in `TODO/COMPLETED.md`; this file is the plan.
         (database kv_l1 in `session.sql`, uncommitted with the rest; the
         latin1 block ends by restoring `SET NAMES ... utf8mb4_unicode_ci`,
         which the statements after it were recorded under).
-        `expression`, `functions`, `cast`, `store`, `ddl` and most of
-        `session` are written, also unbuilt. Next, as listed under "Where
-        the code stands" at the end of the notes: finish `session.{h,cpp}`;
-        then two cores for the red run and the gate, with
+        All the code is written, none of it compiled. Next: a compile
+        check, with what to look at under "Where the code stands" at the
+        end of the notes; then two cores for the red run and the gate, with
         `docs/mysql-compatibility.md` and LLMS.yaml in the same commit.
      b. Sessions that speak them: SET NAMES, the handshake, introducers.
   2. The status flags of a reply (found 2026-12-10 by capturing the
