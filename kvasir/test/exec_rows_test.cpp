@@ -14,9 +14,12 @@
 
 #include <cstdint>
 #include <string>
+#include <vector>
 
+#include "kvasir/exec/collation.h"
 #include "kvasir/exec/decimal.h"
 #include "kvasir/exec/rows.h"
+#include "kvasir/exec/variables.h"
 
 namespace kvasir::exec {
 namespace {
@@ -55,6 +58,61 @@ TEST(ExecRows, ANullKeyPartIsNamedNull) {
   const auto t = two_columns();
   EXPECT_EQ(key_text(t, t.keys[0], {std::nullopt, std::string("x")}), "NULL-x");
   EXPECT_EQ(key_text(t, t.keys[0], {std::string("3"), std::nullopt}), "3-NULL");
+}
+
+// Two rows' keys are equal, and ordered, exactly as their strings compare
+// under the column's collation, whatever number of weights a character has and
+// wherever the spaces are: a UNIQUE key refuses a sharp s beside 'ss' under
+// utf8mb4_unicode_ci (observed, as is the order of the strings with spaces
+// and tabs).
+TEST(ExecRows, TextKeysOrderAsTheCollationCompares) {
+  const std::vector<std::string> strings = {
+      "",
+      " ",
+      "\t",
+      "a",
+      "a ",
+      "a  ",
+      "a\t",
+      "a \t",
+      "a  \t",
+      "a b",
+      "a  b",
+      "ab",
+      "s",
+      "s s",
+      "s\ts",
+      "ss",
+      "ss\t",
+      "SS ",
+      "\xC3\x9F",
+      "\xC3\x9Fs",
+      "s\xC3\x9F",
+      "\xCC\x81",
+      "a\xCC\x81",
+      "\xC3\xA1",
+      " \t",
+      " a",
+      "\xE4\xB8\xAD",
+      "\xF0\x9F\x98\x80",
+      "\xF0\x9F\x98\x81",
+      "\xEF\xBF\xBD",
+      std::string("\0", 1),
+      std::string("a\0b", 3),
+  };
+  for (const char* name : {"utf8mb4_unicode_ci", "utf8mb4_general_ci", "utf8mb4_bin", "utf8mb4_0900_ai_ci", "utf8mb4_0900_as_cs"}) {
+    SCOPED_TRACE(name);
+    auto t = two_columns();
+    t.columns[1].type.collation = name;
+    const auto key = [&](const std::string& s) { return encode_key(t, t.keys[0], {std::string("1"), s}); };
+    const auto* collation = collation_by_id(find_collation(name)->id);
+    ASSERT_TRUE(collation);
+    for (const auto& a : strings)
+      for (const auto& b : strings) {
+        const int order = key(a).compare(key(b));
+        EXPECT_EQ((order > 0) - (order < 0), collation->compare(a, b)) << testing::PrintToString(a) << " and " << testing::PrintToString(b);
+      }
+  }
 }
 
 TEST(ExecRows, NumbersOfEveryKindOrderByValue) {

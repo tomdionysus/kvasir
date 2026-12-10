@@ -28,8 +28,9 @@ a syntax error (1064).
   basic arithmetic ones.
 - **Character sets.** utf8mb4, utf8mb3 and binary.
 - **Collations.** utf8mb4_0900_ai_ci and utf8mb4_0900_as_cs, from Unicode's UCA
-  9.0.0 table with every character weighed; the general_ci collations; and the
-  binary ones. Language tailorings are not built.
+  9.0.0 table with every character weighed; utf8mb4_unicode_ci, from the UCA
+  4.0.0 table; the general_ci collations; and the binary ones. Language
+  tailorings are not built.
 - **information_schema.** SCHEMATA, TABLES and COLUMNS.
 
 ## SQL not covered
@@ -75,6 +76,9 @@ tests do not check which is chosen. Certificates and sign-in are not changed by 
   temporal types not yet typed as MySQL types them. Not yet: CONVERT_TZ,
   PERIOD_ADD, PERIOD_DIFF, GET_FORMAT, TIMESTAMP(expr, time), lc_time_names
   other than en_US.
+- GROUP BY on an index's leading columns with an ORDER BY the index cannot
+  serve (an aggregate, say): the columns keep the BINARY flag, which MySQL
+  drops.
 - Joins (kept by the fixed-plan ruling): where MySQL's optimizer reads
   another table first, key flags of a sorted join may differ; a one-row
   table MySQL reads as a constant may differ; with no ORDER BY the row
