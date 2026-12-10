@@ -16,8 +16,8 @@ Gate: release on node-a, 456 tests, 2166 of 2166 differential statements.
   (1267); in `docs/mysql-compatibility.md`'s known differences.
 - Branch deleted, merged on both servers: `feature/utf8mb3-merge`,
   bdd83c08be6e2bf6d77d3b8e91b98fed7c7e5cee (ebe1329 on the forge).
-  `feature/utf8mb3-unicode-ci` (b8dd5822bc4ac14217a6ab69af8a3f73c662b1e5) is
-  merged too, and goes when the main checkout, which has it, moves off it.
+  `feature/utf8mb3-unicode-ci` (b8dd5822bc4ac14217a6ab69af8a3f73c662b1e5),
+  merged too, deleted from the forge and locally; it was never on GitHub.
 
 ## 2026-12-10: the forge compared with GitHub, merged branches removed
 
