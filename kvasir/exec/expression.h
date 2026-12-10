@@ -31,8 +31,10 @@
 // utf8mb3_general_ci at 3, a COLLATE clause its own at 0. The lower
 // coercibility wins; on a tie a binary string wins, then a _bin collation
 // beside another (never between two COLLATE clauses), and anything else is
-// error 1267 (1270 for IN and BETWEEN). A collation Kvasir cannot yet
-// compare under (collation.h) is refused.
+// an illegal mix: error 1267 for two strings, 1270 for three, 1271 for more.
+// So is a constant the chosen character set lacks a character of; any other
+// operand is converted as its value comes, and refused then (3854). A
+// collation Kvasir cannot yet compare under (collation.h) is refused.
 //
 // LIKE matches under the same collation (Collation::like).
 //
@@ -93,6 +95,16 @@ class ColumnSource {
   virtual Value inserted_value(const std::string&) const { return {}; }
 };
 
+// What choosing a collation asks of a string: the collation it holds and how
+// strongly, a constant's text, and whether it can only be ASCII.
+struct TextOperand {
+  std::pair<uint16_t, int> derivation{0, 0};
+  std::optional<std::string> constant;
+  bool ascii = false;
+  // A bound parameter, whose refusal is an error of its own (3988).
+  bool parameter = false;
+};
+
 // Where subqueries are run (the session): a query's result types, and its
 // rows as values, the outer query's columns reachable behind its own
 // (`outer`, for a correlated subquery; nothing for none). Throws SqlError as
@@ -101,6 +113,8 @@ class QuerySource {
  public:
   virtual ~QuerySource() = default;
   virtual std::vector<ResultType> query_types(const sql::Select& query, const ColumnSource* outer) = 0;
+  // Its columns as a string beside others sees them.
+  virtual std::vector<TextOperand> query_operands(const sql::Select& query, const ColumnSource* outer) = 0;
   virtual std::vector<std::vector<Value>> query_rows(const sql::Select& query, const ColumnSource* outer) = 0;
 };
 
@@ -186,11 +200,18 @@ class Evaluator {
   // it.
   std::optional<bool> truth(const Value& v, const ResultType& t);
 
-  // Strings' collations and coercibilities aggregated as MySQL does for
-  // `operation` (a set operation's columns), or 1267 or 1270.
-  std::pair<uint16_t, int> aggregated_collation(const std::vector<std::pair<uint16_t, int>>& strings, const std::string& operation) const {
-    return aggregate_collations(strings, operation);
-  }
+  // A select item as a string beside others sees it.
+  TextOperand text_operand(const sql::Expr& expr) const;
+  // The character set an expression's value is in as a column stores it or a
+  // cast reads it: a literal's as its introducer says.
+  std::string text_charset(const sql::Expr& expr) const;
+  // Strings' collations aggregated as MySQL does for `operation`, which
+  // gives a string (a set operation's columns), or an illegal mix.
+  std::pair<uint16_t, int> aggregated_collation(const std::vector<TextOperand>& strings, const std::string& operation) const;
+  // A string in `charset` as `collation` compares it: beside binary its own
+  // set's bytes, binary bytes as text of the collation's set, and anything
+  // that set lacks error 3854. No collation, or no string, leaves it as it is.
+  Value under(Value v, const std::string& charset, std::optional<uint16_t> collation) const;
 
   const std::vector<Warning>& warnings() const noexcept { return _warnings; }
   void clear_warnings() { _warnings.clear(); }
@@ -203,13 +224,23 @@ class Evaluator {
   };
   using Derivation = std::pair<uint16_t, int>;
   // The collation operands compare under, aggregated as MySQL does, or
-  // nothing when they compare as numbers. Throws SqlError: 1267 or 1270 for
-  // collations that cannot be reconciled, 1235 for one Kvasir cannot yet
-  // compare under. `operation` names the operation in 1267 and 1270.
+  // nothing when they compare as numbers. Throws SqlError: an illegal mix
+  // for collations that cannot be reconciled, 1235 for one Kvasir cannot yet
+  // compare under. `operation` names the operation in the illegal mix.
   std::optional<uint16_t> string_collation(const std::vector<Operand>& operands, const std::string& operation) const;
   // Strings' collations aggregated (the lower coercibility wins; on a tie a
-  // binary string, then a _bin collation), or 1267 or 1270.
-  Derivation aggregate_collations(const std::vector<Derivation>& strings, const std::string& operation) const;
+  // binary string, then the wider character set, then a _bin collation), or
+  // an illegal mix. `operand` gives the string at a place, and is asked only
+  // when a set narrower than the string's was chosen: a constant must fit,
+  // and where the operation `gives_string` anything else must be ASCII.
+  Derivation aggregate_collations(const std::vector<Derivation>& strings, const std::string& operation, bool gives_string,
+                                  const std::function<TextOperand(size_t)>& operand) const;
+  // The same over expressions, each a string, a number or NULL.
+  Derivation aggregate_texts(const std::vector<const sql::Expr*>& texts, const std::string& operation, bool gives_string) const;
+  // Whether an expression's text can only be ASCII.
+  bool ascii_only(const sql::Expr& e) const;
+  // The same for an operand, in its own character set.
+  Value under(Value v, const sql::Expr& e, const ResultType& t, std::optional<uint16_t> collation) const;
   // -1, 0 or 1, or nothing when either is NULL; two strings compare under
   // `collation`. A quiet operand read as a number gives no warning.
   std::optional<int> compare_values(const Value& x, const ResultType& tx, const Value& y, const ResultType& ty, std::optional<uint16_t> collation,
@@ -298,11 +329,14 @@ class Evaluator {
   struct RowSide {
     std::vector<Value> values;
     std::vector<ResultType> types;
-    std::vector<const sql::Expr*> exprs;
+    // Each as a string beside another sees it.
+    std::vector<TextOperand> operands;
     // A row subquery that gave no row.
     bool empty = false;
   };
   RowSide row_side(const sql::Expr& e);
+  // Two rows' elements at a place, compared.
+  std::optional<int> compare_elements(const RowSide& a, const RowSide& b, size_t i, const std::string& op);
   // Whether two rows' elements are equal: NULL when no pair differs and one
   // is unknown.
   std::optional<bool> rows_equal(const RowSide& a, const RowSide& b, const std::string& op);
@@ -350,8 +384,8 @@ ResultType decimal_type(int precision, int decimals, bool not_null);
 ResultType double_type(uint32_t length, bool not_null);
 // Whether a type is a string's (any character set, binary included).
 bool is_string_type(const ResultType& t);
-// Whether a collation is utf8mb4_bin or utf8mb4_0900_bin, whose string
-// results MySQL flags BINARY.
+// Whether a collation is a character set's _bin one, whose string results
+// MySQL flags BINARY.
 bool is_bin_collation(uint16_t collation);
 
 // How strongly an operand holds its collation (the manual's "Collation

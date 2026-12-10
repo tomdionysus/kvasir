@@ -2,6 +2,28 @@
 
 The record, newest first. Each entry says what landed, with its gate counts.
 
+## 2026-12-10: columns and databases in latin1 and ascii
+
+Gate: release on node-b, 464 tests, 2296 of 2296 differential statements.
+
+- latin1_swedish_ci, latin1_bin, ascii_general_ci and ascii_bin, for columns,
+  tables and databases. Strings stay UTF-8 inside and become a set's bytes
+  only where bytes show (`exec/charset.h`): LENGTH, casts to binary, a TEXT's
+  limit, what BLOB and VARBINARY store.
+- Text a collation's set cannot hold is refused as MySQL does: 1267, 1270 and
+  1271 for a mix, 3854 for a string that cannot be converted, 3988 for a
+  parameter, 1366 on a store. This closes the known difference of a utf8mb3
+  string beside a character past the BMP.
+- A result column carries how it holds its collation (`Column::text`), so set
+  operations, INSERT ... SELECT and subqueries choose and convert as MySQL
+  does.
+- Seen failing first, over `develop`'s `kvasir/exec`: 128 of the 2296
+  statements and ExecSessionDdl.CharacterSetsNotBuiltAreRefused, which now
+  expects CHAR(1) ASCII to be taken; the eight tests of
+  `exec_charset_test.cpp` need the new units to compile at all.
+- Three tests that named latin1 as a set not built name latin2 now.
+- Not built: a session speaking latin1 or ascii (next).
+
 ## 2026-12-10: utf8mb3_unicode_ci, and databases in utf8mb3
 
 Gate: release on node-a, 456 tests, 2166 of 2166 differential statements.

@@ -1,0 +1,94 @@
+//
+// Kvasir - The Distributed Relational Database
+//
+// Copyright (C) 2026 Tom Cully <mail@tomcully.com>
+// Licensed under the GNU GPLv3 - see <https://www.gnu.org/licenses/gpl-3.0.html>
+//
+
+#include "kvasir/exec/charset.h"
+
+#include <algorithm>
+#include <array>
+
+#include "kvasir/exec/utf8.h"
+
+namespace kvasir::exec {
+
+namespace {
+
+// latin1's bytes 80 to 9F; every other byte is the code point of its number.
+constexpr std::array<char32_t, 32> latin1_high = {0x20ac, 0x0081, 0x201a, 0x0192, 0x201e, 0x2026, 0x2020, 0x2021, 0x02c6, 0x2030, 0x0160,
+                                                  0x2039, 0x0152, 0x008d, 0x017d, 0x008f, 0x0090, 0x2018, 0x2019, 0x201c, 0x201d, 0x2022,
+                                                  0x2013, 0x2014, 0x02dc, 0x2122, 0x0161, 0x203a, 0x0153, 0x009d, 0x017e, 0x0178};
+
+bool keeps_bytes(std::string_view charset) { return charset == "utf8mb4" || charset == "binary"; }
+
+// The character in the set's bytes, or false where the set lacks it.
+bool append(std::string_view charset, char32_t c, std::string& out) {
+  if (charset == "latin1" || charset == "ascii") {
+    const auto byte = charset == "latin1" ? latin1_byte(c) : ascii_byte(c);
+    if (byte) out.push_back(static_cast<char>(*byte));
+    return byte.has_value();
+  }
+  if (charset == "utf8mb3" && c > 0xffff) return false;
+  utf8::encode(c, out);
+  return true;
+}
+
+}  // namespace
+
+std::optional<uint8_t> latin1_byte(char32_t c) {
+  if (c < 0x80 || (c >= 0xa0 && c <= 0xff)) return static_cast<uint8_t>(c);
+  const auto* it = std::find(latin1_high.begin(), latin1_high.end(), c);
+  if (it == latin1_high.end()) return std::nullopt;
+  return static_cast<uint8_t>(0x80 + (it - latin1_high.begin()));
+}
+
+std::optional<uint8_t> ascii_byte(char32_t c) {
+  if (c >= 0x80) return std::nullopt;
+  return static_cast<uint8_t>(c);
+}
+
+std::string to_charset(std::string_view charset, std::string_view utf8) {
+  if (keeps_bytes(charset)) return std::string(utf8);
+  std::string out;
+  out.reserve(utf8.size());
+  for (size_t i = 0; i < utf8.size();) {
+    const auto [c, length] = utf8::decode(utf8, i);
+    if (length == 0 || !append(charset, c, out)) out.push_back('?');
+    i += length ? length : 1;
+  }
+  return out;
+}
+
+std::string from_charset(std::string_view charset, std::string_view bytes) {
+  if (charset != "latin1" && charset != "ascii") return to_charset(charset, bytes);
+  std::string out;
+  out.reserve(bytes.size());
+  for (const char ch : bytes) {
+    const auto byte = static_cast<uint8_t>(ch);
+    if (byte >= 0x80 && charset == "ascii") {
+      out.push_back('?');
+    } else {
+      utf8::encode(byte >= 0x80 && byte < 0xa0 ? latin1_high[byte - 0x80u] : byte, out);
+    }
+  }
+  return out;
+}
+
+size_t charset_end(std::string_view charset, std::string_view utf8) {
+  if (charset == "binary") return utf8.size();
+  std::string scratch;
+  size_t i = 0;
+  while (i < utf8.size()) {
+    const auto [c, length] = utf8::decode(utf8, i);
+    scratch.clear();
+    if (length == 0 || !append(charset, c, scratch)) break;
+    i += length;
+  }
+  return i;
+}
+
+bool charset_holds(std::string_view charset, std::string_view utf8) { return charset_end(charset, utf8) == utf8.size(); }
+
+}  // namespace kvasir::exec

@@ -49,10 +49,14 @@ struct JoinFrom;
 
 struct Column {
   Column() = default;
-  Column(std::string column_name, ResultType column_type) : name(std::move(column_name)), type(column_type) {}
+  Column(std::string column_name, ResultType column_type, TextOperand column_text = {})
+      : name(std::move(column_name)), type(column_type), text(std::move(column_text)) {}
 
   std::string name;
   ResultType type;
+  // As a string beside others sees it (a set operation's, a subquery's):
+  // set for a SELECT's columns.
+  TextOperand text;
   // A table's column: its database, the table as named in the statement
   // (its alias, if any), the table's own name and the column's.
   std::string schema;
@@ -203,13 +207,6 @@ class Session : private VariableSource {
   // A set operation (UNION, INTERSECT, EXCEPT) or a parenthesised query with
   // its own ORDER BY or LIMIT outside it.
   Outcome select_set(const sql::Select& query);
-  // A query's result and each column's collation and coercibility, as a
-  // set operation's part (the warnings it raised added to `warnings`).
-  struct SetPart {
-    ResultSet result;
-    std::vector<std::pair<uint16_t, int>> derivations;
-  };
-  SetPart set_part(const sql::Select& query, std::vector<Warning>& warnings);
   // A SELECT over a join of tables.
   Outcome select_joined(const sql::Select& select);
   // A SELECT with GROUP BY, HAVING or an aggregate, over `table`, or over
@@ -329,6 +326,10 @@ class Session : private VariableSource {
   // While a statement is prepared: SELECT types its result and stops before
   // reading any row.
   bool _describing = false;
+  // Whether the SELECT at hand is to fill each column's `text`: a set
+  // operation's part, INSERT ... SELECT's source, a subquery beside a string.
+  // Asked for only there, as it types a subquery's items a second time.
+  bool _wants_text = false;
   // While a SELECT reads an information_schema view: the view.
   const View* _view = nullptr;
   // Subqueries, run for the evaluator inside the statement at hand: nested,
@@ -338,6 +339,7 @@ class Session : private VariableSource {
    public:
     explicit Queries(Session& session) : _session(session) {}
     std::vector<ResultType> query_types(const sql::Select& query, const ColumnSource* outer) override;
+    std::vector<TextOperand> query_operands(const sql::Select& query, const ColumnSource* outer) override;
     std::vector<std::vector<Value>> query_rows(const sql::Select& query, const ColumnSource* outer) override;
 
    private:
@@ -346,8 +348,13 @@ class Session : private VariableSource {
   mutable Queries _queries{*this};
   const ColumnSource* _outer = nullptr;
   int _nested = 0;
-  // A subquery's result, run nested (typed only when `describe`).
-  Outcome nested_select(const sql::Select& query, const ColumnSource* outer, bool describe);
+  // A subquery's result, run nested (typed only when `describe`, its
+  // columns' `text` filled when `wants_text`).
+  Outcome nested_select(const sql::Select& query, const ColumnSource* outer, bool describe, bool wants_text = false);
+  // A query's result with its columns' `text` filled.
+  ResultSet select_with_text(const sql::Select& query);
+  // A select item as a result column's `text`; nothing when not wanted.
+  TextOperand item_text(const Evaluator& evaluator, const sql::Expr& item, const ResultType& type) const;
   // The collation SET NAMES ... COLLATE named, which results are reported in
   // while character_set_results is its character set; empty otherwise.
   std::string _results_collation;

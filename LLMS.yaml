@@ -64,7 +64,10 @@ project:
         Accounts come from the settings and are read when the node starts.
         There are no SQL accounts, roles or privileges.
       - The only time zone besides numeric offsets is UTC. Named zones are refused.
-      - The only character sets are utf8mb4, utf8mb3 and binary.
+      - >-
+        The only character sets are utf8mb4, utf8mb3, latin1, ascii and binary.
+        latin1 and ascii are for columns, tables and databases; a session
+        speaks one of the others.
 
 stack:
   name: The Tir stack
