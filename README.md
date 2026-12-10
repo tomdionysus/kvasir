@@ -110,9 +110,11 @@ MySQL's do, field for field.
 - **Collations.** utf8mb4_0900_ai_ci and _as_cs from Unicode's UCA 9.0.0 table, the
   general_ci collations, and the binary ones, under MySQL's coercibility rules.
 
-Not yet built, and refused with MySQL's "not supported" error: ALTER TABLE,
-foreign keys and CHECK constraints, common table expressions, views, stored programs,
-users and grants, and the JSON type. `TODO/ACTIVE.md` lists the known differences.
+Not yet built, and refused, as not supported (1235) or as a syntax error (1064):
+ALTER TABLE, TRUNCATE TABLE, foreign keys and CHECK constraints, common table
+expressions, window functions, savepoints, views, stored programs, users and grants,
+and the BIT, ENUM, SET, JSON and spatial types. `TODO/ACTIVE.md` lists the known
+differences.
 
 ## Where it is going
 
