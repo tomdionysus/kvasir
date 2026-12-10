@@ -23,25 +23,27 @@ it. What landed, and how, is in `TODO/COMPLETED.md`; this file is the plan.
 ## Resume here (2026-12-10)
 
 - **In progress: step 4, SQL character sets**, on `feature/character-sets`
-  (from `develop` 387fe2d; no code written yet). First utf8mb4_unicode_ci
-  (id 224), then utf8mb3_unicode_ci and the other character sets. Step 1
-  waits on Dannan 0.15.0, not tagged yet; it goes first when it lands.
-  - Unicode's UCA 4.0.0 table is fetched, untracked, to
-    `build/uca400/allkeys-4.0.0.txt` (from
-    https://www.unicode.org/Public/UCA/4.0.0/allkeys-4.0.0.txt, sha256
-    e97345da79baf2ab6a72304fe84732b5d0c4b4c6adc888679fd17a6a546ec195; four
-    levels an element, where 9.0.0's has three). It goes to
-    `kvasir/data/unicode/` with its README entry.
+  (from `develop` 387fe2d). First utf8mb4_unicode_ci (id 224), then
+  utf8mb3_unicode_ci and the other character sets. Step 1 waits on Dannan
+  0.15.0, not tagged yet; it goes first when it lands.
+  - Written, uncommitted and not yet compiled: Unicode's UCA 4.0.0 table in
+    `kvasir/data/unicode/` with its README entry; `kvasir-ducet` takes the
+    table's name, and the build makes `ducet::uca9` and `ducet::uca4`. No
+    behaviour changes until a collation uses `uca4`.
   - The reference server must be up first: the maintainer said on 2026-12-10
     that they will start Docker. Then observe WEIGHT_STRING under
     utf8mb4_unicode_ci for every BMP code point, as ruling 33 did, and
     probe: PAD SPACE, characters past the BMP, ignorable characters,
     implicit weights, expansions, contractions, Hangul, LIKE and casing.
   - Then the tests, seen failing (`ExecCollation.CollationsNotYetBuiltAreNone`
-    names 224 and moves to an id still unbuilt), then the code:
-    `tools/kvasir_ducet.cpp` takes the second table into a second namespace
-    or symbol, and `kvasir/exec/collation.cpp` gains the collation.
+    names 224 and moves to an id still unbuilt), then the
+    collation over `uca4` in `kvasir/exec/collation.cpp`, whose `weigh`
+    names `uca9` today.
   - Then the two captures below, which wait on Docker too.
+- **LLMS.yaml** is written, detailed and valid against the schema; it is on
+  `develop` (62a140c), not pushed: it goes with the next gate's push and the
+  next tagged release. What remains is a change to it whenever what it
+  describes changes: step 4 changes its character sets and collations.
 - **Step 2, IoC, is done**: `develop` is 387fe2d on origin and the forge,
   hosted CI green (nine jobs). No claims are held.
 - **Release 0.1.0** (tag on `main`, 2026-11-20): one node, in memory,
