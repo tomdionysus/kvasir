@@ -1729,7 +1729,13 @@ class Parser {
       e->path.push_back(take().value);
       e->value += e->path.back();
     }
+    seen(*e);
     return e;
+  }
+
+  // Shows the caller a literal, or a cast that names a character set.
+  void seen(Expr& e) const {
+    if (_options.literal) _options.literal(e);
   }
 
   ExprPtr primary() {
@@ -1778,6 +1784,15 @@ class Parser {
     if (t.value.size() > 1 && t.value[0] == '_' && peek(1).kind == TokenKind::string) {
       auto charset = take().value.substr(1);
       return strings(offset, std::move(charset));
+    }
+    // An introducer before x'..', 0x.. or b'..': the bytes are the string's,
+    // which has no pieces as written and is joined to nothing after it.
+    if (t.value.size() > 1 && t.value[0] == '_' && (peek(1).kind == TokenKind::hex || peek(1).kind == TokenKind::bits)) {
+      auto charset = take().value.substr(1);
+      auto e = node(ExprKind::string, offset, take().value);
+      e->charset = std::move(charset);
+      seen(*e);
+      return e;
     }
     if (word("CASE")) return case_when();
     // EXISTS ( query ).
@@ -1868,6 +1883,10 @@ class Parser {
       } else if (accept_word("CHARSET")) {
         call.charset = charset_name();
       }
+    } else if (accept_word("NCHAR")) {
+      call.scope = "CHAR";
+      call.charset = "national";
+      length(false);
     } else if (accept_word("BINARY")) {
       call.scope = "BINARY";
       length(false);
@@ -1975,6 +1994,7 @@ class Parser {
       }
       expect_symbol(")");
       call.path = {std::string(_text.substr(call.offset, _last_end - call.offset))};
+      if (!call.charset.empty()) seen(call);
       return;
     }
     // DATE_ADD(d, INTERVAL n unit) and DATE_SUB; ADDDATE and SUBDATE the

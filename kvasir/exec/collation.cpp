@@ -27,7 +27,7 @@ constexpr char32_t replacement = 0xFFFD;
 // The code point at `i`, moving `i` past it; a byte that begins no UTF-8
 // character is U+FFFD and one byte long.
 char32_t decode(std::string_view s, size_t& i) {
-  const auto [cp, length] = utf8::decode(s, i);
+  const auto [cp, length] = utf8::decode_held(s, i);
   i += length ? length : 1;
   return length ? cp : replacement;
 }
@@ -287,6 +287,12 @@ class Unicode : public Padded {
 using ByteWeights = std::array<uint8_t, 256>;
 using ByteOf = std::optional<uint8_t> (*)(char32_t);
 
+// ascii's byte, a stand-in's being the one it holds.
+std::optional<uint8_t> held_ascii_byte(char32_t cp) {
+  if (utf8::is_stand_in(cp)) return static_cast<uint8_t>(cp - utf8::stand_in_base);
+  return ascii_byte(cp);
+}
+
 class OneByte : public Padded {
  public:
   OneByte(const ByteWeights& weights, ByteOf byte_of) : _weights(weights), _byte_of(byte_of) {}
@@ -349,8 +355,8 @@ const Collation* collation_by_id(uint16_t id) {
   static const Unicode unicode_weights;
   static const OneByte swedish(latin1_swedish, latin1_byte);
   static const OneByte latin1_bytes(bytes_themselves, latin1_byte);
-  static const OneByte ascii_letters(ascii_folded, ascii_byte);
-  static const OneByte ascii_bytes(bytes_themselves, ascii_byte);
+  static const OneByte ascii_letters(ascii_folded, held_ascii_byte);
+  static const OneByte ascii_bytes(bytes_themselves, held_ascii_byte);
   switch (id) {
     case 255:  // utf8mb4_0900_ai_ci
       return &accent_and_case_insensitive;

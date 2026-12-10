@@ -276,7 +276,7 @@ Found reading the rest of the code (2026-12-10):
   `max_bytes_per_character`).
 - `expression.h`'s opening comment says 1270 for IN and BETWEEN: bring it up to
   date with 1270, 1271 and 3854.
-- Kvasir has no HEX, COLLATION or COERCIBILITY, so the differential statements
+- Kvasir had no HEX then (nor COLLATION or COERCIBILITY), so those differential statements
   show bytes by LENGTH and by comparing. Nor has it SHOW CREATE TABLE: what
   a column and a table hold is shown by information_schema.
 
@@ -353,3 +353,338 @@ The client here sends UTF-8 bytes whatever it names, so 'é' is C3 A9.
   no valid UTF-8 text holds, made only by `charset.cpp` from ascii bytes, kept
   by ascii, and `?` to any other set. To prove first: that no path lets one
   into a utf8mb4 column, and that a client cannot send one.
+
+utf8mb3 sessions belong to the same step (decided 2026-12-10): no session
+speaks it yet either, SET NAMES utf8 and handshake id 33 are what older clients
+send, and it is the same change. Observed: SET NAMES utf8 gives client,
+connection and results utf8mb3, collation utf8mb3_general_ci, warning 3719
+("'utf8' is currently an alias for the character set UTF8MB3, ..."); lengths of
+three bytes a character. Probed since:
+
+- From a utf8mb3 client with a utf8mb3 connection, 'a😀b' keeps its bytes (HEX
+  61F09F988062, LENGTH 6, sent back whole) with warning 1300 "Invalid utf8mb3
+  character string: 'F09F98'" (its first three bytes) at each mention. With a
+  utf8mb4 connection it is `a????b`, one `?` a byte, warning "Cannot convert
+  string 'a\xF0\x9F\x98\x80b' from utf8mb3 to utf8mb4". From a utf8mb4 client
+  with a utf8mb3 connection it is `a?b`, "from utf8mb4 to utf8mb3".
+- `_utf8mb4'a😀b'` there holds the character, and is sent as `a?b`. An alias
+  past the BMP from a utf8mb3 client is an error, 1300, "Invalid utf8mb3
+  character string: 'a\xF0\x9F\x98\x80'".
+- SET collation_connection = latin1_bin makes the connection latin1, PAD SPACE.
+- In a latin1 session `é` (C3 A9) as a column is named `Ã©` in
+  information_schema, and is found again by the same bytes; 'é' into a utf8mb4
+  column stores C383C2A9; a column's '中' is sent as `?`, its length one byte a
+  character. A name that has a byte A9 alone unquoted is a syntax error (1064),
+  © being no letter of an identifier.
+
+Decided from these (2026-12-10), each as the least that answers as MySQL does:
+
+- Conversion in lives in one method of Session, which the command phase and the
+  differential test both call on a statement's bytes; conversion out of names
+  and values is in `Session::execute`, so the differential test covers it, and
+  a second method serves errors and the OK packet's info.
+- A literal's bytes as sent (introducers, `_binary`) are made again by
+  `own_bytes` from the client's set, as the literal is parsed ("written so
+  far" below; first planned for the evaluator).
+- utf8mb3 needs no stand-ins: a character past the BMP stays UTF-8, which gives
+  MySQL's LENGTH, HEX and reply. ascii does, as designed above.
+
+### Seen while recording the statements (2026-12-10)
+
+Deprecation: SET NAMES utf8mb3, and character_set_connection = utf8mb3, warn
+1287 "'utf8mb3' is deprecated and will be removed in a future release. Please
+use utf8mb4 instead"; the name utf8 warns 3719 instead, in SET
+character_set_client too; a utf8mb3 collation by collation_connection warns
+3778 "'utf8mb3_bin' is a collation of the deprecated character set UTF8MB3.
+Please consider using UTF8MB4 with an appropriate collation instead." Kvasir
+has none of the three yet. utf8_bin and utf8_general_ci are taken as utf8mb3_bin and utf8mb3_general_ci. latin1 and
+ascii warn nothing. COLLATE of another set 1253, an unknown one 1273. A 1253
+names the collation as utf8mb3_bin even where utf8_bin was written.
+
+Lengths: a system variable is 21845 under latin1 and ascii, 65535 under
+utf8mb3, 87380 under utf8mb4; a user variable MEDIUM_BLOB 16777215 in a one-byte set;
+SHOW WARNINGS' Message 512 and 1536. `HEX(_utf8mb4'中')` is 8 under latin1. Under latin1
+`HEX(COLUMN_NAME)` of information_schema is 384, decimals 0, through a temporary
+table (ORDER BY).
+
+ascii, a client's literal with bytes past 7F ('é' sent as C3 A9):
+
+- Warning 1300 "Invalid ascii character string: 'C3A9'" once per mention. CONVERT
+  to ascii gives it twice, to binary, latin1 or utf8mb4 once.
+- The value comes back as sent, also through `@a`, CONVERT to ascii and to
+  binary; CONVERT to latin1 or utf8mb4 gives 3F3F.
+- `@a` set so, read after SET NAMES utf8mb4: HEX still C3A9, sent as `??`, and
+  CONCAT(@a, 'x') is `??x` with no warning; with `_utf8mb4'中'` it is 1267.
+- CHAR_LENGTH 2, INSTR('aéb','b') 4, REVERSE by byte: a byte is a character.
+- Column names: each such byte is `?` (`HEX('??')`, an alias, `a??`), but a
+  literal alone loses the ones it begins with: 'éa' is named `a`, 'é' has an
+  empty name.
+- INSERT of 'é' from an ascii connection into a utf8mb4, latin1 or ascii column is
+  1366 "Incorrect string value: '\xC3\xA9' for column 'c' at row 1", so no
+  stand-in reaches a column that way. Beside a utf8mb4 column, 1267.
+- ascii client, utf8mb4 connection: 3F3F, "Cannot convert string '\xC3\xA9' from
+  ascii to utf8mb4".
+
+utf8mb4 client, latin1 connection: 'é' is E9; '中' is `?`, in its column's name
+too. An alias past the BMP from a utf8mb3 client is 1300. SET CHARACTER SET
+latin1 leaves the connection utf8mb4.
+
+A syntax error quotes the rest as sent, so `near '<A9>'` holds a raw byte. The
+two statements that do so are for a unit test, not the recorded file, which stays
+UTF-8 (decided 2026-12-10).
+
+### Names, introducers and 1300, probed last (2026-12-10)
+
+- A bare name (`SELECT 1 AS a<byte>`, every byte 80 to FF): an ascii client's is
+  1064 for all of them; a latin1 client's is taken for 83, 8A, 8C, 8E, 9A, 9C,
+  9E, 9F and C0 to FF but D7 and F7, and 1064 for the rest, AA, B5 and BA among
+  them. (`probe.sh` echoes its statements: look for the answer, not the text.)
+- An ascii client's `` `é` `` is the name `??` in a table made so, and `` `??` ``
+  finds it.
+- 1300 "Invalid ascii character string: 'C3A962'" quotes at most three bytes
+  from the first wrong one, the good bytes after it included. Adjacent strings
+  joined ('é' 'é') are one literal and one warning; two literals, two.
+- "Cannot convert string 'a\xC3\xA9bcd...' from ascii to utf8mb4" quotes from the
+  string's start: six bytes, then "...".
+- `_utf8mb4 x'61E962'` is an error, 1300, "Invalid utf8mb4 character string:
+  'E962'". `_ascii x'E9'` is sent as `?`, `_latin1 x'E9'` as é.
+- From a utf8mb4 client `_utf8mb3'a😀'` is sent as `a????`, warning 1287 then
+  1300 'F09F98'; from a utf8mb3 client it comes back whole, with the same two.
+- N'a😀' is the same with 3720 ("NATIONAL/NCHAR/NVARCHAR implies the character
+  set UTF8MB3, which will be replaced by UTF8MB4 in a future release. ...", the
+  rest to be probed) in 1287's place.
+- `_ascii'é' = 'a'` from a utf8mb4 client is 1267, (ascii_general_ci,COERCIBLE)
+  and (utf8mb4_0900_ai_ci,COERCIBLE), after two 1300s.
+- An introducer MySQL does not know (`_nosuch'a'`) is 1054, unknown column.
+
+What follows for the code (proposed, to prove by test): stand-ins are not valid
+UTF-8, so the lexer already refuses them in a bare name; a latin1 client's
+characters that are no letters (©) are valid, so the lexer needs to be told to
+refuse them, by an option in `LexerOptions` that the session sets.
+
+One decoder in `utf8.h`, beside the strict `decode`, takes ED B2 80 to ED B3 BF
+as one character, for `charset.cpp`, `collation.cpp`, `casing.cpp` and `like.cpp`.
+`charset_holds` and `charset_end` refuse a stand-in for every set, ascii too, so
+storing one is 1366; `to_charset` gives its byte to ascii and `?` to any other.
+
+### Step (b), first part as written (2026-12-10; since built and merged)
+
+- Stand-ins: `exec/utf8.h` (`is_stand_in`, `stand_in_base`, `decode_held`),
+  `charset.cpp` both ways, and `collation.cpp` (ascii weighs one as its byte),
+  `casing.cpp` and `like.cpp` through `decode_held`. `from_charset` now gives
+  utf8mb4's bytes back as they are.
+- The lexer: `LexerOptions::client` (`ClientSet` utf8, latin1 or ascii) decides
+  a bare name's letters, and makes a stand-in in a quoted name `?`.
+- Their tests: `exec_charset_test.cpp` (three new; the ascii line of
+  WhatASetLacksIsAQuestionMark is replaced by them), `sql_lexer_test.cpp` (two).
+- `charset.cpp` and `.h`, no tests yet: `from_charset` leaves utf8mb3's bytes
+  whole, as MySQL gives a four-byte character back; `own_bytes` (its inverse),
+  `converted` (held in one set, as another holds it, saying whether anything
+  was lost), `sent_bytes` (the bytes that go out), `invalid_at` (for 1300).
+- `variables.cpp` and `.h`: one table of 14 collations; latin1, utf8mb3 and
+  ascii out of `other_charsets`, `utf8` kept there, since DDL's `CHARACTER SET
+  utf8` stays refused; `without_utf8_alias` and `charset_warning` (3719, 1287),
+  used by the charset and collation variables, with 3778 for a utf8mb3
+  collation. `find_column_collation` and `default_column_collation` are gone,
+  their users in ddl.cpp, expression.cpp and session.cpp on `find_collation`
+  and `default_collation`. No tests yet.
+
+Decided (2026-12-10): each string literal is converted once, as it is parsed,
+not as it is evaluated. `value()` runs once a row, and MySQL warns once a
+mention; and typing, constant folding and names read `e.value` in many places,
+which then all see the converted text. This replaces the earlier decision that
+the parser does not change:
+
+- `ParserOptions` gets a function called on each string node `strings()` makes,
+  given by the session (empty: nothing changes). It sets the node's value, and
+  its `path` (the names), in the literal's own set, and `charset` to the
+  introducer's set in lower case (`utf8` and national as `utf8mb3`); none where
+  there is no introducer, whose set is the connection's.
+- No introducer: client and connection the same set, the bytes stay, with 1300
+  "Invalid ... character string" (hex of at most three bytes from
+  `invalid_at`); else `converted`, with 1300 "Cannot convert string" when
+  something was lost (`shown_bytes` of `own_bytes`). utf8mb4 to utf8mb4 does
+  nothing, as today.
+- An introducer: the bytes sent (`own_bytes` of the client's set) read by
+  `from_charset`; bytes invalid in utf8mb4 are an error 1300, in ascii and
+  utf8mb3 a warning.
+- `_set x'..'` and `_set b'..'` are string nodes with an introducer and an empty
+  `path`, so that the name is the text as written; today's parser does not take
+  them, and `column_name` must use the item's text when `path` is empty.
+- The warnings wait in the session and go first in the next `execute` or
+  `prepare`. A refusal there is a `SqlError` out of `sql::parse`: `query`,
+  `prepare` and the differential test catch it already, but it must be recorded.
+- `type()` and `derivation()` then take a literal's collation from `charset`, at
+  the set's default and COERCIBLE; `Session::item_text`'s special case goes.
+
+To write, in this order:
+
+- `session`: `parser_options()` sets `lexer.client`; one method reads a
+  statement's bytes, one writes a message's; `execute` and `prepare` convert
+  names and values (before `reported()` drops the column's own collation);
+  `bind` reads a string parameter in the client's set. A name going out has `?`
+  for a stand-in, even to ascii; a value has the byte.
+- A failed SET NAMES changes nothing (observed), so the collation is checked
+  before character_set_client is set. SET NAMES warns once, not for each of the
+  three variables; SET CHARACTER SET warns nothing.
+- `user_variable_type`: MEDIUM_BLOB 16777215 in a one-byte set.
+- A utf8mb3 value goes to utf8mb3 results unconverted, as MySQL sends it whole
+  (`sent_bytes`).
+- `column_name` and `alias_name` show a stand-in as `?`; a literal alone loses
+  its leading ones.
+- Then the literals, the casts, the commands, and the fuzz targets
+  (`lexer_fuzz.cpp`, `parser_fuzz.cpp`: `client` from the first byte).
+
+### Step (b), which warning when (observed 2026-12-10)
+
+- SET NAMES utf8 COLLATE utf8mb3_unicode_ci: 3719, then 3778. SET NAMES
+  utf8mb3 COLLATE utf8mb3_bin: 1287, then 3778.
+- SET character_set_client or character_set_results = utf8mb3: 1287.
+- SET collation_connection = utf8_bin: 3778 only, naming `utf8mb3_bin`.
+- SET CHARACTER SET utf8mb3: none.
+- `N'a'` and CAST(... AS NCHAR): 3720, "NATIONAL/NCHAR/NVARCHAR implies the
+  character set UTF8MB3, which will be replaced by UTF8MB4 in a future release.
+  Please consider using CHAR(x) CHARACTER SET UTF8MB4 in order to be
+  unambiguous." `_utf8'a'` and CONVERT(... USING utf8): 3719.
+  CAST(... AS CHAR CHARACTER SET utf8mb3): 1287.
+- An introducer takes `x'..'` and `b'..'` too: `_latin1 x'E9'` is é, named as
+  written, NOT NULL; `_binary x'61'` is a VAR_STRING of length 1, BINARY.
+- `N'ab' 'cd'` is one string, named `ab`, as without the N.
+
+### Step (b), literals and casts probed last (observed 2026-12-10)
+
+- N'..' reads the bytes as sent, as `_utf8mb3'..'` does (from a latin1 client
+  HEX(N'é') is C3A9, one character): the two are one case.
+- Order: the deprecations of the whole statement (1287, 3719, 3720; CONVERT's
+  and CAST's too) come first, then the 1300s in order.
+- `_set'..'` has its set's default collation, without the BINARY flag, also
+  under SET NAMES utf8mb4 COLLATE utf8mb4_bin; so do CONVERT USING and CAST
+  CHARACTER SET. `_utf8mb4 x'..'` is NOT NULL, its length by its characters.
+- A literal alone is named by its own value sent to the results' set:
+  `_latin1'é'` from utf8mb4 `Ã©`, `_utf8mb3'a😀'` `a????`, N'é' to latin1 the
+  byte E9. `_ascii'éa'` and `_binary'éa'` are `a`, the leading bytes past 7F
+  dropped, whatever the client; `_binary'é'` has an empty name.
+- A generated name keeps a character past the BMP from a utf8mb3 client
+  (`1 + 'a😀'` whole); from a utf8mb4 client it is `?`. An alias `a😀` is `a?`
+  from a utf8mb4 client, and 1300 from a utf8mb3 one, as a table's name is.
+- A 1466 or a message shows no more than that. `1 AS '中'` in latin1 goes back
+  whole, as bytes.
+- CONVERT('中' USING latin1) and CAST('é' AS CHAR CHARACTER SET ascii) are `?`
+  with no warning; CONVERT('a😀' USING utf8mb3) is `a?`, no warning.
+- From binary: USING ascii x'E9' is the byte E9 (HEX E9, sent `?`) with 1300;
+  USING utf8mb3 or utf8mb4 a byte that is not its own gives NULL with 1300
+  ("Invalid utf8mb4 character string: 'E962'"); latin1 takes every byte.
+- ascii to ascii warns 1300 again for what is past 7F.
+
+### Step (b), how the code is to be written (decided 2026-12-10)
+
+- The parser's function also takes each CAST and CONVERT node that names a
+  character set, not only string literals: MySQL gives every deprecation of a
+  statement before its 1300s, and once a mention, which only the parse can do.
+  The session keeps the two kinds apart and joins them, deprecations first.
+- The parser never backtracks over a taken token, so each node comes once. A
+  statement that waits for a lock is parsed again and so warns afresh; what
+  waited in the session from its first parse must be dropped.
+- `_binary'..'` holds the raw bytes as its value, and its `path` reads them as
+  ascii, so that the name drops the leading bytes past 7F.
+- `column_name(item, client set)` gives a name held in utf8mb3: a literal alone
+  from its own set, anything else from the client's. It goes out by
+  `sent_bytes("utf8mb3", results, name)`.
+- Values are converted in `Session::execute` before `reported()` puts the
+  results' collation in the type's place, so the differential test covers them.
+  A binary column's value is sent as it is: `sent_bytes` does not look for
+  "binary" itself.
+- SET NAMES checks the collation before any variable changes. The variables that
+  follow another are set without warning again.
+- A 1253 names the collation `utf8mb3_bin` where `utf8_bin` was written.
+- A set MySQL knows and Kvasir does not convert is 1235 as an introducer; an
+  unknown introducer is 1054 "Unknown column '_foo' in 'field list'".
+
+### Step (b), second part as written (2026-12-10; since built and merged)
+
+- `sql/parser`: `ParserOptions::literal`; `_set x'..'`, `_set 0x..` and
+  `_set b'..'`; CAST(... AS NCHAR), its set `national`.
+- `exec/literal.h/.cpp` (new): `read_literal`, `LiteralWarnings` (deprecations
+  apart from 1300s), `introduced` (1235, 1054), `named_set` (1235, 1115),
+  `from_client`. `shown_bytes` and `invalid_bytes` are in `charset`.
+- `exec/expression`: a literal's type by its introducer; `column_name(item,
+  client, connection)` and `held_name`. `exec/cast.cpp`: every set, the bytes of
+  a binary operand read in it. LENGTH and INSTR use `own_bytes`.
+- `exec/session`: `parse(sent, placeholders)` reads one statement's bytes and
+  records every refusal as a `SqlError` (decided: commands.cpp and the
+  differential test then need no parser, no line counting and no catch of their
+  own); `for_client(text)` for messages and info; `send_columns` for names and
+  values; SET NAMES, SET CHARACTER SET, `bind`, `user_variable_type`.
+- `Session::refuse_wide_names` (1300 for a utf8mb3 client's name past the BMP:
+  the text lexed again, only when it has a byte from F0 up);
+  `server/commands.cpp`, the differential test and the fuzz targets on the new
+  methods.
+- Tests: `exec_literal_test.cpp` (new), and in the charset, expression,
+  variables, session, parser and commands tests; five expectations changed, as
+  the sets they called refused are spoken now.
+- Still to do: the first compile; what the differential test then shows.
+
+### Step (b), by file (read 2026-12-10, before any of it was written)
+
+- `server/commands.cpp`: `query`, `prepare` and COM_INIT_DB hand over the
+  client's bytes as they came: the place to read them in character_set_client.
+  A waiting statement is kept as text and run again, so keep the bytes sent.
+  `definitions`, `respond`, `ok`'s info and `error` send names, values and
+  messages as they are: character_set_results there, once for all.
+- `exec/session.cpp`: `take_client_collation` and `set` (SET NAMES, CHARACTER
+  SET, the variables) go by `default_collation` and `find_collation(name)`,
+  which know only the sets sessions speak; `execute` and `prepare` report types
+  by `results_collation()`; `bind` takes a string parameter's bytes as they are
+  (they are in character_set_client); `eval_settings` gives
+  `result_max_bytes` as 4 or 1 (by `widest_character` instead).
+- `exec/variables.cpp`: latin1, ascii and utf8mb3 move from
+  `column_collations` to `collations`, and out of `other_charsets`.
+- `exec/expression.cpp`: a string literal's collation by its introducer
+  (`derivation`, about line 545: only binary and utf8mb4 today) and its value
+  in the connection's set, with the warning 1300; `text_charset` beside it.
+- `exec/cast.cpp` about line 387: CAST ... CHARACTER SET and CONVERT USING take
+  utf8mb4 only; the three sets are wanted there too.
+- `sql/parser.cpp` `strings` and the introducer (about 1721 and 1779): the
+  charset is kept on the node; the bytes as sent are made again from it.
+- With character_set_results NULL each column goes in its own set's bytes, so
+  what converts a row needs each column's own collation, which `reported()`
+  replaces: convert before it, or keep both.
+
+### The first run (2026-12-10), and what it asks for
+
+All observed on 8.4.13.
+
+- **HEX(x)**, one argument (1582 otherwise). Its collation is the connection's,
+  COERCIBLE; it may always be NULL. A number, YEAR among them, is 16
+  characters long whatever its type; a string is two characters for each byte
+  its own set could need (a TEXT or BLOB: its length times its set's widest
+  character, times two), so VARCHAR(10) is 80 in utf8mb4 and 20 in latin1; a
+  date or time is twice its text; NULL and '' are 0. The type then follows the
+  length as the other string functions' do (HEX of a BLOB is MEDIUM_BLOB
+  524280 under utf8mb4). Capitals.
+  - A string gives its own set's bytes, a hex literal and a date's text too.
+  - An integer gives its 64 bits with no leading zeros: 0 is `0`, -1 sixteen F,
+    BIGINT UNSIGNED's largest sixteen F. A DECIMAL rounds half away from zero
+    (2.5 is 3, -1.5 is FFFFFFFFFFFFFFFE), a DOUBLE half to even (2.5e0 is 2).
+  - Past a BIGINT: 7FFFFFFFFFFFFFFF or 8000000000000000, a DECIMAL at once
+    past the signed range. With 1292: "Truncated incorrect DECIMAL value:
+    '99999999999999999999.0'" for any DECIMAL; "Truncated incorrect INTEGER
+    value: '1e30'" for a DOUBLE column (-9223372036854775808 too), and none for
+    the literal 1e30. `HEX(-1e30)` and `HEX(1e30+0)` are 1690, "BIGINT value is
+    out of range in '-(1e30)'": not to be built now.
+- **1267 from a constant.** A constant the chosen collation's set cannot take
+  is refused when the collations are aggregated, its own set narrower or not:
+  an ascii client's 'é', or a utf8mb3 client's four-byte character, beside a
+  utf8mb4 or latin1 string. So `c = 'é'`, CONCAT, IF, LIKE, UNION and
+  `_utf8mb4'a' = 'é'` (1267), IN of three (1270), `c = CONCAT('é', 'a')`, and a
+  bound parameter (3988). LOCATE, REPLACE and `c = @v` stay 3854. The place is
+  the last loop of `aggregate_collations` (`exec/expression.cpp`), which skips
+  a set no wider than the chosen one: there, a constant that `converted` loses.
+- **SHOW WARNINGS under a _bin collation**: Level and Message are not BINARY
+  (nor are SHOW PROCESSLIST's, GRANTS' and CREATE TABLE's strings), while a
+  string expression is. `show_warnings` (`exec/session.cpp`) takes `text_type`,
+  which sets it.
+
+All three are written (2026-12-10). HEX(-1e30) and HEX(1e30+0) answer
+8000000000000000 and 7FFFFFFFFFFFFFFF here, where MySQL gives 1690: a
+recorded difference.

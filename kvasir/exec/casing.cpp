@@ -55,7 +55,7 @@ std::string mapped(std::string_view s, Casing casing, Pick pick) {
   size_t from = 0, to = 0;
   std::string written;
   while (from < buffer.size()) {
-    const auto [c, length] = utf8::decode(buffer, from);
+    const auto [c, length] = utf8::decode_held(buffer, from);
     if (length == 0) break;
     const auto it = std::lower_bound(pairs.begin(), pairs.end(), c, [](const casing::CasePair& p, char32_t code) { return p.code < code; });
     written.clear();

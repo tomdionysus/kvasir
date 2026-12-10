@@ -88,7 +88,7 @@ std::string mode_text(uint64_t mode) {
   return out;
 }
 
-const std::array<CollationInfo, 7> collations = {{
+const std::array<CollationInfo, 14> collations = {{
     {"utf8mb4_0900_ai_ci", 255, "utf8mb4", true},
     {"utf8mb4_bin", 46, "utf8mb4", false},
     {"utf8mb4_general_ci", 45, "utf8mb4", false},
@@ -96,10 +96,6 @@ const std::array<CollationInfo, 7> collations = {{
     {"utf8mb4_0900_as_cs", 278, "utf8mb4", false},
     {"utf8mb4_0900_bin", 309, "utf8mb4", false},
     {"binary", 63, "binary", true},
-}};
-// Those databases and columns hold, though no session yet speaks their
-// character sets.
-const std::array<CollationInfo, 7> column_collations = {{
     {"utf8mb3_general_ci", 33, "utf8mb3", true},
     {"utf8mb3_unicode_ci", 192, "utf8mb3", false},
     {"utf8mb3_bin", 83, "utf8mb3", false},
@@ -109,9 +105,9 @@ const std::array<CollationInfo, 7> column_collations = {{
     {"ascii_bin", 65, "ascii", false},
 }};
 
-// Character sets MySQL has that no session of Kvasir's yet speaks.
-constexpr std::array<std::string_view, 12> other_charsets = {"latin1",  "utf8mb3", "utf8",   "ascii",  "ucs2",   "utf16",
-                                                             "utf16le", "utf32",   "latin2", "cp1250", "cp1251", "gbk"};
+// Character sets MySQL has that Kvasir does not yet convert, and utf8, which
+// only SET and an introducer take as utf8mb3.
+constexpr std::array<std::string_view, 9> other_charsets = {"utf8", "ucs2", "utf16", "utf16le", "utf32", "latin2", "cp1250", "cp1251", "gbk"};
 
 std::string value_text(const Value& v) {
   if (const auto* s = std::get_if<std::string>(&v)) return *s;
@@ -176,30 +172,29 @@ const CollationInfo* default_collation(std::string_view charset) {
   return nullptr;
 }
 
-const CollationInfo* find_column_collation(std::string_view name) {
-  if (const auto* found = find_collation(name)) return found;
-  for (const auto& c : column_collations)
-    if (sql::same_word(c.name, name)) return &c;
-  return nullptr;
-}
-
-const CollationInfo* default_column_collation(std::string_view charset) {
-  if (const auto* found = default_collation(charset)) return found;
-  for (const auto& c : column_collations)
-    if (c.is_default && sql::same_word(c.charset, charset)) return &c;
-  return nullptr;
-}
-
 const CollationInfo* find_collation(uint16_t id) {
   for (const auto& c : collations)
-    if (c.id == id) return &c;
-  for (const auto& c : column_collations)
     if (c.id == id) return &c;
   return nullptr;
 }
 
 bool charset_not_converted(std::string_view charset) {
   return std::find_if(other_charsets.begin(), other_charsets.end(), [&](std::string_view c) { return sql::same_word(c, charset); }) != other_charsets.end();
+}
+
+std::string without_utf8_alias(std::string_view name) {
+  const bool alias = sql::same_word(name.substr(0, 4), "utf8") && (name.size() == 4 || name[4] == '_');
+  return alias ? "utf8mb3" + std::string(name.substr(4)) : std::string(name);
+}
+
+std::optional<Warning> charset_warning(std::string_view name) {
+  if (sql::same_word(name, "utf8"))
+    return Warning{"Warning", 3719,
+                   "'utf8' is currently an alias for the character set UTF8MB3, but will be an alias for UTF8MB4 in a future release. Please consider using "
+                   "UTF8MB4 in order to be unambiguous."};
+  if (sql::same_word(name, "utf8mb3"))
+    return Warning{"Warning", 1287, "'utf8mb3' is deprecated and will be removed in a future release. Please use utf8mb4 instead"};
+  return std::nullopt;
 }
 
 std::vector<std::string> ack_level_names() {
@@ -463,8 +458,9 @@ void SessionVariables::set(std::string_view scope, std::string_view name, const 
         break;
       }
       if (!str) wrong_type(s.name);
-      if (default_collation(*str)) {
-        result = lower(*str);
+      if (const auto* known = default_collation(without_utf8_alias(*str))) {
+        result = known->charset;
+        if (auto w = charset_warning(*str)) warnings.push_back(std::move(*w));
       } else if (std::find_if(other_charsets.begin(), other_charsets.end(), [&](std::string_view c) { return sql::same_word(c, *str); }) !=
                  other_charsets.end()) {
         throw SqlError(er_not_supported_yet, "42000", "This version of Kvasir doesn't yet support 'character set " + lower(*str) + "'");
@@ -476,9 +472,14 @@ void SessionVariables::set(std::string_view scope, std::string_view name, const 
     case VariableType::collation: {
       if (is_null(value)) cannot_take(s.name, value);
       if (!str) wrong_type(s.name);
-      const auto* collation = find_collation(*str);
+      const auto* collation = find_collation(without_utf8_alias(*str));
       if (!collation) throw SqlError(1273, "HY000", "Unknown collation: '" + *str + "'");
       result = collation->name;
+      if (collation->charset == "utf8mb3")
+        warnings.push_back(
+            {"Warning", 3778,
+             "'" + collation->name +
+                 "' is a collation of the deprecated character set UTF8MB3. Please consider using UTF8MB4 with an appropriate collation instead."});
       break;
     }
   }

@@ -18,6 +18,8 @@
 #include "kvasir/catalog/table.h"
 #include "kvasir/exec/charset.h"
 #include "kvasir/exec/collation.h"
+#include "kvasir/exec/literal.h"
+#include "kvasir/exec/utf8.h"
 #include "kvasir/exec/variables.h"
 #include "kvasir/protocol/types.h"
 #include "kvasir/sql/keywords.h"
@@ -178,6 +180,17 @@ int integer_digits(const ResultType& t) {
   }
 }
 
+// A literal's characters. In utf8mb3 each byte of one past the BMP is a
+// character (observed: 'a' before one is 5 long).
+size_t literal_characters(const std::string& s, uint16_t collation) {
+  size_t n = characters(s);
+  const auto* info = find_collation(collation);
+  if (info && info->charset == "utf8mb3")
+    for (const char ch : s)
+      if ((static_cast<uint8_t>(ch) & 0xf8) == 0xf0) n += 3;
+  return n;
+}
+
 bool is_blob(uint8_t type) { return type == f::blob || type == f::tiny_blob || type == f::medium_blob || type == f::long_blob; }
 
 // IFNULL, COALESCE, NULLIF and IF (CASE is its own kind of node).
@@ -285,10 +298,13 @@ ResultType Evaluator::type(const Expr& e) const {
         t.flags = c::not_null | c::binary;
         return t;
       }
-      t.collation = _settings.result_collation;
-      t.length = static_cast<uint32_t>(characters(e.value)) * _settings.result_max_bytes;
+      // With an introducer, its set's default collation, whatever the
+      // connection's is (observed).
+      const bool own = !e.charset.empty();
+      t.collation = own ? introduced(e.charset).id : _settings.result_collation;
+      t.length = static_cast<uint32_t>(literal_characters(e.value, t.collation)) * (own ? widest_character(t.collation) : _settings.result_max_bytes);
       t.decimals = any_decimals;
-      t.flags = static_cast<uint16_t>(c::not_null | (_settings.result_collation_binary ? c::binary : 0));
+      t.flags = static_cast<uint16_t>(c::not_null | (!own && _settings.result_collation_binary ? c::binary : 0));
       return t;
     }
     case ExprKind::hex:
@@ -514,24 +530,6 @@ std::string coercibility_text(int coercibility) {
   return names[coercibility];
 }
 
-// A string as error 3854 shows it: its first six bytes, then "..." when
-// there are more, a byte that is not printable ASCII as \xHH (observed).
-std::string shown_bytes(const std::string& s) {
-  static const char* const hex = "0123456789ABCDEF";
-  std::string out;
-  for (size_t i = 0; i < s.size() && i < 6; ++i) {
-    const auto b = static_cast<uint8_t>(s[i]);
-    if (b >= 0x20 && b < 0x7f) {
-      out.push_back(s[i]);
-    } else {
-      out += "\\x";
-      out.push_back(hex[b >> 4]);
-      out.push_back(hex[b & 0xf]);
-    }
-  }
-  return s.size() > 6 ? out + "..." : out;
-}
-
 // The operation as MySQL names it in an illegal mix.
 std::string operation_text(const std::string& op) { return op == "!=" ? "<>" : op; }
 
@@ -542,10 +540,7 @@ std::pair<uint16_t, int> Evaluator::derivation(const Expr& e, const ResultType& 
     case ExprKind::placeholder:
       return {t.collation, coercible_coercibility};
     case ExprKind::string:
-      if (e.charset.empty()) return {t.collation, coercible_coercibility};
-      if (sql::same_word(e.charset, "binary")) return {binary_collation, coercible_coercibility};
-      if (sql::same_word(e.charset, "utf8mb4")) return {protocol::collation::utf8mb4_0900_ai_ci, coercible_coercibility};
-      not_yet("comparing strings in character set " + (e.charset == "national" ? std::string("utf8mb3") : e.charset));
+      return {t.collation, coercible_coercibility};
     case ExprKind::hex:
     case ExprKind::bits:
       return {binary_collation, coercible_coercibility};
@@ -593,17 +588,13 @@ std::string Evaluator::charset_of(const Expr& e, const ResultType& t) const {
   return info ? info->charset : "binary";
 }
 
-std::string Evaluator::text_charset(const Expr& e) const {
-  if (e.kind == ExprKind::string && sql::same_word(e.charset, "national")) return "utf8mb3";
-  if (e.kind == ExprKind::string && !e.charset.empty()) return lower_text(e.charset);
-  return charset_of(e, type(e));
-}
+std::string Evaluator::text_charset(const Expr& e) const { return charset_of(e, type(e)); }
 
 uint16_t Evaluator::explicit_collation(const Expr& e) const {
   const auto& operand = *e.args[0];
   const auto charset = charset_of(operand, type(operand));
   const auto not_valid = [&]() { return SqlError(1253, "42000", "COLLATION '" + e.value + "' is not valid for CHARACTER SET '" + charset + "'"); };
-  const auto* info = find_column_collation(e.value);
+  const auto* info = find_collation(e.value);
   if (!info) {
     // A collation of a character set Kvasir does not convert is MySQL's, and
     // not valid for any operand Kvasir holds.
@@ -679,10 +670,20 @@ Evaluator::Derivation Evaluator::aggregate_collations(const std::vector<Derivati
   };
   const int held = width(chosen.first);
   for (size_t i = 0; held != 0 && i < strings.size(); ++i) {
-    if (strings[i].second >= numeric_coercibility || width(strings[i].first) <= held) continue;
+    if (strings[i].second >= numeric_coercibility) continue;
+    const bool wider = width(strings[i].first) > held;
+    const auto* from = find_collation(strings[i].first);
+    const auto* to = find_collation(chosen.first);
+    // A narrower set's literal may still hold what is no character of it: a
+    // byte past 7F in ascii, four bytes in utf8mb3. Nothing else takes it.
+    const bool malformed = !wider && strings[i].second == coercible_coercibility && from && from->charset != to->charset &&
+                           (from->charset == "ascii" || from->charset == "utf8mb3");
+    if (!wider && !malformed) continue;
     if (strings[i].second == implicit_coercibility) throw illegal_mix();
     const auto text = operand(i);
-    const bool refused = text.constant ? !charset_holds(find_collation(chosen.first)->charset, *text.constant) : gives_string && !text.ascii;
+    bool lost = false;
+    if (text.constant) exec::converted(from->charset, to->charset, *text.constant, &lost);
+    const bool refused = text.constant ? lost : wider && gives_string && !text.ascii;
     if (refused && text.parameter)
       throw SqlError(3988, "HY000",
                      "Conversion from collation " + collation_text(strings[i].first) + " into " + collation_text(chosen.first) + " impossible for parameter");
@@ -723,6 +724,7 @@ bool Evaluator::ascii_only(const Expr& e) const {
     default:
       break;
   }
+  if (e.kind == ExprKind::call && e.value == "HEX") return true;
   const auto each = [&](const sql::ExprPtr& a) { return !a || ascii_only(*a); };
   return !is_string(type(e)) || (std::all_of(e.args.begin(), e.args.end(), each) && each(e.otherwise));
 }
@@ -736,15 +738,19 @@ Value Evaluator::under(Value v, const std::string& charset, std::optional<uint16
   auto* text = std::get_if<std::string>(&v);
   const auto* info = collation ? find_collation(*collation) : nullptr;
   if (!text || !info || info->charset == charset) return v;
-  if (info->charset == "binary") return to_charset(charset, *text);
-  const auto cannot = [&]() { return SqlError(3854, "HY000", "Cannot convert string '" + shown_bytes(*text) + "' from " + charset + " to " + info->charset); };
+  if (info->charset == "binary") return own_bytes(charset, *text);
+  const auto cannot = [&]() {
+    return SqlError(3854, "HY000", "Cannot convert string '" + shown_bytes(own_bytes(charset, *text)) + "' from " + charset + " to " + info->charset);
+  };
   if (charset == "binary") {
     // latin1 and ascii have a character for a byte; UTF-8 must be well formed.
-    if (info->charset == "latin1") return from_charset(info->charset, *text);
+    if (info->charset == "latin1" || info->charset == "ascii") return from_charset(info->charset, *text);
     if (!charset_holds(info->charset, *text)) throw cannot();
     return v;
   }
-  if (!charset_holds(info->charset, *text)) throw cannot();
+  bool lost = false;
+  exec::converted(charset, info->charset, *text, &lost);
+  if (lost) throw cannot();
   return v;
 }
 
@@ -1625,25 +1631,30 @@ std::optional<Warning> alias_warning(const std::string& alias) {
   return Warning{"Warning", 1466, "Leading spaces are removed from name '" + alias + "'"};
 }
 
-std::string column_name(const sql::SelectItem& item) {
-  if (item.has_alias) return alias_name(item.alias);
+std::string held_name(const std::string& client, const std::string& name) {
+  return client == "utf8mb3" || client == "binary" ? name : converted(client, "utf8mb3", name);
+}
+
+std::string column_name(const sql::SelectItem& item, const std::string& client, const std::string& connection) {
+  if (item.has_alias) return held_name(client, alias_name(item.alias));
   if (item.star) return "*";
-  // A generated name is held in utf8mb3, where a character past the BMP
-  // (four bytes in UTF-8) becomes '?' (observed).
-  const auto narrowed = [](const std::string& name) {
-    std::string out;
-    for (size_t i = 0; i < name.size(); ++i) {
-      if ((static_cast<uint8_t>(name[i]) & 0xf8) == 0xf0 && i + 3 < name.size()) {
-        out.push_back('?');
-        i += 3;
-      } else {
-        out.push_back(name[i]);
-      }
+  // A generated name is cut as it is held. A literal alone is named by itself,
+  // in its own set; x'..' and b'..' by the text, as any other item.
+  if (item.expr && item.expr->kind == ExprKind::string && !item.expr->path.empty()) {
+    const auto& e = *item.expr;
+    const std::string own = e.charset.empty() ? connection : introduced(e.charset).charset;
+    // What begins it and is no character goes (observed: an ascii literal's
+    // leading bytes past 7F).
+    size_t begin = 0;
+    const auto& text = e.path.front();
+    while (begin < text.size()) {
+      const auto [c, length] = utf8::decode_held(text, begin);
+      if (length == 0 || !utf8::is_stand_in(c)) break;
+      begin += length;
     }
-    return trimmed_name(out, longest_generated_name);
-  };
-  if (item.expr && item.expr->kind == ExprKind::string) return narrowed(item.expr->path.empty() ? item.expr->value : item.expr->path.front());
-  return narrowed(item.text);
+    return trimmed_name(held_name(own == "binary" ? "ascii" : own, text.substr(begin)), longest_generated_name);
+  }
+  return trimmed_name(held_name(client, item.text), longest_generated_name);
 }
 
 }  // namespace kvasir::exec

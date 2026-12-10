@@ -62,11 +62,92 @@ TEST(ExecCharset, WhatASetHolds) {
 TEST(ExecCharset, WhatASetLacksIsAQuestionMark) {
   EXPECT_EQ(to_charset("latin1", "a中b\U0001f600"), "a?b?");
   EXPECT_EQ(to_charset("ascii", "é"), "?");
-  EXPECT_EQ(from_charset("ascii", "a\xe9"), "a?");
   EXPECT_EQ(to_charset("utf8mb3", "中\U0001f600"), "中?");
   // These hold the bytes as they are.
   EXPECT_EQ(to_charset("utf8mb4", "\U0001f600"), "\U0001f600");
   EXPECT_EQ(to_charset("binary", "\xe9"), "\xe9");
+}
+
+// Between two sets a value is converted character by character, a question
+// mark for each the other lacks; utf8mb3 has one for each byte of a character
+// past the BMP (observed: 613F3F3F3F62).
+TEST(ExecCharset, ConvertsBetweenSets) {
+  bool lost = false;
+  EXPECT_EQ(converted("utf8mb4", "latin1", "é€", &lost), "é€");
+  EXPECT_FALSE(lost);
+  EXPECT_EQ(converted("utf8mb4", "latin1", "a中", &lost), "a?");
+  EXPECT_TRUE(lost);
+  EXPECT_EQ(converted("utf8mb4", "utf8mb3", "a\U0001f600"), "a?");
+  EXPECT_EQ(converted("utf8mb3", "utf8mb4", "a\U0001f600"), "a????");
+  EXPECT_EQ(converted("utf8mb3", "utf8mb3", "a\U0001f600"), "a\U0001f600");
+  EXPECT_EQ(converted("latin1", "binary", "é"), "\xe9");
+  EXPECT_EQ(own_bytes("latin1", "é"), "\xe9");
+  EXPECT_EQ(own_bytes("utf8mb3", "\U0001f600"), "\U0001f600");
+  EXPECT_EQ(sent_bytes("latin1", "latin1", "é"), "\xe9");
+  EXPECT_EQ(sent_bytes("latin1", "utf8mb4", "é"), "é");
+  EXPECT_EQ(sent_bytes("ascii", "utf8mb4", from_charset("ascii", "\xc3\xa9")), "??");
+}
+
+TEST(ExecCharset, BytesAsTheWarningsShowThem) {
+  EXPECT_EQ(invalid_at("ascii", "ab\xe9"), 2u);
+  EXPECT_EQ(invalid_at("utf8mb3", "a\U0001f600"), 1u);
+  EXPECT_EQ(invalid_at("latin1", "\xe9"), 1u);
+  EXPECT_EQ(shown_bytes("\xe4\xb8\xad"
+                        "a"),
+            "\\xE4\\xB8\\xADa");
+  EXPECT_EQ(shown_bytes("abcdef"), "abcdef");
+  EXPECT_EQ(shown_bytes("abcdefg"), "abcdef...");
+  EXPECT_EQ(invalid_bytes("\xf0\x9f\x98\x80"), "F09F98");
+  EXPECT_EQ(invalid_bytes("\xe9"), "E9");
+}
+
+// MySQL gives an ascii client's bytes past 7F back as sent, a question mark
+// to any other set, and stores them in no column (observed, 2026-12-10). No
+// character is theirs, so a stand-in holds each.
+TEST(ExecCharset, AsciiKeepsTheBytesItHasNoCharacterFor) {
+  for (int b = 0x80; b < 256; ++b) {
+    SCOPED_TRACE(b);
+    const auto held = from_charset("ascii", byte(b));
+    EXPECT_EQ(to_charset("ascii", held), byte(b));
+    for (const char* other : {"latin1", "utf8mb3", "utf8mb4"}) {
+      SCOPED_TRACE(other);
+      EXPECT_EQ(to_charset(other, held), "?");
+      EXPECT_FALSE(charset_holds(other, held));
+    }
+    EXPECT_FALSE(charset_holds("ascii", held));
+  }
+  const auto held = from_charset("ascii",
+                                 "a\xc3\xa9"
+                                 "b");
+  EXPECT_EQ(to_charset("ascii", held),
+            "a\xc3\xa9"
+            "b");
+  EXPECT_EQ(to_charset("utf8mb4", held), "a??b");
+  EXPECT_EQ(charset_end("ascii", held), 1u);
+}
+
+// Only ascii's bytes make a stand-in: text and bytes in any other set that
+// look like one stay as they are, which no column takes.
+TEST(ExecCharset, NothingElseMakesAStandIn) {
+  EXPECT_EQ(from_charset("utf8mb4", "\xed\xb2\x80"), "\xed\xb2\x80");
+  EXPECT_EQ(from_charset("binary", "\xed\xb2\x80"), "\xed\xb2\x80");
+  EXPECT_FALSE(charset_holds("utf8mb4", "\xed\xb2\x80"));
+  // The surrogates beside the stand-ins are no characters either.
+  EXPECT_EQ(to_charset("ascii", "\xed\xb1\xbf"), "???");
+  EXPECT_EQ(to_charset("ascii", "\xed\xb2"), "??");
+}
+
+// A stand-in is one character of its own: CHAR_LENGTH('é') is 2 from an
+// ascii client, INSTR('aéb', 'b') 4 and REVERSE by the byte (observed).
+TEST(ExecCharset, AStandInIsOneCharacter) {
+  const auto held = from_charset("ascii", "a\xc3\xa9");
+  const auto* ci = collation_by_id(ascii_general_ci);
+  ASSERT_TRUE(ci);
+  EXPECT_TRUE(ci->like(held, "a__", "\\"));
+  EXPECT_FALSE(ci->like(held, "a_", "\\"));
+  EXPECT_EQ(ci->compare(held, from_charset("ascii", "A\xc3\xa9")), 0);
+  EXPECT_NE(ci->compare(held, from_charset("ascii", "a\xc3\xaa")), 0);
+  EXPECT_EQ(upper(held, casing_of(ascii_general_ci)), from_charset("ascii", "A\xc3\xa9"));
 }
 
 // WEIGHT_STRING() of each byte from C0 to DE; the small letters weigh as the

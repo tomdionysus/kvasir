@@ -23,31 +23,36 @@ it. What landed, and how, is in `TODO/COMPLETED.md`; this file is the plan.
 
 ## Resume here (2026-12-10)
 
-- **In progress: step 4, SQL character sets.** utf8mb4_unicode_ci,
-  utf8mb3_unicode_ci and columns and databases in latin1 and ascii are done
-  (COMPLETED.md). Step 1 waits on Dannan 0.15.0, not tagged yet; it goes
-  first when it lands. Next, in order:
-  1. Sessions that speak latin1 and ascii: SET NAMES, the handshake (ids 8
-     and 11), introducers, as designed in
-     `TODO/2026-12-10-character-sets-notes.md`, on a new feature branch, with
-     its own gate.
-  2. The status flags of a reply (found 2026-12-10 by capturing the
+- **Step 4, SQL character sets, is done** for utf8mb4, utf8mb3, latin1,
+  ascii and binary, in tables and sessions (COMPLETED.md); others by demand.
+  Step 1 waits on Dannan 0.15.0, not tagged yet; it goes first when it lands.
+  Next, in order:
+  1. The status flags of a reply (found 2026-12-10 by capturing the
      reference server's packets; not built): MySQL sets 0x0020, no index
      used, on a statement that scans a whole table (SELECT, UPDATE and
      DELETE; not one that scans a secondary index, nor COUNT(*), nor a range
      or a lookup), and 0x0100 on DROP DATABASE (seen with
      no database chosen). Kvasir sends only autocommit and in-transaction.
      Clients show the first in slow-query reports; nothing depends on it.
-  3. Typing is exponential in nesting (found by reading, 2026-12-10, not yet
+  2. Typing is exponential in nesting (found by reading, 2026-12-10, not yet
      measured): `merged` asks each argument's type and then its derivation,
      and for IFNULL, COALESCE, NULLIF, IF and CASE each types the argument
      again, so nested COALESCE doubles at every level, up to the parser's
-     depth of 200. Any client can send it. To prove with a timed test, then
-     to fix by remembering each expression's type for the statement.
-  4. Syntax found missing 2026-12-10, to plan: the BINARY operator
+     depth of 200. Any client can send it. The string functions look to
+     double the same way (`text_derivation` types an argument, then derives
+     it, and each goes through `string_function` again), so nested CONCAT
+     needs the test too. To prove with a timed test, then to fix in
+     `Evaluator::type` and `derivation` both, not `flow_type` alone: each
+     evaluator remembers, by expression, what it has typed. To check first:
+     that no evaluator outlives its expressions or has its column types
+     changed under it, and what the scratch evaluators of constants
+     (`functions.cpp`, `constant_integer` and `constant_text`) cost, since
+     each starts with nothing remembered.
+  3. Syntax found missing 2026-12-10, to plan: the BINARY operator
      (`BINARY c`, which clients do send), SHOW CREATE TABLE and SHOW CREATE
      DATABASE (mysqldump needs both), and ALTER DATABASE.
-- **Where the work is**: `develop`; no feature branch is open.
+- **Where the work is**: `develop`; no feature branch is open and no claim is
+  held.
 - Probing a collation: a literal with an introducer (`_utf8mb4 0x...`) has
   the character set's default collation, not the connection's; state COLLATE
   on every operand. This misled the first LOCATE probes.
@@ -59,8 +64,8 @@ it. What landed, and how, is in `TODO/COMPLETED.md`; this file is the plan.
   2026-12-07 links libdannan-dev 0.14.1 from the apt repository and drives
   its client tests with Debian's MariaDB client (step 1, done;
   COMPLETED.md), which found and fixed the OK packet's info encoding. Last
-  gate: release **464 tests, 2296 of 2296** differential statements on
-  node-b (2026-12-10); ASan and TSan last at 449 tests, before step 4.
+  gate: release **485 tests, 2454 of 2454** differential statements on
+  node-c (2026-12-10); ASan and TSan last at 449 tests, before step 4.
 - **Waits on Dannan**: 0.15.0 on apt, which brings P0 crypto (step 3); it
   goes ahead of everything else the day it lands.
 - **Lugh** 0.8.0 is tagged (2026-12-10, a repin; arm64 only so far) and
@@ -94,8 +99,8 @@ it. What landed, and how, is in `TODO/COMPLETED.md`; this file is the plan.
    `docs/mysql-compatibility.md` and LLMS.yaml say so. 0.15.0 needs OpenSSL 3.5 or later (Dannan,
    2026-12-07): Kvasir's `find_package(OpenSSL 3.5)` and debian/control's
    `libssl-dev (>= 3.5)` move with it; Debian 13 has 3.5.10.
-4. **SQL, while the store and cluster wait**: latin1 and ascii, the status
-   flags, other character sets by demand; then the recorded differences (a character past
+4. **SQL, while the store and cluster wait**: the list under "Resume here",
+   other character sets by demand; then the recorded differences (a character past
    U+FFFF in a name; an intermediate DECIMAL past 65 digits); coverage's
    last lines.
 5. **Step 2b: each node's state in Dagda.** Waits on Dagda's durable
@@ -190,12 +195,10 @@ The maintainer's, on the date given; relayed ones say who relayed them.
   interface entry per contract, a conformance note of a sentence, and the
   detail in the document it points to; a missing document is planned, not
   written out there. The size limit is 1 MB.
-  The format is at 0.7.0 (relayed 2026-12-10): at this file's next ordinary
-  update, at the latest before the next tag, add `project.manifest`,
-  `manifest` on dependencies and stack projects that have a file,
-  `provided_by` on interfaces used from them, `identifier` on standards and
-  `project.checked_against` (the specification, section 5.6; the seven points
-  end the coordinator's order file).
+  The format is 0.7.0: `project.manifest` is in, and the file passes that
+  project's checker. Before the next tag: `project.checked_against`, and
+  `manifest` and `provided_by` for each project that by then gives its own
+  file's URL (none did on 2026-12-10).
   **No tag, patch releases included, until LLMS.yaml is updated and
   rationalised** (the maintainer, 2026-12-10, relayed: "Before any release,
   LLMS.yaml MUST be updated and rationalised. This goes in standing orders
@@ -277,6 +280,18 @@ holds it, a constant's text and whether it is ASCII. `text` is worked out only
 where it is asked for (a set operation's parts, INSERT ... SELECT's source, a
 subquery beside a string), because working it out runs a subquery item's
 typing a second time.
+
+### Sessions in latin1, ascii and utf8mb3 (2026-12-10, Kvasir's own)
+
+- utf8mb3 joins the step. Why: no session speaks it yet, and SET NAMES utf8 and
+  handshake id 33 are what older clients send.
+- A statement's bytes are read in the client's set by one Session method, and
+  names and values go out in `Session::execute`. Why: the server and the
+  differential test then run the same code.
+- An ascii client's byte past 7F is held as a stand-in, U+DC80 to U+DCFF. Why:
+  MySQL gives such bytes back as sent, and no valid UTF-8 holds those code
+  points. Columns refuse them, as MySQL does (1366).
+- The details are under "Step (b)" in the notes.
 
 ### utf8mb4_unicode_ci's table (2026-12-10, Kvasir's own, under ruling 32)
 

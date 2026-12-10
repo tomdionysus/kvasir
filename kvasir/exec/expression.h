@@ -267,6 +267,8 @@ class Evaluator {
   // The string functions (functions.cpp): a call's type and the collation
   // its result holds, or nothing for a name that is not one of them.
   std::optional<Merged> string_function(const sql::Expr& e) const;
+  // HEX of its argument: a string's own bytes, a number's 64 bits.
+  Value hex_value(const sql::Expr& x);
   Value string_function_value(const sql::Expr& e);
   // VALUES(column) as ON DUPLICATE KEY UPDATE reads it: the inserted row's
   // column, or nothing when `e` is not that or the statement has none.
@@ -440,8 +442,13 @@ std::string mysql_text(const sql::Expr& expr, const ColumnSource* columns = null
 // A result column's name, as MySQL gives it: the alias; else a string
 // literal's value; else the item as written. Leading blanks and control
 // characters go; a generated name keeps at most 255 bytes, an alias 256, a
-// character whole (observed).
-std::string column_name(const sql::SelectItem& item);
+// character whole (observed). It is held in utf8mb3, read from the client's
+// character set, or a literal's from its own (the connection's, where no
+// introducer names one).
+std::string column_name(const sql::SelectItem& item, const std::string& client, const std::string& connection);
+// A name as the client sent it, as utf8mb3 holds it: a question mark for a
+// character that set lacks, but whole from a utf8mb3 client (observed).
+std::string held_name(const std::string& client, const std::string& name);
 // An alias as a result column's name holds it.
 std::string alias_name(const std::string& alias);
 // What MySQL warns of an alias it changed: 1466 (with its unchanged text) or,

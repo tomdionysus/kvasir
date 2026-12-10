@@ -119,7 +119,7 @@ class SessionVariables {
   std::map<std::string, Value> _session;
 };
 
-// The collations a session can choose, by name: their id and character set.
+// The collations Kvasir has, by name: their id and character set.
 struct CollationInfo {
   std::string name;
   uint16_t id = 0;
@@ -128,14 +128,15 @@ struct CollationInfo {
 };
 const CollationInfo* find_collation(std::string_view name);
 const CollationInfo* default_collation(std::string_view charset);
-// The same, and those of utf8mb3, latin1 and ascii, which databases, columns,
-// system variables and session functions hold but which no session can
-// choose.
-const CollationInfo* find_column_collation(std::string_view name);
-const CollationInfo* default_column_collation(std::string_view charset);
-// By id, those too. Nothing for an id Kvasir does not know.
+// By id. Nothing for an id Kvasir does not know.
 const CollationInfo* find_collation(uint16_t id);
-// Whether MySQL has this character set and no session can yet choose it.
+// Whether MySQL has this character set and Kvasir does not yet convert it;
+// and utf8, which CREATE refuses.
 bool charset_not_converted(std::string_view charset);
+// `utf8` as the set it names, utf8mb3, and `utf8_...` as `utf8mb3_...`; any
+// other name as it is. For SET, introducers, CAST and CONVERT.
+std::string without_utf8_alias(std::string_view name);
+// The warning naming a character set earns: 3719 for utf8, 1287 for utf8mb3.
+std::optional<Warning> charset_warning(std::string_view name);
 
 }  // namespace kvasir::exec

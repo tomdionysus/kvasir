@@ -26,9 +26,11 @@ a syntax error (1064).
   and temporal types.
 - **Functions.** The aggregate, flow control, string and date functions, and the
   basic arithmetic ones.
-- **Character sets.** utf8mb4, utf8mb3, latin1, ascii and binary. latin1 and
-  ascii are for columns, tables and databases; a session speaks utf8mb4,
-  utf8mb3 or binary, and their text is converted for it.
+- **Character sets.** utf8mb4, utf8mb3, latin1, ascii and binary, for columns,
+  tables and databases, for what a session sends and is sent (SET NAMES, SET
+  CHARACTER SET, the handshake and the character set variables), and before a
+  literal (`_latin1'...'`, `N'...'`). Text is converted between them, with
+  MySQL's warnings where a set lacks a character.
 - **Collations.** utf8mb4_0900_ai_ci and utf8mb4_0900_as_cs, from Unicode's UCA
   9.0.0 table with every character weighed; utf8mb4_unicode_ci and
   utf8mb3_unicode_ci, from the UCA 4.0.0 table; the general_ci collations;
@@ -87,12 +89,14 @@ tests do not check which is chosen. Certificates and sign-in are not changed by 
   order is the plan's.
 - Not yet checked on the reference server: FLOAT operands of the flow
   control functions; LPAD or RPAD with a NULL length.
-- A handshake asking for latin1 or utf8mb3 leaves utf8mb4; character set
-  and collation variables refuse what Kvasir does not convert (1235) and
+- A handshake asking for a character set Kvasir does not convert leaves
+  utf8mb4; character set and collation variables refuse one (1235), and
   collation ids (1232).
 - REPEAT of a utf8mb3 system variable past 16 MB is a LONG_BLOB (MySQL: a
   MEDIUM_BLOB).
 - A constant string read as an integer ('2x') warns once; MySQL twice.
+- HEX of a computed DOUBLE past a BIGINT's range, `HEX(-1e30)` say, is the
+  nearest BIGINT's; MySQL refuses it (1690).
 - A FLOAT inside CONCAT turns to exponent notation later than MySQL's.
 - Arithmetic on a bare NULL literal is DOUBLE 23/31; MySQL's lengths are
   smaller.

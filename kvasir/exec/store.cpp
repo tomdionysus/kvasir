@@ -375,7 +375,7 @@ Stored store_string(const catalog::ColumnType& type, const Value& value, std::st
   const bool bytes = charset == "binary";
   // One byte a character, and one character for (nearly) every byte.
   const bool single_byte = characters && (type.charset == "latin1" || type.charset == "ascii");
-  if (!characters && !bytes) text = to_charset(charset, text);
+  if (!characters && !bytes) text = own_bytes(charset, text);
   if (characters && bytes && type.charset == "latin1") text = from_charset(type.charset, text);
   const bool fixed = type.kind == TypeKind::char_ || type.kind == TypeKind::varchar || type.kind == TypeKind::binary || type.kind == TypeKind::varbinary;
   const uint64_t limit = fixed ? type.length : catalog::blob_max_bytes(type.kind);

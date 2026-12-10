@@ -2336,3 +2336,170 @@ SELECT DISTINCT x, COUNT(DISTINCT s) AS n FROM kv_indexed.iv GROUP BY x, d ORDER
 SELECT DISTINCT s, COUNT(*) AS n FROM kv_indexed.iv WHERE x = 'p' GROUP BY s, x ORDER BY s
 SELECT DISTINCT s, d + 1 AS e, COUNT(DISTINCT x) AS n FROM kv_indexed.iv GROUP BY s, d + 1 ORDER BY s, d + 1
 DROP DATABASE kv_indexed
+
+# Sessions that speak latin1, ascii and utf8mb3. The client sends UTF-8 bytes
+# whatever set it names, so under latin1 each is a character of its own.
+SET NAMES latin1
+SHOW WARNINGS
+SELECT @@character_set_client, @@character_set_connection, @@character_set_results, @@collation_connection
+SELECT 'é', LENGTH('é'), CHAR_LENGTH('é'), HEX('é')
+SELECT HEX(_utf8mb4'é'), HEX(_binary'é'), HEX(_latin1'é'), CHAR_LENGTH(_utf8mb4'é'), CHAR_LENGTH(_latin1'é')
+SELECT HEX(_latin1 x'E9'), HEX(x'E9'), HEX(_utf8mb4 x'C3A9')
+SELECT _utf8mb4'中' AS c, HEX(_utf8mb4'中') AS h
+SELECT _utf8mb4 x'E9'
+SELECT 'a' = 'A', 'a' = 'a ', 'a' < 'B', 'a' LIKE 'A'
+SELECT CONCAT('é', 1), CONCAT(1), CAST(1 AS CHAR), USER() = USER(), DATE_FORMAT('2026-01-02', '%Y')
+SELECT UPPER('é'), LOWER('ABC'), REPEAT('é', 2), LEFT('é', 2), CHAR_LENGTH(REPEAT('é', 2))
+SELECT HEX(CONVERT('é' USING utf8mb4)), HEX(CAST('é' AS CHAR CHARACTER SET utf8mb4))
+SELECT HEX(CONVERT('é' USING latin1)), HEX(CAST('é' AS CHAR CHARACTER SET latin1)), CONVERT('a' USING latin1)
+SELECT 1 AS `é`
+SET @l = 'é'
+SELECT @l, HEX(@l), @l = 'é'
+SELECT 1 +
+CREATE DATABASE kv_sl
+USE kv_sl
+CREATE TABLE t (id INT, `é` INT, c VARCHAR(10) CHARACTER SET utf8mb4, l VARCHAR(10) CHARACTER SET latin1, a VARCHAR(10) CHARACTER SET ascii)
+INSERT INTO t VALUES (1, 2, 'é', 'é', 'e')
+INSERT INTO t (id, c) VALUES (2, _utf8mb4'中')
+INSERT INTO t (id, a) VALUES (3, 'é')
+SELECT id, `é`, c, l, a, HEX(c), HEX(l) FROM t ORDER BY id
+SELECT id FROM t WHERE c = 'é'
+SELECT id FROM t WHERE l = 'é'
+SELECT id FROM t WHERE c LIKE '%é%'
+SELECT CONCAT(c, 'é'), HEX(CONCAT(c, 'é')) FROM t WHERE id = 1
+SELECT COLUMN_NAME, HEX(COLUMN_NAME) FROM information_schema.COLUMNS WHERE TABLE_SCHEMA = 'kv_sl' ORDER BY ORDINAL_POSITION
+SET NAMES utf8mb4
+SELECT HEX(COLUMN_NAME) FROM information_schema.COLUMNS WHERE TABLE_SCHEMA = 'kv_sl' AND ORDINAL_POSITION = 2
+SELECT c, HEX(c), l, HEX(l) FROM t ORDER BY id
+SET NAMES latin1 COLLATE latin1_bin
+SELECT 'a' = 'A', 'a' = 'a ', @@collation_connection, 'a'
+SET NAMES latin1 COLLATE utf8mb4_bin
+SET NAMES latin1 COLLATE ascii_bin
+SET NAMES latin1 COLLATE latin1_nope
+SELECT @@character_set_client, @@collation_connection
+SET NAMES DEFAULT
+SET CHARACTER SET latin1
+SELECT @@character_set_client, @@character_set_connection, @@character_set_results, @@collation_connection
+SELECT HEX('é'), 'é', CHAR_LENGTH('é')
+# The connection's set apart from the client's.
+SET NAMES latin1
+SET character_set_connection = utf8mb4
+SELECT HEX('é'), 'é', CHAR_LENGTH('é'), HEX(_latin1'é'), HEX(_utf8mb4'é')
+SET NAMES utf8mb4
+SET character_set_connection = latin1
+SELECT @@collation_connection, HEX('é'), CHAR_LENGTH('é'), 'é'
+SHOW WARNINGS
+SELECT HEX('中'), '中'
+SHOW WARNINGS
+SELECT '中', '中a'
+SHOW WARNINGS
+SELECT id FROM t WHERE c = '中'
+SET collation_connection = latin1_bin
+SELECT @@character_set_connection, @@collation_connection, 'a' = 'A'
+SET collation_connection = ascii_bin
+SELECT @@character_set_connection, @@collation_connection, 'a' = 'A'
+SET collation_connection = utf8mb3_unicode_ci
+SELECT @@character_set_connection, @@collation_connection, 'a' = 'A'
+# ascii keeps the bytes it has no character for.
+SET NAMES ascii
+SELECT @@character_set_client, @@character_set_connection, @@character_set_results, @@collation_connection
+SELECT 'é', LENGTH('é'), CHAR_LENGTH('é'), HEX('é')
+SHOW WARNINGS
+SELECT 'é' = 'é', HEX(UPPER('é')), HEX(CONCAT('é', 'a')), HEX(LEFT('é', 1)), 'a' = 'A'
+SELECT HEX(_utf8mb4'é'), HEX(_latin1'é'), HEX(_ascii'é'), HEX(_binary'é')
+SELECT HEX(CONVERT('é' USING utf8mb4))
+SHOW WARNINGS
+SELECT HEX(CONVERT('é' USING latin1)), HEX(CONVERT('é' USING ascii)), HEX(CONVERT('é' USING binary))
+SHOW WARNINGS
+SELECT _utf8mb4'中a' AS c
+INSERT INTO t (id, c) VALUES (4, 'é')
+INSERT INTO t (id, l) VALUES (4, 'é')
+INSERT INTO t (id, a) VALUES (4, 'é')
+SELECT id, HEX(c), HEX(l), HEX(a) FROM t WHERE id >= 4
+SELECT id FROM t WHERE c = 'é'
+SELECT id FROM t WHERE c = 'e'
+SELECT c, l FROM t ORDER BY id
+SELECT 1 AS `é`
+# What ascii has no character for cannot join another set's string.
+SELECT c = CONCAT('é', 'a') FROM t
+SELECT id FROM t WHERE c LIKE 'é'
+SELECT id FROM t WHERE c IN ('a', 'é')
+SELECT id FROM t WHERE l = 'é'
+SELECT CONCAT(c, 'é') FROM t
+SELECT IF(id = 1, c, 'é') FROM t
+SELECT c FROM t UNION SELECT 'é'
+SELECT _utf8mb4'a' = 'é'
+SELECT CONCAT(c, 'e') FROM t ORDER BY id
+SELECT LOCATE('é', c) FROM t WHERE id = 1
+SET character_set_connection = utf8mb4
+SELECT HEX('é')
+SHOW WARNINGS
+SET NAMES ascii COLLATE ascii_bin
+SELECT 'a' = 'A', 'a' = 'a ', 'a'
+# utf8mb3.
+SET NAMES utf8mb3
+SHOW WARNINGS
+SELECT @@character_set_client, @@character_set_connection, @@character_set_results, @@collation_connection
+SELECT 'é', LENGTH('é'), CHAR_LENGTH('é'), HEX('é'), 'é' = 'E', 'a' = 'a '
+SELECT HEX('a😀b'), LENGTH('a😀b')
+SHOW WARNINGS
+SELECT 'a😀b'
+SELECT HEX(_utf8mb4'a😀b') AS h, _utf8mb4'a😀b' AS v
+SELECT 1 AS `a😀`
+SELECT c, l, `Ã©` FROM t WHERE c = 'Ã©'
+SELECT id FROM t WHERE c = 'a😀b'
+SELECT CONCAT(c, 'a😀b') FROM t
+SET character_set_connection = utf8mb4
+SELECT HEX('a😀b')
+SHOW WARNINGS
+SET NAMES utf8mb4
+SET character_set_connection = utf8mb3
+SELECT HEX('a😀b')
+SHOW WARNINGS
+SET NAMES utf8
+SHOW WARNINGS
+SELECT @@character_set_client, @@collation_connection, 'a'
+SET NAMES utf8 COLLATE utf8mb3_unicode_ci
+SELECT @@character_set_client, @@collation_connection, 'ß' = 'ss'
+SET NAMES utf8 COLLATE utf8_bin
+SET NAMES utf8mb3 COLLATE utf8mb3_bin
+SELECT 'a' = 'A', 'a' = 'a ', 'a'
+SET character_set_client = 'utf8'
+SHOW WARNINGS
+# Results unconverted, and in a set of their own.
+SET NAMES utf8mb4
+SET character_set_results = NULL
+SELECT id, c, HEX(l), 'a' FROM t WHERE id = 1
+SET character_set_results = ascii
+SELECT c, l, 'é' AS e FROM t WHERE id = 1
+SET character_set_results = latin1
+SELECT '中' AS z, 'a' AS a, 1 AS n, c, HEX(c) FROM t WHERE id = 2
+SET NAMES DEFAULT
+DROP DATABASE kv_sl
+SELECT @@character_set_client, @@collation_connection, @@character_set_results
+# HEX: a string's own bytes, a number's 64 bits.
+CREATE DATABASE kv_hex
+USE kv_hex
+CREATE TABLE h (id INT PRIMARY KEY, i INT, u BIGINT UNSIGNED, y YEAR, n DECIMAL(30,1), d DOUBLE, s VARCHAR(10), l VARCHAR(10) CHARACTER SET latin1, b VARBINARY(10), x TEXT, o BLOB, w DATE, t TIME, m DATETIME(3))
+INSERT INTO h VALUES (1, -1, 18446744073709551615, 2024, 2.5, 2.5, 'é', 'é', x'00FF', 'é', x'0A', '2024-01-02', '10:11:12', '2024-01-02 03:04:05.678')
+INSERT INTO h VALUES (2, 0, 0, 1901, 99999999999999999999, 1e30, '', '', '', '', '', NULL, NULL, NULL)
+INSERT INTO h VALUES (3, 255, 10, 2155, -99999999999999999999, -1e30, 'a', 'a', 'a', 'a', 'a', NULL, NULL, NULL)
+SELECT HEX(i), HEX(u), HEX(y), HEX(s), HEX(l), HEX(b), HEX(x), HEX(o), HEX(w), HEX(t), HEX(m) FROM h ORDER BY id
+SELECT HEX(n) FROM h WHERE id = 1
+SELECT HEX(d) FROM h WHERE id = 1
+SELECT HEX(n) FROM h WHERE id = 2
+SHOW WARNINGS
+SELECT HEX(n) FROM h WHERE id = 3
+SHOW WARNINGS
+SELECT HEX(d) FROM h WHERE id = 2
+SHOW WARNINGS
+SELECT HEX(d) FROM h WHERE id = 3
+SHOW WARNINGS
+SELECT HEX(''), HEX(NULL), HEX(255), HEX(0), HEX(-1), HEX(18446744073709551615), HEX(TRUE), HEX(x'0F'), HEX(1.5), HEX(-1.5), HEX(-0.4), HEX(2.5e0)
+SELECT HEX(1e30)
+SHOW WARNINGS
+SELECT HEX(HEX('a')), HEX(CONCAT('a', 1)), HEX(DATE '2024-01-02'), HEX('a' COLLATE utf8mb4_bin), CONCAT(HEX(s), l) FROM h WHERE id = 1
+SELECT id FROM h WHERE HEX(s) = 'c3a9'
+SELECT HEX()
+SELECT HEX(1, 2)
+DROP DATABASE kv_hex

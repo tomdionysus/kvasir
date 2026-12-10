@@ -219,6 +219,49 @@ TEST(ServerCommands, AWriterWaitsForAnothersLock) {
   EXPECT_EQ(sent.size(), 6u);
 }
 
+// A latin1 client's bytes come and go as latin1: names, values, errors, a
+// syntax error's text among them, and the database COM_INIT_DB names.
+TEST(ServerCommands, ALatin1ClientsBytes) {
+  Fixture f;
+  f.query("SET NAMES latin1");
+  auto sent = f.query("SELECT '\xe9' AS \xe9");
+  ASSERT_EQ(sent.size(), 4u);
+  EXPECT_EQ(column(sent[1]).name, "\xe9");
+  EXPECT_EQ(column(sent[1]).charset, 8);
+  EXPECT_EQ(sent[2].payload, (Bytes{0x01, 0xe9}));
+  sent = f.query("SELECT 1 1 \xa9");
+  ASSERT_EQ(sent.size(), 1u);
+  EXPECT_EQ(err(sent[0]).code, 1064);
+  EXPECT_NE(err(sent[0]).message.find("near '1 \xa9' at line 1"), std::string::npos) << err(sent[0]).message;
+  f.query("CREATE DATABASE `d\xe9`");
+  sent = packets(f.phase.received(command(command::init_db, "d\xe9")).out);
+  ASSERT_EQ(sent.size(), 1u);
+  EXPECT_EQ(sent[0].payload.at(0), 0x00);
+  EXPECT_EQ(f.session.database(), "dé");
+  sent = packets(f.phase.received(command(command::init_db, "\xe9")).out);
+  EXPECT_EQ(err(sent.at(0)).message, "Unknown database '\xe9'");
+}
+
+// A statement that waited is read again from the bytes sent, in the client's
+// set still, and its refusal goes back in it.
+TEST(ServerCommands, AWaitingStatementKeepsItsCharacterSet) {
+  TwoClients c;
+  TwoClients::ran(c.pa, "CREATE DATABASE d");
+  TwoClients::ran(c.pa, "USE d");
+  TwoClients::ran(c.pb, "USE d");
+  TwoClients::ran(c.pa, "CREATE TABLE t (a VARCHAR(5) PRIMARY KEY)");
+  TwoClients::ran(c.pb, "SET NAMES latin1");
+  TwoClients::ran(c.pa, "BEGIN");
+  TwoClients::ran(c.pa, "INSERT INTO t VALUES ('é')");
+  EXPECT_TRUE(TwoClients::send(c.pb, "INSERT INTO t VALUES ('\xe9')").waiting);
+  EXPECT_TRUE(c.pb.wait([] {}).waiting);
+  TwoClients::ran(c.pa, "COMMIT");
+  const auto sent = packets(c.pb.resume().out);
+  ASSERT_EQ(sent.size(), 1u);
+  EXPECT_EQ(err(sent[0]).code, 1062);
+  EXPECT_EQ(err(sent[0]).message, "Duplicate entry '\xe9' for key 't.PRIMARY'");
+}
+
 TEST(ServerCommands, TheVersionCommentQueryWithDeprecateEof) {
   Fixture f;
   const auto sent = f.query("select @@version_comment limit 1");
@@ -453,6 +496,17 @@ TEST(ServerCommands, PrepareAndExecuteAsGosDriverDoes) {
   const auto e = err(sent[0]);
   EXPECT_EQ(e.code, 1243);
   EXPECT_EQ(e.message, "Unknown prepared statement handler (1) given to mysqld_stmt_execute");
+}
+
+// A bound string is in the client's set, as a literal is.
+TEST(ServerCommands, ABoundStringInLatin1) {
+  PreparedBed b;
+  b.phase.received(command(command::query, "SET NAMES latin1"));
+  auto sent = b.prepare("SELECT ?, HEX(?)");
+  ASSERT_EQ(sent.size(), 7u);
+  sent = b.send(command::stmt_execute, hex("01000000 00 01000000 00 01 fe00 fe00 01e9 01e9"));
+  ASSERT_EQ(sent.size(), 6u);
+  EXPECT_EQ(sent[4].payload, hex("00 00 01e9 024539"));
 }
 
 TEST(ServerCommands, ExecutedValuesAndChanges) {

@@ -9,8 +9,8 @@
 #include <string>
 #include <vector>
 
-#include "dannan/encoding/base.h"
 #include "kvasir/exec/collation.h"
+#include "kvasir/exec/utf8.h"
 
 namespace kvasir::exec {
 
@@ -18,15 +18,15 @@ namespace {
 
 // The length of the UTF-8 character at `i`; a byte that begins none is a
 // character of its own.
-size_t utf8_length(std::string_view s, size_t i) {
-  const size_t n = dannan::encoding::utf8_length(s, i);
+size_t character_length(std::string_view s, size_t i) {
+  const size_t n = utf8::decode_held(s, i).second;
   return n ? n : 1;
 }
 
 std::vector<std::string_view> characters(std::string_view s, bool bytes) {
   std::vector<std::string_view> out;
   for (size_t i = 0; i < s.size();) {
-    const size_t n = bytes ? 1 : utf8_length(s, i);
+    const size_t n = bytes ? 1 : character_length(s, i);
     out.push_back(s.substr(i, n));
     i += n;
   }
