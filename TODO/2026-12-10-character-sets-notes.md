@@ -141,3 +141,27 @@ latin1 bytes instead, each of them would need to know the set.
 - Two steps, each with its own gate: columns and databases in latin1 and
   ascii first, with the refusals; then sessions that speak them (SET NAMES,
   the handshake's ids 8 and 11, introducers).
+
+## Step (a), by file (read 2026-12-10, under `kvasir/`)
+
+- New `exec/utf8.h`: one decoder (over Dannan's `encoding::utf8_length`) and
+  encoder, in place of the copies in `casing.cpp` and `collation.cpp`; then
+  `exec/charset.{h,cpp}` on it.
+- `exec/collation.cpp`: one `Padded` class of one-byte weights; ids 8, 47, 11
+  and 65 in `collation_by_id`. ascii_general_ci weighs a to z as A to Z; both
+  _bin collations weigh the byte (observed over every byte).
+- `exec/casing.{h,cpp}`: `Casing::latin1`, for ids 8 and 47.
+- `exec/variables.cpp`: the two sets join utf8mb3 in the collations only
+  columns hold. They stay in `other_charsets`, which is what refuses SET
+  NAMES until step (b).
+- `catalog/table.cpp` `max_bytes_per_character` and `expression.cpp`
+  `widest_character`: 1 for both.
+- `exec/store.cpp` `store_string`: `charset_holds` for the utf8mb3 special
+  case (1366 for what the set lacks); lengths in bytes (TEXT) are the set's.
+- `exec/expression.cpp`: `superset` (utf8mb4, then utf8mb3, latin1, ascii);
+  `aggregate_collations` must learn whether each literal fits the chosen set,
+  and answers 1271 for four strings or more; LOCATE and its like answer 3854
+  instead, and `functions.cpp`'s LOCATE must stop swallowing the refusal.
+- `exec/functions.cpp` LENGTH and OCTET_LENGTH, `exec/cast.cpp` CAST AS
+  BINARY, and a string that becomes binary beside a binary one: the set's
+  bytes.

@@ -35,8 +35,10 @@ it. What landed, and how, is in `TODO/COMPLETED.md`; this file is the plan.
         `kvasir/test/exec_charset_test.cpp` holds the unit tests of
         `kvasir/exec/charset.h` (`to_charset`, `from_charset`,
         `charset_holds`), the four collations and the case mapping; it is
-        not in the test build's list and the code is not written. Then
-        differential statements, the code, the red run and the gate.
+        not committed, nor in the test build's list, and the code is not
+        written. What changes is listed under "Step (a), by file" in the
+        notes. Then differential statements, the code, the red run and the
+        gate.
      b. Sessions that speak them: SET NAMES, the handshake, introducers.
   2. The status flags of a reply (found 2026-12-10 by capturing the
      reference server's packets; not built): MySQL sets 0x0020, no index
@@ -45,6 +47,9 @@ it. What landed, and how, is in `TODO/COMPLETED.md`; this file is the plan.
      or a lookup), and 0x0100 on DROP DATABASE (seen with
      no database chosen). Kvasir sends only autocommit and in-transaction.
      Clients show the first in slow-query reports; nothing depends on it.
+- **Where the work is**: the main checkout, on `feature/latin1-ascii`.
+  `build/wt-develop` is a spare worktree, detached at 98674ed, holding only
+  a copy of the new test; remove it when that test is committed.
 - Probing a collation: a literal with an introducer (`_utf8mb4 0x...`) has
   the character set's default collation, not the connection's; state COLLATE
   on every operand. This misled the first LOCATE probes.
