@@ -206,9 +206,8 @@ latin1 bytes instead, each of them would need to know the set.
 ## Step (a), by file (read 2026-12-10, under `kvasir/`)
 
 Written, not yet built or committed: utf8.h, charset, collation, casing,
-variables and their unit tests (the first four items), and most of
-`expression.{h,cpp}`. The rest is to do; "Where the evaluator stands", at the
-end, says what is left of it.
+variables and their unit tests (the first four items), `expression.{h,cpp}`
+and `functions.cpp`. "Where the code stands", at the end, says what is left.
 `catalog/table.cpp`, `exec/ddl.cpp` and `create_database` need no change.
 
 - New `exec/utf8.h`: one decoder (over Dannan's `encoding::utf8_length`) and
@@ -284,28 +283,42 @@ Found reading the rest of the code (2026-12-10):
   show bytes by LENGTH and by comparing. SHOW CREATE TABLE goes in the session
   tests, as the recorder keeps only its first line.
 
-### Where the evaluator stands (2026-12-10, written but never compiled)
+### Where the code stands (2026-12-10, written but never compiled)
 
-In `expression.{h,cpp}`:
+Written: `expression.{h,cpp}` and `functions.cpp`, all of it.
 
-- `TextOperand` (derivation, a constant's text, whether it is ASCII only) is
-  what choosing a collation asks of a string. `text_operand(expr)` gives it,
-  `ascii_only` walks an expression's leaves, and `aggregate_collations` takes a
+- `TextOperand` (derivation, a constant's text, whether it is ASCII only,
+  whether it is a parameter, for 3988) is what choosing a collation asks of a
+  string. `text_operand(expr)` gives it, and `aggregate_collations` takes a
   function giving the operand at a place, asked only when the chosen set is
   narrower than that string's. `aggregate_texts` is the same over expressions,
   for `functions.cpp`; `aggregated_collation` over operands, for `set_part`.
 - `under(value, expr, type, collation)` and `under(value, charset, collation)`
-  are called in ANY and ALL, a plain comparison, IN, BETWEEN, LIKE, CASE and
-  NULLIF.
-- `derivation`: CAST is IMPLICIT, the date and format functions COERCIBLE, a
-  subquery what it selects.
+  are called wherever strings are compared, the row comparisons by way of
+  `compare_elements` (IN over rows converts even a constant by its value), and
+  in `flow_value`, whose result is in the merged collation.
 
-Left to do:
+Left to write, in this order:
 
-- The three row comparisons (`rows_equal` and the two in `row_value`).
-- `flow_value` and `converted`: the set's bytes where the result is binary.
-- `QuerySource::query_operands` is declared and called but not implemented:
-  `Session::Queries` (`session.{h,cpp}`) must give it, and so must any test's
-  own QuerySource. It needs each result column's operand, kept beside its type
-  where a SELECT fills its columns; `set_part` reads the same.
-- `functions.cpp` still calls `aggregate_collations` with two arguments.
+1. `cast.cpp`, the end of `cast_value`: a cast to binary of character text
+   gives `to_charset(charset_of(operand), text)`.
+2. `store.{h,cpp}`: `store` is told the value's own character set. Character
+   text into a binary column is the set's bytes; binary into latin1 is read by
+   `from_charset`, into the others 1366 when it is not theirs; what the
+   column's set lacks is invalid, kept as `?` for latin1 and ascii when
+   lenient, and cut before the first bad character for utf8mb3 and utf8mb4;
+   TEXT lengths count the set's bytes. Its callers: `ddl.cpp` `set_default`,
+   `session.cpp` `stored_text` (INSERT, upsert, UPDATE) and `key_range`
+   (integers, no change). `escaped_bytes` shows from the first character the
+   set lacks.
+3. `session.{h,cpp}`: `Column` carries its `TextOperand`, filled where each
+   kind of SELECT pushes its result columns (a table's column: its own
+   collation, IMPLICIT; an expression: `text_operand`; a set operation: the
+   joined derivation). `Session::Queries` implements `query_operands`.
+   `select_set` passes the operands to `aggregated_collation` and converts each
+   part's strings to the joined collation. `derived_view` takes a column's own
+   collation, not the one it is sent in, and INSERT ... SELECT its own set.
+
+To check when it first compiles: that `flow_value`'s `to.collation` is the
+merged derivation's; that STRCMP evaluates both arguments before a mix matters;
+that a row subquery's types and operands are the same length.
