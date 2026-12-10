@@ -27,15 +27,15 @@ it. What landed, and how, is in `TODO/COMPLETED.md`; this file is the plan.
   is done and merged (COMPLETED.md). Step 1 waits on Dannan 0.15.0, not
   tagged yet; it goes first when it lands. Next, in order:
   1. utf8mb3_unicode_ci (id 192): written on `feature/utf8mb3-unicode-ci`
-     (the main checkout, pushed to the forge), **neither compiled nor
-     tested, nor clang-formatted**. It is utf8mb4_unicode_ci's collation
-     under utf8mb3 (observed 2026-12-10: the same weights, bytes and casing
-     over the BMP; PAD SPACE, SORTLEN 8). With it, COLLATE takes utf8mb3's
-     collations in expressions, and a database can be utf8mb3. 3 tests and
-     26 differential statements (`kv_uni3`) added. Next:
-     merge `develop` in, record `session.expected` again (the
-     branch has only the statements), see the new tests fail without the
-     change, then the gate.
+     and merged with `develop` on `feature/utf8mb3-merge` (checked out in
+     the worktree `build/wt-develop`, on the forge), `session.expected`
+     recorded again: 2166 statements, the earlier answers unchanged.
+     **Neither compiled nor tested, nor clang-formatted.** Next: format,
+     see the 3 new tests fail without the change, then the release gate
+     (456 tests, 2166 statements expected); then `develop` forward to it,
+     push to the forge and origin. Queued for two cores on node-a or node-c.
+     It is utf8mb4_unicode_ci's collation under utf8mb3; with it, COLLATE
+     takes utf8mb3's collations and a database can be utf8mb3.
      Found with it, not built: MySQL refuses a utf8mb3 string beside a
      literal past the BMP (1267); a known difference in
      `docs/mysql-compatibility.md`.
@@ -65,9 +65,10 @@ it. What landed, and how, is in `TODO/COMPLETED.md`; this file is the plan.
   node-a (2026-12-10); ASan and TSan last at 449 tests, before step 4.
 - **Waits on Dannan**: 0.15.0 on apt, which brings P0 crypto (step 3); it
   goes ahead of everything else the day it lands.
-- **Lugh** scheduled item 3 (`ApiClient::verify_app_password`) after its
-  P8.1, beside item 2, with Kvasir's contract as given (2026-12-07, Lugh
-  develop 5e2b1f4); it says when lugh-dev 0.8.0 lands.
+- **Lugh** 0.8.0 is tagged (2026-12-10, a repin; arm64 only so far) and
+  waits on the maintainer to sign it onto apt. Item 3
+  (`ApiClient::verify_app_password`), with Kvasir's contract as given
+  2026-12-07, comes after its P8.1, beside item 2.
 - **Answered by the maintainer** (2026-12-07): forge mirror yes (remote
   "forge" set up 2026-12-07), self-tagging and staged debs yes, hosted CI
   kept, the tests' client Debian's MariaDB client. See "Decisions".
@@ -353,7 +354,7 @@ what it describes. Each is to be closed, or kept by a decision.
 | steady_time_source gone | going | still in 0.14.1 and on crypto-ports; removed in 0.15.0 step 4 | MATCHES (later) |
 | Suite, custody v2, HKDF-SHA384 | 0.15.0 | on feature/crypto-ports: StandardSuite, `dannan-custody upgrade`, `derive_local_v1` to 0.16.0 | MATCHES |
 | TLS groups, Relaxation | not in plan | 0.15.0 step 3: classical only under a named Relaxation | MISSING from plan (added) |
-| transact() | 0.15.0, item 26 | "then, still in 0.15.0"; design at 2026-11-29-atomic-commit.md | MATCHES; Kvasir owes its confirmation |
+| transact() | 0.15.0, item 26 | "then, still in 0.15.0"; design at 2026-11-29-atomic-commit.md | MATCHES; confirmed with conditions 2026-12-10 |
 | Sanitized Dannan debs | after 0.15.0 | 0.16.0, with libsha1dc-dev (Dagda, 2026-12-07) | MATCHES |
 | Named subcommands, default port, drain deadline, DNS PTR | asked | not in Dannan's plan | MISSING (unanswered) |
 | libdagda-dev 0.8.0 on apt | on apt | tagged; the Pis carry 0.7.1 | CHANGED (check at 2b) |
@@ -392,6 +393,22 @@ This plan names them by Lugh's reconciled item numbers from now on.
   MySQL sign-in), is in no Lugh plan: to ask. Item 2, principal events,
   is unscheduled, after P8.1. @lugh/admin-ui is
   the dashboard's shell.
+- **Atomic commit, answered to Dannan 2026-12-10** (its corrected design, in
+  `../dannan/build/wt-atomic/TODO/`): confirmed, if these are added; its
+  reply is awaited, and no `transact()` code here before it.
+  - A record keeps a lowest commit stamp, which a snapshot reader at S
+    raises past S when it finds the record pending, so no snapshot sees one
+    range before a commit and another after it. Without it, transactions
+    across ranges stay refused.
+  - Each range's own sticky proposer lays and resolves its intents; Dannan
+    calls an asynchronous resolver and never proposes on a range itself,
+    which would take the range over.
+  - Only the node that uses the record need be in the record slot's set; the
+    other parts' sets are not checked against it (four nodes with three
+    copies have ranges with no node in common).
+  - Values are optional in the record: new rows travel in the intents.
+  - An abort before expiry, as its own call, for rulings 15 and 27 only. A
+    commit that meets a live intent refuses itself (1213), never waits.
 - **Mimir**: shares the level names; co-proposed the cross-range commit
   Dannan now owns.
 - **The coordinating session** orders cluster time and relays the
