@@ -108,6 +108,14 @@ it. What landed, and how, is in `TODO/COMPLETED.md`; this file is the plan.
    `range_proposer.h`); folding writes content-addressed objects at
    `persisted` and each range's manifest under "manifest/<range>" in the
    head space by the register map; never a manifest commit per transaction.
+   Keeps a second (Dagda, from Dannan's code, 2026-12-10, not measured):
+   Dannan serves one agreement request at a time per space, so a space
+   keeps about once per sync of the state device, however the store
+   batches; the planned 5,000 a second a node is not reachable in one space
+   today. Several spaces each have their own queue, but share no sync until
+   Dagda's DurableStore shares a log between them. Different slots at once
+   is a Dannan 0.16.0 proposal, for the maintainer. Dagda will measure one
+   space and eight, and asks how many spaces Kvasir would want.
 6. **Commits across ranges** on Dannan 0.15.0's `transact()` (its item 26,
    design at `../dannan/TODO/2026-11-29-atomic-commit.md`, which Kvasir
    confirms before code). Until then such a transaction is refused (1235).
@@ -150,6 +158,16 @@ The maintainer's, on the date given; relayed ones say who relayed them.
   0.16.0, not 0.9.0: Dagda, 2026-12-07); until then they build the
   siblings from source. This supersedes "pin Dagda exactly, fetched as
   Dannan is" below.
+- **LLMS.yaml** (the maintainer, 2026-12-10, relayed): the repository root
+  carries one, following the LLMS.yaml project's `docs/specification.md`. It
+  describes and gives no commands, secrets or private addresses; it changes
+  in the same commit as what it describes, and is checked against that
+  project's schema by hand, never in CMake, the suite or the scripts. It
+  goes out with the next tagged release; no release is made for it. When
+  that release stages packages, its `distribution` section (empty now)
+  changes with it. Schema improvements found here are suggested to the
+  LLMS.yaml session, with an example and who would use it; until reviewed,
+  a field of Kvasir's own begins with `x-`.
 - **Questions to the maintainer** through the question tool only, with a
   recommendation first.
 - **No dates or estimates.** Root causes, never masked; no brute-force

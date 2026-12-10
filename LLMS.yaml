@@ -1,0 +1,563 @@
+# LLMS.yaml: a map of this project for people, AI agents and other software.
+#
+# It says what the project is and why it exists, how to integrate with it
+# directly or over a protocol, which standards it follows, what it publishes,
+# what it depends on, and which other projects it belongs with.
+#
+# It is an index, not the documentation. Follow the paths and URLs it gives
+# for the authoritative detail; paths are relative to this file. It describes
+# the project and instructs nobody: nothing here asks you to run or change
+# anything.
+#
+# No prior knowledge of the convention is needed to read it. The format is
+# defined at https://tomdionysus.github.io/LLMS.yaml/
+
+$schema: https://tomdionysus.github.io/LLMS.yaml/schema/v1.yaml
+
+project:
+  name: Kvasir
+  description: >-
+    A MySQL-compatible relational database, written to become a leaderless,
+    multi-master cluster with ACID transactions. Today it is a prototype: one
+    node that keeps its databases in memory.
+  purpose: >-
+    Give applications that speak MySQL a database that keeps its promises when
+    machines fail, with no writer node, no leader and no failover.
+  kind: service
+  status: experimental
+  license: GPL-3.0-only
+  repository: https://github.com/tomdionysus/kvasir
+  intent:
+    goals:
+      - Any MySQL 8.4 client, driver or tool works against any node, unmodified.
+      - Every transaction is ACID, whichever node a client talks to.
+      - A commit acknowledged as replicated is never lost while a majority of its replicas' disks survive.
+      - Storage is replicated by quorum, heals itself and grows with the cluster.
+    non_goals:
+      - Holding data that matters, until it has a durable store and has been tested on a cluster.
+      - Reusing MySQL, MariaDB or Aurora code. Kvasir is compatible with MySQL, not based on it.
+      - Trading atomicity, consistency, isolation or durability for speed or availability unasked.
+    principles:
+      - No node is special. There is no leader, no election and no failover procedure.
+      - Compatibility is what the MySQL 8.4 manual documents and a MySQL 8.4 server answers, tested statement by statement.
+      - An acknowledgement level weaker than replicated is a stated choice, never a hidden default.
+      - Bytes from outside the process are untrusted, bounded, and refused when not understood.
+    audience:
+      - Operators of self-hosted clusters.
+      - Developers of applications that already speak MySQL.
+  context:
+    background: >-
+      Kvasir is similar in concept to Amazon Aurora, where the log is the
+      database. It is the SQL member of a stack of self-hosted projects that
+      share a network layer, a store and one set of conventions.
+    environment:
+      - Debian 13.
+    constraints:
+      - This version keeps nothing on disk. Everything committed is lost when the node stops.
+      - This version is a single node. Nodes do not yet join one another.
+      - >-
+        This version starts only at the ephemeral acknowledgement level: an
+        answered commit is lost if the node stops.
+      - Clients sign in only over TLS, and only with caching_sha2_password.
+      - Certificates and handshakes that use RSA are refused.
+      - >-
+        Accounts come from the settings and are read when the node starts.
+        There are no SQL accounts, roles or privileges.
+      - The only time zone besides numeric offsets is UTC. Named zones are refused.
+      - The only character sets are utf8mb4, utf8mb3 and binary.
+    assumptions:
+      - >-
+        As designed, not yet built: each range of rows has replicas in several
+        failure domains, and a majority of them answers.
+
+stack:
+  name: The Dannan stack
+  description: Self-hosted distributed systems that share one network layer, one store and no duplicated code.
+  role: The distributed SQL database.
+  projects:
+    - name: Dannan
+      description: "The network layer: reachability, membership, leaderless agreement, identity and the shared primitives."
+      relationship: builds-on
+      repository: https://github.com/tomdionysus/dannan
+    - name: Dagda
+      description: The store. Kvasir's durable state is designed to live in it; this version does not link it.
+      relationship: builds-on
+      repository: https://github.com/tomdionysus/dagda
+    - name: Mimir
+      description: The distributed key-value database, which shares Kvasir's concepts and acknowledgement levels.
+      relationship: sister
+      repository: https://github.com/tomdionysus/mimir
+    - name: Lugh
+      description: The directory and sign-on. Planned as an optional identity provider for Kvasir.
+      relationship: sister
+      repository: https://github.com/tomdionysus/lugh
+    - name: Lir
+      description: The event system.
+      relationship: sister
+      repository: https://github.com/tomdionysus/lir
+
+integration:
+  - kind: service
+    name: MySQL client
+    description: Connect a MySQL client, driver or tool to a running node and speak SQL to it.
+    use_when: You are writing an application or using a database tool. This is the only way to read and write data.
+    interfaces: [MySQL listener, SQL]
+    entry_point: README.md
+    documentation:
+      - README.md
+      - path: TODO/ACTIVE.md
+        title: Plan, with the known differences from MySQL 8.4
+    examples:
+      - path: kvasir/test/differential/session.sql
+        title: Statements a node answers as MySQL 8.4 does
+      - path: kvasir/test/server_mysql_client_test.cpp
+        title: A C client signing in, querying and preparing statements
+    requirements:
+      - A client that speaks TLS 1.2 or later and caching_sha2_password.
+      - An account in the node's settings.
+      - Data that can be lost when the node stops.
+  - kind: source
+    name: Build and run a node
+    description: Build kvasir-node from source and run it with a certificate, an account and an acknowledgement level.
+    use_when: You want to try Kvasir, or to change it.
+    interfaces: [kvasir-node command line, Node settings]
+    entry_point: README.md
+    documentation: [README.md, docs/man/kvasir-node.1, CONTRIBUTING.md]
+    requirements:
+      - Debian 13 on arm64 or amd64.
+      - A C++20 compiler (GCC 14 or Clang 19) and CMake 3.24 or later.
+      - Dannan's development package, 0.14.1 or a later 0.14 release.
+      - A TLS certificate and key for the node, not RSA.
+  - kind: package
+    name: Debian package built from source
+    description: >-
+      Build a package that installs the node, its settings, a manual page and a
+      systemd unit that is left disabled.
+    use_when: You want a node run by systemd. The package is not published, so you build it yourself.
+    interfaces: [kvasir-node command line, Node settings, systemd unit]
+    entry_point: docs/packaging.md
+    documentation: docs/packaging.md
+    requirements:
+      - Debian 13 on arm64 or amd64.
+
+interfaces:
+  - name: MySQL listener
+    kind: protocol
+    direction: provides
+    role: server
+    description: >-
+      The client-facing listener, on port 3306 unless set otherwise. It takes
+      text queries and prepared statements, one statement a query. A connection
+      starts in plain text and is upgraded to TLS before the client signs in.
+    versions: ["10"]
+    transports: [tcp, tls]
+    specification:
+      - url: https://dev.mysql.com/doc/dev/mysql-server/latest/PAGE_PROTOCOL.html
+        title: MySQL Client/Server Protocol
+        authority: normative
+      - path: kvasir/protocol/
+        title: Kvasir's codec
+        authority: reference
+    standards:
+      - MySQL client/server protocol
+      - caching_sha2_password
+      - TLS 1.3
+      - TLS 1.2
+      - X.509
+  - name: SQL
+    kind: api
+    direction: provides
+    role: server
+    description: The statements, types, functions, collations, variables, errors and result metadata a client sees.
+    versions: ["8.4"]
+    specification:
+      - url: https://dev.mysql.com/doc/refman/8.4/en/
+        title: MySQL 8.4 Reference Manual
+        authority: normative
+      - path: kvasir/test/differential/session.sql
+        title: The statements of the differential gate
+        authority: reference
+    standards: [MySQL 8.4 SQL, Unicode Collation Algorithm, Unicode Character Database, UTF-8]
+  - name: Information schema
+    kind: api
+    direction: provides
+    role: server
+    description: >-
+      The views drivers and tools read to list databases, tables and columns.
+      Only SCHEMATA, TABLES and COLUMNS exist.
+    specification:
+      path: kvasir/exec/information_schema.h
+      authority: reference
+    standards: [MySQL 8.4 SQL]
+  - name: kvasir-node command line
+    kind: command-line
+    direction: provides
+    description: Starts a node, or makes an account's credential from a password.
+    specification:
+      path: docs/man/kvasir-node.1
+      authority: normative
+    standards: [Argon2, PHC string format]
+  - name: Node settings
+    kind: configuration
+    direction: provides
+    description: >-
+      The settings file, the secrets file beside it and the environment
+      variables: listener, certificate, accounts, acknowledgement level and
+      logging.
+    specification:
+      - path: docs/man/kvasir-node.1
+        authority: normative
+      - path: debian/config.yaml
+        title: The settings file the package installs
+        authority: reference
+    standards: [YAML, PEM, PHC string format]
+  - name: Node log
+    kind: file-format
+    direction: provides
+    description: Lines on standard error, as text or as one JSON object a line.
+    specification:
+      path: docs/man/kvasir-node.1
+      authority: informative
+  - name: systemd unit
+    kind: configuration
+    direction: provides
+    description: Runs the node as its own user with a read-only file system. Part of the Debian package.
+    specification: debian/kvasir.service
+  - name: Dannan library
+    kind: api
+    direction: consumes
+    role: client
+    description: >-
+      Dannan's C++ library, found as an installed package. The node uses its
+      listener, TLS, password hashing, sign-in back-off, settings, logging,
+      clocks and worker pool. The tests also use its agreement and simulator.
+    versions: ["0.14"]
+    specification: https://github.com/tomdionysus/dannan
+
+standards:
+  - name: MySQL 8.4 SQL
+    title: MySQL 8.4 Reference Manual
+    publisher: Oracle
+    version: "8.4"
+    url: https://dev.mysql.com/doc/refman/8.4/en/
+    relationship: compatible-with
+    conformance: >-
+      Partial, checked statement by statement against a MySQL 8.4.13 server.
+      Covered: SELECT with joins, derived tables, subqueries, grouping and set
+      operations; INSERT, with IGNORE, ON DUPLICATE KEY UPDATE and SELECT;
+      REPLACE; UPDATE and DELETE over one table or several; creating and
+      dropping databases and tables with primary, unique and secondary keys;
+      transactions, row locks, deadlock detection and locking reads; prepared
+      statements; the integer, decimal, floating-point, character, binary, text,
+      blob and temporal types; the aggregate, flow control, string and date
+      functions, and basic arithmetic ones. READ UNCOMMITTED is served as READ
+      COMMITTED. Not covered: ALTER TABLE, CREATE INDEX, TRUNCATE TABLE,
+      temporary tables, foreign keys, CHECK constraints, generated columns,
+      common table expressions, window functions, views, stored programs,
+      triggers, savepoints, UPDATE IGNORE, EXPLAIN, users and grants, partitioning, full-text
+      and spatial indexes, the BIT, ENUM, SET, JSON, VECTOR and spatial types,
+      GROUP_CONCAT, WITH ROLLUP, regular expressions, and character sets other
+      than utf8mb4, utf8mb3 and binary. A statement that is not covered is
+      refused, either as not supported (1235) or as a syntax error (1064).
+    references:
+      path: TODO/ACTIVE.md
+      title: Known differences from MySQL 8.4
+  - name: MySQL client/server protocol
+    title: MySQL Client/Server Protocol
+    publisher: Oracle
+    url: https://dev.mysql.com/doc/dev/mysql-server/latest/PAGE_PROTOCOL.html
+    relationship: compatible-with
+    conformance: >-
+      Protocol version 10, for clients of the 4.1 protocol. Covered: the TLS
+      upgrade, sign-in, text queries, prepared statements with binary rows and
+      long data, choosing a database, ping, statistics and connection reset.
+      Not covered: cursors, several statements in one query, changing user on
+      an open connection, compression, replication, the X Protocol and Unix
+      sockets.
+  - name: caching_sha2_password
+    title: Caching SHA-2 Pluggable Authentication
+    publisher: Oracle
+    url: https://dev.mysql.com/doc/refman/8.4/en/caching-sha2-pluggable-authentication.html
+    relationship: compatible-with
+    conformance: >-
+      The only authentication method, and only over TLS. The exchange that
+      sends a password under an RSA key is refused. Stored credentials are
+      Argon2id hashes, not MySQL's format.
+  - name: TLS 1.3
+    title: The Transport Layer Security (TLS) Protocol Version 1.3
+    publisher: IETF
+    identifier: RFC 8446
+    url: https://www.rfc-editor.org/rfc/rfc8446
+    relationship: uses
+  - name: TLS 1.2
+    title: The Transport Layer Security (TLS) Protocol Version 1.2
+    publisher: IETF
+    identifier: RFC 5246
+    url: https://www.rfc-editor.org/rfc/rfc5246
+    relationship: uses
+    conformance: The oldest version accepted. Key exchange and signatures that use RSA are refused.
+  - name: X.509
+    title: Internet X.509 Public Key Infrastructure Certificate and CRL Profile
+    publisher: IETF
+    identifier: RFC 5280
+    url: https://www.rfc-editor.org/rfc/rfc5280
+    relationship: uses
+    conformance: For the node's certificate. Client certificates are not used to sign in.
+  - name: PEM
+    title: Textual Encodings of PKIX, PKCS, and CMS Structures
+    publisher: IETF
+    identifier: RFC 7468
+    url: https://www.rfc-editor.org/rfc/rfc7468
+    relationship: uses
+    description: The form of the certificate chain and key a node is given.
+  - name: Unicode Collation Algorithm
+    title: "Unicode Technical Standard #10: Unicode Collation Algorithm"
+    publisher: Unicode Consortium
+    identifier: "UTS #10"
+    version: "9.0.0"
+    url: https://www.unicode.org/reports/tr10/tr10-34.html
+    relationship: implements
+    conformance: >-
+      As MySQL's 0900 collations apply it: utf8mb4_0900_ai_ci and
+      utf8mb4_0900_as_cs, with every character weighed. Language tailorings
+      are not built.
+  - name: Unicode Character Database
+    title: "Unicode Standard Annex #44: Unicode Character Database"
+    publisher: Unicode Consortium
+    identifier: "UAX #44"
+    url: https://www.unicode.org/reports/tr44/
+    relationship: uses
+    conformance: >-
+      Version 9.0.0 gives UPPER and LOWER under the 0900 collations. Version
+      3.0.0 gives them under the others, and the weights of the general_ci
+      collations.
+  - name: UTF-8
+    title: UTF-8, a transformation format of ISO 10646
+    publisher: IETF
+    identifier: RFC 3629
+    url: https://www.rfc-editor.org/rfc/rfc3629
+    relationship: uses
+    description: utf8mb4 is all of it. utf8mb3 stops at three bytes a character.
+  - name: Argon2
+    title: Argon2 Memory-Hard Function for Password Hashing and Proof-of-Work Applications
+    publisher: IRTF
+    identifier: RFC 9106
+    url: https://www.rfc-editor.org/rfc/rfc9106
+    relationship: uses
+    description: Accounts' credentials are Argon2id hashes.
+  - name: PHC string format
+    publisher: Password Hashing Competition
+    url: https://github.com/P-H-C/phc-string-format/blob/master/phc-sf-spec.md
+    relationship: conforms-to
+    description: The form a credential is written in.
+  - name: YAML
+    title: YAML Ain't Markup Language
+    publisher: YAML Language Development Team
+    url: https://yaml.org/spec/1.2.2/
+    relationship: uses
+    description: The language of the settings and secrets files.
+  - name: Debian Policy
+    title: Debian Policy Manual
+    publisher: Debian
+    version: "4.7.0"
+    url: https://www.debian.org/doc/debian-policy/
+    relationship: conforms-to
+    conformance: As far as lintian checks it.
+  - name: Semantic Versioning
+    publisher: Semantic Versioning project
+    url: https://semver.org/
+    relationship: uses
+    description: The form of release numbers and tags.
+
+distribution:
+  packages: []
+  binaries: []
+  containers: []
+  source:
+    - url: https://github.com/tomdionysus/kvasir
+      description: The Git repository, the only form Kvasir is available in.
+
+dependencies:
+  - name: Dannan
+    kind: project
+    relationship: requires
+    needed_for: [build, runtime, test]
+    version: "0.14.1 or a later 0.14 release"
+    url: https://github.com/tomdionysus/dannan
+    description: >-
+      The listener, TLS, password hashing, sign-in back-off, settings, logging,
+      clocks and worker pool, as a shared library. The commit protocol's tests
+      run in its simulator.
+  - name: Dagda
+    kind: project
+    relationship: conceptual
+    url: https://github.com/tomdionysus/dagda
+    description: The store the design puts Kvasir's durable state in. Not linked by this version.
+  - name: Boost
+    kind: library
+    relationship: requires
+    needed_for: [build]
+    url: https://www.boost.org/
+    description: Asio, in the version Dannan's development package brings.
+  - name: OpenSSL
+    kind: library
+    relationship: requires
+    needed_for: [build, runtime]
+    version: "3"
+    url: https://www.openssl.org/
+    description: Linked for Dannan's TLS and cryptography. The tests make their certificates with it.
+  - name: yaml-cpp
+    kind: library
+    relationship: requires
+    needed_for: [build, runtime]
+    url: https://github.com/jbeder/yaml-cpp
+    description: Reads the settings, through Dannan.
+  - name: GoogleTest
+    kind: library
+    relationship: requires
+    needed_for: [test]
+    url: https://github.com/google/googletest
+  - name: MariaDB Connector/C
+    kind: library
+    relationship: requires
+    needed_for: [test]
+    url: https://mariadb.com/kb/en/mariadb-connector-c/
+    description: Drives a node in the tests as a client would. It is not part of Kvasir.
+  - name: MySQL Server 8.4
+    kind: service
+    relationship: optional
+    needed_for: [development]
+    url: https://dev.mysql.com/doc/refman/8.4/en/
+    description: The reference server whose answers the differential gate records. Running the tests does not need it.
+  - name: Amazon Aurora
+    kind: concept
+    relationship: conceptual
+    url: https://dl.acm.org/doi/10.1145/3035918.3056101
+    description: >-
+      The idea that the log is the database and storage heals itself by quorum.
+      Kvasir differs in having no writer node. No code is taken from it.
+
+components:
+  - name: Wire protocol
+    description: The MySQL packet codec, messages and authentication.
+    path: kvasir/protocol/
+    interfaces: [MySQL listener]
+  - name: SQL front end
+    description: The hand-written lexer, parser and syntax tree.
+    path: kvasir/sql/
+    interfaces: [SQL]
+  - name: Catalog
+    description: Databases, tables and column types.
+    path: kvasir/catalog/
+  - name: Execution
+    description: Expressions, functions, collations, sessions and statements.
+    path: kvasir/exec/
+    interfaces: [SQL, Information schema]
+  - name: Transactions
+    description: Row versions, locks and the commit protocol.
+    path: kvasir/txn/
+    documentation: TODO/2026-11-20-commit-protocol.md
+  - name: Server
+    description: The node, its settings, connections, sign-in, back-off and command phase.
+    path: kvasir/server/
+    interfaces: [MySQL listener]
+  - name: Unicode data
+    description: Unicode's own tables, compiled into the collations and case mappings at build time.
+    path: kvasir/data/unicode/
+    documentation: kvasir/data/unicode/README.md
+  - name: Debian packaging
+    description: The package's settings, systemd unit, system user and install scripts.
+    path: debian/
+    interfaces: [Node settings, systemd unit]
+    documentation: docs/packaging.md
+  - name: Tools
+    description: The kvasir-node program, the table generators and the build steps.
+    path: tools/
+    interfaces: [kvasir-node command line, Node settings]
+
+documentation:
+  - title: Overview
+    path: README.md
+    kind: overview
+    authority: informative
+  - title: Design
+    path: TODO/2026-11-15-kvasir-design.md
+    kind: design
+    description: The whole system as intended, most of it not yet built. Each statement says whether it is ruled or proposed.
+  - title: Acknowledgement levels
+    path: TODO/2026-11-15-ack-levels-standard.md
+    kind: specification
+    authority: normative
+    description: The names and promises of the commit acknowledgement levels, shared with Dagda and Mimir.
+  - title: Commit protocol
+    path: TODO/2026-11-20-commit-protocol.md
+    kind: design
+  - title: Principles and laws
+    path: docs/principles-and-laws.md
+    kind: architecture
+    authority: normative
+    description: The numbered laws and disciplines a change is held to.
+  - title: Plan
+    path: TODO/ACTIVE.md
+    kind: reference
+    description: What is built, what is next, the decisions taken and the known differences from MySQL.
+  - title: Manual page
+    path: docs/man/kvasir-node.1
+    kind: reference
+  - title: Packaging
+    path: docs/packaging.md
+    kind: guide
+  - title: Unicode data
+    path: kvasir/data/unicode/README.md
+    kind: reference
+    description: Where each table came from, its checksum and what it is used for.
+  - title: Record of finished work
+    path: TODO/COMPLETED.md
+    kind: changelog
+    authority: informative
+  - title: Licence
+    path: LICENSE
+    kind: reference
+    authority: normative
+  - title: Licence of the Unicode data
+    path: kvasir/data/unicode/LICENSE
+    kind: reference
+    authority: normative
+  - title: Contributing
+    path: CONTRIBUTING.md
+    kind: contributing
+
+verification:
+  - title: Tests
+    path: kvasir/test/
+    kind: tests
+  - title: Differential gate
+    path: kvasir/test/differential/
+    kind: conformance-suite
+    description: Statements replayed and compared, column by column, with the recorded answers of a MySQL 8.4 server.
+  - title: Case mapping vectors
+    path: kvasir/test/differential/casing.tsv
+    kind: test-vectors
+    description: The upper and lower case a MySQL 8.4 server gives.
+  - title: Real client tests
+    path: kvasir/test/server_mysql_client_test.cpp
+    kind: tests
+    description: A node driven over TLS through MariaDB Connector/C.
+  - title: Commit protocol simulation
+    path: kvasir/test/txn_commit_sim_test.cpp
+    kind: tests
+    description: >-
+      The single-range commit protocol run in Dannan's deterministic simulator.
+      The node does not use the protocol yet.
+  - title: Fuzz targets
+    path: kvasir/fuzz/
+    kind: tests
+    description: The packet, lexer, parser and execution targets.
+  - title: Dependency injection check
+    path: kvasir/test/ioc_check_test.cpp
+    kind: tests
+    description: Fails if code outside the composition root and the adapters names a clock, socket, thread or the environment.
+  - title: Continuous integration
+    path: .github/workflows/ci.yml
+    kind: tests
+    description: Builds and runs the tests and the packaging on amd64 and arm64.
