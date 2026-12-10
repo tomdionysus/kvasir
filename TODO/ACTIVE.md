@@ -25,23 +25,22 @@ it. What landed, and how, is in `TODO/COMPLETED.md`; this file is the plan.
 - **In progress: step 4, SQL character sets.** utf8mb4_unicode_ci (id 224)
   is done and merged (COMPLETED.md). Step 1 waits on Dannan 0.15.0, not
   tagged yet; it goes first when it lands. Next, in order:
-  1. Flags of a group read off an index: Kvasir takes the index whatever
-     ORDER BY says, so `SELECT MIN(id), COUNT(*) ... GROUP BY c ORDER BY
-     MIN(id)` with KEY (c) keeps BINARY where MySQL drops it (it goes
-     through a temporary table). Observed 2026-12-10 over one table: the
-     index serves when ORDER BY is absent, NULL, or the index's leading
-     columns in its order and all one way (c; c DESC; c, d; c for GROUP BY
-     c, d), not for an aggregate, an expression, `ORDER BY 1` naming an
-     aggregate, d, (d, c) or (c, d DESC). Over a LEFT JOIN grouped on the
-     first table, the same. GROUP BY itself must name the index's columns in
-     its order: (d, c) over KEY (c, d) or over PRIMARY KEY (c, d) uses a
-     temporary table, where `grouped_by_index` takes any order. A column a
-     WHERE equality fixes counts in neither list (WHERE c = 1 GROUP BY d
-     ORDER BY d DESC is served). A secondary key goes on into the primary
-     key (GROUP BY c, d, id over KEY (c, d) is served); the primary key
-     does not go on (GROUP BY id, c, or GROUP BY id ORDER BY id, c, is
-     not). Code: `temporary` in `kvasir/exec/session.cpp`, and the two
-     `grouped_by_index`. Columns only, the rows are right.
+  1. Flags of a group read off an index: written, in the worktree
+     `build/wt-develop`, not committed (`kvasir/exec/session.cpp`, test
+     `ExecSessionGroups.GroupedInAnIndexsOrder`, 25 differential
+     statements). On node-a, 2026-12-10: without it 2 of 453 tests failed as
+     intended (2114 of 2125 statements); with it the new test passes and
+     2123 of 2125 do. Left: a keyed column grouped through a temporary table
+     on one table keeps MULTIPLE_KEY and PART_KEY where MySQL drops them, as
+     Kvasir already does for a join (`without_keys`). Observe it for primary
+     and unique keys first. Then the gate, and the known difference comes
+     out of `docs/mysql-compatibility.md`. Columns only; the rows are right.
+     The rule, observed: GROUP BY names the index's leading columns in its
+     order, ORDER BY the first of those, all along the index (descending
+     parts included) or all against it; a column WHERE fixes and a constant
+     count in neither; a secondary key goes on into the primary key. With a
+     DISTINCT aggregate, ORDER BY need only name the first of GROUP BY's
+     expressions in their order, either way.
   2. utf8mb3_unicode_ci (id 192), then the other character sets. Observed
      2026-12-10: over the BMP (63,487 characters, NUL left out) its weights,
      bytes and casing are utf8mb4_unicode_ci's; PAD SPACE, SORTLEN 8, not
