@@ -42,8 +42,11 @@ it. What landed, and how, is in `TODO/COMPLETED.md`; this file is the plan.
      does not go on (GROUP BY id, c, or GROUP BY id ORDER BY id, c, is
      not). Code: `temporary` in `kvasir/exec/session.cpp`, and the two
      `grouped_by_index`. Columns only, the rows are right.
-  2. utf8mb3_unicode_ci (id 192), observed first, then the other character
-     sets.
+  2. utf8mb3_unicode_ci (id 192), then the other character sets. Observed
+     2026-12-10: over the BMP (63,487 characters, NUL left out) its weights,
+     bytes and casing are utf8mb4_unicode_ci's; PAD SPACE, SORTLEN 8, not
+     its character set's default. So it is that collation registered for
+     utf8mb3.
   3. The two captures of "Open from step 1" below.
 - Probing a collation: a literal with an introducer (`_utf8mb4 0x...`) has
   the character set's default collation, not the connection's; state COLLATE
@@ -154,10 +157,16 @@ The maintainer's, on the date given; relayed ones say who relayed them.
 - **P0, outranks everything**: all cryptography to post-quantum algorithms
   behind IoC ports, RSA/ECC and PQ implementations swappable unseen; the
   existing RSA and ECC code kept; no RSA in anything run or served.
-- **Hosted CI on develop and main only** (the maintainer, relayed by the
-  coordinator, 2026-12-10): no pull request, tag or feature branch trigger,
-  and a workflow that fails and cannot be fixed the same day is disabled.
-  It costs money and sends failure mail, and is never a gate.
+- **Hosted CI runs on develop and main only, and passes** (the maintainer,
+  relayed by the coordinator, 2026-12-10, corrected the same day: "There
+  absolutely should be Github CI. But it should work properly."). No pull
+  request, tag or feature branch trigger. A failure's cause is found and
+  fixed; disabling the workflow is only a stopgap. develop on GitHub builds
+  against published packages, so a repin goes there once the version is on
+  apt. It is never a gate. Both workflows are on; develop's run for e47f396
+  passed all nine jobs. Not settled: the coordinator's order keeps fuzzing
+  and the full matrix to the Pis, and Kvasir's CI has both, kept at the
+  maintainer's word of 2026-12-07.
 - **The stack is named the Tir stack** (the maintainer, relayed by Dannan,
   2026-12-10). No package, namespace or version changes.
 - **IoC by plain code** (absolute; also the maintainer's global rule; done
