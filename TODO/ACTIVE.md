@@ -33,11 +33,20 @@ it. What landed, and how, is in `TODO/COMPLETED.md`; this file is the plan.
      Observed and designed, by file, under "Step (b)" in
      `TODO/2026-12-10-character-sets-notes.md`. The differential statements
      are recorded (database `kv_sl`), so the branch is red until the code is
-     in. Code, unit tests and docs are written and not yet compiled.
+     in. It compiles; the first run (release, node-c, 2026-12-10): 479 of 483
+     tests, 2376 of 2417 differential statements. What is left is three
+     things, each observed and laid out under "The first run" in the notes:
+     HEX is not built (40 of the 41 statements or so, and two unit tests), a
+     constant its set cannot give to another must be 1267 and not 3854, and
+     SHOW WARNINGS is never BINARY under a _bin collation. The fourth unit
+     test, `ExecSession.Casts`, expects `CAST('a' AS CHAR CHARACTER SET
+     latin1)` refused: that is built now, so it asks for latin2 instead.
      Decided: a literal is converted once, as it is parsed, by a function the
      session gives the parser; a statement's bytes are read by one method,
-     `Session::parse`. Next: the first compile and the differential test;
-     the red run over `develop`'s code; its own gate; the merge.
+     `Session::parse`. HEX is built now rather than the statements rewritten:
+     they are recorded with it, and it is the only function that shows what
+     bytes a value has. Next: those three, the tests green, clang-format, the
+     red run over `develop`'s code, the gate, the merge.
   2. The status flags of a reply (found 2026-12-10 by capturing the
      reference server's packets; not built): MySQL sets 0x0020, no index
      used, on a statement that scans a whole table (SELECT, UPDATE and

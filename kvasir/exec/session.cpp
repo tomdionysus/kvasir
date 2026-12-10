@@ -327,7 +327,7 @@ ResultSet Session::select_with_text(const sql::Select& query) {
   return std::move(*select(query).result);
 }
 
-TextOperand Session::item_text(const Evaluator& evaluator, const sql::Expr& item, const ResultType& type) const {
+TextOperand Session::item_text(const Evaluator& evaluator, const sql::Expr& item) const {
   if (!_wants_text) return {};
   return evaluator.text_operand(item);
 }
@@ -2102,7 +2102,7 @@ Outcome Session::select_from_table(const sql::Select& select) {
       outputs.push_back({i, item.expr.get(), type});
     } else {
       if (_view && through_temporary_table(select) && mentions_column(*item.expr)) type = as_view_field(type);
-      result.columns.push_back({item_name(item), type, item_text(evaluator, *item.expr, type)});
+      result.columns.push_back({item_name(item), type, item_text(evaluator, *item.expr)});
       outputs.push_back({std::nullopt, item.expr.get(), type});
     }
   }
@@ -2956,7 +2956,7 @@ Outcome Session::select_joined(const sql::Select& select) {
       add_column(*columns.place(item.expr->path), item.has_alias ? item_name(item) : item.expr->path.back(), item.expr.get());
     } else {
       if (temporary && mentions_column(*item.expr)) type = as_field(type);
-      result.columns.push_back({item_name(item), type, item_text(evaluator, *item.expr, type)});
+      result.columns.push_back({item_name(item), type, item_text(evaluator, *item.expr)});
       outputs.push_back({std::nullopt, item.expr.get(), type});
     }
   }
@@ -3403,7 +3403,7 @@ Outcome Session::select_groups(const sql::Select& select, const catalog::Table* 
       }
     }
     if (_view && through_temporary_table(select) && !contains_aggregate(*o.expr) && mentions_column(*o.expr)) type = as_view_field(type);
-    result.columns.push_back({o.name, type, item_text(items, *o.expr, type)});
+    result.columns.push_back({o.name, type, item_text(items, *o.expr)});
   }
 
   if (_describing) return described(std::move(result));
@@ -4477,7 +4477,7 @@ Outcome Session::select(const sql::Select& select) {
   for (const auto& item : select.items) {
     if (item.star) throw SqlError(er_no_tables_used, "HY000", "No tables used");
     const auto type = evaluator.type(*item.expr);
-    result.columns.push_back({item_name(item), type, item_text(evaluator, *item.expr, type)});
+    result.columns.push_back({item_name(item), type, item_text(evaluator, *item.expr)});
   }
   for (const auto& order : select.order) {
     // An item's alias names that item (observed: SELECT 3 a ORDER BY a).
