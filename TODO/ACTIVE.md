@@ -35,11 +35,14 @@ it. What landed, and how, is in `TODO/COMPLETED.md`; this file is the plan.
         main checkout, not built and not committed: the pure units
         (`exec/utf8.h`, `exec/charset.{h,cpp}`, the four collations, the
         latin1 case mapping) and `test/exec_charset_test.cpp`. All probing
-        is done. Next: differential statements in `session.sql`, recorded on
-        the reference server; then, as listed under "Step (a), by file" in
-        the notes, `expression.cpp`, `functions.cpp`, `cast.cpp`,
-        `store.cpp`, `session.cpp`; then two cores for the red run and the
-        gate, with `docs/mysql-compatibility.md` and LLMS.yaml in the same
+        is done, and the differential statements are written and recorded
+        (database kv_l1 in `session.sql`, uncommitted with the rest; the
+        latin1 block ends by restoring `SET NAMES ... utf8mb4_unicode_ci`,
+        which the statements after it were recorded under). Next, as listed
+        under "Step (a), by file" in the notes: `expression.cpp`,
+        `functions.cpp`, `cast.cpp`, `store.cpp`, `session.cpp`; then two
+        cores for the red run and the gate, with
+        `docs/mysql-compatibility.md` and LLMS.yaml in the same
         commit.
      b. Sessions that speak them: SET NAMES, the handshake, introducers.
   2. The status flags of a reply (found 2026-12-10 by capturing the
