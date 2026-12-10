@@ -18,7 +18,8 @@ it. What landed, and how, is in `TODO/COMPLETED.md`; this file is the plan.
    atomic commit design (`../dannan/TODO/2026-11-29-atomic-commit.md`) and
    Dagda's AcceptorStore design (`../dagda/TODO/2026-12-01-acceptor-store.md`).
 7. The SQL notes: `TODO/2026-11-23-temporal-notes.md`,
-   `TODO/2026-11-24-set-operations-notes.md`, `TODO/2026-11-24-subquery-notes.md`.
+   `TODO/2026-11-24-set-operations-notes.md`, `TODO/2026-11-24-subquery-notes.md`,
+   `TODO/2026-12-10-character-sets-notes.md`.
 
 ## Resume here (2026-12-10)
 
@@ -57,7 +58,8 @@ it. What landed, and how, is in `TODO/COMPLETED.md`; this file is the plan.
      Found with it, not built: MySQL refuses a utf8mb3 string beside a
      literal past the BMP (1267); a known difference in
      `docs/mysql-compatibility.md`.
-     Then the other character sets.
+     Then latin1 and ascii, as `TODO/2026-12-10-character-sets-notes.md`
+     has them (MySQL's behaviour probed, nothing written).
   3. The status flags of a reply (found 2026-12-10 by capturing the
      reference server's packets; not built): MySQL sets 0x0020, no index
      used, on a statement that scans a whole table (SELECT, UPDATE and
