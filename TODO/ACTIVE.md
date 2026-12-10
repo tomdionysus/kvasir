@@ -33,13 +33,11 @@ it. What landed, and how, is in `TODO/COMPLETED.md`; this file is the plan.
      Observed and designed, by file, under "Step (b)" in
      `TODO/2026-12-10-character-sets-notes.md`. The differential statements
      are recorded (database `kv_sl`), so the branch is red until the code is
-     in. Written, not yet compiled: the
-     conversions, the lexer, the parser, the literals, the casts, names, the
-     session, the commands, the differential test, the fuzz targets and the unit tests. Decided: a literal is converted once, as it is
-     parsed, by a function the session gives the parser; a statement's bytes
-     are read by one method, `Session::parse`. Next ("second part written" in
-     the notes has what is left): the first compile;
-     docs; the red run over `develop`'s code; its own gate.
+     in. Code, unit tests and docs are written and not yet compiled.
+     Decided: a literal is converted once, as it is parsed, by a function the
+     session gives the parser; a statement's bytes are read by one method,
+     `Session::parse`. Next: the first compile and the differential test;
+     the red run over `develop`'s code; its own gate; the merge.
   2. The status flags of a reply (found 2026-12-10 by capturing the
      reference server's packets; not built): MySQL sets 0x0020, no index
      used, on a statement that scans a whole table (SELECT, UPDATE and
@@ -200,12 +198,10 @@ The maintainer's, on the date given; relayed ones say who relayed them.
   interface entry per contract, a conformance note of a sentence, and the
   detail in the document it points to; a missing document is planned, not
   written out there. The size limit is 1 MB.
-  The format is at 0.7.0 (relayed 2026-12-10): at this file's next ordinary
-  update, at the latest before the next tag, add `project.manifest`,
-  `manifest` on dependencies and stack projects that have a file,
-  `provided_by` on interfaces used from them, `identifier` on standards and
-  `project.checked_against` (the specification, section 5.6; the seven points
-  end the coordinator's order file).
+  The format is 0.7.0: `project.manifest` is in, and the file passes that
+  project's checker. Before the next tag: `project.checked_against`, and
+  `manifest` and `provided_by` for each project that by then gives its own
+  file's URL (none did on 2026-12-10).
   **No tag, patch releases included, until LLMS.yaml is updated and
   rationalised** (the maintainer, 2026-12-10, relayed: "Before any release,
   LLMS.yaml MUST be updated and rationalised. This goes in standing orders

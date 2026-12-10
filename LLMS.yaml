@@ -27,6 +27,7 @@ project:
   status: experimental
   license: GPL-3.0-only
   repository: https://github.com/tomdionysus/kvasir
+  manifest: https://raw.githubusercontent.com/tomdionysus/kvasir/HEAD/LLMS.yaml
   intent:
     goals:
       - Any MySQL 8.4 client, driver or tool works against any node, unmodified.
@@ -64,10 +65,7 @@ project:
         Accounts come from the settings and are read when the node starts.
         There are no SQL accounts, roles or privileges.
       - The only time zone besides numeric offsets is UTC. Named zones are refused.
-      - >-
-        The only character sets are utf8mb4, utf8mb3, latin1, ascii and binary.
-        latin1 and ascii are for columns, tables and databases; a session
-        speaks one of the others.
+      - The only character sets are utf8mb4, utf8mb3, latin1, ascii and binary, in tables and in sessions alike.
 
 stack:
   name: The Tir stack
