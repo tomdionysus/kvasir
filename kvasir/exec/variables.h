@@ -128,13 +128,14 @@ struct CollationInfo {
 };
 const CollationInfo* find_collation(std::string_view name);
 const CollationInfo* default_collation(std::string_view charset);
-// The same, and utf8mb3's, which databases, columns, system variables and
-// session functions hold but which no session can choose.
+// The same, and those of utf8mb3, latin1 and ascii, which databases, columns,
+// system variables and session functions hold but which no session can
+// choose.
 const CollationInfo* find_column_collation(std::string_view name);
 const CollationInfo* default_column_collation(std::string_view charset);
-// By id, utf8mb3's too. Nothing for an id Kvasir does not know.
+// By id, those too. Nothing for an id Kvasir does not know.
 const CollationInfo* find_collation(uint16_t id);
-// Whether MySQL has this character set and Kvasir does not yet convert to it.
+// Whether MySQL has this character set and no session can yet choose it.
 bool charset_not_converted(std::string_view charset);
 
 }  // namespace kvasir::exec

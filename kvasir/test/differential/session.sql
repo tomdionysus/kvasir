@@ -2166,6 +2166,136 @@ INSERT INTO k VALUES ('straße', 1), ('a', 2)
 INSERT INTO k VALUES ('STRASSE', 3) ON DUPLICATE KEY UPDATE n = n + 10
 SELECT n FROM k WHERE c = 'strasse'
 DROP DATABASE kv_uni
+SET NAMES utf8mb4
+CREATE DATABASE kv_l1 CHARACTER SET latin1
+USE kv_l1
+SELECT SCHEMA_NAME, DEFAULT_CHARACTER_SET_NAME, DEFAULT_COLLATION_NAME FROM information_schema.SCHEMATA WHERE SCHEMA_NAME = 'kv_l1'
+SELECT @@character_set_database, @@collation_database
+CREATE TABLE t (id INT PRIMARY KEY, c VARCHAR(10), d VARCHAR(10) COLLATE latin1_bin, a VARCHAR(10) CHARACTER SET ascii, k CHAR(5) CHARACTER SET ascii COLLATE ascii_bin, u VARCHAR(10) CHARACTER SET utf8mb4, b VARBINARY(10), x TEXT, KEY (c))
+SELECT COLUMN_NAME, CHARACTER_SET_NAME, COLLATION_NAME, CHARACTER_MAXIMUM_LENGTH, CHARACTER_OCTET_LENGTH, COLUMN_TYPE FROM information_schema.COLUMNS WHERE TABLE_SCHEMA = 'kv_l1' ORDER BY ORDINAL_POSITION
+INSERT INTO t VALUES (1, 'éxé', 'éxé', 'exe', 'exe', 'éxé', x'E978E9', 'é'), (2, 'EXE', 'EXE', 'EXE', 'EXE', 'EXE', 'EXE', 'E'), (3, 'ä', 'ä', 'a', 'a', '中', x'E4', 'ä'), (4, '€', '€', 'a b', 'ab ', '€', x'80', '€'), (5, 'ß', 'ß', 'ss', 'ss', 'ss', 'ss', 'ß'), (6, 'z', 'z', 'z', 'z', 'z', 'z', 'z'), (7, NULL, NULL, NULL, NULL, NULL, NULL, NULL)
+SELECT id, c, d, a, k, u, x FROM t ORDER BY id
+SELECT id, c FROM t ORDER BY c, id
+SELECT id, d FROM t ORDER BY d, id
+SELECT id, a, k FROM t ORDER BY a, id
+SELECT id FROM t ORDER BY k, id
+SELECT id FROM t WHERE c = 'exe' ORDER BY id
+SELECT id FROM t WHERE d = 'exe' ORDER BY id
+SELECT id FROM t WHERE a = 'ExE ' ORDER BY id
+SELECT id FROM t WHERE k = 'EXE  ' ORDER BY id
+SELECT id FROM t WHERE c LIKE 'e%' ORDER BY id
+SELECT id FROM t WHERE c LIKE 'É_e' ORDER BY id
+SELECT id FROM t WHERE d LIKE 'é%' ORDER BY id
+SELECT id FROM t WHERE c IN ('Z', 'SS', 'Ä') ORDER BY id
+SELECT id FROM t WHERE c BETWEEN 'e' AND 'f' ORDER BY id
+SELECT MIN(id), COUNT(*) FROM t GROUP BY c ORDER BY MIN(id)
+SELECT COUNT(DISTINCT c), COUNT(DISTINCT d), COUNT(DISTINCT a), MIN(c), MAX(c) FROM t
+SELECT id, LENGTH(c), LENGTH(d), LENGTH(a), LENGTH(u), LENGTH(x), CHAR_LENGTH(c), OCTET_LENGTH(x) FROM t ORDER BY id
+SELECT id, UPPER(c), LOWER(d), UPPER(a), CONCAT(c, 'x'), CONCAT(c, 1), CONCAT(a, d), CONCAT(c, u) FROM t ORDER BY id
+SELECT LENGTH(CONCAT(c, 'é')), LENGTH(CONCAT(c, u)), LENGTH(UPPER(c)), LENGTH(LEFT(c, 1)), LENGTH(IFNULL(c, 'e')), LENGTH(REPLACE(c, 'x', 'y')), LENGTH(CAST(c AS CHAR)), LENGTH(CAST(c AS BINARY)) FROM t WHERE id = 1
+SELECT id, c = u, c = a, d = c, c = k, a = u, u = c FROM t ORDER BY id
+SELECT id, c = b, b = c, u = CAST(c AS BINARY), c = CAST(c AS BINARY), b LIKE c FROM t WHERE id <> 3 ORDER BY id
+SELECT c = x'E978E9', c = CAST('éxé' AS BINARY), c LIKE x'E978E9', LENGTH(CONCAT(c, b)), LENGTH(CONCAT(b, u)), CONCAT(c, b) = x'E978E9E978E9' FROM t WHERE id = 1
+SELECT u = x'E9' FROM t WHERE id = 1
+SELECT STRCMP(c, 'exe'), STRCMP(c, u), NULLIF(c, 'EXE'), CASE c WHEN 'EXE' THEN 1 ELSE 2 END, IF(id = 1, c, 'ä') FROM t WHERE id = 1
+SELECT LOCATE('É', c, 2), INSTR(c, 'X'), POSITION('e' IN c), LOCATE(c, u), LOCATE(x'E9', c), LOCATE(c, b) FROM t WHERE id = 1
+SELECT LPAD(c, 5, 'ä'), RPAD(c, 5, 'ä'), LENGTH(LPAD(c, 5, 'ä')), TRIM('é' FROM c), REVERSE(c), REPEAT(c, 2), SUBSTRING(c, 2), RIGHT(c, 1) FROM t WHERE id = 1
+SELECT LENGTH(REPLACE('é', c, c)), LENGTH(TRIM(c FROM 'äa')), LENGTH(REPLACE(u, u, c)) FROM t WHERE id = 3
+SELECT c = '中' FROM t
+SELECT a = 'é' FROM t
+SELECT c < '中' FROM t
+SELECT c LIKE 'é中' FROM t
+SELECT c IN ('a', '中') FROM t
+SELECT c IN ('a', '中', 'b') FROM t
+SELECT c BETWEEN 'a' AND '中' FROM t
+SELECT CONCAT(c, '中') FROM t
+SELECT CONCAT(c, 'a', '中') FROM t
+SELECT CONCAT(c, 'a', 'b', '中') FROM t
+SELECT CONCAT_WS('中', c, 'a') FROM t
+SELECT IFNULL(c, '中') FROM t
+SELECT COALESCE(c, '中') FROM t
+SELECT IF(id = 1, c, '中') FROM t
+SELECT NULLIF(c, '中') FROM t
+SELECT CASE WHEN id = 1 THEN c ELSE '中' END FROM t
+SELECT CASE c WHEN '中' THEN 1 END FROM t
+SELECT CASE c WHEN 'a' THEN 1 WHEN 'b' THEN 2 WHEN '中' THEN 3 END FROM t
+SELECT STRCMP(c, '中') FROM t
+SELECT c = CONCAT('中') FROM t
+SELECT c = CONCAT('é') FROM t WHERE id = 1
+SELECT c = (SELECT '中') FROM t
+SELECT c = (SELECT 'EXE') FROM t WHERE id = 1
+SELECT (c, 1) = ('中', 1) FROM t
+SELECT c COLLATE latin1_bin = u FROM t
+SELECT c COLLATE latin1_bin = a FROM t WHERE id = 2
+SELECT c COLLATE latin1_bin = 'EXE' FROM t WHERE id = 2
+SELECT c COLLATE utf8mb4_bin FROM t
+SELECT a COLLATE latin1_bin FROM t
+SELECT u COLLATE latin1_swedish_ci FROM t
+SELECT id, c COLLATE latin1_bin = 'éxé', a COLLATE ascii_bin = 'exe', k COLLATE ascii_general_ci = 'exe' FROM t ORDER BY id
+SELECT CONCAT(c, IF(id = 1, 'é', 'a')) FROM t
+SELECT CONCAT(c, IF(id = 1, 'e', 'a')) FROM t WHERE id = 1
+SELECT IFNULL(c, IF(id = 1, 'é', 'a')) FROM t
+SELECT c = IF(id = 1, 'éxé', 'a') FROM t WHERE id = 1
+SELECT c = IF(id = 1, '中', 'a') FROM t WHERE id = 1
+SELECT c LIKE IF(id = 1, '中', 'a') FROM t WHERE id = 1
+SELECT STRCMP(c, IF(id = 1, '中', 'a')) FROM t WHERE id = 1
+SELECT c IN (IF(id = 1, '中', 'a'), 'b') FROM t WHERE id = 1
+SELECT c = IF(id = 1, '中bcdefghi', 'a') FROM t WHERE id = 1
+SELECT LOCATE('中', c) FROM t
+SELECT LOCATE(u, c) FROM t WHERE id = 3
+SELECT INSTR(c, '中') FROM t
+SELECT REPLACE(c, 'a', '中') FROM t
+SELECT REPLACE(c, u, 'a') FROM t WHERE id = 3
+SELECT LPAD(c, 5, '中') FROM t
+SELECT RPAD(c, 5, u) FROM t WHERE id = 3
+SELECT TRIM('中' FROM c) FROM t
+SELECT c FROM t WHERE id = 1 UNION SELECT 'é'
+SELECT c FROM t WHERE id = 1 UNION SELECT '中'
+SELECT c FROM t WHERE id = 3 UNION SELECT u FROM t WHERE id = 3
+SELECT LENGTH(q.c) FROM (SELECT c FROM t WHERE id = 1 UNION ALL SELECT a FROM t WHERE id = 1) q
+SELECT LENGTH(q.c) FROM (SELECT c FROM t WHERE id = 1 UNION ALL SELECT u FROM t WHERE id = 1) q
+SELECT LENGTH(q.c), q.c = 'EXE' FROM (SELECT c FROM t WHERE id = 1) q
+INSERT INTO t (id, c) VALUES (10, '中')
+INSERT INTO t (id, c) VALUES (10, 'aé中b')
+INSERT INTO t (id, a) VALUES (10, 'aéb')
+INSERT INTO t (id, a) VALUES (10, x'E9')
+INSERT INTO t (id, c) VALUES (10, 'abcdefghijk')
+INSERT INTO t (id, c, d, u) VALUES (10, x'E9', x'80', 'a')
+SELECT c, d, LENGTH(c) FROM t WHERE id = 10
+INSERT INTO t (id, u) VALUES (11, x'E978E9')
+INSERT IGNORE INTO t (id, c, a) VALUES (11, 'é中a', 'aéb')
+SHOW WARNINGS
+SELECT c, a, LENGTH(c) FROM t WHERE id = 11
+UPDATE t SET c = '中' WHERE id = 11
+UPDATE t SET b = c, u = c, x = c WHERE id = 1
+SELECT LENGTH(b), b = x'E978E9', u, LENGTH(u), x, LENGTH(x) FROM t WHERE id = 1
+UPDATE t SET c = b, d = u WHERE id = 1
+SELECT c, d FROM t WHERE id = 1
+UPDATE t SET c = u WHERE id = 3
+CREATE TABLE s (c VARCHAR(5) CHARACTER SET latin1 DEFAULT 'é', t TINYTEXT, UNIQUE KEY (c))
+INSERT INTO s (t) VALUES (REPEAT('é', 255))
+SELECT c, LENGTH(t), CHAR_LENGTH(t) FROM s
+INSERT INTO s VALUES ('b', REPEAT('é', 256))
+INSERT INTO s VALUES ('E ', 'a')
+INSERT INTO s VALUES ('ß', 'a'), ('ss', 'b')
+SELECT c FROM s ORDER BY c
+CREATE TABLE f (c VARCHAR(5) CHARACTER SET latin1 DEFAULT '中')
+CREATE TABLE f (c VARCHAR(5) CHARACTER SET latin1 COLLATE ascii_bin)
+CREATE TABLE j (c VARCHAR(10) CHARACTER SET utf8mb4 PRIMARY KEY)
+INSERT INTO j VALUES ('éxé'), ('中')
+SELECT t.id, j.c FROM t JOIN j ON t.c = j.c ORDER BY t.id
+INSERT INTO j SELECT c FROM t WHERE id = 4
+SELECT c, LENGTH(c) FROM j ORDER BY c
+CREATE TABLE g (a CHAR(3) ASCII, b VARCHAR(3), c TEXT COLLATE latin1_bin) DEFAULT CHARSET = ascii
+SELECT COLUMN_NAME, CHARACTER_SET_NAME, COLLATION_NAME, CHARACTER_OCTET_LENGTH, COLUMN_TYPE FROM information_schema.COLUMNS WHERE TABLE_SCHEMA = 'kv_l1' AND TABLE_NAME = 'g' ORDER BY ORDINAL_POSITION
+SELECT TABLE_COLLATION FROM information_schema.TABLES WHERE TABLE_SCHEMA = 'kv_l1' AND TABLE_NAME = 'g'
+CREATE TABLE n (c VARCHAR(5) CHARACTER SET utf8mb3)
+INSERT INTO n VALUES ('a')
+SELECT c = '😀' FROM n
+SELECT CONCAT(c, '😀') FROM n
+SELECT LOCATE('😀', c) FROM n
+DROP DATABASE kv_l1
+SET NAMES utf8mb4 COLLATE utf8mb4_unicode_ci
 CREATE DATABASE kv_indexed
 CREATE TABLE kv_indexed.ix (id INT PRIMARY KEY, c INT, d INT, e INT, KEY (c, d))
 INSERT INTO kv_indexed.ix VALUES (1, 1, 1, 1), (2, 1, 2, 1), (3, 2, 2, 2), (4, 3, 1, 2)

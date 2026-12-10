@@ -33,6 +33,11 @@
 // applies either (observed). utf8mb4_bin, the general_ci collations and
 // utf8mb4_unicode_ci are PAD SPACE: the shorter string compares as if padded
 // with spaces. Bytes that are not UTF-8 count as U+FFFD.
+//
+// latin1's and ascii's collations weigh each character once, in one byte, and
+// are PAD SPACE (observed for every byte): latin1_bin and ascii_bin by its
+// byte in the set, ascii_general_ci with the small letters as the capitals,
+// latin1_swedish_ci with the accented letters in Swedish order too.
 namespace kvasir::exec {
 
 class Collation {
@@ -40,8 +45,9 @@ class Collation {
   virtual ~Collation() = default;
   // -1, 0 or 1.
   virtual int compare(std::string_view a, std::string_view b) const = 0;
-  // What MySQL's WEIGHT_STRING() gives: the weights, two bytes each, high
-  // byte first, levels after the first each preceded by 0000.
+  // What MySQL's WEIGHT_STRING() gives: the weights, two bytes each (one in
+  // a one-byte set), high byte first, levels after the first each preceded by
+  // 0000.
   virtual std::string sort_key(std::string_view s) const = 0;
   // Bytes for an index key: two strings' order, and are equal, exactly as
   // compare() has the strings, whatever is written after them.
@@ -66,8 +72,8 @@ class Collation {
 };
 
 // The collation with this id, or nothing for one Kvasir cannot yet compare
-// under (those of character sets besides utf8mb4, utf8mb3 and binary among
-// them).
+// under (those of character sets besides utf8mb4, utf8mb3, latin1, ascii and
+// binary among them).
 const Collation* collation_by_id(uint16_t id);
 
 }  // namespace kvasir::exec

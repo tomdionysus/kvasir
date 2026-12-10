@@ -23,13 +23,14 @@ it. What landed, and how, is in `TODO/COMPLETED.md`; this file is the plan.
 
 ## Resume here (2026-12-10)
 
-- **In progress: step 4, SQL character sets.** utf8mb4_unicode_ci and
-  utf8mb3_unicode_ci are done (COMPLETED.md). Step 1 waits on Dannan 0.15.0,
-  not tagged yet; it goes first when it lands. Next, in order:
-  1. latin1 and ascii, as `TODO/2026-12-10-character-sets-notes.md` has them
-     (MySQL's behaviour probed, but for two points; nothing written). The
-     same change does the 1267 rule for a literal a column's set cannot
-     hold, which also closes utf8mb3's known difference past the BMP.
+- **In progress: step 4, SQL character sets.** utf8mb4_unicode_ci,
+  utf8mb3_unicode_ci and columns and databases in latin1 and ascii are done
+  (COMPLETED.md). Step 1 waits on Dannan 0.15.0, not tagged yet; it goes
+  first when it lands. Next, in order:
+  1. Sessions that speak latin1 and ascii: SET NAMES, the handshake (ids 8
+     and 11), introducers, as designed in
+     `TODO/2026-12-10-character-sets-notes.md`, on a new feature branch, with
+     its own gate.
   2. The status flags of a reply (found 2026-12-10 by capturing the
      reference server's packets; not built): MySQL sets 0x0020, no index
      used, on a statement that scans a whole table (SELECT, UPDATE and
@@ -37,6 +38,16 @@ it. What landed, and how, is in `TODO/COMPLETED.md`; this file is the plan.
      or a lookup), and 0x0100 on DROP DATABASE (seen with
      no database chosen). Kvasir sends only autocommit and in-transaction.
      Clients show the first in slow-query reports; nothing depends on it.
+  3. Typing is exponential in nesting (found by reading, 2026-12-10, not yet
+     measured): `merged` asks each argument's type and then its derivation,
+     and for IFNULL, COALESCE, NULLIF, IF and CASE each types the argument
+     again, so nested COALESCE doubles at every level, up to the parser's
+     depth of 200. Any client can send it. To prove with a timed test, then
+     to fix by remembering each expression's type for the statement.
+  4. Syntax found missing 2026-12-10, to plan: the BINARY operator
+     (`BINARY c`, which clients do send), SHOW CREATE TABLE and SHOW CREATE
+     DATABASE (mysqldump needs both), and ALTER DATABASE.
+- **Where the work is**: `develop`; no feature branch is open.
 - Probing a collation: a literal with an introducer (`_utf8mb4 0x...`) has
   the character set's default collation, not the connection's; state COLLATE
   on every operand. This misled the first LOCATE probes.
@@ -48,8 +59,8 @@ it. What landed, and how, is in `TODO/COMPLETED.md`; this file is the plan.
   2026-12-07 links libdannan-dev 0.14.1 from the apt repository and drives
   its client tests with Debian's MariaDB client (step 1, done;
   COMPLETED.md), which found and fixed the OK packet's info encoding. Last
-  gate: release **456 tests, 2166 of 2166** differential statements on
-  node-a (2026-12-10); ASan and TSan last at 449 tests, before step 4.
+  gate: release **464 tests, 2296 of 2296** differential statements on
+  node-b (2026-12-10); ASan and TSan last at 449 tests, before step 4.
 - **Waits on Dannan**: 0.15.0 on apt, which brings P0 crypto (step 3); it
   goes ahead of everything else the day it lands.
 - **Lugh** 0.8.0 is tagged (2026-12-10, a repin; arm64 only so far) and
@@ -65,7 +76,7 @@ it. What landed, and how, is in `TODO/COMPLETED.md`; this file is the plan.
 1. **Dannan 0.15.0** when it is on apt: step 3 below (P0 crypto). Dagda:
    Kvasir does not link it yet; Dagda 0.8.2 (the stack's repin target; 0.8.1 was never packaged) joins when it is on apt if it
    does by then.
-2. **IoC**: done 2026-12-10.
+2. (IoC: done 2026-12-10, COMPLETED.md.)
 3. **P0 crypto**: a test that an RSA certificate on the MySQL listener is
    refused at start (Dannan's `Certificates` does it from 0.12.3, so step 1
    closes the gap). At Dannan 0.15.0: the Suite from the root
@@ -83,8 +94,8 @@ it. What landed, and how, is in `TODO/COMPLETED.md`; this file is the plan.
    `docs/mysql-compatibility.md` and LLMS.yaml say so. 0.15.0 needs OpenSSL 3.5 or later (Dannan,
    2026-12-07): Kvasir's `find_package(OpenSSL 3.5)` and debian/control's
    `libssl-dev (>= 3.5)` move with it; Debian 13 has 3.5.10.
-4. **SQL, while the store and cluster wait**: utf8mb3_unicode_ci and the
-   other character sets; then the recorded differences (a character past
+4. **SQL, while the store and cluster wait**: latin1 and ascii, the status
+   flags, other character sets by demand; then the recorded differences (a character past
    U+FFFF in a name; an intermediate DECIMAL past 65 digits); coverage's
    last lines.
 5. **Step 2b: each node's state in Dagda.** Waits on Dagda's durable
@@ -146,8 +157,8 @@ The maintainer's, on the date given; relayed ones say who relayed them.
   request, tag or feature branch trigger. A failure's cause is found and
   fixed; disabling the workflow is only a stopgap. develop on GitHub builds
   against published packages, so a repin goes there once the version is on
-  apt. It is never a gate. Both workflows are on; develop's run for e47f396
-  passed all nine jobs. Not settled: the coordinator's order keeps fuzzing
+  apt. It is never a gate. Both workflows are on; develop's run for bdd83c0
+  (2026-12-10) passed all nine jobs. Not settled: the coordinator's order keeps fuzzing
   and the full matrix to the Pis, and Kvasir's CI has both, kept at the
   maintainer's word of 2026-12-07.
 - **The stack is named the Tir stack** (the maintainer, relayed by Dannan,
@@ -179,6 +190,12 @@ The maintainer's, on the date given; relayed ones say who relayed them.
   interface entry per contract, a conformance note of a sentence, and the
   detail in the document it points to; a missing document is planned, not
   written out there. The size limit is 1 MB.
+  The format is at 0.7.0 (relayed 2026-12-10): at this file's next ordinary
+  update, at the latest before the next tag, add `project.manifest`,
+  `manifest` on dependencies and stack projects that have a file,
+  `provided_by` on interfaces used from them, `identifier` on standards and
+  `project.checked_against` (the specification, section 5.6; the seven points
+  end the coordinator's order file).
   **No tag, patch releases included, until LLMS.yaml is updated and
   rationalised** (the maintainer, 2026-12-10, relayed: "Before any release,
   LLMS.yaml MUST be updated and rationalised. This goes in standing orders
@@ -244,6 +261,23 @@ The maintainer's, on the date given; relayed ones say who relayed them.
   root, the `system_entropy` files, and the three table generators in
   `tools/`, which are not the service.
 
+### Strings in latin1 and ascii (2026-12-10, Kvasir's own)
+
+- Every string stays UTF-8 inside Kvasir and becomes its set's bytes only
+  where bytes show (LENGTH, a binary operand, a BLOB, a reply). Why: latin1
+  and ascii map one to one onto characters, so nothing is lost, and no
+  function has to know the set of what it is given.
+- Choosing a collation refuses a constant the set lacks; any other operand is
+  converted where values are compared. Why: that is the line MySQL draws
+  between the illegal mix and 3854 (the notes).
+
+A result column's `type` is in its own collation (only `reported()`, as the
+result is sent, gives the client's), and `Column::text` adds how strongly it
+holds it, a constant's text and whether it is ASCII. `text` is worked out only
+where it is asked for (a set operation's parts, INSERT ... SELECT's source, a
+subquery beside a string), because working it out runs a subquery item's
+typing a second time.
+
 ### utf8mb4_unicode_ci's table (2026-12-10, Kvasir's own, under ruling 32)
 
 - The weights come from Unicode's own allkeys.txt for UCA 4.0.0, the version
@@ -284,9 +318,9 @@ The maintainer's, on the date given; relayed ones say who relayed them.
 - **Order of the SQL work** (2026-11-22, -23): the writes, then joins, then
   temporal types, then subqueries and UNION; then character sets.
 
-## Audit findings (2026-12-07, read-only; fixes in "Next")
+## Crypto inventory (2026-12-07; its fixes are step 3 of "Next")
 
-- **Crypto inventory.** Kvasir holds no cryptography of its own; all of it
+- Kvasir holds no cryptography of its own; all of it
   is Dannan's. caching_sha2_password (`kvasir/protocol/caching_sha2.*`):
   SHA-256 scramble and verifier, by MySQL's protocol, through
   `dannan/identity/crypto.h`. The RSA public-key exchange is never offered
@@ -297,14 +331,6 @@ The maintainer's, on the date given; relayed ones say who relayed them.
   so an RSA certificate would be served. Tests make their certificate with
   `dannan/identity/certificate.h` and `signing.h`. The reference MySQL
   container and the test client libraries are external.
-- **IoC.** Fixed 2026-12-10 (COMPLETED.md): the clocks, entropy and threads
-  come from `main`, nothing has a default by absence, the lock wait is on
-  the injected clock, and `ioc_check_test.cpp` enforces it. Function-static
-  const tables (collation weights, collation and variable lists,
-  information_schema's) are immutable domain data and stay.
-- **Linking.** Found then: Dannan by FetchContent, the tests' client by
-  ExternalProject from Oracle's source. Fixed 2026-12-07: Dannan is the
-  libdannan-dev deb, the tests' client libmariadb-dev. Nothing vendored.
 
 ## Known differences from MySQL 8.4
 
@@ -350,9 +376,6 @@ what it describes. Each is to be closed, or kept by a decision.
 
 | Item | Plan assumed | Provided now | Verdict |
 |---|---|---|---|
-| Link Dannan by find_package | libdannan-dev 0.14.1, a version variable | `dannan` CONFIG, SameMinorVersion; dannan::dannan, ::testing, ::sim_checkers; fixtures and fuzz.h installed | MATCHES |
-| Boost for the build | Debian's 1.83 | exactly 1.92.0 from dannan-boost1.92-dev | CHANGED |
-| Lenient decoding | unknown reach | base64, base64url, base32, percent only; utf8_length, codec reader, PHC unchanged | MATCHES |
 | RSA on the listener | Kvasir must refuse it | `Certificates` refuses RSA in the chain from 0.12.3 | CHANGED (closed by the repin) |
 | steady_time_source gone | going | still in 0.14.1 and on crypto-ports; removed in 0.15.0 step 4 | MATCHES (later) |
 | Suite, custody v2, HKDF-SHA384 | 0.15.0 | on feature/crypto-ports: StandardSuite, `dannan-custody upgrade`, `derive_local_v1` to 0.16.0 | MATCHES |
@@ -365,7 +388,6 @@ what it describes. Each is to be closed, or kept by a decision.
 | lugh-dev 0.8.0 | after Lir 0.2.1 | 0.8.0 with lugh::client (and lugh-topics-dev); no gate until liblir-dev is staged | MATCHES |
 | Lugh "B1" app-password verify | after P8.1 | Lugh's reconciled item 3 (`verify_app_password`); not in Lugh's ACTIVE | MISSING |
 | Lugh "B3" principal events | after P8.1 | Lugh's item 2; "not scheduled, after P8.1" | MATCHES |
-| MySQL client by ExternalProject (tests) | a ruled exception | Dagda records the maintainer's "never built from sources, no ExternalProject" (2026-12-07) | CHANGED: the maintainer chose Debian's MariaDB client |
 
 Lugh's own plan uses B1 to B3 for its IoC breaches; Kvasir's B1 to B4 are
 the labels of Kvasir's answers in `../lugh/TODO/2026-11-20-dependants.md`.

@@ -9,11 +9,14 @@
 
 #include <algorithm>
 #include <array>
+#include <optional>
 #include <tuple>
 #include <vector>
 
+#include "kvasir/exec/charset.h"
 #include "kvasir/exec/ducet.h"
 #include "kvasir/exec/general_ci_table.h"
+#include "kvasir/exec/utf8.h"
 
 namespace kvasir::exec {
 
@@ -24,44 +27,9 @@ constexpr char32_t replacement = 0xFFFD;
 // The code point at `i`, moving `i` past it; a byte that begins no UTF-8
 // character is U+FFFD and one byte long.
 char32_t decode(std::string_view s, size_t& i) {
-  const auto byte = [&](size_t k) { return static_cast<uint8_t>(s[k]); };
-  const uint8_t lead = byte(i);
-  size_t length = 0;
-  char32_t cp = 0;
-  if (lead < 0x80) {
-    ++i;
-    return lead;
-  }
-  if ((lead & 0xe0) == 0xc0) {
-    length = 2;
-    cp = lead & 0x1f;
-  } else if ((lead & 0xf0) == 0xe0) {
-    length = 3;
-    cp = lead & 0x0f;
-  } else if ((lead & 0xf8) == 0xf0) {
-    length = 4;
-    cp = lead & 0x07;
-  } else {
-    ++i;
-    return replacement;
-  }
-  if (i + length > s.size()) {
-    ++i;
-    return replacement;
-  }
-  for (size_t k = 1; k < length; ++k) {
-    if ((byte(i + k) & 0xc0) != 0x80) {
-      ++i;
-      return replacement;
-    }
-    cp = (cp << 6) | (byte(i + k) & 0x3f);
-  }
-  if ((length == 2 && cp < 0x80) || (length == 3 && cp < 0x800) || (length == 4 && cp < 0x10000) || (cp >= 0xD800 && cp <= 0xDFFF) || cp > 0x10FFFF) {
-    ++i;
-    return replacement;
-  }
-  i += length;
-  return cp;
+  const auto [cp, length] = utf8::decode(s, i);
+  i += length ? length : 1;
+  return length ? cp : replacement;
 }
 
 // The string's code points, Hangul syllables decomposed to their jamo.
@@ -314,6 +282,49 @@ class Unicode : public Padded {
   }
 };
 
+// latin1's and ascii's: a weight for each byte (observed for every byte). A
+// character the set lacks weighs as the question mark it would become.
+using ByteWeights = std::array<uint8_t, 256>;
+using ByteOf = std::optional<uint8_t> (*)(char32_t);
+
+class OneByte : public Padded {
+ public:
+  OneByte(const ByteWeights& weights, ByteOf byte_of) : _weights(weights), _byte_of(byte_of) {}
+
+ protected:
+  void weigh(char32_t cp, std::vector<uint32_t>& out) const override { out.push_back(_weights[_byte_of(cp).value_or('?')]); }
+  int width() const override { return 1; }
+
+ private:
+  const ByteWeights& _weights;
+  ByteOf _byte_of;
+};
+
+constexpr ByteWeights bytes_themselves = [] {
+  ByteWeights w{};
+  for (size_t b = 0; b < w.size(); ++b) w[b] = static_cast<uint8_t>(b);
+  return w;
+}();
+
+constexpr ByteWeights ascii_folded = [] {
+  ByteWeights w = bytes_themselves;
+  for (size_t b = 'a'; b <= 'z'; ++b) w[b] = static_cast<uint8_t>(b - 0x20);
+  return w;
+}();
+
+// Swedish order: the accented letters as their base letters, A with a ring,
+// with a diaeresis and O with a diaeresis after Z, U with a diaeresis as Y.
+// D7 and F7, the multiplication and division signs, weigh themselves.
+constexpr ByteWeights latin1_swedish = [] {
+  constexpr std::string_view capitals = "AAAA\\[\\CEEEEIIIIDNOOOO]\xd7\xd8UUUYY\xde";
+  ByteWeights w = ascii_folded;
+  for (size_t i = 0; i < capitals.size(); ++i) {
+    w[0xc0 + i] = static_cast<uint8_t>(capitals[i]);
+    if (0xe0 + i != 0xf7) w[0xe0 + i] = static_cast<uint8_t>(capitals[i]);
+  }
+  return w;
+}();
+
 }  // namespace
 
 // The sort key, ended so that a shorter one sorts first: each 00 becomes
@@ -336,6 +347,10 @@ const Collation* collation_by_id(uint16_t id) {
   static const Bytes binary_charset(true);
   static const General general_weights;
   static const Unicode unicode_weights;
+  static const OneByte swedish(latin1_swedish, latin1_byte);
+  static const OneByte latin1_bytes(bytes_themselves, latin1_byte);
+  static const OneByte ascii_letters(ascii_folded, ascii_byte);
+  static const OneByte ascii_bytes(bytes_themselves, ascii_byte);
   switch (id) {
     case 255:  // utf8mb4_0900_ai_ci
       return &accent_and_case_insensitive;
@@ -354,6 +369,14 @@ const Collation* collation_by_id(uint16_t id) {
     case 224:  // utf8mb4_unicode_ci
     case 192:  // utf8mb3_unicode_ci
       return &unicode_weights;
+    case 8:  // latin1_swedish_ci
+      return &swedish;
+    case 47:  // latin1_bin
+      return &latin1_bytes;
+    case 11:  // ascii_general_ci
+      return &ascii_letters;
+    case 65:  // ascii_bin
+      return &ascii_bytes;
     default:
       return nullptr;
   }

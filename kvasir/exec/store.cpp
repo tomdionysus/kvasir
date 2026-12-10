@@ -16,7 +16,7 @@
 #include <optional>
 #include <string_view>
 
-#include "dannan/encoding/base.h"
+#include "kvasir/exec/charset.h"
 #include "kvasir/exec/expression.h"
 #include "kvasir/exec/temporal.h"
 #include "kvasir/protocol/types.h"
@@ -360,17 +360,6 @@ Stored store_real_strict(const catalog::ColumnType& type, const Value& value, co
   return {Result::stored, type.kind == TypeKind::float_ ? format_float(static_cast<float>(d)) : format_double(d), {}};
 }
 
-// Well-formed UTF-8 (Dannan's RFC 3629 check), with no character past the
-// BMP for utf8mb3.
-bool valid_utf8(const std::string& s, bool three_bytes_at_most) {
-  for (size_t i = 0; i < s.size();) {
-    const size_t length = dannan::encoding::utf8_length(s, i);
-    if (length == 0 || (length == 4 && three_bytes_at_most)) return false;
-    i += length;
-  }
-  return true;
-}
-
 std::string text_of(const Value& value) {
   if (const auto* s = std::get_if<std::string>(&value)) return *s;
   if (const auto* i = std::get_if<int64_t>(&value)) return std::to_string(*i);
@@ -380,15 +369,20 @@ std::string text_of(const Value& value) {
   return {};
 }
 
-Stored store_string(const catalog::ColumnType& type, const Value& value) {
+Stored store_string(const catalog::ColumnType& type, const Value& value, std::string_view charset) {
   std::string text = text_of(value);
   const bool characters = catalog::is_text(type.kind);
+  const bool bytes = charset == "binary";
+  // One byte a character, and one character for (nearly) every byte.
+  const bool single_byte = characters && (type.charset == "latin1" || type.charset == "ascii");
+  if (!characters && !bytes) text = to_charset(charset, text);
+  if (characters && bytes && type.charset == "latin1") text = from_charset(type.charset, text);
   const bool fixed = type.kind == TypeKind::char_ || type.kind == TypeKind::varchar || type.kind == TypeKind::binary || type.kind == TypeKind::varbinary;
   const uint64_t limit = fixed ? type.length : catalog::blob_max_bytes(type.kind);
   // As the column holds it: CHAR and VARCHAR count characters, the rest
-  // bytes; CHAR is sent without its trailing spaces, BINARY filled with zero
+  // the set's bytes; CHAR is sent without its trailing spaces, BINARY filled with zero
   // bytes.
-  const auto end_of = [&](const std::string& t) { return characters && fixed ? character_end(t, limit) : std::min<size_t>(t.size(), limit); };
+  const auto end_of = [&](const std::string& t) { return (characters && fixed) || single_byte ? character_end(t, limit) : std::min<size_t>(t.size(), limit); };
   const auto finished = [&](std::string t) {
     if (type.kind == TypeKind::char_) {
       while (!t.empty() && t.back() == ' ') t.pop_back();
@@ -397,15 +391,11 @@ Stored store_string(const catalog::ColumnType& type, const Value& value) {
     }
     return t;
   };
-  if (characters && !valid_utf8(text, type.charset == "utf8mb3")) {
-    // Ignoring the error keeps what comes before the first bad byte.
-    size_t good = 0;
-    while (good < text.size()) {
-      const size_t length = dannan::encoding::utf8_length(text, good);
-      if (length == 0 || (length == 4 && type.charset == "utf8mb3")) break;
-      good += length;
-    }
-    std::string kept = text.substr(0, good);
+  if (characters && !charset_holds(type.charset, text)) {
+    // Ignoring the error keeps what comes before the first bad character; in
+    // latin1 and ascii, all of it with a question mark for each (observed).
+    std::string kept =
+        single_byte ? from_charset(type.charset, bytes ? text : to_charset(type.charset, text)) : text.substr(0, charset_end(type.charset, text));
     kept.resize(end_of(kept));
     return {Result::invalid, {}, finished(kept)};
   }
@@ -511,7 +501,7 @@ size_t character_end(const std::string& s, uint64_t count) {
   return i;
 }
 
-Stored store(const catalog::ColumnType& type, const Value& value, const ResultType& from, int32_t zone_seconds) {
+Stored store(const catalog::ColumnType& type, const Value& value, const ResultType& from, std::string_view charset, int32_t zone_seconds) {
   if (catalog::is_integer(type.kind)) return store_integer(type, value, from);
   if (type.kind == TypeKind::decimal) return store_decimal(type, value, from);
   if (type.kind == TypeKind::float_ || type.kind == TypeKind::double_) return store_real(type, value, from);
@@ -519,7 +509,7 @@ Stored store(const catalog::ColumnType& type, const Value& value, const ResultTy
   // is UTC's (observed).
   if (catalog::is_temporal(type.kind)) return store_temporal(type, value, from, zone_seconds);
   if (type.kind == TypeKind::year) return store_year(value, from);
-  return store_string(type, value);
+  return store_string(type, value, charset);
 }
 
 std::string implicit_default(const catalog::ColumnType& type) {

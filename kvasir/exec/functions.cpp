@@ -19,8 +19,10 @@
 #include <vector>
 
 #include "kvasir/exec/casing.h"
+#include "kvasir/exec/charset.h"
 #include "kvasir/exec/collation.h"
 #include "kvasir/exec/expression.h"
+#include "kvasir/exec/variables.h"
 #include "kvasir/protocol/types.h"
 
 namespace kvasir::exec {
@@ -200,7 +202,7 @@ std::optional<Evaluator::Merged> Evaluator::string_function(const Expr& e) const
     // -1, 0 or 1: a signed integer of two characters, NULL when either
     // argument is. The two compare as strings under their collations
     // aggregated as a comparison's, 1267 when they cannot be.
-    const auto collation = aggregate_collations({text_derivation(*e.args[0]), text_derivation(*e.args[1])}, "strcmp").first;
+    const auto collation = aggregate_texts({e.args[0].get(), e.args[1].get()}, "strcmp", false).first;
     if (!collation_by_id(collation))
       throw SqlError(er_not_supported_yet, "42000", "This version of Kvasir doesn't yet support 'comparing strings under this collation'");
     m.type = integer_type(1, false, !type(*e.args[0]).nullable() && !type(*e.args[1]).nullable());
@@ -222,21 +224,13 @@ std::optional<Evaluator::Merged> Evaluator::string_function(const Expr& e) const
   // NUMERIC coercibility, NULL's binary at IGNORABLE.
   const size_t strings = concat || concat_ws ? e.args.size() : 1;
   std::vector<ResultType> types;
-  std::vector<Derivation> collations;
+  std::vector<const Expr*> texts;
   for (size_t i = 0; i < strings; ++i) {
-    const auto& a = e.args[i];
-    types.push_back(type(*a));
-    const auto& t = types.back();
-    if (t.field_type == f::null) {
-      collations.push_back({binary_collation, ignorable_coercibility});
-    } else if (is_string_type(t)) {
-      collations.push_back(derivation(*a, t));
-    } else {
-      collations.push_back({_settings.result_collation, numeric_coercibility});
-    }
+    types.push_back(type(*e.args[i]));
+    texts.push_back(e.args[i].get());
   }
   // The others hold their first argument's collation.
-  m.derivation = aggregate_collations(collations, concat ? "concat" : "concat_ws");
+  m.derivation = aggregate_texts(texts, concat ? "concat" : "concat_ws", true);
   const bool binary = m.derivation.first == binary_collation;
   // Each argument's text at its longest: characters, or bytes when the
   // result is binary; a BLOB's length as it is.
@@ -342,12 +336,20 @@ Value Evaluator::string_function_value(const Expr& e) {
   const auto& name = e.value;
   // An argument's text, or nothing for NULL.
   const auto text = [&](const Expr& a) -> std::optional<std::string> { return to_text(value(a), type(a)); };
+  // The same as another collation's character set holds it, or 3854.
+  const auto text_under = [&](const Expr& a, uint16_t collation) -> std::optional<std::string> {
+    const auto t = type(a);
+    return to_text(under(value(a), a, t, collation), t);
+  };
   if (is_length(name)) {
     const auto t = type(*e.args[0]);
     const auto s = text(*e.args[0]);
     if (!s) return {};
-    // A binary string's characters are its bytes.
-    if (name == "LENGTH" || name == "OCTET_LENGTH" || (is_string_type(t) && t.collation == binary_collation)) return static_cast<int64_t>(s->size());
+    // A string's bytes are its own character set's; a binary string's
+    // characters are its bytes.
+    if (name == "LENGTH" || name == "OCTET_LENGTH")
+      return static_cast<int64_t>(is_string_type(t) ? to_charset(charset_of(*e.args[0], t), *s).size() : s->size());
+    if (is_string_type(t) && t.collation == binary_collation) return static_cast<int64_t>(s->size());
     return static_cast<int64_t>(characters(*s));
   }
   if (is_substring(name) || is_left_right(name)) {
@@ -382,6 +384,8 @@ Value Evaluator::string_function_value(const Expr& e) {
     const auto from = starts[static_cast<size_t>(begin)];
     return s->substr(from, starts[static_cast<size_t>(end)] - from);
   }
+  // A further argument, as the first one's character set holds it.
+  const auto beside_first = [&](const Expr& a) { return text_under(a, text_derivation(*e.args[0]).first); };
   // Whether the result counts bytes rather than characters.
   const auto in_bytes = [&]() { return string_function(e)->type.collation == binary_collation; };
   if (is_trim(name)) {
@@ -390,7 +394,7 @@ Value Evaluator::string_function_value(const Expr& e) {
     if (!s) return {};
     std::string remove = " ";
     if (e.args.size() == 2) {
-      const auto r = text(*e.args[1]);
+      const auto r = beside_first(*e.args[1]);
       if (!r) return {};
       remove = *r;
     }
@@ -406,9 +410,9 @@ Value Evaluator::string_function_value(const Expr& e) {
   if (name == "REPLACE") {
     const auto s = text(*e.args[0]);
     if (!s) return {};
-    const auto from = text(*e.args[1]);
+    const auto from = beside_first(*e.args[1]);
     if (!from) return {};
-    const auto to = text(*e.args[2]);
+    const auto to = beside_first(*e.args[2]);
     if (!to) return {};
     if (from->empty()) return *s;
     std::string out;
@@ -441,8 +445,9 @@ Value Evaluator::string_function_value(const Expr& e) {
     // LOCATE(substr, str[, pos]), POSITION(substr IN str), INSTR(str, substr).
     const Expr& needle_expr = name == "INSTR" ? *e.args[1] : *e.args[0];
     const Expr& haystack_expr = name == "INSTR" ? *e.args[0] : *e.args[1];
-    const auto needle = text(needle_expr);
-    const auto haystack = text(haystack_expr);
+    const auto searched = text_derivation(haystack_expr).first;
+    auto needle = text_under(needle_expr, searched);
+    auto haystack = text(haystack_expr);
     int64_t from = 1;
     if (e.args.size() == 3) {
       const auto n = integer_argument(*e.args[2]);
@@ -456,21 +461,32 @@ Value Evaluator::string_function_value(const Expr& e) {
     // error).
     uint16_t collation = binary_collation;
     try {
-      collation = aggregate_collations({text_derivation(needle_expr), text_derivation(haystack_expr)}, "locate").first;
+      collation = aggregate_texts({&needle_expr, &haystack_expr}, "locate", false).first;
     } catch (const SqlError&) {
     }
     const Collation* compare = collation_by_id(collation);
     if (!compare) throw SqlError(er_not_supported_yet, "42000", "This version of Kvasir doesn't yet support 'comparing strings under this collation'");
     const bool bytes = collation == binary_collation;
+    if (bytes) {
+      const auto* info = find_collation(searched);
+      const std::string charset = info ? info->charset : "binary";
+      needle = to_charset(charset, *needle);
+      haystack = to_charset(charset, *haystack);
+    }
     const auto hay = character_starts(*haystack, bytes);
     const auto count = static_cast<int64_t>(hay.size()) - 1;
     if (needle->empty()) return from <= count + 1 ? from : int64_t{0};
     // From each character, a window of the needle's length in bytes, equal in
     // weights and not padded (observed): 'A' is not found in 'bá', and 'ß' is
-    // in 'ass' where it expands.
+    // in 'ass' where it expands. The bytes are the searched string's set's: in
+    // latin1 and ascii a character is one, so 'e' is found in 'bé'.
+    const bool single_byte = !bytes && widest_character(searched) == 1;
+    const size_t width = single_byte ? character_starts(*needle, false).size() - 1 : needle->size();
     const auto wanted = compare->sort_key(*needle);
     for (int64_t i = from - 1; i < count; ++i) {
-      const size_t begin = hay[static_cast<size_t>(i)], limit = begin + needle->size();
+      const size_t begin = hay[static_cast<size_t>(i)];
+      if (single_byte && static_cast<size_t>(i) + width >= hay.size()) break;
+      const size_t limit = single_byte ? hay[static_cast<size_t>(i) + width] : begin + width;
       if (limit > haystack->size()) break;
       const size_t end = *std::prev(std::upper_bound(hay.begin(), hay.end(), limit));
       if (end != limit && !compare->overlooks_cut_character()) continue;
@@ -479,11 +495,11 @@ Value Evaluator::string_function_value(const Expr& e) {
     return int64_t{0};
   }
   if (name == "STRCMP") {
-    const auto a = text(*e.args[0]);
+    const auto collation = aggregate_texts({e.args[0].get(), e.args[1].get()}, "strcmp", false).first;
+    const auto a = text_under(*e.args[0], collation);
     if (!a) return {};
-    const auto b = text(*e.args[1]);
+    const auto b = text_under(*e.args[1], collation);
     if (!b) return {};
-    const auto collation = aggregate_collations({text_derivation(*e.args[0]), text_derivation(*e.args[1])}, "strcmp").first;
     const int order = collation_by_id(collation)->compare(*a, *b);
     return int64_t{order < 0 ? -1 : order > 0 ? 1 : 0};
   }
@@ -492,7 +508,7 @@ Value Evaluator::string_function_value(const Expr& e) {
     if (!s) return {};
     const auto n = integer_argument(*e.args[1]);
     if (!n) return {};
-    const auto pad = text(*e.args[2]);
+    const auto pad = beside_first(*e.args[2]);
     if (!pad || *n < 0) return {};
     const bool bytes = in_bytes();
     const auto starts = character_starts(*s, bytes);
@@ -533,20 +549,21 @@ Value Evaluator::string_function_value(const Expr& e) {
     return out;
   }
   std::string out;
+  const auto joined = string_function(e)->derivation.first;
   if (name == "CONCAT") {
     for (const auto& a : e.args) {
-      const auto s = text(*a);
+      const auto s = text_under(*a, joined);
       if (!s) return {};
       out += *s;
     }
     return out;
   }
   // CONCAT_WS: NULL for a NULL separator; NULL arguments are skipped.
-  const auto separator = text(*e.args[0]);
+  const auto separator = text_under(*e.args[0], joined);
   if (!separator) return {};
   bool first = true;
   for (size_t i = 1; i < e.args.size(); ++i) {
-    const auto s = text(*e.args[i]);
+    const auto s = text_under(*e.args[i], joined);
     if (!s) continue;
     if (!first) out += *separator;
     out += *s;

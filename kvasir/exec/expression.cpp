@@ -15,6 +15,8 @@
 #include <limits>
 #include <stdexcept>
 
+#include "kvasir/catalog/table.h"
+#include "kvasir/exec/charset.h"
 #include "kvasir/exec/collation.h"
 #include "kvasir/exec/variables.h"
 #include "kvasir/protocol/types.h"
@@ -107,9 +109,9 @@ bool is_string(const ResultType& t) {
          t.field_type == f::medium_blob || t.field_type == f::long_blob;
 }
 bool is_text(const ResultType& t) { return is_string(t) && t.collation != binary_collation; }
-// utf8mb4_bin, utf8mb4_0900_bin and utf8mb3_bin (observed: UPPER of
-// information_schema's DATA_TYPE is flagged BINARY).
-bool is_bin(uint16_t collation) { return collation == 46 || collation == 309 || collation == 83; }
+// utf8mb4_bin, utf8mb4_0900_bin, utf8mb3_bin, latin1_bin and ascii_bin
+// (observed: UPPER of information_schema's DATA_TYPE is flagged BINARY).
+bool is_bin(uint16_t collation) { return collation == 46 || collation == 309 || collation == 83 || collation == 47 || collation == 65; }
 
 size_t characters(const std::string& s) {
   size_t n = 0;
@@ -188,7 +190,7 @@ bool is_flow_control(const Expr& e) {
 uint32_t widest_character(uint16_t collation) {
   if (collation == binary_collation) return 1;
   const auto* info = find_collation(collation);
-  return info && info->charset == "utf8mb3" ? 3 : 4;
+  return info ? static_cast<uint32_t>(catalog::max_bytes_per_character(info->charset)) : 4;
 }
 
 ResultType reported(const ResultType& type, std::optional<uint16_t> results) {
@@ -482,15 +484,29 @@ std::string collation_text(uint16_t id) {
   return info ? info->name : std::to_string(id);
 }
 
-// Of two collations, the one whose character set holds the other's: utf8mb4
-// over utf8mb3 (observed); nothing for any other pair.
+std::string lower_text(const std::string& s) {
+  std::string out;
+  for (const char ch : s) out.push_back(static_cast<char>(std::tolower(static_cast<unsigned char>(ch))));
+  return out;
+}
+
+// How much a character set holds: each holds every character of those below
+// it (utf8mb4, utf8mb3, latin1, ascii); 0 for any other.
+int breadth(std::string_view charset) {
+  static constexpr std::array<std::string_view, 4> narrowest_first = {"ascii", "latin1", "utf8mb3", "utf8mb4"};
+  const auto at = std::find(narrowest_first.begin(), narrowest_first.end(), charset);
+  return at == narrowest_first.end() ? 0 : static_cast<int>(at - narrowest_first.begin()) + 1;
+}
+
+// Of two collations, the one whose character set holds the other's
+// (observed); nothing for two of one set.
 std::optional<uint16_t> superset(uint16_t a, uint16_t b) {
   const auto* x = find_collation(a);
   const auto* y = find_collation(b);
   if (!x || !y) return std::nullopt;
-  if (x->charset == "utf8mb4" && y->charset == "utf8mb3") return a;
-  if (x->charset == "utf8mb3" && y->charset == "utf8mb4") return b;
-  return std::nullopt;
+  const int wide_a = breadth(x->charset), wide_b = breadth(y->charset);
+  if (wide_a == 0 || wide_b == 0 || wide_a == wide_b) return std::nullopt;
+  return wide_a > wide_b ? a : b;
 }
 
 std::string coercibility_text(int coercibility) {
@@ -498,7 +514,25 @@ std::string coercibility_text(int coercibility) {
   return names[coercibility];
 }
 
-// The operation as MySQL names it in error 1267.
+// A string as error 3854 shows it: its first six bytes, then "..." when
+// there are more, a byte that is not printable ASCII as \xHH (observed).
+std::string shown_bytes(const std::string& s) {
+  static const char* const hex = "0123456789ABCDEF";
+  std::string out;
+  for (size_t i = 0; i < s.size() && i < 6; ++i) {
+    const auto b = static_cast<uint8_t>(s[i]);
+    if (b >= 0x20 && b < 0x7f) {
+      out.push_back(s[i]);
+    } else {
+      out += "\\x";
+      out.push_back(hex[b >> 4]);
+      out.push_back(hex[b & 0xf]);
+    }
+  }
+  return s.size() > 6 ? out + "..." : out;
+}
+
+// The operation as MySQL names it in an illegal mix.
 std::string operation_text(const std::string& op) { return op == "!=" ? "<>" : op; }
 
 }  // namespace
@@ -522,6 +556,10 @@ std::pair<uint16_t, int> Evaluator::derivation(const Expr& e, const ResultType& 
       if (is_aggregate(e) && !e.args.empty()) return derivation(*e.args[0], type(*e.args[0]));
       if (is_flow_control(e)) return flow_type(e).derivation;
       if (const auto m = string_function(e)) return m->derivation;
+      // A cast holds its result's as a column does, and a name or a formatted
+      // date the connection's as a literal does (observed).
+      if (e.value == "CAST") return {t.collation, implicit_coercibility};
+      if (format_function(e) || date_function(e)) return {t.collation, coercible_coercibility};
       return {utf8mb3_general_ci, sysconst_coercibility};
     case ExprKind::case_when:
       return flow_type(e).derivation;
@@ -536,8 +574,8 @@ std::pair<uint16_t, int> Evaluator::derivation(const Expr& e, const ResultType& 
         if (const auto found = _settings.outer->find_column(e.path)) return {found->collation, implicit_coercibility};
       not_yet("comparing these strings");
     case ExprKind::subquery:
-      // As its column holds its collation.
-      return {t.collation, implicit_coercibility};
+      // As what it selects holds it (observed: a literal's is COERCIBLE).
+      return text_operand(e).derivation;
     default:
       not_yet("comparing these strings");
   }
@@ -553,6 +591,12 @@ std::string Evaluator::charset_of(const Expr& e, const ResultType& t) const {
   }
   const auto* info = find_collation(derivation(e, t).first);
   return info ? info->charset : "binary";
+}
+
+std::string Evaluator::text_charset(const Expr& e) const {
+  if (e.kind == ExprKind::string && sql::same_word(e.charset, "national")) return "utf8mb3";
+  if (e.kind == ExprKind::string && !e.charset.empty()) return lower_text(e.charset);
+  return charset_of(e, type(e));
 }
 
 uint16_t Evaluator::explicit_collation(const Expr& e) const {
@@ -581,21 +625,25 @@ std::optional<uint16_t> Evaluator::string_collation(const std::vector<Operand>& 
   // Only strings take part; the first operand must be one, and with two
   // operands both must, or they compare as numbers.
   std::vector<Derivation> strings;
+  std::vector<const Expr*> exprs;
   for (size_t i = 0; i < operands.size(); ++i) {
     if (!is_string(operands[i].type)) {
       if (i == 0 || operands.size() == 2) return std::nullopt;
       continue;
     }
     strings.push_back(derivation(*operands[i].expr, operands[i].type));
+    exprs.push_back(operands[i].expr);
   }
   if (strings.size() < 2) return std::nullopt;
-  const auto chosen = aggregate_collations(strings, operation);
+  const auto chosen = aggregate_collations(strings, operation, false, [&](size_t i) { return text_operand(*exprs[i]); });
   if (!collation_by_id(chosen.first)) not_yet("comparing strings under " + collation_text(chosen.first));
   return chosen.first;
 }
 
-Evaluator::Derivation Evaluator::aggregate_collations(const std::vector<Derivation>& strings, const std::string& operation) const {
+Evaluator::Derivation Evaluator::aggregate_collations(const std::vector<Derivation>& strings, const std::string& operation, bool gives_string,
+                                                      const std::function<TextOperand(size_t)>& operand) const {
   const auto illegal_mix = [&]() {
+    if (strings.size() > 3) return SqlError(1271, "HY000", "Illegal mix of collations for operation '" + operation_text(operation) + "'");
     std::string message = "Illegal mix of collations ";
     for (size_t i = 0; i < strings.size(); ++i) {
       if (i) message += strings.size() == 2 ? " and " : ", ";
@@ -610,7 +658,7 @@ Evaluator::Derivation Evaluator::aggregate_collations(const std::vector<Derivati
     if (next.second < chosen.second) {
       chosen = next;
     } else if (next.second == chosen.second && next.first != chosen.first) {
-      // A tie: a binary string wins, then utf8mb4 over utf8mb3, then a _bin
+      // A tie: a binary string wins, then the wider character set, then a _bin
       // collation beside another (but never between two explicit ones);
       // anything else is refused.
       if (chosen.first == binary_collation || next.first == binary_collation) {
@@ -624,7 +672,80 @@ Evaluator::Derivation Evaluator::aggregate_collations(const std::vector<Derivati
       }
     }
   }
+  // A string of a wider set than the one chosen must fit it.
+  const auto width = [](uint16_t id) {
+    const auto* info = find_collation(id);
+    return info ? breadth(info->charset) : 0;
+  };
+  const int held = width(chosen.first);
+  for (size_t i = 0; held != 0 && i < strings.size(); ++i) {
+    if (strings[i].second >= numeric_coercibility || width(strings[i].first) <= held) continue;
+    if (strings[i].second == implicit_coercibility) throw illegal_mix();
+    const auto text = operand(i);
+    const bool refused = text.constant ? !charset_holds(find_collation(chosen.first)->charset, *text.constant) : gives_string && !text.ascii;
+    if (refused && text.parameter)
+      throw SqlError(3988, "HY000",
+                     "Conversion from collation " + collation_text(strings[i].first) + " into " + collation_text(chosen.first) + " impossible for parameter");
+    if (refused) throw illegal_mix();
+  }
   return chosen;
+}
+
+Evaluator::Derivation Evaluator::aggregate_texts(const std::vector<const sql::Expr*>& texts, const std::string& operation, bool gives_string) const {
+  std::vector<Derivation> strings;
+  for (const auto* e : texts) strings.push_back(text_derivation(*e));
+  return aggregate_collations(strings, operation, gives_string, [&](size_t i) { return text_operand(*texts[i]); });
+}
+
+Evaluator::Derivation Evaluator::aggregated_collation(const std::vector<TextOperand>& strings, const std::string& operation) const {
+  std::vector<Derivation> derivations;
+  for (const auto& s : strings) derivations.push_back(s.derivation);
+  return aggregate_collations(derivations, operation, true, [&](size_t i) { return strings[i]; });
+}
+
+bool Evaluator::ascii_only(const Expr& e) const {
+  const auto ascii = [](const std::string& s) { return charset_holds("ascii", s); };
+  switch (e.kind) {
+    case ExprKind::string:
+      return ascii(e.value);
+    case ExprKind::placeholder:
+      return ascii(to_text(parameter(e).value, parameter(e).type).value_or(""));
+    case ExprKind::user_variable:
+      return false;
+    case ExprKind::system_variable:
+      return true;
+    case ExprKind::subquery:
+      return !e.value.empty() || text_operand(e).ascii;
+    case ExprKind::column: {
+      const auto t = type(e);
+      return !is_string(t) || charset_of(e, t) == "ascii";
+    }
+    default:
+      break;
+  }
+  const auto each = [&](const sql::ExprPtr& a) { return !a || ascii_only(*a); };
+  return !is_string(type(e)) || (std::all_of(e.args.begin(), e.args.end(), each) && each(e.otherwise));
+}
+
+Value Evaluator::under(Value v, const Expr& e, const ResultType& t, std::optional<uint16_t> collation) const {
+  if (!collation || is_null(v) || !is_string(t)) return v;
+  return under(std::move(v), charset_of(e, t), collation);
+}
+
+Value Evaluator::under(Value v, const std::string& charset, std::optional<uint16_t> collation) const {
+  auto* text = std::get_if<std::string>(&v);
+  const auto* info = collation ? find_collation(*collation) : nullptr;
+  if (!text || !info || info->charset == charset) return v;
+  if (info->charset == "binary") return to_charset(charset, *text);
+  const auto cannot = [&]() { return SqlError(3854, "HY000", "Cannot convert string '" + shown_bytes(*text) + "' from " + charset + " to " + info->charset); };
+  if (charset == "binary") {
+    // latin1 and ascii have a character for a byte; UTF-8 must be well formed.
+    if (info->charset == "latin1") return from_charset(info->charset, *text);
+    if (!charset_holds(info->charset, *text)) throw cannot();
+    return v;
+  }
+  if (!charset_holds(info->charset, *text)) throw cannot();
+  return v;
 }
 
 namespace {
@@ -842,11 +963,11 @@ Value Evaluator::value(const Expr& e) {
       if (comparison(op) && e.args[1]->kind == ExprKind::subquery && !e.args[1]->scope.empty()) {
         const bool all = e.args[1]->scope == "ALL";
         const auto rows = subquery_rows(*e.args[1]);
-        const auto x = value(*e.args[0]);
         const auto collation = string_collation({{e.args[0].get(), ta}, {e.args[1].get(), tb}}, op);
+        const auto x = under(value(*e.args[0]), *e.args[0], ta, collation);
         bool saw_true = false, saw_false = false, saw_null = false;
         for (const auto& row : rows) {
-          const auto c3 = compare_values(x, ta, row[0], tb, collation);
+          const auto c3 = compare_values(x, ta, under(row[0], *e.args[1], tb, collation), tb, collation);
           if (!c3) {
             saw_null = true;
             continue;
@@ -875,7 +996,8 @@ Value Evaluator::value(const Expr& e) {
         // a > '1x' over three rows warns once, where a + '1x' warns thrice).
         const auto once = [&](const Expr& arg) { return arg.kind == ExprKind::string && !_converted.insert(&arg).second; };
         const bool quiet_a = once(*e.args[0]), quiet_b = once(*e.args[1]);
-        const auto c3 = compare_values(a, ta, b, tb, string_collation({{e.args[0].get(), ta}, {e.args[1].get(), tb}}, op), quiet_a, quiet_b);
+        const auto collation = string_collation({{e.args[0].get(), ta}, {e.args[1].get(), tb}}, op);
+        const auto c3 = compare_values(under(a, *e.args[0], ta, collation), ta, under(b, *e.args[1], tb, collation), tb, collation, quiet_a, quiet_b);
         if (!c3) return {};
         const int r = *c3;
         bool result = false;
@@ -1003,12 +1125,12 @@ Value Evaluator::value(const Expr& e) {
       if (e.args.size() == 2 && e.args[1]->kind == ExprKind::subquery) {
         const auto rows = subquery_rows(*e.args[1]);
         const auto tb = operands[1].type;
-        const auto a = value(*e.args[0]);
+        const auto a = under(value(*e.args[0]), *e.args[0], ta, collation);
         if (rows.empty()) return int64_t{e.negated ? 1 : 0};
         if (is_null(a)) return {};
         bool saw_null = false;
         for (const auto& row : rows) {
-          const auto r = compare_values(a, ta, row[0], tb, collation);
+          const auto r = compare_values(a, ta, under(row[0], *e.args[1], tb, collation), tb, collation);
           if (!r) {
             saw_null = true;
           } else if (*r == 0) {
@@ -1018,11 +1140,11 @@ Value Evaluator::value(const Expr& e) {
         if (saw_null) return {};
         return int64_t{e.negated ? 1 : 0};
       }
-      const auto a = value(*e.args[0]);
+      const auto a = under(value(*e.args[0]), *e.args[0], ta, collation);
       if (is_null(a)) return {};
       bool saw_null = false;
       for (size_t i = 1; i < e.args.size(); ++i) {
-        const auto r = compare_values(a, ta, value(*e.args[i]), type(*e.args[i]), collation);
+        const auto r = compare_values(a, ta, under(value(*e.args[i]), *e.args[i], operands[i].type, collation), operands[i].type, collation);
         if (!r) {
           saw_null = true;
         } else if (*r == 0) {
@@ -1034,10 +1156,11 @@ Value Evaluator::value(const Expr& e) {
     }
     case ExprKind::between: {
       const auto ta = type(*e.args[0]);
-      const auto a = value(*e.args[0]);
-      const auto collation = string_collation({{e.args[0].get(), ta}, {e.args[1].get(), type(*e.args[1])}, {e.args[2].get(), type(*e.args[2])}}, "between");
-      const auto low = compare_values(a, ta, value(*e.args[1]), type(*e.args[1]), collation);
-      const auto high = compare_values(a, ta, value(*e.args[2]), type(*e.args[2]), collation);
+      const auto tl = type(*e.args[1]), th = type(*e.args[2]);
+      const auto collation = string_collation({{e.args[0].get(), ta}, {e.args[1].get(), tl}, {e.args[2].get(), th}}, "between");
+      const auto a = under(value(*e.args[0]), *e.args[0], ta, collation);
+      const auto low = compare_values(a, ta, under(value(*e.args[1]), *e.args[1], tl, collation), tl, collation);
+      const auto high = compare_values(a, ta, under(value(*e.args[2]), *e.args[2], th, collation), th, collation);
       // a >= low AND a <= high, with NULL as unknown.
       const std::optional<bool> x = low ? std::optional<bool>(*low >= 0) : std::nullopt;
       const std::optional<bool> y = high ? std::optional<bool>(*high <= 0) : std::nullopt;
@@ -1068,7 +1191,7 @@ Value Evaluator::value(const Expr& e) {
       if (!collation) collation = is_string(ta) ? ta.collation : is_string(tb) ? tb.collation : _settings.result_collation;
       const auto* c = collation_by_id(*collation);
       if (!c) not_yet("LIKE under this collation");
-      const bool matches = c->like(*to_text(a, ta), *to_text(b, tb), escape);
+      const bool matches = c->like(*to_text(under(a, *e.args[0], ta, collation), ta), *to_text(under(b, *e.args[1], tb, collation), tb), escape);
       return int64_t{matches != e.negated ? 1 : 0};
     }
     case ExprKind::collate: {
@@ -1131,12 +1254,16 @@ Evaluator::Merged Evaluator::merged(const std::vector<Operand>& operands, const 
   // NULL takes no part; a column counts as an expression over it.
   std::vector<ResultType> types;
   std::vector<Derivation> strings;
+  std::vector<const Expr*> exprs;
   bool any_real = false, any_decimal = false;
   for (const auto& o : operands) {
     if (o.type.field_type == f::null) continue;
     types.push_back(o.expr->kind == ExprKind::column ? column_as_expression(o.type) : o.type);
     const auto& a = types.back();
-    if (is_string(a)) strings.push_back(derivation(*o.expr, o.type));
+    if (is_string(a)) {
+      strings.push_back(derivation(*o.expr, o.type));
+      exprs.push_back(o.expr);
+    }
     any_real = any_real || a.field_type == f::double_ || a.field_type == f::float_;
     any_decimal = any_decimal || a.field_type == f::newdecimal;
   }
@@ -1149,7 +1276,7 @@ Evaluator::Merged Evaluator::merged(const std::vector<Operand>& operands, const 
   if (!strings.empty()) {
     // A string as long as the longest operand's text: in characters, or in
     // bytes for a binary string. A DOUBLE's text is 22 long (observed).
-    out.derivation = aggregate_collations(strings, operation);
+    out.derivation = aggregate_collations(strings, operation, true, [&](size_t i) { return text_operand(*exprs[i]); });
     const bool binary = out.derivation.first == binary_collation;
     bool blob = false, all_char = true;
     uint64_t longest = 0;
@@ -1226,6 +1353,7 @@ Evaluator::Merged Evaluator::merged(const std::vector<Operand>& operands, const 
 
 std::optional<uint16_t> Evaluator::case_collation(const Expr& e) const {
   std::vector<Derivation> strings;
+  std::vector<const Expr*> exprs;
   bool all_strings = true;
   const auto add = [&](const Expr& x) {
     const auto t = type(x);
@@ -1235,11 +1363,12 @@ std::optional<uint16_t> Evaluator::case_collation(const Expr& e) const {
       return;
     }
     strings.push_back(derivation(x, t));
+    exprs.push_back(&x);
   };
   add(*e.operand);
   for (size_t i = 0; i + 1 < e.args.size(); i += 2) add(*e.args[i]);
   if (!all_strings || strings.empty()) return std::nullopt;
-  const auto chosen = aggregate_collations(strings, "case");
+  const auto chosen = aggregate_collations(strings, "case", false, [&](size_t i) { return text_operand(*exprs[i]); });
   if (!collation_by_id(chosen.first)) not_yet("comparing strings under " + collation_text(chosen.first));
   return chosen.first;
 }
@@ -1309,8 +1438,14 @@ Value Evaluator::converted(const Value& v, const ResultType& from, const ResultT
 
 Value Evaluator::flow_value(const Expr& e) {
   const auto to = flow_type(e).type;
+  // A string as the result's character set holds it.
+  const auto as_result = [&](Value v, const Expr& x) {
+    const auto from = type(x);
+    if (is_string(to)) v = under(std::move(v), x, from, to.collation);
+    return converted(v, from, to);
+  };
   // Only what is needed is evaluated.
-  const auto result = [&](const Expr& x) { return converted(value(x), type(x), to); };
+  const auto result = [&](const Expr& x) { return as_result(value(x), x); };
   if (e.kind == ExprKind::case_when) {
     std::optional<uint16_t> collation;
     Value subject;
@@ -1318,13 +1453,14 @@ Value Evaluator::flow_value(const Expr& e) {
     if (e.operand) {
       collation = case_collation(e);
       subject_type = type(*e.operand);
-      subject = value(*e.operand);
+      subject = under(value(*e.operand), *e.operand, subject_type, collation);
     }
     for (size_t i = 0; i + 1 < e.args.size(); i += 2) {
       const auto& when = *e.args[i];
       bool hit = false;
       if (e.operand) {
-        const auto order = compare_values(subject, subject_type, value(when), type(when), collation);
+        const auto when_type = type(when);
+        const auto order = compare_values(subject, subject_type, under(value(when), when, when_type, collation), when_type, collation);
         hit = order && *order == 0;
       } else {
         const auto b = truth(value(when), type(when));
@@ -1345,13 +1481,13 @@ Value Evaluator::flow_value(const Expr& e) {
     const auto a = value(*e.args[0]);
     if (is_null(a)) return {};
     const auto collation = string_collation({{e.args[0].get(), ta}, {e.args[1].get(), tb}}, "nullif");
-    const auto order = compare_values(a, ta, value(*e.args[1]), tb, collation);
+    const auto order = compare_values(under(a, *e.args[0], ta, collation), ta, under(value(*e.args[1]), *e.args[1], tb, collation), tb, collation);
     if (order && *order == 0) return {};
     return a;
   }
   for (const auto& a : e.args) {
     auto v = value(*a);
-    if (!is_null(v)) return converted(v, type(*a), to);
+    if (!is_null(v)) return as_result(std::move(v), *a);
   }
   return {};
 }
@@ -1363,12 +1499,6 @@ std::string ColumnSource::written(const std::vector<std::string>& path) const {
 }
 
 namespace {
-
-std::string lower_text(const std::string& s) {
-  std::string out;
-  for (const char ch : s) out.push_back(static_cast<char>(std::tolower(static_cast<unsigned char>(ch))));
-  return out;
-}
 
 // (1 in (1,2)), (1 not in (1,2)) (observed).
 std::string in_text(const ColumnSource* c, const Expr& e, bool negated) {
@@ -1564,6 +1694,25 @@ ResultType Evaluator::subquery_type(const Expr& e) const {
   return t;
 }
 
+TextOperand Evaluator::text_operand(const Expr& e) const {
+  if (e.kind == ExprKind::subquery && e.value.empty() && _settings.queries) {
+    const Scope scope(_settings.columns, _settings.outer);
+    const auto columns = _settings.queries->query_operands(*e.query, &scope);
+    auto out = columns.at(0);
+    // Only a query that must give its one row is the constant it selects.
+    const auto& q = *e.query;
+    if (q.set || !q.from.empty() || q.where || q.having || q.limit) out.constant.reset();
+    return out;
+  }
+  TextOperand out;
+  out.derivation = text_derivation(e);
+  if (const auto text = e.kind == ExprKind::placeholder ? std::optional(to_text(parameter(e).value, parameter(e).type)) : constant_text(e))
+    out.constant = text->value_or("");
+  out.ascii = ascii_only(e);
+  out.parameter = e.kind == ExprKind::placeholder;
+  return out;
+}
+
 std::vector<std::vector<Value>> Evaluator::subquery_rows(const Expr& e) {
   if (!_settings.queries) not_yet("subqueries here");
   const Scope scope(_settings.columns, _settings.outer);
@@ -1628,30 +1777,47 @@ Evaluator::RowSide Evaluator::row_side(const Expr& e) {
     if (x.kind == ExprKind::subquery) {
       const Scope scope(_settings.columns, _settings.outer);
       const auto types = _settings.queries->query_types(*x.query, &scope);
+      const auto operands = _settings.queries->query_operands(*x.query, &scope);
       const auto rows = subquery_rows(x);
       if (rows.size() > 1) throw SqlError(1242, "21000", "Subquery returns more than 1 row");
       if (rows.empty()) side.empty = true;
       for (size_t i = 0; i < types.size(); ++i) {
         side.values.push_back(rows.empty() ? Value{} : rows[0][i]);
         side.types.push_back(types[i]);
-        side.exprs.push_back(&x);
+        side.operands.push_back(operands[i]);
       }
       return;
     }
     side.types.push_back(type(x));
     side.values.push_back(value(x));
-    side.exprs.push_back(&x);
+    side.operands.push_back(text_operand(x));
   };
   visit(e);
   return side;
+}
+
+std::optional<int> Evaluator::compare_elements(const RowSide& a, const RowSide& b, size_t i, const std::string& op) {
+  if (!is_string(a.types[i]) || !is_string(b.types[i])) return compare_values(a.values[i], a.types[i], b.values[i], b.types[i], std::nullopt);
+  const auto operand = [&](size_t side) {
+    auto out = side == 0 ? a.operands[i] : b.operands[i];
+    // A list of rows converts even a constant as its value comes (observed).
+    if (op == " IN ") out.constant.reset();
+    return out;
+  };
+  const auto chosen = aggregate_collations({a.operands[i].derivation, b.operands[i].derivation}, op, false, operand).first;
+  if (!collation_by_id(chosen)) not_yet("comparing strings under " + collation_text(chosen));
+  const auto converted_to = [&](const RowSide& side) {
+    const auto* info = find_collation(side.operands[i].derivation.first);
+    return under(side.values[i], info ? info->charset : std::string("binary"), chosen);
+  };
+  return compare_values(converted_to(a), a.types[i], converted_to(b), b.types[i], chosen);
 }
 
 std::optional<bool> Evaluator::rows_equal(const RowSide& a, const RowSide& b, const std::string& op) {
   if (a.empty || b.empty) return std::nullopt;
   bool unknown = false;
   for (size_t i = 0; i < a.values.size() && i < b.values.size(); ++i) {
-    const auto collation = string_collation({{a.exprs[i], a.types[i]}, {b.exprs[i], b.types[i]}}, op);
-    const auto c3 = compare_values(a.values[i], a.types[i], b.values[i], b.types[i], collation);
+    const auto c3 = compare_elements(a, b, i, op);
     if (!c3) {
       unknown = true;
     } else if (*c3 != 0) {
@@ -1675,13 +1841,14 @@ Value Evaluator::row_value(const Expr& e) {
     if (e.args.size() == 2 && e.args[1]->kind == ExprKind::subquery) {
       const Scope scope(_settings.columns, _settings.outer);
       const auto types = _settings.queries->query_types(*e.args[1]->query, &scope);
+      const auto operands = _settings.queries->query_operands(*e.args[1]->query, &scope);
       const auto rows = subquery_rows(*e.args[1]);
       if (rows.empty()) return int64_t{e.negated ? 1 : 0};
       for (const auto& row : rows) {
         RowSide right;
         right.values = row;
         right.types = types;
-        right.exprs.assign(types.size(), e.args[1].get());
+        right.operands = operands;
         if (settle(rows_equal(left, right, " IN "))) return int64_t{e.negated ? 0 : 1};
       }
     } else {
@@ -1701,8 +1868,7 @@ Value Evaluator::row_value(const Expr& e) {
         if (ln != rn) return int64_t{0};
         continue;
       }
-      const auto collation = string_collation({{left.exprs[i], left.types[i]}, {right.exprs[i], right.types[i]}}, op);
-      const auto c3 = compare_values(left.values[i], left.types[i], right.values[i], right.types[i], collation);
+      const auto c3 = compare_elements(left, right, i, op);
       if (c3 && *c3 != 0) return int64_t{0};
     }
     return int64_t{1};
@@ -1716,8 +1882,7 @@ Value Evaluator::row_value(const Expr& e) {
   // makes it unknown.
   if (left.empty || right.empty) return {};
   for (size_t i = 0; i < left.values.size(); ++i) {
-    const auto collation = string_collation({{left.exprs[i], left.types[i]}, {right.exprs[i], right.types[i]}}, op);
-    const auto c3 = compare_values(left.values[i], left.types[i], right.values[i], right.types[i], collation);
+    const auto c3 = compare_elements(left, right, i, op);
     if (!c3) return {};
     if (*c3 == 0) continue;
     const bool holds = (op == "<" || op == "<=") ? *c3 < 0 : *c3 > 0;
