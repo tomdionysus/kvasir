@@ -12,9 +12,11 @@
 #include <array>
 #include <cctype>
 #include <cmath>
+#include <iterator>
 #include <limits>
 #include <string>
 #include <string_view>
+#include <vector>
 
 #include "kvasir/exec/casing.h"
 #include "kvasir/exec/collation.h"
@@ -462,11 +464,17 @@ Value Evaluator::string_function_value(const Expr& e) {
     const bool bytes = collation == binary_collation;
     const auto hay = character_starts(*haystack, bytes);
     const auto count = static_cast<int64_t>(hay.size()) - 1;
-    const auto length = static_cast<int64_t>(character_starts(*needle, bytes).size()) - 1;
-    if (length == 0) return from <= count + 1 ? from : int64_t{0};
-    for (int64_t i = from - 1; i + length <= count; ++i) {
-      const auto begin = hay[static_cast<size_t>(i)], end = hay[static_cast<size_t>(i + length)];
-      if (compare->compare(std::string_view(*haystack).substr(begin, end - begin), *needle) == 0) return i + 1;
+    if (needle->empty()) return from <= count + 1 ? from : int64_t{0};
+    // From each character, a window of the needle's length in bytes, equal in
+    // weights and not padded (observed): 'A' is not found in 'bá', and 'ß' is
+    // in 'ass' where it expands.
+    const auto wanted = compare->sort_key(*needle);
+    for (int64_t i = from - 1; i < count; ++i) {
+      const size_t begin = hay[static_cast<size_t>(i)], limit = begin + needle->size();
+      if (limit > haystack->size()) break;
+      const size_t end = *std::prev(std::upper_bound(hay.begin(), hay.end(), limit));
+      if (end != limit && !compare->overlooks_cut_character()) continue;
+      if (compare->sort_key(std::string_view(*haystack).substr(begin, end - begin)) == wanted) return i + 1;
     }
     return int64_t{0};
   }

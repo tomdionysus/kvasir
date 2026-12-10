@@ -2,6 +2,38 @@
 
 The record, newest first. Each entry says what landed, with its gate counts.
 
+## 2026-12-10: utf8mb4_unicode_ci, and LOCATE's window
+
+- utf8mb4_unicode_ci (id 224) over Unicode's UCA 4.0.0 table
+  (`ducet::uca4`): several weights or none a character, PAD SPACE, the
+  manual's implicit weights, FFFD past the BMP. Checked against MySQL
+  8.4.13's WEIGHT_STRING for 63,488 BMP characters: all as built but U+FDFA,
+  whose 18 weights MySQL does not use; now the same. No contraction applies.
+- LIKE under it tells characters past the BMP apart, though `=` does not.
+- Index keys are the collation's own (`Collation::key_image`): they compare
+  as the strings do at any number of weights a character. Padding by
+  characters let 'ss' and a sharp s both into a UNIQUE key. General_ci and
+  utf8mb4_bin keys changed form too; nothing is kept on disk yet.
+- LOCATE, INSTR and POSITION, wrong before under every collation: the window
+  is the needle's length in bytes from each character's start, and matches
+  when the weights are equal, unpadded. A character cut off at its end is
+  overlooked under the 0900 and unicode_ci collations; under general_ci the
+  window then matches nothing.
+- Each was seen failing first. Gate on node-c: release **452 tests**, **2100
+  of 2100** differential statements (46 new). No sanitizer run.
+- Left for later, found here: a grouped query's flags where ORDER BY cannot
+  use the index (ACTIVE.md).
+
+## 2026-12-10: the project map, LLMS.yaml
+
+- `LLMS.yaml` in the root, valid against the LLMS.yaml project's schema v1,
+  every path and cross-reference in it resolving; linked from the README,
+  whose out-of-date statements about SQL were corrected against the code.
+- `docs/mysql-compatibility.md`: the SQL and protocol covered, what is not,
+  and the known differences, which lived in the plan. LLMS.yaml points to it.
+- Read by the coordinator and cleared for the next tag. Documents only: no
+  build or test was run for it.
+
 ## 2026-12-10: inversion of control (step 2 done)
 
 - `main` in `tools/kvasir_node.cpp` is the composition root: it makes the

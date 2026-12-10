@@ -271,7 +271,9 @@ standards:
     version: "9.0.0"
     url: https://www.unicode.org/reports/tr10/tr10-34.html
     relationship: implements
-    conformance: The default weights, as two of MySQL's 0900 collations apply them. Language tailorings are not built.
+    conformance: >-
+      The default weights, as two of MySQL's 0900 collations apply them.
+      utf8mb4_unicode_ci uses version 4.0.0's. Language tailorings are not built.
   - name: Unicode Character Database
     title: "Unicode Standard Annex #44: Unicode Character Database"
     publisher: Unicode Consortium

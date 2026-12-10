@@ -660,6 +660,24 @@ TEST(ExecExpression, MoreStringFunctions) {
       {"LOCATE('\xC3\xA9','a\xC3\xA9"
        "b')",
        "LONGLONG", 63, 11, 0, "NOT_NULL BINARY NUM", "2"},
+      // Observed 2026-12-10: the searched string is looked at in windows of
+      // the needle's length in bytes, from each character's start, without
+      // padding; under this collation a character cut off at the window's end
+      // is overlooked.
+      {"LOCATE('A','b\xC3\xA1')", "LONGLONG", 63, 11, 0, "NOT_NULL BINARY NUM", "0"},
+      {"LOCATE('\xC3\xA1','baa')", "LONGLONG", 63, 11, 0, "NOT_NULL BINARY NUM", "0"},
+      {"LOCATE('\xC3\xA1','b\xC3\x81')", "LONGLONG", 63, 11, 0, "NOT_NULL BINARY NUM", "2"},
+      {"LOCATE('\xC3\x9F','ass')", "LONGLONG", 63, 11, 0, "NOT_NULL BINARY NUM", "2"},
+      {"LOCATE('ss','a\xC3\x9F')", "LONGLONG", 63, 11, 0, "NOT_NULL BINARY NUM", "2"},
+      {"LOCATE('\xC3\xA1','xa\xCC\x81')", "LONGLONG", 63, 11, 0, "NOT_NULL BINARY NUM", "2"},
+      {"LOCATE('\xC3\xA1','xa\xE1\xBA\x9E')", "LONGLONG", 63, 11, 0, "NOT_NULL BINARY NUM", "2"},
+      {"LOCATE('\xC3\xA9','e')", "LONGLONG", 63, 11, 0, "NOT_NULL BINARY NUM", "0"},
+      {"LOCATE('\xCC\x81','\xE1\xBA\x9E')", "LONGLONG", 63, 11, 0, "NOT_NULL BINARY NUM", "1"},
+      {"LOCATE('ab ','ab\xC3\xA1' COLLATE utf8mb4_general_ci)", "LONGLONG", 63, 11, 0, "BINARY NUM", "0"},
+      // Under general_ci a window that cuts a character matches nothing.
+      {"LOCATE('\xC3\xA1','xa\xE1\xBA\x9E' COLLATE utf8mb4_general_ci)", "LONGLONG", 63, 11, 0, "BINARY NUM", "0"},
+      {"LOCATE('\xC3\xA1','xa\xE1\xBA\x9E' COLLATE utf8mb4_unicode_ci)", "LONGLONG", 63, 11, 0, "BINARY NUM", "2"},
+      {"LOCATE('\xC3\x9F','ass' COLLATE utf8mb4_general_ci)", "LONGLONG", 63, 11, 0, "BINARY NUM", "0"},
       {"INSTR('abcb','c')", "LONGLONG", 63, 11, 0, "NOT_NULL BINARY NUM", "3"},
       {"POSITION('c' IN 'abc')", "LONGLONG", 63, 11, 0, "NOT_NULL BINARY NUM", "3"},
       {"LOCATE('a' COLLATE utf8mb4_bin, 'b' COLLATE utf8mb4_0900_as_cs)", "LONGLONG", 63, 11, 0, "BINARY NUM", "0"},

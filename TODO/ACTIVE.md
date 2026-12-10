@@ -22,11 +22,27 @@ it. What landed, and how, is in `TODO/COMPLETED.md`; this file is the plan.
 
 ## Resume here (2026-12-10)
 
-- **Step 2, IoC, is done** (COMPLETED.md), squash-merged to `develop`. Step 1
-  waits on Dannan 0.15.0, which is not tagged yet, so the next step that
-  waits on nobody is step 4, SQL: utf8mb4_unicode_ci and the other
-  character sets, observed on the reference server first (Docker on the
-  Mac). Nothing is in progress and no claims are held.
+- **In progress: step 4, SQL character sets.** utf8mb4_unicode_ci (id 224)
+  is done and merged (COMPLETED.md). Step 1 waits on Dannan 0.15.0, not
+  tagged yet; it goes first when it lands. Next, in order:
+  1. Flags of a group read off an index: Kvasir takes the index whatever
+     ORDER BY says, so `SELECT MIN(id), COUNT(*) ... GROUP BY c ORDER BY
+     MIN(id)` with KEY (c) keeps BINARY where MySQL drops it (it goes
+     through a temporary table). Observed 2026-12-10 over one table: the
+     index serves when ORDER BY is absent, NULL, or the index's leading
+     columns in its order and all one way (c; c DESC; c, d; c for GROUP BY
+     c, d), not for an aggregate, an expression, `ORDER BY 1` naming an
+     aggregate, d, (d, c) or (c, d DESC). Code: `temporary` in
+     `kvasir/exec/session.cpp`, and the two `grouped_by_index`. To observe
+     first: the same over a join. Columns only, the rows are right.
+  2. utf8mb3_unicode_ci (id 192), observed first, then the other character
+     sets.
+  3. The two captures of "Open from step 1" below.
+- Probing a collation: a literal with an introducer (`_utf8mb4 0x...`) has
+  the character set's default collation, not the connection's; state COLLATE
+  on every operand. This misled the first LOCATE probes.
+- **Step 2, IoC, is done**: `develop` is 387fe2d on origin and the forge,
+  hosted CI green (nine jobs). No claims are held.
 - **Release 0.1.0** (tag on `main`, 2026-11-20): one node, in memory,
   `ephemeral` only. A prototype until it has a durable store and has run on
   a cluster; no package is published.
@@ -35,9 +51,9 @@ it. What landed, and how, is in `TODO/COMPLETED.md`; this file is the plan.
   2026-12-07 links libdannan-dev 0.14.1 from the apt repository and drives
   its client tests with Debian's MariaDB client (step 1, done;
   COMPLETED.md), which found and fixed the OK packet's info encoding. Last
-  gate: release, ASan and TSan **449 tests, 2054 of 2054** differential
-  statements on node-c (2026-12-10).
-- **Open from step 1, when Docker runs on the Mac**: capture MySQL 8.4's
+  gate: release **452 tests, 2100 of 2100** differential statements on
+  node-c (2026-12-10); ASan and TSan last at 449 tests, before step 4.
+- **Open from step 1** (the reference server is up, 2026-12-10): capture MySQL 8.4's
   OK packet bytes for a multiple-row INSERT (the length-encoded info), and
   probe the client metadata test's information_schema queries.
 - **Waits on Dannan**: 0.15.0 on apt, which brings P0 crypto (step 3); it
@@ -73,10 +89,13 @@ it. What landed, and how, is in `TODO/COMPLETED.md`; this file is the plan.
    `system_wall_clock()` and the defaults that used them removed (Dannan
    b4f9240), and a clock left null in an options struct throws. Kvasir's IoC
    step has stopped using both. Dannan's `Entropy` port replaces Kvasir's,
-   which has its shape. 0.15.0 needs OpenSSL 3.5 or later (Dannan,
+   which has its shape. The MySQL listener names no TLS groups today, so
+   OpenSSL's defaults apply (Debian 13's offer X25519MLKEM768); with the
+   repin they are named and a test reads what a handshake agreed, and
+   `docs/mysql-compatibility.md` and LLMS.yaml say so. 0.15.0 needs OpenSSL 3.5 or later (Dannan,
    2026-12-07): Kvasir's `find_package(OpenSSL 3.5)` and debian/control's
    `libssl-dev (>= 3.5)` move with it; Debian 13 has 3.5.10.
-4. **SQL, while the store and cluster wait**: utf8mb4_unicode_ci and the
+4. **SQL, while the store and cluster wait**: utf8mb3_unicode_ci and the
    other character sets; then the recorded differences (a character past
    U+FFFF in a name; an intermediate DECIMAL past 65 digits); coverage's
    last lines.
@@ -96,7 +115,9 @@ it. What landed, and how, is in `TODO/COMPLETED.md`; this file is the plan.
    today. Several spaces each have their own queue, but share no sync until
    Dagda's DurableStore shares a log between them. Different slots at once
    is a Dannan 0.16.0 proposal, for the maintainer. Dagda will measure one
-   space and eight, and asks how many spaces Kvasir would want.
+   space and eight. Kvasir's provisional answer to it: one space with its
+   slots run at once; failing that, eight spaces over one shared log, and no
+   shared log built for Kvasir before the figures.
 6. **Commits across ranges** on Dannan 0.15.0's `transact()` (its item 26,
    design at `../dannan/TODO/2026-11-29-atomic-commit.md`, which Kvasir
    confirms before code). Until then such a transaction is refused (1235).
@@ -126,7 +147,8 @@ The maintainer's, on the date given; relayed ones say who relayed them.
 - **P0, outranks everything**: all cryptography to post-quantum algorithms
   behind IoC ports, RSA/ECC and PQ implementations swappable unseen; the
   existing RSA and ECC code kept; no RSA in anything run or served.
-- **IoC by plain code** (absolute; also the maintainer's global rule):
+- **IoC by plain code** (absolute; also the maintainer's global rule; done
+  2026-12-10, and kept by `ioc_check_test.cpp`):
   constructor injection; one hand-wired composition root; no singletons,
   locators, function-static defaults, globals or factories; ports with real
   adapters and fakes for clock, timers, network, store, files, processes,
@@ -151,7 +173,7 @@ The maintainer's, on the date given; relayed ones say who relayed them.
   It refers and does not contain (the maintainer, 2026-12-10, relayed): one
   interface entry per contract, a conformance note of a sentence, and the
   detail in the document it points to; a missing document is planned, not
-  written out there. A size limit is to come from that session.
+  written out there. The size limit is 1 MB.
 - **Questions to the maintainer** through the question tool only, with a
   recommendation first.
 - **No dates or estimates.** Root causes, never masked; no brute-force
@@ -181,6 +203,13 @@ The maintainer's, on the date given; relayed ones say who relayed them.
   Connector/C++ and libmysqlclient. Why: dependencies are linked, never
   built from their sources.
 
+### The forge after each commit (2026-12-10, question tool)
+
+- `develop` and the feature branches are pushed to the forge after each
+  commit, without waiting for a gate, so unfinished work is not only on one
+  machine. Origin still waits for a passed gate. Never forced. This
+  supersedes "origin first" in the mirror answer above, for branches.
+
 ### The shape of the IoC step (2026-12-10, Kvasir's own)
 
 - `main` in `tools/kvasir_node.cpp` is the composition root: it makes the
@@ -199,6 +228,13 @@ The maintainer's, on the date given; relayed ones say who relayed them.
 - `kvasir/test/ioc_check_test.cpp` enforces it. Exempt: the composition
   root, the `system_entropy` files, and the three table generators in
   `tools/`, which are not the service.
+
+### utf8mb4_unicode_ci's table (2026-12-10, Kvasir's own, under ruling 32)
+
+- The weights come from Unicode's own allkeys.txt for UCA 4.0.0, the version
+  the MySQL manual names for the `_unicode_ci` collations, compiled by the
+  same generator as 9.0.0's. Nothing is taken from MySQL; the reference
+  server's WEIGHT_STRING checks the result and any exceptions are recorded.
 
 ### Earlier rulings in force
 
