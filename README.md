@@ -135,9 +135,9 @@ shared with Mimir and Dagda:
 | `decided` | once a majority has agreed it, in memory | a majority of its replicas lose power together |
 | `replicated` | once a majority has it on disk | never, while a majority's disks survive |
 
-## The stack
+## The Tir stack
 
-Kvasir is one of a stack of projects, each its own repository, sharing one set of
+Kvasir is one of the Tir stack, projects each in its own repository, sharing one set of
 conventions and no duplicated code:
 
 - [Dannan](https://github.com/tomdionysus/dannan), the network layer: reachability,

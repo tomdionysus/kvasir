@@ -32,9 +32,16 @@ it. What landed, and how, is in `TODO/COMPLETED.md`; this file is the plan.
      index serves when ORDER BY is absent, NULL, or the index's leading
      columns in its order and all one way (c; c DESC; c, d; c for GROUP BY
      c, d), not for an aggregate, an expression, `ORDER BY 1` naming an
-     aggregate, d, (d, c) or (c, d DESC). Code: `temporary` in
-     `kvasir/exec/session.cpp`, and the two `grouped_by_index`. To observe
-     first: the same over a join. Columns only, the rows are right.
+     aggregate, d, (d, c) or (c, d DESC). Over a LEFT JOIN grouped on the
+     first table, the same. GROUP BY itself must name the index's columns in
+     its order: (d, c) over KEY (c, d) or over PRIMARY KEY (c, d) uses a
+     temporary table, where `grouped_by_index` takes any order. A column a
+     WHERE equality fixes counts in neither list (WHERE c = 1 GROUP BY d
+     ORDER BY d DESC is served). A secondary key goes on into the primary
+     key (GROUP BY c, d, id over KEY (c, d) is served); the primary key
+     does not go on (GROUP BY id, c, or GROUP BY id ORDER BY id, c, is
+     not). Code: `temporary` in `kvasir/exec/session.cpp`, and the two
+     `grouped_by_index`. Columns only, the rows are right.
   2. utf8mb3_unicode_ci (id 192), observed first, then the other character
      sets.
   3. The two captures of "Open from step 1" below.
@@ -147,6 +154,12 @@ The maintainer's, on the date given; relayed ones say who relayed them.
 - **P0, outranks everything**: all cryptography to post-quantum algorithms
   behind IoC ports, RSA/ECC and PQ implementations swappable unseen; the
   existing RSA and ECC code kept; no RSA in anything run or served.
+- **Hosted CI on develop and main only** (the maintainer, relayed by the
+  coordinator, 2026-12-10): no pull request, tag or feature branch trigger,
+  and a workflow that fails and cannot be fixed the same day is disabled.
+  It costs money and sends failure mail, and is never a gate.
+- **The stack is named the Tir stack** (the maintainer, relayed by Dannan,
+  2026-12-10). No package, namespace or version changes.
 - **IoC by plain code** (absolute; also the maintainer's global rule; done
   2026-12-10, and kept by `ioc_check_test.cpp`):
   constructor injection; one hand-wired composition root; no singletons,
