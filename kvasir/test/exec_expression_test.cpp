@@ -573,7 +573,7 @@ TEST(ExecExpression, Hex) {
       {"HEX('')", "VAR_STRING", 255, 0, 31, "", ""},
       {"HEX(NULL)", "VAR_STRING", 255, 0, 31, "", "NULL"},
       {"HEX(x'0F')", "VAR_STRING", 255, 8, 31, "", "0F"},
-      {"HEX(_latin1'\xC3\xA9' COLLATE latin1_bin)", "VAR_STRING", 255, 16, 31, "", "C3A9"},
+      {"HEX(CONVERT('\xC3\xA9' USING latin1) COLLATE latin1_bin)", "VAR_STRING", 255, 8, 31, "", "E9"},
       {"HEX('a' COLLATE utf8mb4_bin)", "VAR_STRING", 255, 32, 31, "", "61"},
       {"HEX(HEX('a'))", "VAR_STRING", 255, 256, 31, "", "3631"},
       {"HEX(CONCAT('a',1))", "VAR_STRING", 255, 96, 31, "", "6131"},

@@ -476,9 +476,10 @@ void SessionVariables::set(std::string_view scope, std::string_view name, const 
       if (!collation) throw SqlError(1273, "HY000", "Unknown collation: '" + *str + "'");
       result = collation->name;
       if (collation->charset == "utf8mb3")
-        warnings.push_back({"Warning", 3778,
-                            "'" + collation->name +
-                                "' is a collation of the deprecated character set UTF8MB3. Please consider using UTF8MB4 with an appropriate collation instead."});
+        warnings.push_back(
+            {"Warning", 3778,
+             "'" + collation->name +
+                 "' is a collation of the deprecated character set UTF8MB3. Please consider using UTF8MB4 with an appropriate collation instead."});
       break;
     }
   }

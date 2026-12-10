@@ -286,13 +286,20 @@ TEST(ExecSession, ValuesNamesAndErrorsInTheSessionsSets) {
   EXPECT_EQ(row(o), (V{"\xe9", "E9", "?"}));
   EXPECT_EQ(o.result->columns[0].name, "\xe9");
   EXPECT_EQ(o.result->columns[0].type.length, 1u);
-  try {
-    ask("SELECT \xa9");
-    FAIL() << "ran";
-  } catch (const SqlError& e) {
-    EXPECT_EQ(e.code(), 1054);
-    EXPECT_EQ(s.for_client(e.what()), "Unknown column '\xa9' in 'field list'");
-  }
+  // In a bare name é is a letter and © is not (observed on MySQL 8.4.13,
+  // 2026-12-10).
+  const auto refused = [&](const std::string& sql) {
+    try {
+      ask(sql);
+    } catch (const SqlError& e) {
+      return std::to_string(e.code()) + " " + s.for_client(e.what());
+    }
+    return std::string("ran");
+  };
+  EXPECT_EQ(refused("SELECT \xe9"), "1054 Unknown column '\xe9' in 'field list'");
+  const auto syntax = refused("SELECT \xa9");
+  EXPECT_EQ(syntax.substr(0, 5), "1064 ");
+  EXPECT_NE(syntax.find("near '\xa9' at line 1"), std::string::npos) << syntax;
   // No results set: each column in its own set's bytes.
   ask("SET character_set_results = NULL");
   EXPECT_EQ(row(ask("SELECT '\xe9', _utf8mb4'\xc3\xa9'")), (V{"\xe9", "\xc3\xa9"}));
