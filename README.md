@@ -107,8 +107,9 @@ MySQL's do, field for field.
 - **Functions.** The aggregates (COUNT, SUM, AVG, MIN, MAX, the bit and variance
   families), the flow control functions, and the common string, number,
   date and time functions.
-- **Collations.** utf8mb4_0900_ai_ci and _as_cs from Unicode's UCA 9.0.0 table, the
-  general_ci collations, and the binary ones, under MySQL's coercibility rules.
+- **Collations.** utf8mb4_0900_ai_ci and _as_cs from Unicode's UCA 9.0.0 table,
+  utf8mb4_unicode_ci from its 4.0.0 table, the general_ci collations, and the binary
+  ones, under MySQL's coercibility rules.
 
 Not yet built, and refused, as not supported (1235) or as a syntax error (1064):
 ALTER TABLE, TRUNCATE TABLE, foreign keys and CHECK constraints, common table

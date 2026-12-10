@@ -26,10 +26,11 @@ it. What landed, and how, is in `TODO/COMPLETED.md`; this file is the plan.
   (from `develop` 387fe2d). First utf8mb4_unicode_ci (id 224), then
   utf8mb3_unicode_ci and the other character sets. Step 1 waits on Dannan
   0.15.0, not tagged yet; it goes first when it lands.
-  - Written, uncommitted and not yet compiled: Unicode's UCA 4.0.0 table in
-    `kvasir/data/unicode/` with its README entry; `kvasir-ducet` takes the
-    table's name, and the build makes `ducet::uca9` and `ducet::uca4`. No
-    behaviour changes until a collation uses `uca4`.
+  - Built: Unicode's UCA 4.0.0 table (`ducet::uca4`) and
+    utf8mb4_unicode_ci over it in `kvasir/exec/collation.cpp`, from the
+    manual's rules below, applying no contraction. Its two tests were seen
+    failing first. Release on node-c: **451 tests, 2054 of 2054**
+    (2026-12-10). Not merged to `develop` until observed.
   - From the MySQL manual alone (charset-unicode-sets, read 2026-12-10),
     without the reference server: `_unicode_ci` is UCA 4.0.0, PAD SPACE, with
     expansions (sharp s = ss), ignorable characters and contractions; a BMP
@@ -37,17 +38,13 @@ it. What landed, and how, is in `TODO/COMPLETED.md`; this file is the plan.
     3400..4DB5, FB40 for 4E00..9FA5, FBC0 for the rest (U+04CF is
     FBC084CF); every character past the BMP weighs FFFD; U+FFFD weighs
     0DC6, A 0E33, B 0E4A.
-  - Next: those as tests in `kvasir/test/exec_collation_test.cpp`, seen
-    failing on a Pi (a wait for two cores is queued on the claim board), and
-    `CollationsNotYetBuiltAreNone` moved from 224 to an id still unbuilt; then
-    a padded, primary-weight collation over `uca4` in
-    `kvasir/exec/collation.cpp`, whose `weigh` names `uca9` today, with
-    the manual's implicit weights, not UCA 9.0.0's. Id 224 is already in
-    `kvasir/exec/variables.cpp`'s list.
-  - Then, once the maintainer has started Docker (they said on 2026-12-10
+  - Next, once the maintainer has started Docker (they said on 2026-12-10
     that they would): WEIGHT_STRING for every BMP code point, as ruling 33
     did, and what the manual leaves open: which contractions apply, Hangul,
     a combining mark against its composed character, LIKE and casing.
+    The probes are written, in `build/unicode-ci/` (all-bmp, contractions,
+    compare; not in git). LIKE as built compares sort keys, so one ignorable
+    character matches another, but not nothing: check it.
   - Then the two captures below, which wait on Docker too.
 - **Not on origin yet**: `develop`'s three commits of documents (LLMS.yaml
   and `docs/mysql-compatibility.md`, e04b0cd). They go with the next gate's

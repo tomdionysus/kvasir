@@ -81,9 +81,9 @@ std::vector<char32_t> code_points(std::string_view s) {
   return out;
 }
 
-const ducet::Entry* find(char32_t a, char32_t b, char32_t c) {
-  const auto* begin = ducet::entries;
-  const auto* end = ducet::entries + ducet::entry_count;
+const ducet::Entry* find(const ducet::Table& table, char32_t a, char32_t b, char32_t c) {
+  const auto* begin = table.entries;
+  const auto* end = table.entries + table.entry_count;
   const auto less = [](const ducet::Entry& e, const std::array<uint32_t, 3>& key) {
     return std::tie(e.first, e.second, e.third) < std::tie(key[0], key[1], key[2]);
   };
@@ -138,8 +138,9 @@ void implicit(char32_t cp, std::vector<ducet::Element>& out) {
 }
 
 void weigh(char32_t cp, std::vector<ducet::Element>& out) {
-  if (const auto* entry = find(cp, 0, 0)) {
-    out.insert(out.end(), ducet::elements + entry->offset, ducet::elements + entry->offset + entry->count);
+  if (const auto* entry = find(ducet::uca9, cp, 0, 0)) {
+    const auto* first = ducet::uca9.elements + entry->offset;
+    out.insert(out.end(), first, first + entry->count);
   } else {
     implicit(cp, out);
   }
@@ -201,15 +202,15 @@ class Bytes : public Collation {
   bool _binary_charset;
 };
 
-// One weight per code point, PAD SPACE: the shorter string compares as if
-// padded with spaces, so a character weighing less than a space sorts before
-// the end of a string (observed).
+// One level of weights, PAD SPACE: the shorter string compares as if padded
+// with spaces, so a character weighing less than a space sorts before the end
+// of a string (observed).
 class Padded : public Collation {
  public:
   int compare(std::string_view a, std::string_view b) const override {
     const auto wa = weights(a);
     const auto wb = weights(b);
-    const uint32_t space = weight(' ');
+    const uint32_t space = weights(" ").front();
     for (size_t i = 0; i < std::max(wa.size(), wb.size()); ++i) {
       const uint32_t x = i < wa.size() ? wa[i] : space;
       const uint32_t y = i < wb.size() ? wb[i] : space;
@@ -226,13 +227,15 @@ class Padded : public Collation {
   }
 
  protected:
-  virtual uint32_t weight(char32_t cp) const = 0;
+  // Appends the character's weights: none for one that is ignored. A space
+  // has exactly one.
+  virtual void weigh(char32_t cp, std::vector<uint32_t>& out) const = 0;
   virtual int width() const = 0;
 
  private:
   std::vector<uint32_t> weights(std::string_view s) const {
     std::vector<uint32_t> out;
-    for (size_t i = 0; i < s.size();) out.push_back(weight(decode(s, i)));
+    for (size_t i = 0; i < s.size();) weigh(decode(s, i), out);
     return out;
   }
 };
@@ -240,7 +243,7 @@ class Padded : public Collation {
 // utf8mb4_bin: the code point, in three bytes.
 class CodePoints : public Padded {
  protected:
-  uint32_t weight(char32_t cp) const override { return cp; }
+  void weigh(char32_t cp, std::vector<uint32_t>& out) const override { out.push_back(cp); }
   int width() const override { return 3; }
 };
 
@@ -248,7 +251,31 @@ class CodePoints : public Padded {
 // character weighs as U+FFFD (observed).
 class General : public Padded {
  protected:
-  uint32_t weight(char32_t cp) const override { return cp < 0x10000 ? general_ci::weights[cp] : 0xFFFD; }
+  void weigh(char32_t cp, std::vector<uint32_t>& out) const override { out.push_back(cp < 0x10000 ? general_ci::weights[cp] : 0xFFFD); }
+  int width() const override { return 2; }
+};
+
+// utf8mb4_unicode_ci: UCA 4.0.0's primary weights, as the MySQL manual's
+// "Unicode Character Sets" gives them, its implicit weights for a BMP
+// character the table does not list included (they are not UCA 9.0.0's: the
+// Han ranges are older, and a Hangul syllable is not decomposed). Every
+// character past the BMP weighs FFFD, listed or not.
+class Unicode : public Padded {
+ protected:
+  void weigh(char32_t cp, std::vector<uint32_t>& out) const override {
+    if (cp > 0xFFFF) {
+      out.push_back(0xFFFD);
+      return;
+    }
+    if (const auto* entry = find(ducet::uca4, cp, 0, 0)) {
+      for (uint16_t i = 0; i < entry->count; ++i)
+        if (const uint16_t primary = ducet::uca4.elements[entry->offset + i].primary) out.push_back(primary);
+      return;
+    }
+    const uint32_t base = cp >= 0x3400 && cp <= 0x4DB5 ? 0xFB80 : cp >= 0x4E00 && cp <= 0x9FA5 ? 0xFB40 : 0xFBC0;
+    out.push_back(base + (cp >> 15));
+    out.push_back((cp & 0x7FFF) | 0x8000);
+  }
   int width() const override { return 2; }
 };
 
@@ -261,6 +288,7 @@ const Collation* collation_by_id(uint16_t id) {
   static const Bytes by_byte(false);
   static const Bytes binary_charset(true);
   static const General general_weights;
+  static const Unicode unicode_weights;
   switch (id) {
     case 255:  // utf8mb4_0900_ai_ci
       return &accent_and_case_insensitive;
@@ -276,6 +304,8 @@ const Collation* collation_by_id(uint16_t id) {
     case 45:  // utf8mb4_general_ci
     case 33:  // utf8mb3_general_ci
       return &general_weights;
+    case 224:  // utf8mb4_unicode_ci
+      return &unicode_weights;
     default:
       return nullptr;
   }

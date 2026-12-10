@@ -8,13 +8,21 @@
 # The database. Public headers are kvasir/include/kvasir/*.h, included as
 # "kvasir/x.h"; everything else is included from the repository root as
 # "kvasir/<subsystem>/x.h".
-# Unicode's collation table (ruling 32), compiled into C++ by kvasir-ducet.
-set(kvasir_ducet_table ${PROJECT_BINARY_DIR}/generated/kvasir/ducet_table.cpp)
+# Unicode's collation tables (ruling 32), compiled into C++ by kvasir-ducet:
+# UCA 9.0.0's for the 0900 collations, 4.0.0's for the unicode_ci ones.
+set(kvasir_ducet9_table ${PROJECT_BINARY_DIR}/generated/kvasir/ducet9_table.cpp)
 add_custom_command(
-  OUTPUT ${kvasir_ducet_table}
-  COMMAND kvasir-ducet ${CMAKE_CURRENT_SOURCE_DIR}/data/unicode/allkeys-9.0.0.txt ${kvasir_ducet_table}
+  OUTPUT ${kvasir_ducet9_table}
+  COMMAND kvasir-ducet ${CMAKE_CURRENT_SOURCE_DIR}/data/unicode/allkeys-9.0.0.txt uca9 ${kvasir_ducet9_table}
   DEPENDS kvasir-ducet ${CMAKE_CURRENT_SOURCE_DIR}/data/unicode/allkeys-9.0.0.txt
-  COMMENT "Compiling Unicode's collation table"
+  COMMENT "Compiling Unicode's collation table for UCA 9.0.0"
+)
+set(kvasir_ducet4_table ${PROJECT_BINARY_DIR}/generated/kvasir/ducet4_table.cpp)
+add_custom_command(
+  OUTPUT ${kvasir_ducet4_table}
+  COMMAND kvasir-ducet ${CMAKE_CURRENT_SOURCE_DIR}/data/unicode/allkeys-4.0.0.txt uca4 ${kvasir_ducet4_table}
+  DEPENDS kvasir-ducet ${CMAKE_CURRENT_SOURCE_DIR}/data/unicode/allkeys-4.0.0.txt
+  COMMENT "Compiling Unicode's collation table for UCA 4.0.0"
 )
 
 # The general_ci weights (ruling 33), derived by kvasir-general-ci.
@@ -47,7 +55,8 @@ add_custom_command(
 # Static, linked into kvasir-node, the tests and the fuzz targets: the
 # package ships no library of Kvasir's.
 add_library(kvasir STATIC
-  ${kvasir_ducet_table}
+  ${kvasir_ducet9_table}
+  ${kvasir_ducet4_table}
   ${kvasir_general_ci_table}
   ${kvasir_casing9_table}
   ${kvasir_casing3_table}
