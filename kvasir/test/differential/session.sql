@@ -2094,3 +2094,49 @@ SELECT * FROM t ORDER BY id
 UPDATE t, (SELECT MAX(a) m FROM t) q SET t.a = q.m WHERE t.id = 1
 SELECT * FROM t ORDER BY id
 DROP DATABASE kv_ud
+SELECT LOCATE('A', 'bá'), LOCATE('á', 'baa'), LOCATE('á', 'bÁ'), LOCATE('ß', 'ass'), LOCATE('ss', 'aß'), LOCATE('á', 'xaẞ'), LOCATE('é', 'e')
+SELECT LOCATE('á', 'xaẞ' COLLATE utf8mb4_general_ci), LOCATE('á', 'xaÁ' COLLATE utf8mb4_general_ci), LOCATE('ß', 'ass' COLLATE utf8mb4_general_ci), LOCATE('ab ', 'abá' COLLATE utf8mb4_general_ci), LOCATE('😀', 'x😁' COLLATE utf8mb4_general_ci) e
+SELECT LOCATE('á', 'xaẞ' COLLATE utf8mb4_unicode_ci), LOCATE('ß', 'ass' COLLATE utf8mb4_unicode_ci), LOCATE('ss', 'aß' COLLATE utf8mb4_unicode_ci), LOCATE('æ', 'xae' COLLATE utf8mb4_unicode_ci), LOCATE('😀', 'x😁' COLLATE utf8mb4_unicode_ci) e, LOCATE('a ', 'xá' COLLATE utf8mb4_unicode_ci)
+SELECT INSTR('aß' COLLATE utf8mb4_unicode_ci, 'ss'), POSITION('ß' IN 'ass' COLLATE utf8mb4_unicode_ci), LOCATE('ß', 'ssass' COLLATE utf8mb4_unicode_ci, 2), LOCATE('A', 'bá' COLLATE utf8mb4_bin), LOCATE('A', 'bá' COLLATE utf8mb4_0900_as_cs)
+SET NAMES utf8mb4 COLLATE utf8mb4_unicode_ci
+SELECT 'a' = 'A', 'a' = 'á', 'a' = 'a  ', 'ß' = 'ss', 'ß' = 's', 'a' < 'b', 'ab' < 'a b', '' = ' ', 'ĳ' = 'ij', '😀' = '😁' e, '😀' = 'z' f, '中' < '国'
+SELECT 'ß' LIKE 'ss', 'ß' LIKE '_', 'ß' LIKE 'ẞ', 'á' LIKE 'A', 'a ' LIKE 'a', '😀' LIKE '😁' e, '😀' LIKE '😀' f, '😀' LIKE '_' g, 'x😀y' LIKE '%😀%' h, '😀' LIKE '😁' COLLATE utf8mb4_general_ci i
+SELECT UPPER('ßá'), LOWER('ÁẞÉ'), STRCMP('ß', 'SS'), STRCMP('a', 'b'), 'b' BETWEEN 'A' AND 'C', 'SS' IN ('x', 'ß')
+SELECT @@collation_connection
+CREATE DATABASE kv_uni
+USE kv_uni
+CREATE TABLE t (id INT PRIMARY KEY, c VARCHAR(10) COLLATE utf8mb4_unicode_ci, KEY (c))
+INSERT INTO t VALUES (1, 'ss'), (2, 'ß'), (3, 's'), (4, 'SS'), (5, 'a b'), (6, 'ab'), (7, 'a  b'), (8, 'á'), (9, 'a'), (10, '😀'), (11, '😁'), (12, '中'), (13, ''), (14, NULL), (15, 'st'), (16, 's s'), (17, 'ßa'), (18, 'ssb')
+SELECT id, c FROM t ORDER BY c, id
+SELECT id, c FROM t ORDER BY c DESC, id
+SELECT id FROM t WHERE c = 'ss' ORDER BY id
+SELECT id FROM t WHERE c = 'ß ' ORDER BY id
+SELECT id FROM t WHERE c > 's' AND c < 'st' ORDER BY id
+SELECT id FROM t WHERE c IN ('A', '😀') ORDER BY id
+SELECT id FROM t WHERE c LIKE 's%' ORDER BY id
+SELECT id FROM t WHERE c LIKE '😀' ORDER BY id
+SELECT MIN(id), COUNT(*) FROM t GROUP BY c ORDER BY c
+SELECT COUNT(DISTINCT c) FROM t
+SELECT COUNT(*) FROM (SELECT DISTINCT c FROM t) q
+SELECT a.id, b.id FROM t a JOIN t b ON a.c = b.c WHERE a.id < b.id ORDER BY a.id, b.id
+SELECT COUNT(*) FROM (SELECT 'ß' x UNION SELECT 'ss' UNION SELECT 's') q
+CREATE TABLE u (id INT PRIMARY KEY, c CHAR(4) COLLATE utf8mb4_unicode_ci, UNIQUE KEY (c))
+INSERT INTO u VALUES (1, 'ss')
+INSERT INTO u VALUES (2, 'ß')
+INSERT INTO u VALUES (3, 'S')
+INSERT INTO u VALUES (4, '😀')
+INSERT INTO u VALUES (5, 'ßß'), (6, 'ssss')
+INSERT INTO u VALUES (5, 'ßß')
+INSERT INTO u VALUES (6, 'ssss')
+UPDATE u SET c = 'ẞ' WHERE id = 3
+SELECT id, c FROM u ORDER BY c
+CREATE TABLE p (id INT PRIMARY KEY, c VARCHAR(10) COLLATE utf8mb4_unicode_ci, UNIQUE KEY (c(1)))
+INSERT INTO p VALUES (1, 'ßa')
+INSERT INTO p VALUES (2, 'ss')
+INSERT INTO p VALUES (3, 'ßb')
+SELECT id, c FROM p ORDER BY c
+CREATE TABLE k (c VARCHAR(10) COLLATE utf8mb4_unicode_ci PRIMARY KEY, n INT)
+INSERT INTO k VALUES ('straße', 1), ('a', 2)
+INSERT INTO k VALUES ('STRASSE', 3) ON DUPLICATE KEY UPDATE n = n + 10
+SELECT n FROM k WHERE c = 'strasse'
+DROP DATABASE kv_uni

@@ -22,49 +22,25 @@ it. What landed, and how, is in `TODO/COMPLETED.md`; this file is the plan.
 
 ## Resume here (2026-12-10)
 
-- **In progress: step 4, SQL character sets**, on `feature/character-sets`
-  (from `develop` 387fe2d). First utf8mb4_unicode_ci (id 224), then
-  utf8mb3_unicode_ci and the other character sets. Step 1 waits on Dannan
-  0.15.0, not tagged yet; it goes first when it lands.
-  - Built (f40513c, on the forge): Unicode's UCA 4.0.0 table
-    (`ducet::uca4`) and utf8mb4_unicode_ci over it in
-    `kvasir/exec/collation.cpp`. Its two tests were seen failing first.
-    Release on node-c: **451 tests, 2054 of 2054** (2026-12-10).
-  - Observed on MySQL 8.4.13 (2026-12-10; probes, answers and `check.py` in
-    `build/unicode-ci/`, not in git): of 63,488 BMP characters' weights all
-    but one are the rules' as built; none of the table's 77 contractions
-    applies; Hangul syllables weigh implicitly and are not their jamo;
-    ignorable characters are skipped, and NUL equals ''. Casing as built.
-  - To fix, each with a test seen failing first, before any merge:
-    1. U+FDFA, 18 weights in the table, weighs implicitly (FBC1FDFA). The
-       next longest, U+FDFB and U+337F, have 8 and are as listed.
-    2. LIKE under utf8mb4_unicode_ci: a character past the BMP matches only
-       itself, not another and not U+FFFD, though `=` calls any two equal
-       (under general_ci and 0900_ai_ci LIKE follows the weights, as built).
-       Kvasir's LIKE compares sort keys, so it matches any two.
-    3. Key images (`encode_key`, `kvasir/exec/rows.cpp`) pad by characters,
-       which holds only at one weight a character: under unicode_ci 'ss' and
-       sharp s in a CHAR(2) unique key get different bytes, and a duplicate
-       is let in. Proposed: drop trailing space weights; after each other
-       run of spaces' weights a byte 00 or 02 as the next weight is below or
-       above a space's, and at the end a space's weight and 01: ordered as
-       PAD SPACE compares, and self-terminating.
-    4. LOCATE, INSTR and POSITION, under every collation and on `develop`
-       too (its own commit): the window is the needle's length in bytes, not
-       characters, from each character's start; a character cut off at its
-       end is dropped; it matches when the weights are equal, not padded.
-       LOCATE('A', 'b' then a-acute) is 0, sharp s is found in 'ass' under
-       0900_ai_ci, a-acute in 'x', 'a', U+0301. Code:
-       `kvasir/exec/functions.cpp`, "INSTR"; the probes fit the rule.
-  - Then differential statements for all of it at the end of
-    `session.sql` (comparison, ORDER BY, GROUP BY, DISTINCT, unique keys,
-    LIKE, LOCATE), recorded by `tools/record_mysql.sh`; the gate; the merge
-    to `develop`; then utf8mb3_unicode_ci (id 192).
-  - Then the two captures below.
-- **Not on origin yet**: `develop`'s three commits of documents (LLMS.yaml
-  and `docs/mysql-compatibility.md`, e04b0cd). They go with the next gate's
-  push. Step 4 changes both files' character sets and collations in the same
-  commit as the code.
+- **In progress: step 4, SQL character sets.** utf8mb4_unicode_ci (id 224)
+  is done and merged (COMPLETED.md). Step 1 waits on Dannan 0.15.0, not
+  tagged yet; it goes first when it lands. Next, in order:
+  1. Flags of a group read off an index: Kvasir takes the index whatever
+     ORDER BY says, so `SELECT MIN(id), COUNT(*) ... GROUP BY c ORDER BY
+     MIN(id)` with KEY (c) keeps BINARY where MySQL drops it (it goes
+     through a temporary table). Observed 2026-12-10 over one table: the
+     index serves when ORDER BY is absent, NULL, or the index's leading
+     columns in its order and all one way (c; c DESC; c, d; c for GROUP BY
+     c, d), not for an aggregate, an expression, `ORDER BY 1` naming an
+     aggregate, d, (d, c) or (c, d DESC). Code: `temporary` in
+     `kvasir/exec/session.cpp`, and the two `grouped_by_index`. To observe
+     first: the same over a join. Columns only, the rows are right.
+  2. utf8mb3_unicode_ci (id 192), observed first, then the other character
+     sets.
+  3. The two captures of "Open from step 1" below.
+- Probing a collation: a literal with an introducer (`_utf8mb4 0x...`) has
+  the character set's default collation, not the connection's; state COLLATE
+  on every operand. This misled the first LOCATE probes.
 - **Step 2, IoC, is done**: `develop` is 387fe2d on origin and the forge,
   hosted CI green (nine jobs). No claims are held.
 - **Release 0.1.0** (tag on `main`, 2026-11-20): one node, in memory,
@@ -75,8 +51,8 @@ it. What landed, and how, is in `TODO/COMPLETED.md`; this file is the plan.
   2026-12-07 links libdannan-dev 0.14.1 from the apt repository and drives
   its client tests with Debian's MariaDB client (step 1, done;
   COMPLETED.md), which found and fixed the OK packet's info encoding. Last
-  gate: release, ASan and TSan **449 tests, 2054 of 2054** differential
-  statements on node-c (2026-12-10).
+  gate: release **452 tests, 2100 of 2100** differential statements on
+  node-c (2026-12-10); ASan and TSan last at 449 tests, before step 4.
 - **Open from step 1** (the reference server is up, 2026-12-10): capture MySQL 8.4's
   OK packet bytes for a multiple-row INSERT (the length-encoded info), and
   probe the client metadata test's information_schema queries.
@@ -119,7 +95,7 @@ it. What landed, and how, is in `TODO/COMPLETED.md`; this file is the plan.
    `docs/mysql-compatibility.md` and LLMS.yaml say so. 0.15.0 needs OpenSSL 3.5 or later (Dannan,
    2026-12-07): Kvasir's `find_package(OpenSSL 3.5)` and debian/control's
    `libssl-dev (>= 3.5)` move with it; Debian 13 has 3.5.10.
-4. **SQL, while the store and cluster wait**: utf8mb4_unicode_ci and the
+4. **SQL, while the store and cluster wait**: utf8mb3_unicode_ci and the
    other character sets; then the recorded differences (a character past
    U+FFFF in a name; an intermediate DECIMAL past 65 digits); coverage's
    last lines.

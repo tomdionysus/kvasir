@@ -10132,3 +10132,269 @@ row 4	40
 end
 statement DROP DATABASE kv_ud
 end
+statement SELECT LOCATE('A', 'bá'), LOCATE('á', 'baa'), LOCATE('á', 'bÁ'), LOCATE('ß', 'ass'), LOCATE('ss', 'aß'), LOCATE('á', 'xaẞ'), LOCATE('é', 'e')
+column LOCATE('A', 'bá')|LONGLONG|63|11|0|NOT_NULL BINARY NUM
+column LOCATE('á', 'baa')|LONGLONG|63|11|0|NOT_NULL BINARY NUM
+column LOCATE('á', 'bÁ')|LONGLONG|63|11|0|NOT_NULL BINARY NUM
+column LOCATE('ß', 'ass')|LONGLONG|63|11|0|NOT_NULL BINARY NUM
+column LOCATE('ss', 'aß')|LONGLONG|63|11|0|NOT_NULL BINARY NUM
+column LOCATE('á', 'xaẞ')|LONGLONG|63|11|0|NOT_NULL BINARY NUM
+column LOCATE('é', 'e')|LONGLONG|63|11|0|NOT_NULL BINARY NUM
+row 0	0	2	2	2	2	0
+end
+statement SELECT LOCATE('á', 'xaẞ' COLLATE utf8mb4_general_ci), LOCATE('á', 'xaÁ' COLLATE utf8mb4_general_ci), LOCATE('ß', 'ass' COLLATE utf8mb4_general_ci), LOCATE('ab ', 'abá' COLLATE utf8mb4_general_ci), LOCATE('😀', 'x😁' COLLATE utf8mb4_general_ci) e
+column LOCATE('á', 'xaẞ' COLLATE utf8mb4_general_ci)|LONGLONG|63|11|0|BINARY NUM
+column LOCATE('á', 'xaÁ' COLLATE utf8mb4_general_ci)|LONGLONG|63|11|0|BINARY NUM
+column LOCATE('ß', 'ass' COLLATE utf8mb4_general_ci)|LONGLONG|63|11|0|BINARY NUM
+column LOCATE('ab ', 'abá' COLLATE utf8mb4_general_ci)|LONGLONG|63|11|0|BINARY NUM
+column e|LONGLONG|63|11|0|BINARY NUM
+row 0	3	0	0	2
+end
+statement SELECT LOCATE('á', 'xaẞ' COLLATE utf8mb4_unicode_ci), LOCATE('ß', 'ass' COLLATE utf8mb4_unicode_ci), LOCATE('ss', 'aß' COLLATE utf8mb4_unicode_ci), LOCATE('æ', 'xae' COLLATE utf8mb4_unicode_ci), LOCATE('😀', 'x😁' COLLATE utf8mb4_unicode_ci) e, LOCATE('a ', 'xá' COLLATE utf8mb4_unicode_ci)
+column LOCATE('á', 'xaẞ' COLLATE utf8mb4_unicode_ci)|LONGLONG|63|11|0|BINARY NUM
+column LOCATE('ß', 'ass' COLLATE utf8mb4_unicode_ci)|LONGLONG|63|11|0|BINARY NUM
+column LOCATE('ss', 'aß' COLLATE utf8mb4_unicode_ci)|LONGLONG|63|11|0|BINARY NUM
+column LOCATE('æ', 'xae' COLLATE utf8mb4_unicode_ci)|LONGLONG|63|11|0|BINARY NUM
+column e|LONGLONG|63|11|0|BINARY NUM
+column LOCATE('a ', 'xá' COLLATE utf8mb4_unicode_ci)|LONGLONG|63|11|0|BINARY NUM
+row 2	2	2	0	2	0
+end
+statement SELECT INSTR('aß' COLLATE utf8mb4_unicode_ci, 'ss'), POSITION('ß' IN 'ass' COLLATE utf8mb4_unicode_ci), LOCATE('ß', 'ssass' COLLATE utf8mb4_unicode_ci, 2), LOCATE('A', 'bá' COLLATE utf8mb4_bin), LOCATE('A', 'bá' COLLATE utf8mb4_0900_as_cs)
+column INSTR('aß' COLLATE utf8mb4_unicode_ci, 'ss')|LONGLONG|63|11|0|BINARY NUM
+column POSITION('ß' IN 'ass' COLLATE utf8mb4_unicode_ci)|LONGLONG|63|11|0|BINARY NUM
+column LOCATE('ß', 'ssass' COLLATE utf8mb4_unicode_ci, 2)|LONGLONG|63|11|0|BINARY NUM
+column LOCATE('A', 'bá' COLLATE utf8mb4_bin)|LONGLONG|63|11|0|BINARY NUM
+column LOCATE('A', 'bá' COLLATE utf8mb4_0900_as_cs)|LONGLONG|63|11|0|BINARY NUM
+row 2	2	4	0	0
+end
+statement SET NAMES utf8mb4 COLLATE utf8mb4_unicode_ci
+end
+statement SELECT 'a' = 'A', 'a' = 'á', 'a' = 'a  ', 'ß' = 'ss', 'ß' = 's', 'a' < 'b', 'ab' < 'a b', '' = ' ', 'ĳ' = 'ij', '😀' = '😁' e, '😀' = 'z' f, '中' < '国'
+column 'a' = 'A'|LONGLONG|63|1|0|NOT_NULL BINARY NUM
+column 'a' = 'á'|LONGLONG|63|1|0|NOT_NULL BINARY NUM
+column 'a' = 'a  '|LONGLONG|63|1|0|NOT_NULL BINARY NUM
+column 'ß' = 'ss'|LONGLONG|63|1|0|NOT_NULL BINARY NUM
+column 'ß' = 's'|LONGLONG|63|1|0|NOT_NULL BINARY NUM
+column 'a' < 'b'|LONGLONG|63|1|0|NOT_NULL BINARY NUM
+column 'ab' < 'a b'|LONGLONG|63|1|0|NOT_NULL BINARY NUM
+column '' = ' '|LONGLONG|63|1|0|NOT_NULL BINARY NUM
+column 'ĳ' = 'ij'|LONGLONG|63|1|0|NOT_NULL BINARY NUM
+column e|LONGLONG|63|1|0|NOT_NULL BINARY NUM
+column f|LONGLONG|63|1|0|NOT_NULL BINARY NUM
+column '中' < '国'|LONGLONG|63|1|0|NOT_NULL BINARY NUM
+row 1	1	1	1	0	1	0	1	1	1	0	1
+end
+statement SELECT 'ß' LIKE 'ss', 'ß' LIKE '_', 'ß' LIKE 'ẞ', 'á' LIKE 'A', 'a ' LIKE 'a', '😀' LIKE '😁' e, '😀' LIKE '😀' f, '😀' LIKE '_' g, 'x😀y' LIKE '%😀%' h, '😀' LIKE '😁' COLLATE utf8mb4_general_ci i
+column 'ß' LIKE 'ss'|LONGLONG|63|1|0|NOT_NULL BINARY NUM
+column 'ß' LIKE '_'|LONGLONG|63|1|0|NOT_NULL BINARY NUM
+column 'ß' LIKE 'ẞ'|LONGLONG|63|1|0|NOT_NULL BINARY NUM
+column 'á' LIKE 'A'|LONGLONG|63|1|0|NOT_NULL BINARY NUM
+column 'a ' LIKE 'a'|LONGLONG|63|1|0|NOT_NULL BINARY NUM
+column e|LONGLONG|63|1|0|NOT_NULL BINARY NUM
+column f|LONGLONG|63|1|0|NOT_NULL BINARY NUM
+column g|LONGLONG|63|1|0|NOT_NULL BINARY NUM
+column h|LONGLONG|63|1|0|NOT_NULL BINARY NUM
+column i|LONGLONG|63|1|0|BINARY NUM
+row 0	1	0	1	0	0	1	1	1	1
+end
+statement SELECT UPPER('ßá'), LOWER('ÁẞÉ'), STRCMP('ß', 'SS'), STRCMP('a', 'b'), 'b' BETWEEN 'A' AND 'C', 'SS' IN ('x', 'ß')
+column UPPER('ßá')|VAR_STRING|224|8|31|
+column LOWER('ÁẞÉ')|VAR_STRING|224|12|31|
+column STRCMP('ß', 'SS')|LONGLONG|63|2|0|NOT_NULL BINARY NUM
+column STRCMP('a', 'b')|LONGLONG|63|2|0|NOT_NULL BINARY NUM
+column 'b' BETWEEN 'A' AND 'C'|LONGLONG|63|1|0|NOT_NULL BINARY NUM
+column 'SS' IN ('x', 'ß')|LONGLONG|63|1|0|NOT_NULL BINARY NUM
+row ßÁ	áẞé	0	-1	1	1
+end
+statement SELECT @@collation_connection
+column @@collation_connection|VAR_STRING|224|87380|31|
+row utf8mb4_unicode_ci
+end
+statement CREATE DATABASE kv_uni
+end
+statement USE kv_uni
+end
+statement CREATE TABLE t (id INT PRIMARY KEY, c VARCHAR(10) COLLATE utf8mb4_unicode_ci, KEY (c))
+end
+statement INSERT INTO t VALUES (1, 'ss'), (2, 'ß'), (3, 's'), (4, 'SS'), (5, 'a b'), (6, 'ab'), (7, 'a  b'), (8, 'á'), (9, 'a'), (10, '😀'), (11, '😁'), (12, '中'), (13, ''), (14, NULL), (15, 'st'), (16, 's s'), (17, 'ßa'), (18, 'ssb')
+end
+statement SELECT id, c FROM t ORDER BY c, id
+column id|LONG|63|11|0|NOT_NULL PRI_KEY NO_DEFAULT_VALUE NUM PART_KEY
+column c|VAR_STRING|224|40|0|MULTIPLE_KEY PART_KEY
+row 14	\N
+row 13	
+row 8	á
+row 9	a
+row 7	a  b
+row 5	a b
+row 6	ab
+row 3	s
+row 16	s s
+row 1	ss
+row 2	ß
+row 4	SS
+row 17	ßa
+row 18	ssb
+row 15	st
+row 12	中
+row 10	😀
+row 11	😁
+end
+statement SELECT id, c FROM t ORDER BY c DESC, id
+column id|LONG|63|11|0|NOT_NULL PRI_KEY NO_DEFAULT_VALUE NUM PART_KEY
+column c|VAR_STRING|224|40|0|MULTIPLE_KEY PART_KEY
+row 10	😀
+row 11	😁
+row 12	中
+row 15	st
+row 18	ssb
+row 17	ßa
+row 1	ss
+row 2	ß
+row 4	SS
+row 16	s s
+row 3	s
+row 6	ab
+row 5	a b
+row 7	a  b
+row 8	á
+row 9	a
+row 13	
+row 14	\N
+end
+statement SELECT id FROM t WHERE c = 'ss' ORDER BY id
+column id|LONG|63|11|0|NOT_NULL PRI_KEY NO_DEFAULT_VALUE NUM PART_KEY
+row 1
+row 2
+row 4
+end
+statement SELECT id FROM t WHERE c = 'ß ' ORDER BY id
+column id|LONG|63|11|0|NOT_NULL PRI_KEY NO_DEFAULT_VALUE NUM PART_KEY
+row 1
+row 2
+row 4
+end
+statement SELECT id FROM t WHERE c > 's' AND c < 'st' ORDER BY id
+column id|LONG|63|11|0|NOT_NULL PRI_KEY NO_DEFAULT_VALUE NUM PART_KEY
+row 1
+row 2
+row 4
+row 16
+row 17
+row 18
+end
+statement SELECT id FROM t WHERE c IN ('A', '😀') ORDER BY id
+column id|LONG|63|11|0|NOT_NULL PRI_KEY NO_DEFAULT_VALUE NUM PART_KEY
+row 8
+row 9
+row 10
+row 11
+end
+statement SELECT id FROM t WHERE c LIKE 's%' ORDER BY id
+column id|LONG|63|11|0|NOT_NULL PRI_KEY NO_DEFAULT_VALUE NUM PART_KEY
+row 1
+row 3
+row 4
+row 15
+row 16
+row 18
+end
+statement SELECT id FROM t WHERE c LIKE '😀' ORDER BY id
+column id|LONG|63|11|0|NOT_NULL PRI_KEY NO_DEFAULT_VALUE NUM PART_KEY
+row 10
+end
+statement SELECT MIN(id), COUNT(*) FROM t GROUP BY c ORDER BY c
+column MIN(id)|LONG|63|11|0|BINARY NUM
+column COUNT(*)|LONGLONG|63|21|0|NOT_NULL BINARY NUM
+row 14	1
+row 13	1
+row 8	2
+row 7	1
+row 5	1
+row 6	1
+row 3	1
+row 16	1
+row 1	3
+row 17	1
+row 18	1
+row 15	1
+row 12	1
+row 10	2
+end
+statement SELECT COUNT(DISTINCT c) FROM t
+column COUNT(DISTINCT c)|LONGLONG|63|21|0|NOT_NULL BINARY NUM
+row 13
+end
+statement SELECT COUNT(*) FROM (SELECT DISTINCT c FROM t) q
+column COUNT(*)|LONGLONG|63|21|0|NOT_NULL BINARY NUM
+row 14
+end
+statement SELECT a.id, b.id FROM t a JOIN t b ON a.c = b.c WHERE a.id < b.id ORDER BY a.id, b.id
+column id|LONG|63|11|0|NOT_NULL NO_DEFAULT_VALUE NUM
+column id|LONG|63|11|0|NOT_NULL NO_DEFAULT_VALUE NUM
+row 1	2
+row 1	4
+row 2	4
+row 8	9
+row 10	11
+end
+statement SELECT COUNT(*) FROM (SELECT 'ß' x UNION SELECT 'ss' UNION SELECT 's') q
+column COUNT(*)|LONGLONG|63|21|0|NOT_NULL BINARY NUM
+row 2
+end
+statement CREATE TABLE u (id INT PRIMARY KEY, c CHAR(4) COLLATE utf8mb4_unicode_ci, UNIQUE KEY (c))
+end
+statement INSERT INTO u VALUES (1, 'ss')
+end
+statement INSERT INTO u VALUES (2, 'ß')
+error 1062|23000|Duplicate entry 'ß' for key 'u.c'
+end
+statement INSERT INTO u VALUES (3, 'S')
+end
+statement INSERT INTO u VALUES (4, '😀')
+end
+statement INSERT INTO u VALUES (5, 'ßß'), (6, 'ssss')
+error 1062|23000|Duplicate entry 'ssss' for key 'u.c'
+end
+statement INSERT INTO u VALUES (5, 'ßß')
+end
+statement INSERT INTO u VALUES (6, 'ssss')
+error 1062|23000|Duplicate entry 'ssss' for key 'u.c'
+end
+statement UPDATE u SET c = 'ẞ' WHERE id = 3
+end
+statement SELECT id, c FROM u ORDER BY c
+column id|LONG|63|11|0|NOT_NULL PRI_KEY NO_DEFAULT_VALUE NUM PART_KEY
+column c|STRING|224|16|0|UNIQUE_KEY PART_KEY
+row 1	ss
+row 5	ßß
+row 3	ẞ
+row 4	😀
+end
+statement CREATE TABLE p (id INT PRIMARY KEY, c VARCHAR(10) COLLATE utf8mb4_unicode_ci, UNIQUE KEY (c(1)))
+end
+statement INSERT INTO p VALUES (1, 'ßa')
+end
+statement INSERT INTO p VALUES (2, 'ss')
+end
+statement INSERT INTO p VALUES (3, 'ßb')
+error 1062|23000|Duplicate entry 'ß' for key 'p.c'
+end
+statement SELECT id, c FROM p ORDER BY c
+column id|LONG|63|11|0|NOT_NULL PRI_KEY NO_DEFAULT_VALUE NUM PART_KEY
+column c|VAR_STRING|224|40|0|UNIQUE_KEY PART_KEY
+row 2	ss
+row 1	ßa
+end
+statement CREATE TABLE k (c VARCHAR(10) COLLATE utf8mb4_unicode_ci PRIMARY KEY, n INT)
+end
+statement INSERT INTO k VALUES ('straße', 1), ('a', 2)
+end
+statement INSERT INTO k VALUES ('STRASSE', 3) ON DUPLICATE KEY UPDATE n = n + 10
+end
+statement SELECT n FROM k WHERE c = 'strasse'
+column n|LONG|63|11|0|NUM
+row 11
+end
+statement DROP DATABASE kv_uni
+end
