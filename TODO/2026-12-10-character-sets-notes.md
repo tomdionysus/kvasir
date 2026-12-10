@@ -94,7 +94,33 @@ are HY000. A literal that fits keeps the column's collation.
     FIELD, TRIM, LPAD, INSERT, SUBSTRING_INDEX. "Cannot convert string
     '\xE4\xB8\xAD' from utf8mb4 to latin1".
 
-## To probe before code
+  RPAD answers 3854 too; ELT, LEAST, MAKE_SET, EXPORT_SET and every
+  comparison (`<=>` `<>` `<`) answer the illegal mix. NOT IN is ' IN ' and
+  NOT LIKE 'like'.
 
-A connection whose handshake asks for id 8 or 11; RPAD, ELT, LEAST, `<=>` and
-the other comparisons, expected to follow their neighbours above.
+## Where the bytes show (observed, l = 'é' in latin1)
+
+LENGTH 1, BIT_LENGTH 8, ASCII and ORD 233, HEX E9, MD5, SHA1, CRC32 and
+TO_BASE64 of the byte E9, CAST AS BINARY E9, CONCAT with x'01' E901, and `l =
+x'E9'` true where `l = BINARY 'é'` (two utf8mb4 bytes) is false.
+
+## Design
+
+Every string Kvasir holds stays UTF-8, whatever its character set, and is
+converted only where its bytes show. MySQL's latin1 gives each of its 256
+bytes a character of its own, and ascii its 128, so nothing is lost either
+way, and every function, LIKE and comparison works as it does now. Held as
+latin1 bytes instead, each of them would need to know the set.
+
+- One pure unit, `kvasir/exec/charset.{h,cpp}`: whether a set holds a
+  character, UTF-8 to the set's bytes (`?` or a refusal for what it lacks),
+  and the bytes to UTF-8.
+- The set's bytes are made where a string becomes binary (a cast, a binary
+  operand beside it, a BLOB column), in LENGTH and OCTET_LENGTH, and in what
+  is sent to a client whose results are in the set.
+- Collations: one table of 256 weights each, over the set's byte, PAD SPACE.
+- The refusals above go in the one place that chooses a collation, which has
+  to know whether a literal fits.
+- Two steps, each with its own gate: columns and databases in latin1 and
+  ascii first, with the refusals; then sessions that speak them (SET NAMES,
+  the handshake's ids 8 and 11, introducers).
