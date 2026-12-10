@@ -356,8 +356,9 @@ what it describes. Each is to be closed, or kept by a decision.
   GitHub is on the forge too, never forced; then a branch whose tip is an
   ancestor of `develop` or `main` on both servers is deleted from both and
   here, by name, its name and tip recorded in COMPLETED.md first. Branches
-  with an unmerged commit, a worktree or an open pull request stay, and a
-  squash-merged one stays until the maintainer answers.
+  with an unmerged commit, a worktree or an open pull request stay. A
+  squash-merged one is deleted after a check that its tree is its squash
+  commit's ("Delete after a check", the maintainer, 2026-12-10, relayed).
 - Before every tag, LLMS.yaml is updated and rationalised (Decisions).
 
 ## With the other sessions
@@ -445,6 +446,5 @@ This plan names them by Lugh's reconciled item numbers from now on.
 - The design's acknowledgement-level items marked Proposed.
 - GitHub's refs/pull/1 and /2 still serve eight commits from before the
   history was rewritten to remove identifying data. A push cannot remove
-  them; GitHub's support can. Found and reported 2026-12-10.
-- Squash-merged branches: delete them or not (the coordinator is asking).
-  Kvasir's one is `feature/ioc`, d6c9f76, the same tree as 387fe2d.
+  them; GitHub's support can, and only the maintainer can ask. The
+  coordinator is raising it with the other rewritten projects (2026-12-10).
