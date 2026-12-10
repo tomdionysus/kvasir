@@ -26,6 +26,9 @@ Gate: release on node-c, 485 tests, 2454 of 2454 differential statements.
   answers: a bare (c) sign, byte A9, from a latin1 client is 1064, not 1054;
   and a HEX case in the evaluator's tests, which convert no literals.
   ExecSession.Casts names latin2 as the set not built, where it named latin1.
+- Branch deleted, merged: `feature/session-charsets`,
+  1783e3835976a61c229ef885363f23cd642023e7 (forge and local; it was never on
+  GitHub).
 
 ## 2026-12-10: columns and databases in latin1 and ascii
 
