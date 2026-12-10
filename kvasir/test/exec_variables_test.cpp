@@ -233,7 +233,11 @@ TEST(ExecVariables, CharacterSetsAndCollations) {
   EXPECT_EQ(r.sqlstate, "42000");
   EXPECT_EQ(r.message, "Unknown character set: 'nope'");
   // A character set MySQL has and Kvasir does not yet convert to.
-  EXPECT_EQ(refusal([&] { v.set("", "character_set_client", std::string("latin1"), false, w); }).code, 1235);
+  EXPECT_EQ(refusal([&] { v.set("", "character_set_client", std::string("latin2"), false, w); }).code, 1235);
+  for (const char* set : {"latin1", "ascii", "utf8mb3"}) {
+    v.set("", "character_set_client", std::string(set), false, w);
+    EXPECT_EQ(text_of(v.get("", "character_set_client")), set);
+  }
   v.set("", "character_set_results", {}, false, w);
   EXPECT_EQ(text_of(v.get("", "character_set_results")), "NULL");
   EXPECT_EQ(refusal([&] { v.set("", "character_set_client", Value{}, false, w); }).code, 1231);

@@ -1360,7 +1360,7 @@ bool mentions_column(const sql::Expr& e) {
 // each past ASCII as \xHH, at most six, then "..." when more follow
 // (observed).
 std::string escaped_bytes(const std::string& text, const std::string& charset, const std::string& column_charset) {
-  const std::string s = to_charset(charset, std::string_view(text).substr(charset_end(column_charset, text)));
+  const std::string s = own_bytes(charset, std::string_view(text).substr(charset_end(column_charset, text)));
   size_t i = 0;
   std::string out;
   static const char* const hex = "0123456789ABCDEF";
