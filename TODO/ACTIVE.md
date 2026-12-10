@@ -31,20 +31,18 @@ it. What landed, and how, is in `TODO/COMPLETED.md`; this file is the plan.
      `feature/session-charsets`, begun): SET NAMES, the handshake
      (ids 8, 11 and 33), introducers, replies in character_set_results.
      Observed and designed, by file, under "Step (b)" in
-     `TODO/2026-12-10-character-sets-notes.md`. The differential statements
-     are recorded (database `kv_sl`), so the branch is red until the code is
-     in. The first run (release, node-c, 2026-12-10): 479 of 483 tests,
-     2376 of 2417 differential statements. What it asked for is written and
-     not yet compiled: HEX (`Evaluator::hex_value`, `exec/functions.cpp`), a
-     constant its own set cannot convert refused 1267 (3988 for a parameter;
-     `aggregate_collations`), SHOW WARNINGS never BINARY, with unit tests and
-     37 more recorded statements (2454 in all; database `kv_hex`).
+     `TODO/2026-12-10-character-sets-notes.md`. Built: 485 tests and all
+     2454 differential statements pass (release, node-c, 2026-12-10), HEX, the
+     1267 for a constant its own set cannot convert and SHOW WARNINGS' flags
+     among them.
      Decided: a literal is converted once, as it is parsed, by a function the
      session gives the parser; a statement's bytes are read by one method,
      `Session::parse`; HEX was built rather than the statements rewritten,
-     since it is the only function that shows what bytes a value has. Next:
-     build and tests (2 cores, `build/pi-build.sh <ip>`), clang-format, the
-     red run over `develop`'s code, the gate, the merge.
+     since it is the only function that shows what bytes a value has. Next: the
+     red run (`develop`'s code under the new recorded statements and wire
+     tests, `build/red-charsets`, log `build/red-tests.log`), the gate on
+     node-c (sync the branch back first), the merge, the pushes, the
+     branch's removal.
   2. The status flags of a reply (found 2026-12-10 by capturing the
      reference server's packets; not built): MySQL sets 0x0020, no index
      used, on a statement that scans a whole table (SELECT, UPDATE and
