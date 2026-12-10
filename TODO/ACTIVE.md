@@ -198,6 +198,16 @@ The maintainer's, on the date given; relayed ones say who relayed them.
   interface entry per contract, a conformance note of a sentence, and the
   detail in the document it points to; a missing document is planned, not
   written out there. The size limit is 1 MB.
+  **No tag, patch releases included, until LLMS.yaml is updated and
+  rationalised** (the maintainer, 2026-12-10, relayed: "Before any release,
+  LLMS.yaml MUST be updated and rationalised. This goes in standing orders
+  too."). Before each tag: read all of it against the code, documents and
+  packages of that release; correct, add and remove; cut what repeats a
+  document or what nobody would act on; check that every path and link
+  resolves and that each project it names has a public repository; validate,
+  commit, and say in the release report that it was done or needed no
+  change. No gate is rerun for it. The coordinator is sent the file's path
+  before the tag.
 - **Questions to the maintainer** through the question tool only, with a
   recommendation first.
 - **No dates or estimates.** Root causes, never masked; no brute-force
@@ -343,6 +353,7 @@ what it describes. Each is to be closed, or kept by a decision.
   and the Read tool.
 - Commit when a step's gate passes; no Claude attribution; push `develop`;
   check hosted CI.
+- Before every tag, LLMS.yaml is updated and rationalised (Decisions).
 
 ## With the other sessions
 
