@@ -19,9 +19,9 @@ namespace kvasir::server {
 
 namespace capability = protocol::capability;
 
-CommandPhase::CommandPhase(exec::Session& session, uint32_t capabilities, NodeStatistics* statistics)
+CommandPhase::CommandPhase(exec::Session& session, uint32_t capabilities, NodeStatistics& statistics)
     : _session(session), _capabilities(capabilities), _statistics(statistics) {
-  if (_statistics) _statistics->question();
+  _statistics.question();
 }
 
 // A phase let go of while its statement waits (the client left) runs no
@@ -29,14 +29,14 @@ CommandPhase::CommandPhase(exec::Session& session, uint32_t capabilities, NodeSt
 CommandPhase::~CommandPhase() { settle({}); }
 
 void CommandPhase::begin_command() {
-  if (!_statistics || _running) return;
-  _statistics->command_began();
+  if (_running) return;
+  _statistics.command_began();
   _running = true;
 }
 
 CommandStep CommandPhase::settle(CommandStep step) {
   if (_running && !step.waiting) {
-    _statistics->command_ended();
+    _statistics.command_ended();
     _running = false;
   }
   return step;
@@ -68,7 +68,7 @@ CommandStep CommandPhase::received(const protocol::Packet& packet) {
   const auto code = packet.payload.empty() ? 0 : packet.payload[0];
   const bool question = packet.payload.empty() || (code != command::ping && code != command::statistics && code != command::stmt_prepare &&
                                                    code != command::stmt_close && code != command::stmt_reset);
-  if (_statistics && question) _statistics->question();
+  if (question) _statistics.question();
   return settle(receive(packet));
 }
 
@@ -96,7 +96,7 @@ CommandStep CommandPhase::receive(const protocol::Packet& packet) {
         return step;
       case command::statistics: {
         // One string, no header.
-        const std::string text = _statistics ? _statistics->text() : NodeStatistics(dannan::contract::steady_time_source()).text();
+        const std::string text = _statistics.text();
         send(step.out, protocol::Bytes(text.begin(), text.end()));
         return step;
       }

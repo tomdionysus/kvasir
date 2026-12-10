@@ -1,6 +1,6 @@
 # Kvasir - Active Work
 
-Last updated: 2026-12-07, written for a session starting with no memory of
+Last updated: 2026-12-10, written for a session starting with no memory of
 it. What landed, and how, is in `TODO/COMPLETED.md`; this file is the plan.
 
 ## Read, in this order
@@ -20,10 +20,13 @@ it. What landed, and how, is in `TODO/COMPLETED.md`; this file is the plan.
 7. The SQL notes: `TODO/2026-11-23-temporal-notes.md`,
    `TODO/2026-11-24-set-operations-notes.md`, `TODO/2026-11-24-subquery-notes.md`.
 
-## Resume here (2026-12-08)
+## Resume here (2026-12-10)
 
-- **Paused by the coordinator** (the maintainer's order, 2026-12-08):
-  nothing running, no claims or waits held; resume only at its word.
+- **Step 2, IoC, is done** (COMPLETED.md), squash-merged to `develop`. Step 1
+  waits on Dannan 0.15.0, which is not tagged yet, so the next step that
+  waits on nobody is step 4, SQL: utf8mb4_unicode_ci and the other
+  character sets, observed on the reference server first (Docker on the
+  Mac). Nothing is in progress and no claims are held.
 - **Release 0.1.0** (tag on `main`, 2026-11-20): one node, in memory,
   `ephemeral` only. A prototype until it has a durable store and has run on
   a cluster; no package is published.
@@ -32,13 +35,13 @@ it. What landed, and how, is in `TODO/COMPLETED.md`; this file is the plan.
   2026-12-07 links libdannan-dev 0.14.1 from the apt repository and drives
   its client tests with Debian's MariaDB client (step 1, done;
   COMPLETED.md), which found and fixed the OK packet's info encoding. Last
-  gate: release **442 tests, 2054 of 2054** differential statements on
-  node-a; ASan and TSan last ran at 316ccb3 (442, 2054). No claims held.
+  gate: release, ASan and TSan **449 tests, 2054 of 2054** differential
+  statements on node-c (2026-12-10).
 - **Open from step 1, when Docker runs on the Mac**: capture MySQL 8.4's
   OK packet bytes for a multiple-row INSERT (the length-encoded info), and
   probe the client metadata test's information_schema queries.
-- **Paused** (the maintainer's order, 2026-12-07, see "Decisions"):
-  everything; next is Dannan 0.15.0 when it is on apt (P0 crypto, below).
+- **Waits on Dannan**: 0.15.0 on apt, which brings P0 crypto (step 3); it
+  goes ahead of everything else the day it lands.
 - **Lugh** scheduled item 3 (`ApiClient::verify_app_password`) after its
   P8.1, beside item 2, with Kvasir's contract as given (2026-12-07, Lugh
   develop 5e2b1f4); it says when lugh-dev 0.8.0 lands.
@@ -46,7 +49,8 @@ it. What landed, and how, is in `TODO/COMPLETED.md`; this file is the plan.
   "forge" set up 2026-12-07), self-tagging and staged debs yes, hosted CI
   kept, the tests' client Debian's MariaDB client. See "Decisions".
 - **Answered 2026-12-07**: Dagda folded Kvasir's AcceptorStore answers
-  into its design (DurableStore in Dagda 0.11.0); Dannan answered what its
+  into its design (DurableStore, which the maintainer put next after Dagda
+  0.8.3 on 2026-12-10, relayed by the coordinator); Dannan answered what its
   lenient decoding touches (below, "With the other sessions").
 - **Dependency audit** (the coordinator's order, 2026-12-07, read only):
   the table is in "With the other sessions"; the plan below is corrected
@@ -57,8 +61,7 @@ it. What landed, and how, is in `TODO/COMPLETED.md`; this file is the plan.
 1. **Dannan 0.15.0** when it is on apt: step 3 below (P0 crypto). Dagda:
    Kvasir does not link it yet; Dagda 0.8.2 (the stack's repin target; 0.8.1 was never packaged) joins when it is on apt if it
    does by then.
-2. **IoC** (the absolute rule): the fixes in "Audit findings", ending with
-   an IoC check test, as Lugh's `node_ioc_check_test.cpp`.
+2. **IoC**: done 2026-12-10.
 3. **P0 crypto**: a test that an RSA certificate on the MySQL listener is
    refused at start (Dannan's `Certificates` does it from 0.12.3, so step 1
    closes the gap). At Dannan 0.15.0: the Suite from the root
@@ -66,9 +69,11 @@ it. What landed, and how, is in `TODO/COMPLETED.md`; this file is the plan.
    custody v2 (`dannan-custody upgrade`); node-local keys HKDF-SHA384, any
    kept one re-derived with `derive_local_v1` (gone in 0.16.0) and
    re-sealed; TLS groups from the Suite, a classical certificate only under
-   a named `crypto::Relaxation`; `steady_time_source()` and the overloads
-   without a TimeSource removed (Dannan's step 4), which Kvasir's IoC step
-   has already stopped using. 0.15.0 needs OpenSSL 3.5 or later (Dannan,
+   a named `crypto::Relaxation`; `steady_time_source()`,
+   `system_wall_clock()` and the defaults that used them removed (Dannan
+   b4f9240), and a clock left null in an options struct throws. Kvasir's IoC
+   step has stopped using both. Dannan's `Entropy` port replaces Kvasir's,
+   which has its shape. 0.15.0 needs OpenSSL 3.5 or later (Dannan,
    2026-12-07): Kvasir's `find_package(OpenSSL 3.5)` and debian/control's
    `libssl-dev (>= 3.5)` move with it; Debian 13 has 3.5.10.
 4. **SQL, while the store and cluster wait**: utf8mb4_unicode_ci and the
@@ -76,9 +81,8 @@ it. What landed, and how, is in `TODO/COMPLETED.md`; this file is the plan.
    U+FFFF in a name; an intermediate DECIMAL past 65 digits); coverage's
    last lines.
 5. **Step 2b: each node's state in Dagda.** Waits on Dagda's durable
-   AcceptorStore, `dagda::agree::DurableStore`, in Dagda 0.11.0 (after its
-   v20 cut, 0.10.0, which is on Dannan 0.15.x: so Kvasir is on Dannan 0.15
-   first).
+   AcceptorStore, `dagda::agree::DurableStore`, next after Dagda 0.8.3 (the
+   maintainer, 2026-12-10, relayed; it was planned for 0.11.0).
    The shape: `dagda::Context` from a `dagda::Node` over Kvasir's Dannan
    node; each range one register in Dannan's agreement with acceptors on the
    durable store; a commit one agreed change (`kvasir/txn/range_commit.h`,
@@ -103,13 +107,13 @@ The maintainer's, on the date given; relayed ones say who relayed them.
 
 ### Standing orders relayed by the coordinating session (2026-12-07)
 
-- **Up to date on Dannan and Dagda first; other work paused.** The
-  maintainer's order, relayed later on 2026-12-07: every project updates to
-  current Dannan and Dagda, and development unrelated to that waits. For
-  Kvasir, the Dannan link (step 1) and the MariaDB client step go ahead;
-  everything else, IoC fixes included, is paused until the coordinator lifts
-  it. Dagda 0.8.2 (the stack's repin target; 0.8.1 was never packaged) joins when it is on apt, if Kvasir links Dagda by then (it
-  does not yet). lugh-dev 0.8.0 is now a repin-only Lugh release.
+- **Up to date on Dannan and Dagda first.** The maintainer's order, relayed
+  on 2026-12-07, with all other work paused; the pause ended for Kvasir on
+  2026-12-10, when the maintainer said directly to continue development. The
+  order of work stays: a new Dannan or Dagda release comes first when it
+  lands. Dagda 0.8.2 (the stack's repin target; 0.8.1 was never packaged)
+  joins when Kvasir links Dagda, which it does not yet. lugh-dev 0.8.0 is
+  now a repin-only Lugh release.
 
 - **P0, outranks everything**: all cryptography to post-quantum algorithms
   behind IoC ports, RSA/ECC and PQ implementations swappable unseen; the
@@ -135,6 +139,7 @@ The maintainer's, on the date given; relayed ones say who relayed them.
   holds one core per node; claim only what `-j` needs, a step at a time.
   Kvasir is not on the Ilmarinen mission's path.
 - **arm64 only.**
+
 ### The maintainer's answers to the conflicts (2026-12-07, question tool)
 
 - **Mirror to the forge: yes.** Every branch pushed to origin and to the
@@ -153,6 +158,25 @@ The maintainer's, on the date given; relayed ones say who relayed them.
   pkg-config, module `libmariadb`), replacing the ExternalProject build of Oracle's
   Connector/C++ and libmysqlclient. Why: dependencies are linked, never
   built from their sources.
+
+### The shape of the IoC step (2026-12-10, Kvasir's own)
+
+- `main` in `tools/kvasir_node.cpp` is the composition root: it makes the
+  clocks and the entropy, hands them to `server::Node` by reference, and
+  starts the threads; `Node::run()` serves on the calling thread only.
+- Kvasir's `server::Entropy` has the shape of Dannan 0.15.0's port, so that
+  one replaces it at the repin. Back-off, statistics and the session's wall
+  clock are required references: nothing is optional by absence.
+- A connection takes what the node shares as one struct of references
+  (`NodeServices`), since separate arguments would be about a dozen.
+- The lock wait is Dannan's `TimeWait` on the injected clock, so
+  `innodb_lock_wait_timeout` is tested by stepping time. Each wait has a
+  number, so a wake or timeout already posted when its wait ended cannot end
+  the next one. The connection holds the timeout weakly and the timeout holds
+  the connection, so there is no cycle.
+- `kvasir/test/ioc_check_test.cpp` enforces it. Exempt: the composition
+  root, the `system_entropy` files, and the three table generators in
+  `tools/`, which are not the service.
 
 ### Earlier rulings in force
 
@@ -200,15 +224,11 @@ The maintainer's, on the date given; relayed ones say who relayed them.
   so an RSA certificate would be served. Tests make their certificate with
   `dannan/identity/certificate.h` and `signing.h`. The reference MySQL
   container and the test client libraries are external.
-- **IoC.** `server::Node` acts as the composition root but is a library
-  class the tests construct; it builds the io context, listener, pool and
-  threads and names `dannan::contract::steady_time_source()` three times.
-  `server/commands.cpp` builds a default `NodeStatistics` on that clock
-  when none was passed, and `SignIn` takes a nullable backoff (defaults by
-  absence). `make_nonce` draws entropy from Dannan directly, not through an
-  injected source. Function-static const tables (collation weights,
-  collation and variable lists, information_schema's) are immutable domain
-  data, kept unless the check rules otherwise. No IoC check test exists.
+- **IoC.** Fixed 2026-12-10 (COMPLETED.md): the clocks, entropy and threads
+  come from `main`, nothing has a default by absence, the lock wait is on
+  the injected clock, and `ioc_check_test.cpp` enforces it. Function-static
+  const tables (collation weights, collation and variable lists,
+  information_schema's) are immutable domain data and stay.
 - **Linking.** Found then: Dannan by FetchContent, the tests' client by
   ExternalProject from Oracle's source. Fixed 2026-12-07: Dannan is the
   libdannan-dev deb, the tests' client libmariadb-dev. Nothing vendored.
@@ -276,7 +296,7 @@ Each to be closed, or kept by a decision.
   > build/session.expected.new`, check additions only, copy it over.
   Probes: `cd build/mysql84 && sh probe.sh` with SQL on stdin.
 - The tests' MySQL client is libmariadb-dev (installed on node-a
-  2026-12-07); install it on another node, with a board note, before
+  2026-12-07, node-c 2026-12-10); install it on another node, with a board note, before
   building there.
 - A shell hook blocks grep, sed, awk, head, tail and cat on code: basemind
   and the Read tool.
@@ -301,7 +321,7 @@ Each to be closed, or kept by a decision.
 | Sanitized Dannan debs | after 0.15.0 | 0.16.0, with libsha1dc-dev (Dagda, 2026-12-07) | MATCHES |
 | Named subcommands, default port, drain deadline, DNS PTR | asked | not in Dannan's plan | MISSING (unanswered) |
 | libdagda-dev 0.8.0 on apt | on apt | tagged; the Pis carry 0.7.1 | CHANGED (check at 2b) |
-| DurableStore | waits on answers | design revised to them; Dagda 0.11.0, after the v20 cut on Dannan 0.15 | MATCHES |
+| DurableStore | waits on answers | design revised to them; next after Dagda 0.8.3 (2026-12-10; was 0.11.0) | CHANGED (sooner) |
 | lugh-dev 0.8.0 | after Lir 0.2.1 | 0.8.0 with lugh::client (and lugh-topics-dev); no gate until liblir-dev is staged | MATCHES |
 | Lugh "B1" app-password verify | after P8.1 | Lugh's reconciled item 3 (`verify_app_password`); not in Lugh's ACTIVE | MISSING |
 | Lugh "B3" principal events | after P8.1 | Lugh's item 2; "not scheduled, after P8.1" | MATCHES |
@@ -312,7 +332,7 @@ the labels of Kvasir's answers in `../lugh/TODO/2026-11-20-dependants.md`.
 This plan names them by Lugh's reconciled item numbers from now on.
 
 - **Dagda**: libdagda-dev 0.8.0 tagged (the Pis carry 0.7.1). Its durable
-  AcceptorStore (`dagda::agree::DurableStore`, Dagda 0.11.0) is designed to
+  AcceptorStore (`dagda::agree::DurableStore`, next after Dagda 0.8.3) is designed to
   Kvasir's answers of 2026-12-07: a range's register value is the fold position plus the
   unfolded tail, folded at 4 MiB, never above 16 MiB; deltas 1 to 64 KiB,
   capped at 1 MiB (bigger write sets go to objects first); chains folded by

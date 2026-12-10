@@ -17,13 +17,13 @@ namespace kvasir::server {
 
 namespace {
 
-SignInSettings sign_in_settings(const ConnectionSettings& settings, const Transport& transport) {
+SignInSettings sign_in_settings(const ConnectionSettings& settings, const Transport& transport, Entropy& entropy) {
   SignInSettings s;
   s.server_version = settings.server_version;
   s.connection_id = settings.connection_id;
   s.peer_host = transport.peer_host();
   s.tls_available = transport.tls_available();
-  s.nonce = make_nonce();
+  s.nonce = make_nonce(entropy);
   return s;
 }
 
@@ -31,20 +31,13 @@ std::string as_string(const protocol::Bytes& bytes) { return std::string(bytes.b
 
 }  // namespace
 
-Connection::Connection(std::shared_ptr<Transport> transport, boost::asio::any_io_executor executor, ConnectionSettings settings,
-                       const exec::VariableRegistry& registry, catalog::Catalog& catalog, txn::Store& rows, VerifierCache& verifiers, PasswordChecker& checker,
-                       const SignInBackoff* backoff, NodeStatistics* statistics)
+Connection::Connection(std::shared_ptr<Transport> transport, boost::asio::any_io_executor executor, ConnectionSettings settings, const NodeServices& node)
     : _transport(std::move(transport)),
       _executor(std::move(executor)),
       _settings(std::move(settings)),
-      _registry(registry),
-      _catalog(catalog),
-      _rows(rows),
-      _checker(checker),
-      _statistics(statistics),
-      _sign_in(sign_in_settings(_settings, *_transport), verifiers, backoff),
-      _reader(_settings.limits),
-      _lock_timer(_executor) {
+      _node(node),
+      _sign_in(sign_in_settings(_settings, *_transport, _node.entropy), _node.verifiers, _node.backoff),
+      _reader(_settings.limits) {
   _reader.restrict(true);
 }
 
@@ -155,9 +148,10 @@ void Connection::command_step(CommandStep step) {
 void Connection::wait_for_lock() {
   std::weak_ptr<Connection> weak = shared_from_this();
   _waiting = true;
-  auto step = _commands->wait([weak, executor = _executor] {
-    boost::asio::post(executor, [weak] {
-      if (auto self = weak.lock()) self->lock_released();
+  const uint64_t wait = ++_wait_number;
+  auto step = _commands->wait([weak, wait, executor = _executor] {
+    boost::asio::post(executor, [weak, wait] {
+      if (auto self = weak.lock()) self->lock_released(wait);
     });
   });
   if (!step.waiting) {
@@ -165,32 +159,36 @@ void Connection::wait_for_lock() {
     command_step(std::move(step));
     return;
   }
-  // No read is pending while it waits: the timer holds the connection, until
-  // it fires or the wake cancels it.
-  _lock_timer.expires_after(std::chrono::seconds(static_cast<int64_t>(_session->lock_wait_timeout())));
-  _lock_timer.async_wait([self = shared_from_this()](const boost::system::error_code& error) {
-    if (!error) self->lock_timed_out();
-  });
+  // No read is pending while it waits: the timeout holds the connection,
+  // until it fires or the wake cancels it.
+  const auto until = _node.time.now() + std::chrono::seconds(static_cast<int64_t>(_session->lock_wait_timeout()));
+  _lock_timeout = dannan::contract::TimeWait::start(_executor, _node.time, until, [self = shared_from_this(), wait] { self->lock_timed_out(wait); });
 }
 
-void Connection::lock_released() {
-  if (_finished || !_waiting) return;
+void Connection::lock_released(uint64_t wait) {
+  if (_finished || !_waiting || wait != _wait_number) return;
   _waiting = false;
-  _lock_timer.cancel();
+  cancel_lock_timeout();
   command_step(_commands->resume());
 }
 
-void Connection::lock_timed_out() {
-  if (_finished || !_waiting) return;
+void Connection::lock_timed_out(uint64_t wait) {
+  if (_finished || !_waiting || wait != _wait_number) return;
   _waiting = false;
   command_step(_commands->give_up());
+}
+
+void Connection::cancel_lock_timeout() {
+  if (const auto timeout = _lock_timeout.lock()) timeout->cancel();
+  _lock_timeout.reset();
 }
 
 void Connection::sign_in_step(SignInStep step) {
   if (_finished) return;
   if (_sign_in.signed_in() && !_session) {
-    _session = std::make_unique<exec::Session>(
-        _registry, _catalog, _rows, exec::SessionInfo{_sign_in.user(), _transport->peer_host(), _settings.connection_id, _sign_in.client_collation()});
+    _session =
+        std::make_unique<exec::Session>(_node.registry, _node.catalog, _node.rows, _node.clock,
+                                        exec::SessionInfo{_sign_in.user(), _transport->peer_host(), _settings.connection_id, _sign_in.client_collation()});
     if (const auto& database = _sign_in.database()) {
       // The database the response named; one that is not there is refused
       // in place of the OK (observed), and the connection ends.
@@ -234,14 +232,14 @@ void Connection::sign_in_step(SignInStep step) {
   }
   if (step.check_password) {
     auto check = std::move(*step.check_password);
-    _checker.check(std::move(check.user), std::move(check.password), _executor, [self = shared_from_this()](bool matches) {
+    _node.checker.check(std::move(check.user), std::move(check.password), _executor, [self = shared_from_this()](bool matches) {
       if (self->_finished) return;
       self->sign_in_step(self->_sign_in.checked(matches));
     });
     return;
   }
   if (_session && !_commands) {
-    _commands = std::make_unique<CommandPhase>(*_session, _sign_in.client_capabilities() & _sign_in.server_capabilities(), _statistics);
+    _commands = std::make_unique<CommandPhase>(*_session, _sign_in.client_capabilities() & _sign_in.server_capabilities(), _node.statistics);
     _reader.restrict(false);
   }
   read_header();
@@ -253,7 +251,7 @@ void Connection::sign_in_step(SignInStep step) {
 void Connection::finish(bool) {
   _finished = true;
   _then = nullptr;
-  _lock_timer.cancel();
+  cancel_lock_timeout();
 }
 
 }  // namespace kvasir::server

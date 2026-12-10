@@ -21,6 +21,7 @@
 #include <string>
 #include <vector>
 
+#include "dannan/contract/time_source.h"
 #include "kvasir/exec/session.h"
 #include "kvasir/protocol/types.h"
 #include "kvasir/sql/parser.h"
@@ -128,7 +129,8 @@ void run(const std::string& name) {
   static const exec::VariableRegistry registry("ephemeral", "8.4.13-kvasir", "Kvasir - The Distributed Relational Database (in memory, not durable)");
   catalog::Catalog node;
   txn::Store rows;
-  exec::Session session(registry, node, rows, exec::SessionInfo{"root", "localhost", 1});
+  const dannan::contract::SystemWallClock clock;
+  exec::Session session(registry, node, rows, clock, exec::SessionInfo{"root", "localhost", 1});
   const auto cases = load(name);
   ASSERT_FALSE(cases.empty());
   size_t matched = 0;

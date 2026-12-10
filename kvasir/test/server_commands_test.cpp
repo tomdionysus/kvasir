@@ -28,6 +28,7 @@
 namespace kvasir::server {
 namespace {
 
+using dannan::test::SteppedTime;
 using protocol::Bytes;
 using protocol::Packet;
 using protocol::Reader;
@@ -54,12 +55,19 @@ Packet command(uint8_t code, std::string_view body = {}, uint8_t sequence = 0) {
   return p;
 }
 
-struct Fixture {
+// What a node hands its connections, for the length of a test.
+struct TestNode {
   catalog::Catalog node;
   txn::Store rows;
-  exec::Session session{registry(), node, rows, exec::SessionInfo{"root", "10.0.0.1", 7}};
+  SteppedTime time;
+  dannan::test::SteppedWall clock;
+  NodeStatistics stats{time};
+};
+
+struct Fixture : TestNode {
+  exec::Session session{registry(), node, rows, clock, exec::SessionInfo{"root", "10.0.0.1", 7}};
   CommandPhase phase;
-  explicit Fixture(uint32_t capabilities = capability::protocol_41 | capability::deprecate_eof) : phase(session, capabilities) {}
+  explicit Fixture(uint32_t capabilities = capability::protocol_41 | capability::deprecate_eof) : phase(session, capabilities, stats) {}
   std::vector<Packet> query(std::string_view sql) { return packets(phase.received(command(command::query, sql)).out); }
 };
 
@@ -126,13 +134,11 @@ ErrFields err(const Packet& p) {
 }
 
 // Two clients of one node, for lock waits.
-struct TwoClients {
-  catalog::Catalog node;
-  txn::Store rows;
-  exec::Session a{registry(), node, rows, exec::SessionInfo{"root", "10.0.0.1", 7}};
-  exec::Session b{registry(), node, rows, exec::SessionInfo{"root", "10.0.0.2", 8}};
-  CommandPhase pa{a, capability::protocol_41 | capability::deprecate_eof};
-  CommandPhase pb{b, capability::protocol_41 | capability::deprecate_eof};
+struct TwoClients : TestNode {
+  exec::Session a{registry(), node, rows, clock, exec::SessionInfo{"root", "10.0.0.1", 7}};
+  exec::Session b{registry(), node, rows, clock, exec::SessionInfo{"root", "10.0.0.2", 8}};
+  CommandPhase pa{a, capability::protocol_41 | capability::deprecate_eof, stats};
+  CommandPhase pb{b, capability::protocol_41 | capability::deprecate_eof, stats};
   static CommandStep send(CommandPhase& p, std::string_view sql) { return p.received(command(command::query, sql)); }
   static void ran(CommandPhase& p, std::string_view sql) {
     const auto sent = packets(send(p, sql).out);
@@ -396,12 +402,10 @@ Bytes hex(std::string_view text) {
   return out;
 }
 
-struct PreparedBed {
-  catalog::Catalog node;
-  txn::Store rows;
-  exec::Session session{registry(), node, rows, exec::SessionInfo{"root", "10.0.0.1", 7}};
+struct PreparedBed : TestNode {
+  exec::Session session{registry(), node, rows, clock, exec::SessionInfo{"root", "10.0.0.1", 7}};
   CommandPhase phase;
-  explicit PreparedBed(uint32_t capabilities = capability::protocol_41) : phase(session, capabilities) {
+  explicit PreparedBed(uint32_t capabilities = capability::protocol_41) : phase(session, capabilities, stats) {
     for (const char* sql :
          {"CREATE DATABASE kv_prep", "USE kv_prep", "CREATE TABLE t (a INT PRIMARY KEY, b VARCHAR(10))", "INSERT INTO t VALUES (1, 'x'), (2, 'y')"})
       phase.received(command(command::query, sql));
@@ -535,8 +539,6 @@ TEST(ServerCommands, LongDataAndWhatIsRefused) {
 // a connection that only pings counts 2, its sign-in and its COM_QUIT; a
 // statement refused counts; a failed sign-in counts nothing). Kvasir has no
 // table cache and no slow query log: those fields are 0.
-using dannan::test::SteppedTime;
-
 std::string line(uint64_t uptime, uint64_t threads, uint64_t questions, const std::string& average) {
   return "Uptime: " + std::to_string(uptime) + "  Threads: " + std::to_string(threads) + "  Questions: " + std::to_string(questions) +
          "  Slow queries: 0  Opens: 0  Flush tables: 0  Open tables: 0  Queries per second avg: " + average;
@@ -560,14 +562,13 @@ TEST(ServerStatistics, TheLineMySqlSends) {
 }
 
 TEST(ServerCommands, StatisticsAnswersWithOneString) {
-  SteppedTime time;
-  NodeStatistics stats(time);
-  catalog::Catalog node;
-  txn::Store rows;
-  exec::Session session{registry(), node, rows, exec::SessionInfo{"root", "10.0.0.1", 7}};
+  TestNode n;
+  auto& time = n.time;
+  auto& stats = n.stats;
+  exec::Session session{registry(), n.node, n.rows, n.clock, exec::SessionInfo{"root", "10.0.0.1", 7}};
   {
     // The sign-in counts.
-    CommandPhase phase(session, capability::protocol_41 | capability::deprecate_eof, &stats);
+    CommandPhase phase(session, capability::protocol_41 | capability::deprecate_eof, stats);
     EXPECT_EQ(stats.text(), line(0, 0, 1, "0.000"));
     phase.received(command(command::query, "SELECT 1"));
     phase.received(command(command::query, "SELECT nope"));
@@ -589,15 +590,13 @@ TEST(ServerCommands, StatisticsAnswersWithOneString) {
 }
 
 TEST(ServerCommands, AWaitingStatementIsRunning) {
-  SteppedTime time;
-  NodeStatistics stats(time);
-  catalog::Catalog node;
-  txn::Store rows;
-  exec::Session a{registry(), node, rows, exec::SessionInfo{"root", "10.0.0.1", 7}};
-  exec::Session b{registry(), node, rows, exec::SessionInfo{"root", "10.0.0.2", 8}};
-  CommandPhase pa{a, capability::protocol_41 | capability::deprecate_eof, &stats};
+  TestNode n;
+  auto& stats = n.stats;
+  exec::Session a{registry(), n.node, n.rows, n.clock, exec::SessionInfo{"root", "10.0.0.1", 7}};
+  exec::Session b{registry(), n.node, n.rows, n.clock, exec::SessionInfo{"root", "10.0.0.2", 8}};
+  CommandPhase pa{a, capability::protocol_41 | capability::deprecate_eof, stats};
   {
-    CommandPhase pb{b, capability::protocol_41 | capability::deprecate_eof, &stats};
+    CommandPhase pb{b, capability::protocol_41 | capability::deprecate_eof, stats};
     for (const char* sql : {"CREATE DATABASE d", "USE d", "CREATE TABLE t (a INT PRIMARY KEY)", "BEGIN", "INSERT INTO t VALUES (7)"}) TwoClients::ran(pa, sql);
     TwoClients::ran(pb, "USE d");
     EXPECT_EQ(stats.text(), line(0, 0, 8, "0.000"));
@@ -625,12 +624,10 @@ TEST(ServerCommands, AWaitingStatementIsRunning) {
 TEST(ServerCommands, PreparedStatementsAndQuestions) {
   // The manual's "Questions" counts neither COM_STMT_PREPARE, COM_STMT_CLOSE
   // nor COM_STMT_RESET; COM_STMT_EXECUTE counts.
-  SteppedTime time;
-  NodeStatistics stats(time);
-  catalog::Catalog node;
-  txn::Store rows;
-  exec::Session session{registry(), node, rows, exec::SessionInfo{"root", "10.0.0.1", 7}};
-  CommandPhase phase(session, capability::protocol_41, &stats);
+  TestNode n;
+  auto& stats = n.stats;
+  exec::Session session{registry(), n.node, n.rows, n.clock, exec::SessionInfo{"root", "10.0.0.1", 7}};
+  CommandPhase phase(session, capability::protocol_41, stats);
   phase.received(command(command::stmt_prepare, "SELECT ?"));
   const Bytes reset = hex("01000000");
   phase.received(command(command::stmt_reset, std::string_view(reinterpret_cast<const char*>(reset.data()), reset.size())));

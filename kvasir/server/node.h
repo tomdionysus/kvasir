@@ -13,12 +13,15 @@
 #include <memory>
 #include <string>
 
+#include "dannan/contract/time_source.h"
 #include "dannan/listen/backoff.h"
 #include "dannan/listen/listener.h"
 #include "dannan/sched/worker_pool.h"
 #include "kvasir/catalog/catalog.h"
 #include "kvasir/exec/variables.h"
 #include "kvasir/server/accounts.h"
+#include "kvasir/server/connection.h"
+#include "kvasir/server/entropy.h"
 #include "kvasir/server/node_settings.h"
 #include "kvasir/server/pool_checker.h"
 #include "kvasir/server/sign_in.h"
@@ -28,8 +31,9 @@
 // One node, in memory: what every connection refers to, the pool that checks
 // passwords away from the connections, and the listener serving the MySQL
 // protocol on settings.host:settings.port, clients signing in only after TLS.
-// kvasir-node is this and a signal handler; the tests start one on a loopback
-// port and drive it with a real MySQL client library.
+// kvasir-node is this, the clocks, entropy and threads it is handed, and a
+// signal handler; the tests start one on a loopback port and drive it with a
+// real MySQL client library.
 namespace kvasir::server {
 
 // What a client is told the server is.
@@ -44,8 +48,10 @@ class Node {
  public:
   // Binds and starts accepting; nothing is served until run(). Throws
   // std::system_error when it cannot bind, std::runtime_error for TLS it
-  // cannot set up or settings it cannot work with.
-  Node(const NodeSettings& settings, NodeIdentity identity = {});
+  // cannot set up or settings it cannot work with. `time`, `clock` and
+  // `entropy` are the caller's and outlive the node.
+  Node(const NodeSettings& settings, const dannan::contract::TimeSource& time, const dannan::contract::WallClock& clock, Entropy& entropy,
+       NodeIdentity identity = {});
   // Stops the pool while the io context still lives (its answers are posted
   // there), then the listener and the io context go before what connections
   // refer to.
@@ -53,10 +59,12 @@ class Node {
   Node(const Node&) = delete;
   Node& operator=(const Node&) = delete;
 
-  // Serves on `threads` threads, this one among them, until stop(). Blocks.
-  void run(unsigned threads);
-  // Stops accepting, closes the connections, and stops the io context; run()
-  // returns. From any thread, the io context's own included.
+  // Serves on the calling thread until stop(). Blocks. The caller starts as
+  // many threads as it wants to serve on, each calling this, and joins them
+  // before the node goes.
+  void run();
+  // Stops accepting, closes the connections, and stops the io context; every
+  // run() returns. From any thread, the io context's own included.
   void stop();
 
   // The bound port: settings.port, or the one the system chose for 0.
@@ -78,6 +86,8 @@ class Node {
   dannan::listen::Backoff _sources;
   const SignInBackoff _backoff;
   NodeStatistics _statistics;
+  // What each connection is handed: all of the above, and the caller's.
+  const NodeServices _services;
   std::atomic<uint32_t> _next_id{1};
   // After everything above: connections the io context still holds refer to
   // it, so it goes first.

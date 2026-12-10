@@ -17,13 +17,17 @@
 #include <algorithm>
 #include <boost/asio/io_context.hpp>
 #include <boost/asio/post.hpp>
+#include <chrono>
 #include <deque>
 #include <string>
 #include <vector>
 
+#include "dannan/listen/backoff.h"
+#include "dannan/test/fixtures/stepped_time.h"
 #include "kvasir/protocol/caching_sha2.h"
 #include "kvasir/protocol/messages.h"
 #include "kvasir/server/connection.h"
+#include "kvasir/server/system_entropy.h"
 
 namespace kvasir::server {
 namespace {
@@ -195,15 +199,23 @@ struct Bed {
   std::shared_ptr<FakeTransport> transport = std::make_shared<FakeTransport>(io);
   catalog::Catalog node;
   txn::Store rows;
+  dannan::test::SteppedTime time;
+  dannan::test::SteppedWall clock;
+  SystemEntropy entropy;
   VerifierCache verifiers;
   FakeChecker checker;
+  dannan::listen::Backoff principals{{5, std::chrono::seconds(1), std::chrono::minutes(15), std::chrono::hours(1)}};
+  dannan::listen::Backoff sources{{20, std::chrono::seconds(1), std::chrono::minutes(15), std::chrono::hours(1)}};
+  SignInBackoff backoff{principals, sources, time};
+  NodeStatistics statistics{time};
   std::shared_ptr<Connection> connection;
 
   Bed() {
     ConnectionSettings settings;
     settings.server_version = "8.4.13-kvasir";
     settings.connection_id = 7;
-    connection = std::make_shared<Connection>(transport, io.get_executor(), settings, registry(), node, rows, verifiers, checker);
+    connection = std::make_shared<Connection>(transport, io.get_executor(), settings,
+                                              NodeServices{registry(), node, rows, verifiers, checker, backoff, statistics, time, clock, entropy});
     connection->start();
     run();
   }
@@ -343,7 +355,7 @@ TEST(ServerConnection, TheResponsesDatabase) {
   };
   {
     Bed bed;
-    exec::Session admin(registry(), bed.node, bed.rows, exec::SessionInfo{"root", "10.0.0.2", 8});
+    exec::Session admin(registry(), bed.node, bed.rows, bed.clock, exec::SessionInfo{"root", "10.0.0.2", 8});
     admin.execute(sql::parse("CREATE DATABASE kv_db").at(0));
     sign_in(bed, "kv_db");
     ASSERT_TRUE(bed.connection->signed_in());
@@ -380,7 +392,7 @@ TEST(ServerConnection, AStatementWaitsForALockAndKeepsItsConnection) {
   bed.verifiers.remember("root", sha2::fast_verifier({reinterpret_cast<const uint8_t*>("secret"), 6}));
   bed.through_tls("secret");
   ASSERT_TRUE(bed.connection->signed_in());
-  exec::Session other(registry(), bed.node, bed.rows, exec::SessionInfo{"root", "10.0.0.2", 8});
+  exec::Session other(registry(), bed.node, bed.rows, bed.clock, exec::SessionInfo{"root", "10.0.0.2", 8});
   const auto run_other = [&](const std::string& sql) {
     for (const auto& s : sql::parse(sql, other.parser_options())) other.execute(s);
   };
@@ -401,6 +413,70 @@ TEST(ServerConnection, AStatementWaitsForALockAndKeepsItsConnection) {
   EXPECT_EQ(sent[0].payload[1] | (sent[0].payload[2] << 8), 1062);
   bed.connection = weak.lock();
   ASSERT_TRUE(bed.connection);
+  // The timeout went with the wait.
+  EXPECT_EQ(bed.time.watchers(), 0u);
+}
+
+// innodb_lock_wait_timeout (the manual): 50 seconds by default, then 1205,
+// "Lock wait timeout exceeded; try restarting transaction", and the
+// connection goes on. Measured by the node's time source.
+TEST(ServerConnection, ALockWaitIsGivenUpAtItsTimeout) {
+  Bed bed;
+  bed.verifiers.remember("root", sha2::fast_verifier({reinterpret_cast<const uint8_t*>("secret"), 6}));
+  bed.through_tls("secret");
+  ASSERT_TRUE(bed.connection->signed_in());
+  exec::Session other(registry(), bed.node, bed.rows, bed.clock, exec::SessionInfo{"root", "10.0.0.2", 8});
+  const auto run_other = [&](const std::string& sql) {
+    for (const auto& s : sql::parse(sql, other.parser_options())) other.execute(s);
+  };
+  run_other("CREATE DATABASE d; USE d; CREATE TABLE t (a INT PRIMARY KEY); BEGIN; INSERT INTO t VALUES (1)");
+  const size_t before = packets(bed.transport->sent).size();
+  bed.transport->push(framed(query("INSERT INTO d.t VALUES (1)"), 0));
+  bed.run();
+  bed.time.advance(std::chrono::milliseconds(49'999));
+  bed.run();
+  EXPECT_EQ(packets(bed.transport->sent).size(), before);
+  bed.time.advance(std::chrono::milliseconds(1));
+  bed.run();
+  auto sent = bed.sent_after(before);
+  ASSERT_EQ(sent.size(), 1u);
+  Reader r(sent[0].payload);
+  EXPECT_EQ(r.u8(), 0xff);
+  EXPECT_EQ(r.u16(), 1205);
+  EXPECT_EQ(std::string(sent[0].payload.begin() + 3, sent[0].payload.end()), "#HY000Lock wait timeout exceeded; try restarting transaction");
+  EXPECT_FALSE(bed.connection->finished());
+  EXPECT_EQ(bed.time.watchers(), 0u);
+  bed.transport->push(framed(query("SELECT 1"), 0));
+  bed.run();
+  EXPECT_EQ(bed.sent_after(before + 1).size(), 4u);
+}
+
+// A wake and a timeout can both be posted before either is heard. The wake
+// is heard first and the statement waits again, for a lock taken meanwhile:
+// the old wait's timeout must not end the new one.
+TEST(ServerConnection, AnEndedWaitsTimeoutIsNotTheNextOnes) {
+  Bed bed;
+  bed.verifiers.remember("root", sha2::fast_verifier({reinterpret_cast<const uint8_t*>("secret"), 6}));
+  bed.through_tls("secret");
+  ASSERT_TRUE(bed.connection->signed_in());
+  exec::Session other(registry(), bed.node, bed.rows, bed.clock, exec::SessionInfo{"root", "10.0.0.2", 8});
+  const auto run_other = [&](const std::string& sql) {
+    for (const auto& s : sql::parse(sql, other.parser_options())) other.execute(s);
+  };
+  run_other("CREATE DATABASE d; USE d; CREATE TABLE t (a INT PRIMARY KEY); BEGIN; INSERT INTO t VALUES (1)");
+  const size_t before = packets(bed.transport->sent).size();
+  bed.transport->push(framed(query("INSERT INTO d.t VALUES (1)"), 0));
+  bed.run();
+  run_other("ROLLBACK; BEGIN; INSERT INTO t VALUES (1)");
+  bed.time.advance(std::chrono::seconds(50));
+  bed.run();
+  EXPECT_EQ(packets(bed.transport->sent).size(), before);
+  EXPECT_EQ(bed.time.watchers(), 1u);
+  run_other("ROLLBACK");
+  bed.run();
+  const auto sent = bed.sent_after(before);
+  ASSERT_EQ(sent.size(), 1u);
+  EXPECT_EQ(sent[0].payload[0], 0x00);
 }
 
 TEST(ServerConnection, TheFastPathNeedsNoCheck) {

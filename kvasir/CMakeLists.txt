@@ -87,6 +87,7 @@ add_library(kvasir STATIC
   server/sign_in.cpp
   server/statistics.cpp
   server/stream_transport.cpp
+  server/system_entropy.cpp
   sql/keywords.cpp
   sql/lexer.cpp
   sql/parser.cpp

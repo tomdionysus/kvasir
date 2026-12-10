@@ -2,6 +2,24 @@
 
 The record, newest first. Each entry says what landed, with its gate counts.
 
+## 2026-12-10: inversion of control (step 2 done)
+
+- `main` in `tools/kvasir_node.cpp` is the composition root: it makes the
+  clocks and the entropy source, hands them to `server::Node` by reference,
+  and starts and joins the threads; `Node::run()` serves on the calling
+  thread. Back-off, statistics and the session's wall clock are required.
+  A connection takes the node's shared parts as `NodeServices`.
+- New port `server::Entropy` with the adapter `SystemEntropy`, until
+  Dannan 0.15.0's own replaces it.
+- The lock wait is Dannan's `TimeWait` on the injected clock, and each wait
+  has a number, so a timeout posted for an ended wait cannot end the next
+  one (its test was seen failing with the number taken out).
+- `ioc_check_test.cpp` enforces the rule; it was seen failing on develop's
+  sources at 6bb9e54, at the breaches the audit listed, and passes here.
+- Gate on node-c (libmariadb-dev installed there, board note): release,
+  ASan with UBSan, and TSan each **449 tests** (442 before, seven new),
+  **2054 of 2054** differential statements, no sanitizer report.
+
 ## 2026-12-07: the tests' client is Debian's MariaDB client (step 1 done)
 
 - The client tests (`server_mysql_client_test.cpp`, ten, by the same names)

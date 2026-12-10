@@ -32,12 +32,14 @@
 #include <variant>
 #include <vector>
 
+#include "dannan/contract/time_source.h"
 #include "dannan/identity/certificate.h"
 #include "dannan/identity/signing.h"
 #include "dannan/test/fixtures/ports.h"
 #include "dannan/test/fixtures/temp_dir.h"
 #include "kvasir/server/accounts.h"
 #include "kvasir/server/node.h"
+#include "kvasir/server/system_entropy.h"
 
 namespace kvasir::server {
 namespace {
@@ -215,13 +217,13 @@ class MysqlClient : public ::testing::Test {
     settings.ack_level = "ephemeral";
     const std::string text(password);
     settings.users = {"root:" + make_credential({reinterpret_cast<const uint8_t*>(text.data()), text.size()}, cheap())};
-    _node = std::make_unique<Node>(settings);
-    _serving = std::thread([this] { _node->run(2); });
+    _node = std::make_unique<Node>(settings, _time, _clock, _entropy);
+    for (auto& thread : _serving) thread = std::thread([this] { _node->run(); });
   }
 
   void TearDown() override {
     _node->stop();
-    _serving.join();
+    for (auto& thread : _serving) thread.join();
     _node.reset();
   }
 
@@ -253,8 +255,11 @@ class MysqlClient : public ::testing::Test {
 
  private:
   dannan::test::TempDir _dir;
+  dannan::contract::SteadyTimeSource _time;
+  dannan::contract::SystemWallClock _clock;
+  SystemEntropy _entropy;
   std::unique_ptr<Node> _node;
-  std::thread _serving;
+  std::array<std::thread, 2> _serving;
 };
 
 void run(MYSQL* c, const std::string& text) { ASSERT_EQ(mysql_real_query(c, text.data(), text.size()), 0) << text << ": " << mysql_error(c); }
