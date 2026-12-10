@@ -433,6 +433,40 @@ A syntax error quotes the rest as sent, so `near '<A9>'` holds a raw byte. The
 two statements that do so are for a unit test, not the recorded file, which stays
 UTF-8 (decided 2026-12-10).
 
+### Names, introducers and 1300, probed last (2026-12-10)
+
+- A bare name (`SELECT 1 AS a<byte>`, every byte 80 to FF): an ascii client's is
+  1064 for all of them; a latin1 client's is taken for 83, 8A, 8C, 8E, 9A, 9C,
+  9E, 9F and C0 to FF but D7 and F7, and 1064 for the rest, AA, B5 and BA among
+  them. (`probe.sh` echoes its statements: look for the answer, not the text.)
+- An ascii client's `` `é` `` is the name `??` in a table made so, and `` `??` ``
+  finds it.
+- 1300 "Invalid ascii character string: 'C3A962'" quotes at most three bytes
+  from the first wrong one, the good bytes after it included. Adjacent strings
+  joined ('é' 'é') are one literal and one warning; two literals, two.
+- "Cannot convert string 'a\xC3\xA9bcd...' from ascii to utf8mb4" quotes from the
+  string's start: six bytes, then "...".
+- `_utf8mb4 x'61E962'` is an error, 1300, "Invalid utf8mb4 character string:
+  'E962'". `_ascii x'E9'` is sent as `?`, `_latin1 x'E9'` as é.
+- From a utf8mb4 client `_utf8mb3'a😀'` is sent as `a????`, warning 1287 then
+  1300 'F09F98'; from a utf8mb3 client it comes back whole, with the same two.
+- N'a😀' is the same with 3720 ("NATIONAL/NCHAR/NVARCHAR implies the character
+  set UTF8MB3, which will be replaced by UTF8MB4 in a future release. ...", the
+  rest to be probed) in 1287's place.
+- `_ascii'é' = 'a'` from a utf8mb4 client is 1267, (ascii_general_ci,COERCIBLE)
+  and (utf8mb4_0900_ai_ci,COERCIBLE), after two 1300s.
+- An introducer MySQL does not know (`_nosuch'a'`) is 1054, unknown column.
+
+What follows for the code (proposed, to prove by test): stand-ins are not valid
+UTF-8, so the lexer already refuses them in a bare name; a latin1 client's
+characters that are no letters (©) are valid, so the lexer needs to be told to
+refuse them, by an option in `LexerOptions` that the session sets.
+
+One decoder in `utf8.h`, beside the strict `decode`, takes ED B2 80 to ED B3 BF
+as one character, for `charset.cpp`, `collation.cpp`, `casing.cpp` and `like.cpp`.
+`charset_holds` and `charset_end` refuse a stand-in for every set, ascii too, so
+storing one is 1366; `to_charset` gives its byte to ascii and `?` to any other.
+
 ### Step (b), by file (read 2026-12-10, nothing written)
 
 - `server/commands.cpp`: `query`, `prepare` and COM_INIT_DB hand over the

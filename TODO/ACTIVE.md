@@ -51,8 +51,7 @@ it. What landed, and how, is in `TODO/COMPLETED.md`; this file is the plan.
      (`BINARY c`, which clients do send), SHOW CREATE TABLE and SHOW CREATE
      DATABASE (mysqldump needs both), and ALTER DATABASE.
 - **Where the work is**: `feature/session-charsets`, off `develop`. No claim
-  is held. The hosted CI of 2788d57 on `develop`, run 48657220782: every
-  job has passed but fuzz, still running; read its result, fix what fails.
+  is held. The hosted CI of 2788d57 on `develop` passed whole.
 - Probing a collation: a literal with an introducer (`_utf8mb4 0x...`) has
   the character set's default collation, not the connection's; state COLLATE
   on every operand. This misled the first LOCATE probes.
@@ -282,6 +281,18 @@ holds it, a constant's text and whether it is ASCII. `text` is worked out only
 where it is asked for (a set operation's parts, INSERT ... SELECT's source, a
 subquery beside a string), because working it out runs a subquery item's
 typing a second time.
+
+### Sessions in latin1, ascii and utf8mb3 (2026-12-10, Kvasir's own)
+
+- utf8mb3 joins the step. Why: no session speaks it yet, and SET NAMES utf8 and
+  handshake id 33 are what older clients send.
+- A statement's bytes are read in the client's set by one Session method, and
+  names and values go out in `Session::execute`. Why: the server and the
+  differential test then run the same code.
+- An ascii client's byte past 7F is held as a stand-in, U+DC80 to U+DCFF. Why:
+  MySQL gives such bytes back as sent, and no valid UTF-8 holds those code
+  points. Columns refuse them, as MySQL does (1366).
+- The details are under "Step (b)" in the notes.
 
 ### utf8mb4_unicode_ci's table (2026-12-10, Kvasir's own, under ruling 32)
 
