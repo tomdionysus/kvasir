@@ -74,7 +74,22 @@ describes them as "cp1252 West European" and "US ASCII", MAXLEN 1.
 - A result's character the set lacks goes out as `?` (latin1 and ascii).
   `SET NAMES ascii` makes literals ascii_general_ci.
 
+## A literal the column's set cannot hold (probed 2026-12-10)
+
+The same for latin1, ascii and utf8mb3 columns, with a utf8mb4 literal. All
+are HY000. A literal that fits keeps the column's collation.
+
+- Two strings, 1267: "Illegal mix of collations (latin1_swedish_ci,IMPLICIT)
+  and (utf8mb4_0900_ai_ci,COERCIBLE) for operation '='". Seen for `=`,
+  `like`, `concat`, `coalesce` and `if`, the operation named so.
+- Three strings, 1270: "Illegal mix of collations (latin1_swedish_ci,IMPLICIT),
+  (utf8mb4_0900_ai_ci,COERCIBLE), (utf8mb4_0900_ai_ci,COERCIBLE) for operation
+  'between'", and ' IN ' with its spaces. The literal that would fit is
+  listed as well. Four or more not probed.
+- LOCATE and REPLACE, 3854: "Cannot convert string '\xE4\xB8\xAD' from
+  utf8mb4 to latin1".
+
 ## To probe before code
 
-A connection whose handshake asks for id 8 or 11; CONCAT of a latin1 column
-and a literal latin1 lacks (1267 expected).
+A connection whose handshake asks for id 8 or 11; an illegal mix of four or
+more strings; which other functions answer 3854.
