@@ -22,11 +22,28 @@ it. What landed, and how, is in `TODO/COMPLETED.md`; this file is the plan.
 
 ## Resume here (2026-12-10)
 
-- **Step 2, IoC, is done** (COMPLETED.md), squash-merged to `develop`. Step 1
-  waits on Dannan 0.15.0, which is not tagged yet, so the next step that
-  waits on nobody is step 4, SQL: utf8mb4_unicode_ci and the other
-  character sets, observed on the reference server first (Docker on the
-  Mac). Nothing is in progress and no claims are held.
+- **In progress: step 4, SQL character sets**, on `feature/character-sets`
+  (from `develop` 387fe2d; no code written yet). First utf8mb4_unicode_ci
+  (id 224), then utf8mb3_unicode_ci and the other character sets. Step 1
+  waits on Dannan 0.15.0, not tagged yet; it goes first when it lands.
+  - Unicode's UCA 4.0.0 table is fetched, untracked, to
+    `build/uca400/allkeys-4.0.0.txt` (from
+    https://www.unicode.org/Public/UCA/4.0.0/allkeys-4.0.0.txt, sha256
+    e97345da79baf2ab6a72304fe84732b5d0c4b4c6adc888679fd17a6a546ec195; four
+    levels an element, where 9.0.0's has three). It goes to
+    `kvasir/data/unicode/` with its README entry.
+  - The reference server must be up first: the maintainer said on 2026-12-10
+    that they will start Docker. Then observe WEIGHT_STRING under
+    utf8mb4_unicode_ci for every BMP code point, as ruling 33 did, and
+    probe: PAD SPACE, characters past the BMP, ignorable characters,
+    implicit weights, expansions, contractions, Hangul, LIKE and casing.
+  - Then the tests, seen failing (`ExecCollation.CollationsNotYetBuiltAreNone`
+    names 224 and moves to an id still unbuilt), then the code:
+    `tools/kvasir_ducet.cpp` takes the second table into a second namespace
+    or symbol, and `kvasir/exec/collation.cpp` gains the collation.
+  - Then the two captures below, which wait on Docker too.
+- **Step 2, IoC, is done**: `develop` is 387fe2d on origin and the forge,
+  hosted CI green (nine jobs). No claims are held.
 - **Release 0.1.0** (tag on `main`, 2026-11-20): one node, in memory,
   `ephemeral` only. A prototype until it has a durable store and has run on
   a cluster; no package is published.
@@ -118,7 +135,8 @@ The maintainer's, on the date given; relayed ones say who relayed them.
 - **P0, outranks everything**: all cryptography to post-quantum algorithms
   behind IoC ports, RSA/ECC and PQ implementations swappable unseen; the
   existing RSA and ECC code kept; no RSA in anything run or served.
-- **IoC by plain code** (absolute; also the maintainer's global rule):
+- **IoC by plain code** (absolute; also the maintainer's global rule; done
+  2026-12-10, and kept by `ioc_check_test.cpp`):
   constructor injection; one hand-wired composition root; no singletons,
   locators, function-static defaults, globals or factories; ports with real
   adapters and fakes for clock, timers, network, store, files, processes,
@@ -177,6 +195,13 @@ The maintainer's, on the date given; relayed ones say who relayed them.
 - `kvasir/test/ioc_check_test.cpp` enforces it. Exempt: the composition
   root, the `system_entropy` files, and the three table generators in
   `tools/`, which are not the service.
+
+### utf8mb4_unicode_ci's table (2026-12-10, Kvasir's own, under ruling 32)
+
+- The weights come from Unicode's own allkeys.txt for UCA 4.0.0, the version
+  the MySQL manual names for the `_unicode_ci` collations, compiled by the
+  same generator as 9.0.0's. Nothing is taken from MySQL; the reference
+  server's WEIGHT_STRING checks the result and any exceptions are recorded.
 
 ### Earlier rulings in force
 
