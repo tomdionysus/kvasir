@@ -17,8 +17,6 @@ on:
   push:
     branches: [main, develop]
     paths-ignore: ['TODO/**', 'docs/**', '**/*.md']
-  pull_request:
-    paths-ignore: ['TODO/**', 'docs/**', '**/*.md']
 
 # A newer push to the same branch cancels the run it overtakes.
 concurrency:
