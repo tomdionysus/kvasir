@@ -127,6 +127,21 @@ are HY000. A literal that fits keeps the column's collation.
   latin1_bin` a utf8mb4 column, CONCAT('', u) and @v are 1267 (EXPLICIT and
   IMPLICIT), whatever they hold, but an ascii column compares, its set being
   within latin1.
+- An operand that is not a constant is converted as its value comes, row by
+  row, and answers 3854 when the set lacks it, in a comparison too: `l =
+  IF(LENGTH(l)=1, '中', 'a')`, `l = MAX('中')`, `l = (SELECT '中' FROM t LIMIT
+  1)` and a row's IN, `(l, 1) IN (('中', 1), ('a', 1))`. The same with 'é'
+  compare. So only a constant gives the illegal mix by its value; `(l, 1) =
+  ('中', 1)` is 1267, and UNION names 'UNION'.
+- The functions answering 3854 convert every argument that way, a column
+  included: LOCATE(u, l COLLATE latin1_bin) is 1, for 1267 in a comparison.
+- A subquery has the coercibility of what it selects (a literal's COERCIBLE, a
+  column's IMPLICIT). CAST AS CHAR is IMPLICIT; HEX(u) is ASCII and compares
+  under any set.
+- A bound parameter: 3988 (HY000), "Conversion from collation
+  utf8mb4_0900_ai_ci into latin1_swedish_ci impossible for parameter".
+- Bytes that are not their text's: `x'E9' = u` is 3854, "Cannot convert string
+  '\xE9' from binary to utf8mb4".
 
 ## Where the bytes show (observed, l = 'é' in latin1)
 
@@ -157,9 +172,9 @@ latin1 bytes instead, each of them would need to know the set.
 - Collations: one table of 256 weights each, over the set's byte, PAD SPACE.
 - The refusals above go in the one place that chooses a collation, which has
   to know whether a literal fits.
-- An operand "fits" the chosen set when its set is within it, or when it is a
-  constant expression whose value the set holds. Nothing else does: it is the
-  illegal mix.
+- Choosing a collation refuses a constant the chosen set lacks, and a wider
+  column under an explicit collation (the illegal mix). Everything else is
+  converted where values are compared, which is where 3854 comes from.
 - Two steps, each with its own gate: columns and databases in latin1 and
   ascii first, with the refusals; then sessions that speak them (SET NAMES,
   the handshake's ids 8 and 11, introducers).
