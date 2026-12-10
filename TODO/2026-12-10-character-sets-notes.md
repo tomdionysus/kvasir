@@ -282,9 +282,7 @@ Found reading the rest of the code (2026-12-10):
   show bytes by LENGTH and by comparing. SHOW CREATE TABLE goes in the session
   tests, as the recorder keeps only its first line.
 
-### Where the code stands (2026-12-10, written but never compiled)
-
-Written: `expression`, `functions`, `cast`, `store` and `ddl`, all of them.
+### Where the code stands (2026-12-10, compiled; see ACTIVE.md for the runs)
 
 - `TextOperand` (derivation, a constant's text, whether it is ASCII only,
   whether it is a parameter, for 3988) is what choosing a collation asks of a
@@ -300,18 +298,19 @@ Written: `expression`, `functions`, `cast`, `store` and `ddl`, all of them.
   reads it; `store` and `stored_text` take that set, `escaped_bytes` both sets.
   `charset_end` (charset.h) is where the first character a set lacks begins.
 - `Column::text` (session.h) is the column's `TextOperand`: filled by
-  `TableColumns::column` for a table's, by `item_operand` for an expression,
+  `TableColumns::column` for a table's, by `item_text` for an expression,
   and by `select_set` for a joined column. `select_set` converts each part's
   strings to the joined collation; INSERT ... SELECT stores by
   `operand_charset`. `derived_view` needs no change: a column's `type` is in
   its own collation already (`reported()` alone gives the client's).
-
 - `_wants_text` (session.h) says whether a SELECT fills its expression
   columns' `text`. `select_with_text` sets it, for a set operation's parts and
   INSERT ... SELECT's source; `nested_select` clears it unless
   `query_operands` asks; both restore it when they throw. `item_text` gives
   nothing without it.
 
-To check when it first compiles: that STRCMP evaluates both arguments before a
-mix matters; that a row subquery's types and operands are the same length;
-that `lower_text` is defined before its first use.
+- LOCATE's window is as long as the needle in the searched string's set's
+  bytes, so in latin1 and ascii it counts characters: POSITION('e' IN 'éxé')
+  in a latin1 column is 1.
+
+Still to check: that a row subquery's types and operands are the same length.
