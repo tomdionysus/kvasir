@@ -31,8 +31,8 @@ it. What landed, and how, is in `TODO/COMPLETED.md`; this file is the plan.
      `feature/session-charsets`, nothing written): SET NAMES, the handshake
      (ids 8, 11 and 33), introducers, replies in character_set_results.
      Observed and designed, by file, under "Step (b)" in
-     `TODO/2026-12-10-character-sets-notes.md`; finish the probes it lists,
-     then tests first. Own gate.
+     `TODO/2026-12-10-character-sets-notes.md`; the probes are
+     done; next the tests, seen failing, then the code. Own gate.
   2. The status flags of a reply (found 2026-12-10 by capturing the
      reference server's packets; not built): MySQL sets 0x0020, no index
      used, on a statement that scans a whole table (SELECT, UPDATE and

@@ -359,10 +359,35 @@ speaks it yet either, SET NAMES utf8 and handshake id 33 are what older clients
 send, and it is the same change. Observed: SET NAMES utf8 gives client,
 connection and results utf8mb3, collation utf8mb3_general_ci, warning 3719
 ("'utf8' is currently an alias for the character set UTF8MB3, ..."); lengths of
-three bytes a character. Still to probe: a character past the BMP in a literal
-and in a result, from a utf8mb3 client and with a utf8mb3 connection; `_utf8mb4`
-there; SET collation_connection = latin1_bin; names past ASCII in a latin1
-session (CREATE TABLE, a column, information_schema, an error's message).
+three bytes a character. Probed since:
+
+- From a utf8mb3 client with a utf8mb3 connection, 'a😀b' keeps its bytes (HEX
+  61F09F988062, LENGTH 6, sent back whole) with warning 1300 "Invalid utf8mb3
+  character string: 'F09F98'" (its first three bytes) at each mention. With a
+  utf8mb4 connection it is `a????b`, one `?` a byte, warning "Cannot convert
+  string 'a\xF0\x9F\x98\x80b' from utf8mb3 to utf8mb4". From a utf8mb4 client
+  with a utf8mb3 connection it is `a?b`, "from utf8mb4 to utf8mb3".
+- `_utf8mb4'a😀b'` there holds the character, and is sent as `a?b`. An alias
+  past the BMP from a utf8mb3 client is an error, 1300, "Invalid utf8mb3
+  character string: 'a\xF0\x9F\x98\x80'".
+- SET collation_connection = latin1_bin makes the connection latin1, PAD SPACE.
+- In a latin1 session `é` (C3 A9) as a column is named `Ã©` in
+  information_schema, and is found again by the same bytes; 'é' into a utf8mb4
+  column stores C383C2A9; a column's '中' is sent as `?`, its length one byte a
+  character. A name that has a byte A9 alone unquoted is a syntax error (1064),
+  © being no letter of an identifier.
+
+Decided from these (2026-12-10), each as the least that answers as MySQL does:
+
+- Conversion in lives in one method of Session, which the command phase and the
+  differential test both call on a statement's bytes; conversion out of names
+  and values is in `Session::execute`, so the differential test covers it, and
+  a second method serves errors and the OK packet's info.
+- A literal's bytes as sent (introducers, `_binary`) are made again by
+  `to_charset` from the client's set, given to the evaluator in EvalSettings;
+  the parser does not change.
+- utf8mb3 needs no stand-ins: a character past the BMP stays UTF-8, which gives
+  MySQL's LENGTH, HEX and reply. ascii does, as designed above.
 
 ### Step (b), by file (read 2026-12-10, nothing written)
 
