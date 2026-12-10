@@ -28,12 +28,15 @@ it. What landed, and how, is in `TODO/COMPLETED.md`; this file is the plan.
   (COMPLETED.md). Step 1 waits on Dannan 0.15.0, not tagged yet; it goes
   first when it lands. Next, in order:
   1. Sessions that speak latin1, ascii and utf8mb3 (branch
-     `feature/session-charsets`, no code written): SET NAMES, the handshake
+     `feature/session-charsets`, begun): SET NAMES, the handshake
      (ids 8, 11 and 33), introducers, replies in character_set_results.
      Observed and designed, by file, under "Step (b)" in
      `TODO/2026-12-10-character-sets-notes.md`. The differential statements
      are recorded (database `kv_sl`), so the branch is red until the code is
-     in; next: the unit tests, seen failing, the code, docs and its own gate.
+     in. Written, not yet compiled: ascii's stand-ins and the lexer's client
+     set, with their tests. Next: the variables, the session, the literals,
+     the commands, each with its tests ("written so far" in the notes has
+     the order); docs; the red run over `develop`'s code; its own gate.
   2. The status flags of a reply (found 2026-12-10 by capturing the
      reference server's packets; not built): MySQL sets 0x0020, no index
      used, on a statement that scans a whole table (SELECT, UPDATE and
