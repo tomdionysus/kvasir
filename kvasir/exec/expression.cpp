@@ -682,7 +682,7 @@ Evaluator::Derivation Evaluator::aggregate_collations(const std::vector<Derivati
     if (strings[i].second == implicit_coercibility) throw illegal_mix();
     const auto text = operand(i);
     bool lost = false;
-    if (text.constant) converted(from->charset, to->charset, *text.constant, &lost);
+    if (text.constant) exec::converted(from->charset, to->charset, *text.constant, &lost);
     const bool refused = text.constant ? lost : wider && gives_string && !text.ascii;
     if (refused && text.parameter)
       throw SqlError(3988, "HY000",
@@ -747,7 +747,7 @@ Value Evaluator::under(Value v, const std::string& charset, std::optional<uint16
     return v;
   }
   bool lost = false;
-  converted(charset, info->charset, *text, &lost);
+  exec::converted(charset, info->charset, *text, &lost);
   if (lost) throw cannot();
   return v;
 }
