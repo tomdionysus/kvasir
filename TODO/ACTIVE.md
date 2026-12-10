@@ -130,6 +130,11 @@ it. What landed, and how, is in `TODO/COMPLETED.md`; this file is the plan.
    space and eight. Kvasir's provisional answer to it: one space with its
    slots run at once; failing that, eight spaces over one shared log, and no
    shared log built for Kvasir before the figures.
+   Before the repin: Dagda's LLMS.yaml (read 2026-12-10, a working branch's
+   copy) lists its packages for arm64 only, while Kvasir's hosted CI and
+   package also build on amd64 and would stop building once Dagda is linked.
+   Ask Dagda for amd64 packages, or settle it with the maintainer ("arm64
+   only" is already a ruling).
 6. **Commits across ranges** on Dannan 0.15.0's `transact()` (its item 26,
    design at `../dannan/TODO/2026-11-29-atomic-commit.md`, confirmed
    2026-12-10). Until then such a transaction is refused (1235).
