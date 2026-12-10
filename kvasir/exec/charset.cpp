@@ -70,8 +70,7 @@ std::string to_charset(std::string_view charset, std::string_view utf8) {
 }
 
 std::string from_charset(std::string_view charset, std::string_view bytes) {
-  if (charset == "utf8mb4" || charset == "binary") return std::string(bytes);
-  if (charset != "latin1" && charset != "ascii") return to_charset(charset, bytes);
+  if (charset != "latin1" && charset != "ascii") return std::string(bytes);
   std::string out;
   out.reserve(bytes.size());
   for (const char ch : bytes) {
@@ -83,6 +82,46 @@ std::string from_charset(std::string_view charset, std::string_view bytes) {
     }
   }
   return out;
+}
+
+std::string own_bytes(std::string_view charset, std::string_view held) {
+  return charset == "latin1" || charset == "ascii" ? to_charset(charset, held) : std::string(held);
+}
+
+std::string converted(std::string_view from, std::string_view to, std::string_view held, bool* lost) {
+  if (from == to) return std::string(held);
+  if (to == "binary") return own_bytes(from, held);
+  std::string out;
+  out.reserve(held.size());
+  std::string scratch;
+  for (size_t i = 0; i < held.size();) {
+    const auto [c, length] = utf8::decode_held(held, i);
+    scratch.clear();
+    const bool foreign = from == "utf8mb3" && length == 4;
+    if (length != 0 && !foreign && append(to, c, scratch)) {
+      out.append(held.substr(i, length));
+    } else {
+      // Each byte that is no character of `from` is a question mark of its own.
+      out.append(foreign ? 4 : 1, '?');
+      if (lost) *lost = true;
+    }
+    i += std::max<size_t>(length, 1);
+  }
+  return out;
+}
+
+std::string sent_bytes(std::string_view from, std::string_view to, std::string_view held) {
+  return from == to ? own_bytes(from, held) : own_bytes(to, converted(from, to, held));
+}
+
+size_t invalid_at(std::string_view charset, std::string_view bytes) {
+  size_t i = 0;
+  if (charset == "binary" || charset == "latin1") return bytes.size();
+  if (charset == "ascii") {
+    while (i < bytes.size() && static_cast<uint8_t>(bytes[i]) < 0x80) ++i;
+    return i;
+  }
+  return charset_end(charset, bytes);
 }
 
 size_t charset_end(std::string_view charset, std::string_view utf8) {

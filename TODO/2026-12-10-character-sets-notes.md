@@ -384,8 +384,8 @@ Decided from these (2026-12-10), each as the least that answers as MySQL does:
   and values is in `Session::execute`, so the differential test covers it, and
   a second method serves errors and the OK packet's info.
 - A literal's bytes as sent (introducers, `_binary`) are made again by
-  `to_charset` from the client's set, given to the evaluator in EvalSettings;
-  the parser does not change.
+  `own_bytes` from the client's set, as the literal is parsed ("written so
+  far" below; first planned for the evaluator).
 - utf8mb3 needs no stand-ins: a character past the BMP stays UTF-8, which gives
   MySQL's LENGTH, HEX and reply. ascii does, as designed above.
 
@@ -481,25 +481,57 @@ storing one is 1366; `to_charset` gives its byte to ascii and `?` to any other.
   whole, as MySQL gives a four-byte character back; `own_bytes` (its inverse),
   `converted` (held in one set, as another holds it, saying whether anything
   was lost), `sent_bytes` (the bytes that go out), `invalid_at` (for 1300).
-- `variables.cpp`, half done, so the tree does not compile: one table of 14
-  collations; latin1, utf8mb3 and ascii out of `other_charsets`, `utf8` kept
-  there, since DDL's `CHARACTER SET utf8` stays refused; `without_utf8_alias`
-  and `charset_warning` (3719, 1287), used by the charset and collation
-  variables, with 3778 for a utf8mb3 collation.
+- `variables.cpp` and `.h`: one table of 14 collations; latin1, utf8mb3 and
+  ascii out of `other_charsets`, `utf8` kept there, since DDL's `CHARACTER SET
+  utf8` stays refused; `without_utf8_alias` and `charset_warning` (3719, 1287),
+  used by the charset and collation variables, with 3778 for a utf8mb3
+  collation. `find_column_collation` and `default_column_collation` are gone,
+  their users in ddl.cpp, expression.cpp and session.cpp on `find_collation`
+  and `default_collation`. No tests yet.
+
+Decided (2026-12-10): each string literal is converted once, as it is parsed,
+not as it is evaluated. `value()` runs once a row, and MySQL warns once a
+mention; and typing, constant folding and names read `e.value` in many places,
+which then all see the converted text. This replaces the earlier decision that
+the parser does not change:
+
+- `ParserOptions` gets a function called on each string node `strings()` makes,
+  given by the session (empty: nothing changes). It sets the node's value, and
+  its `path` (the names), in the literal's own set, and `charset` to the
+  introducer's set in lower case (`utf8` and national as `utf8mb3`); none where
+  there is no introducer, whose set is the connection's.
+- No introducer: client and connection the same set, the bytes stay, with 1300
+  "Invalid ... character string" (hex of at most three bytes from
+  `invalid_at`); else `converted`, with 1300 "Cannot convert string" when
+  something was lost (`shown_bytes` of `own_bytes`). utf8mb4 to utf8mb4 does
+  nothing, as today.
+- An introducer: the bytes sent (`own_bytes` of the client's set) read by
+  `from_charset`; bytes invalid in utf8mb4 are an error 1300, in ascii and
+  utf8mb3 a warning.
+- `_set x'..'` and `_set b'..'` are string nodes with an introducer and an empty
+  `path`, so that the name is the text as written; today's parser does not take
+  them, and `column_name` must use the item's text when `path` is empty.
+- The warnings wait in the session and go first in the next `execute` or
+  `prepare`. A refusal there is a `SqlError` out of `sql::parse`: `query`,
+  `prepare` and the differential test catch it already, but it must be recorded.
+- `type()` and `derivation()` then take a literal's collation from `charset`, at
+  the set's default and COERCIBLE; `Session::item_text`'s special case goes.
 
 To write, in this order:
 
-- `variables.h`: declare `without_utf8_alias` and `charset_warning`, drop
-  `find_column_collation` and `default_column_collation`, and turn their users
-  (ddl.cpp, expression.cpp, session.cpp) to `find_collation` and
-  `default_collation`. Only SET, introducers, CAST and CONVERT read `utf8` as
-  utf8mb3.
 - `session`: `parser_options()` sets `lexer.client`; one method reads a
   statement's bytes, one writes a message's; `execute` and `prepare` convert
   names and values (before `reported()` drops the column's own collation);
   `bind` reads a string parameter in the client's set. A name going out has `?`
   for a stand-in, even to ascii; a value has the byte.
-- A utf8mb3 value goes to utf8mb3 results unconverted, as MySQL sends it whole.
+- A failed SET NAMES changes nothing (observed), so the collation is checked
+  before character_set_client is set. SET NAMES warns once, not for each of the
+  three variables; SET CHARACTER SET warns nothing.
+- `user_variable_type`: MEDIUM_BLOB 16777215 in a one-byte set.
+- A utf8mb3 value goes to utf8mb3 results unconverted, as MySQL sends it whole
+  (`sent_bytes`).
+- `column_name` and `alias_name` show a stand-in as `?`; a literal alone loses
+  its leading ones.
 - Then the literals, the casts, the commands, and the fuzz targets
   (`lexer_fuzz.cpp`, `parser_fuzz.cpp`: `client` from the first byte).
 

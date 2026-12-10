@@ -4571,7 +4571,7 @@ Outcome Session::create_database(const sql::Statement& statement) {
   std::string charset = statement.charset;
   std::string collation = statement.collation;
   if (!charset.empty()) {
-    if (const auto* known = default_column_collation(charset)) {
+    if (const auto* known = default_collation(charset)) {
       charset = known->charset;
     } else if (charset_not_converted(charset)) {
       // A collation of another character set is refused first (observed:
@@ -4585,7 +4585,7 @@ Outcome Session::create_database(const sql::Statement& statement) {
     }
   }
   if (!collation.empty()) {
-    const auto* info = find_column_collation(collation);
+    const auto* info = find_collation(collation);
     const std::string against = charset.empty() ? _variables.text("character_set_server") : charset;
     if (!info) {
       if (charset_not_converted(std::string_view(collation).substr(0, collation.find('_'))))
@@ -4597,7 +4597,7 @@ Outcome Session::create_database(const sql::Statement& statement) {
     charset = info->charset;
     collation = info->name;
   } else if (!charset.empty()) {
-    collation = default_column_collation(charset)->name;
+    collation = default_collation(charset)->name;
   } else {
     charset = _variables.text("character_set_server");
     collation = _variables.text("collation_server");
