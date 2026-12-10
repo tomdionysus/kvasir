@@ -376,7 +376,7 @@ class Session : private VariableSource {
   // A query's result with its columns' `text` filled.
   ResultSet select_with_text(const sql::Select& query);
   // A select item as a result column's `text`; nothing when not wanted.
-  TextOperand item_text(const Evaluator& evaluator, const sql::Expr& item, const ResultType& type) const;
+  TextOperand item_text(const Evaluator& evaluator, const sql::Expr& item) const;
   // The collation SET NAMES ... COLLATE named, which results are reported in
   // while character_set_results is its character set; empty otherwise.
   std::string _results_collation;

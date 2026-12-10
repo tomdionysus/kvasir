@@ -591,7 +591,7 @@ Value Evaluator::cast_value(const Expr& e) {
   if (wanted == "binary") {
     out = own_bytes(held, out);
   } else if (held != wanted && held != "binary") {
-    out = converted(held, wanted, out);
+    out = exec::converted(held, wanted, out);
   } else if (held == "binary" || held == "ascii") {
     // Bytes are read in the set, those not of it with 1300: ascii keeps them,
     // UTF-8 has no string at all then (observed).

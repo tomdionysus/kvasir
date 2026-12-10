@@ -276,7 +276,7 @@ Found reading the rest of the code (2026-12-10):
   `max_bytes_per_character`).
 - `expression.h`'s opening comment says 1270 for IN and BETWEEN: bring it up to
   date with 1270, 1271 and 3854.
-- Kvasir has no HEX, COLLATION or COERCIBILITY, so the differential statements
+- Kvasir had no HEX then (nor COLLATION or COERCIBILITY), so those differential statements
   show bytes by LENGTH and by comparing. Nor has it SHOW CREATE TABLE: what
   a column and a table hold is shown by information_schema.
 
@@ -649,3 +649,38 @@ To write, in this order:
 - With character_set_results NULL each column goes in its own set's bytes, so
   what converts a row needs each column's own collation, which `reported()`
   replaces: convert before it, or keep both.
+
+### The first run (2026-12-10), and what it asks for
+
+All observed on 8.4.13.
+
+- **HEX(x)**, one argument (1582 otherwise). Its collation is the connection's,
+  COERCIBLE; it may always be NULL. A number, YEAR among them, is 16
+  characters long whatever its type; a string is two characters for each byte
+  its own set could need (a TEXT or BLOB: its length times its set's widest
+  character, times two), so VARCHAR(10) is 80 in utf8mb4 and 20 in latin1; a
+  date or time is twice its text; NULL and '' are 0. The type then follows the
+  length as the other string functions' do (HEX of a BLOB is MEDIUM_BLOB
+  524280 under utf8mb4). Capitals.
+  - A string gives its own set's bytes, a hex literal and a date's text too.
+  - An integer gives its 64 bits with no leading zeros: 0 is `0`, -1 sixteen F,
+    BIGINT UNSIGNED's largest sixteen F. A DECIMAL rounds half away from zero
+    (2.5 is 3, -1.5 is FFFFFFFFFFFFFFFE), a DOUBLE half to even (2.5e0 is 2).
+  - Past a BIGINT: 7FFFFFFFFFFFFFFF or 8000000000000000, a DECIMAL at once
+    past the signed range. With 1292: "Truncated incorrect DECIMAL value:
+    '99999999999999999999.0'" for any DECIMAL; "Truncated incorrect INTEGER
+    value: '1e30'" for a DOUBLE column (-9223372036854775808 too), and none for
+    the literal 1e30. `HEX(-1e30)` and `HEX(1e30+0)` are 1690, "BIGINT value is
+    out of range in '-(1e30)'": not to be built now.
+- **1267 from a constant.** A constant the chosen collation's set cannot take
+  is refused when the collations are aggregated, its own set narrower or not:
+  an ascii client's 'é', or a utf8mb3 client's four-byte character, beside a
+  utf8mb4 or latin1 string. So `c = 'é'`, CONCAT, IF, LIKE, UNION and
+  `_utf8mb4'a' = 'é'` (1267), IN of three (1270), `c = CONCAT('é', 'a')`, and a
+  bound parameter (3988). LOCATE, REPLACE and `c = @v` stay 3854. The place is
+  the last loop of `aggregate_collations` (`exec/expression.cpp`), which skips
+  a set no wider than the chosen one: there, a constant that `converted` loses.
+- **SHOW WARNINGS under a _bin collation**: Level and Message are not BINARY
+  (nor are SHOW PROCESSLIST's, GRANTS' and CREATE TABLE's strings), while a
+  string expression is. `show_warnings` (`exec/session.cpp`) takes `text_type`,
+  which sets it.
