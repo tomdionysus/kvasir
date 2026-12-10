@@ -34,7 +34,10 @@ it. What landed, and how, is in `TODO/COMPLETED.md`; this file is the plan.
      tests fail without the change (the branch's tree with `develop`'s
      `kvasir/exec` over it, laid out in `build/red-utf8mb3`), then the
      release gate (456 tests, 2166 statements expected); then `develop`
-     forward to it, push to the forge and origin. Queued for two cores; a
+     forward to it, push to the forge and origin, watch hosted CI, and
+     delete both branches by the rule in "How work is done" (the main
+     checkout and the worktree hold them, so move those to `develop` first).
+     Queued for two cores; a
      start on node-b was given up to a priority session as it began to
      compile. node-b has libmariadb-dev now, so it can run the tests, but its
      tree holds the red sources: sync the whole tree before a gate there.
@@ -55,8 +58,6 @@ it. What landed, and how, is in `TODO/COMPLETED.md`; this file is the plan.
 - Probing a collation: a literal with an introducer (`_utf8mb4 0x...`) has
   the character set's default collation, not the connection's; state COLLATE
   on every operand. This misled the first LOCATE probes.
-- **Step 2, IoC, is done.** The grouped columns' flags are
-  done too (e368930, its hosted CI run passed).
 - **Release 0.1.0** (tag on `main`, 2026-11-20): one node, in memory,
   `ephemeral` only. A prototype until it has a durable store and has run on
   a cluster; no package is published.
@@ -73,13 +74,6 @@ it. What landed, and how, is in `TODO/COMPLETED.md`; this file is the plan.
   waits on the maintainer to sign it onto apt. Item 3
   (`ApiClient::verify_app_password`), with Kvasir's contract as given
   2026-12-07, comes after its P8.1, beside item 2.
-- **Answered by the maintainer** (2026-12-07): forge mirror yes (remote
-  "forge" set up 2026-12-07), self-tagging and staged debs yes, hosted CI
-  kept, the tests' client Debian's MariaDB client. See "Decisions".
-- **Answered 2026-12-07**: Dagda folded Kvasir's AcceptorStore answers
-  into its design (DurableStore, which the maintainer put next after Dagda
-  0.8.3 on 2026-12-10, relayed by the coordinator); Dannan answered what its
-  lenient decoding touches (below, "With the other sessions").
 - **Dependency audit** (the coordinator's order, 2026-12-07, read only):
   the table is in "With the other sessions"; the plan below is corrected
   to it.
@@ -449,3 +443,8 @@ This plan names them by Lugh's reconciled item numbers from now on.
   of folded data; a range is unavailable to writes for at most about 1 s
   while it moves.
 - The design's acknowledgement-level items marked Proposed.
+- GitHub's refs/pull/1 and /2 still serve eight commits from before the
+  history was rewritten to remove identifying data. A push cannot remove
+  them; GitHub's support can. Found and reported 2026-12-10.
+- Squash-merged branches: delete them or not (the coordinator is asking).
+  Kvasir's one is `feature/ioc`, d6c9f76, the same tree as 387fe2d.
