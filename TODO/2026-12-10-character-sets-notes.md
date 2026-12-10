@@ -467,7 +467,34 @@ as one character, for `charset.cpp`, `collation.cpp`, `casing.cpp` and `like.cpp
 `charset_holds` and `charset_end` refuse a stand-in for every set, ascii too, so
 storing one is 1366; `to_charset` gives its byte to ascii and `?` to any other.
 
-### Step (b), by file (read 2026-12-10, nothing written)
+### Step (b), written so far (2026-12-10; not yet compiled, built or tested)
+
+- Stand-ins: `exec/utf8.h` (`is_stand_in`, `stand_in_base`, `decode_held`),
+  `charset.cpp` both ways, and `collation.cpp` (ascii weighs one as its byte),
+  `casing.cpp` and `like.cpp` through `decode_held`. `from_charset` now gives
+  utf8mb4's bytes back as they are.
+- The lexer: `LexerOptions::client` (`ClientSet` utf8, latin1 or ascii) decides
+  a bare name's letters, and makes a stand-in in a quoted name `?`.
+- Their tests: `exec_charset_test.cpp` (three new; the ascii line of
+  WhatASetLacksIsAQuestionMark is replaced by them), `sql_lexer_test.cpp` (two).
+
+To write, in this order:
+
+- `variables.cpp`: one table of collations, `find_column_collation` and
+  `default_column_collation` gone (ddl.cpp, expression.cpp and session.cpp use
+  them); latin1, utf8mb3 and ascii out of `other_charsets`, `utf8` kept there,
+  since DDL's `CHARACTER SET utf8` stays refused. Only SET, and introducers,
+  read `utf8` and `utf8_...` as utf8mb3's, with the warnings.
+- `session`: `parser_options()` sets `lexer.client`; one method reads a
+  statement's bytes, one writes a message's; `execute` and `prepare` convert
+  names and values (before `reported()` drops the column's own collation);
+  `bind` reads a string parameter in the client's set. A name going out has `?`
+  for a stand-in, even to ascii; a value has the byte.
+- A utf8mb3 value goes to utf8mb3 results unconverted, as MySQL sends it whole.
+- Then the literals, the casts, the commands, and the fuzz targets
+  (`lexer_fuzz.cpp`, `parser_fuzz.cpp`: `client` from the first byte).
+
+### Step (b), by file (read 2026-12-10, before any of it was written)
 
 - `server/commands.cpp`: `query`, `prepare` and COM_INIT_DB hand over the
   client's bytes as they came: the place to read them in character_set_client.
