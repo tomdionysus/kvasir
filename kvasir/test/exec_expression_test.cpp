@@ -333,8 +333,9 @@ TEST(ExecExpression, WhatIsNotBuiltIsRefused) {
   EXPECT_EQ(refused("SOUNDEX('a')"), 1235);
   EXPECT_EQ(refused("a"), 1054);
   // A character set Kvasir does not yet compare in.
-  EXPECT_EQ(refused("_latin1'a' = 'A'"), 1235);
-  EXPECT_EQ(refused("N'a' = 'A'"), 1235);
+  EXPECT_EQ(refused("_latin2'a' = 'A'"), 1235);
+  EXPECT_EQ(refused("_latin1'a' = 'A'"), 0);
+  EXPECT_EQ(refused("N'a' = 'A'"), 0);
 }
 
 // Observed on MySQL 8.4.13, 2026-11-16 (ruling 32): a literal compares under
@@ -802,7 +803,7 @@ TEST(ExecExpression, NumberFunctions) {
 TEST(ExecExpression, ColumnNames) {
   const auto names = [](const std::string& sql) {
     std::vector<std::string> out;
-    for (const auto& item : select(sql).select.items) out.push_back(column_name(item));
+    for (const auto& item : select(sql).select.items) out.push_back(column_name(item, "utf8mb4", "utf8mb4"));
     return out;
   };
   EXPECT_EQ(names("1+1, 'abc', _latin1'x', 1 AS one, 'a' 'b', 0x41, @@version_comment"),

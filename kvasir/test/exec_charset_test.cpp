@@ -68,6 +68,39 @@ TEST(ExecCharset, WhatASetLacksIsAQuestionMark) {
   EXPECT_EQ(to_charset("binary", "\xe9"), "\xe9");
 }
 
+// Between two sets a value is converted character by character, a question
+// mark for each the other lacks; utf8mb3 has one for each byte of a character
+// past the BMP (observed: 613F3F3F3F62).
+TEST(ExecCharset, ConvertsBetweenSets) {
+  bool lost = false;
+  EXPECT_EQ(converted("utf8mb4", "latin1", "é€", &lost), "é€");
+  EXPECT_FALSE(lost);
+  EXPECT_EQ(converted("utf8mb4", "latin1", "a中", &lost), "a?");
+  EXPECT_TRUE(lost);
+  EXPECT_EQ(converted("utf8mb4", "utf8mb3", "a\U0001f600"), "a?");
+  EXPECT_EQ(converted("utf8mb3", "utf8mb4", "a\U0001f600"), "a????");
+  EXPECT_EQ(converted("utf8mb3", "utf8mb3", "a\U0001f600"), "a\U0001f600");
+  EXPECT_EQ(converted("latin1", "binary", "é"), "\xe9");
+  EXPECT_EQ(own_bytes("latin1", "é"), "\xe9");
+  EXPECT_EQ(own_bytes("utf8mb3", "\U0001f600"), "\U0001f600");
+  EXPECT_EQ(sent_bytes("latin1", "latin1", "é"), "\xe9");
+  EXPECT_EQ(sent_bytes("latin1", "utf8mb4", "é"), "é");
+  EXPECT_EQ(sent_bytes("ascii", "utf8mb4", from_charset("ascii", "\xc3\xa9")), "??");
+}
+
+TEST(ExecCharset, BytesAsTheWarningsShowThem) {
+  EXPECT_EQ(invalid_at("ascii", "ab\xe9"), 2u);
+  EXPECT_EQ(invalid_at("utf8mb3", "a\U0001f600"), 1u);
+  EXPECT_EQ(invalid_at("latin1", "\xe9"), 1u);
+  EXPECT_EQ(shown_bytes("\xe4\xb8\xad"
+                        "a"),
+            "\\xE4\\xB8\\xADa");
+  EXPECT_EQ(shown_bytes("abcdef"), "abcdef");
+  EXPECT_EQ(shown_bytes("abcdefg"), "abcdef...");
+  EXPECT_EQ(invalid_bytes("\xf0\x9f\x98\x80"), "F09F98");
+  EXPECT_EQ(invalid_bytes("\xe9"), "E9");
+}
+
 // MySQL gives an ascii client's bytes past 7F back as sent, a question mark
 // to any other set, and stores them in no column (observed, 2026-12-10). No
 // character is theirs, so a stand-in holds each.

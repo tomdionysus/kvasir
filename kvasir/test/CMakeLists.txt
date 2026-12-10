@@ -14,6 +14,7 @@ add_executable(kvasir_tests
   exec_collation_test.cpp
   exec_decimal_test.cpp
   exec_expression_test.cpp
+  exec_literal_test.cpp
   exec_rows_test.cpp
   exec_session_test.cpp
   exec_temporal_test.cpp

@@ -619,8 +619,11 @@ To write, in this order:
   the text lexed again, only when it has a byte from F0 up);
   `server/commands.cpp`, the differential test and the fuzz targets on the new
   methods.
-- Still to do: `store.cpp`'s and `escaped_bytes`' use of `to_charset` looked at
-  again; the tests whose expectation changes and the new ones; the first compile.
+- Tests: `exec_literal_test.cpp` (new), and in the charset, expression,
+  variables, session, parser and commands tests; five expectations changed, as
+  the sets they called refused are spoken now.
+- Still to do: the first compile; a test of a bound parameter in latin1 and of a
+  waiting statement in latin1; what the differential test then shows.
 
 ### Step (b), by file (read 2026-12-10, before any of it was written)
 

@@ -219,6 +219,29 @@ TEST(ServerCommands, AWriterWaitsForAnothersLock) {
   EXPECT_EQ(sent.size(), 6u);
 }
 
+// A latin1 client's bytes come and go as latin1: names, values, errors, a
+// syntax error's text among them, and the database COM_INIT_DB names.
+TEST(ServerCommands, ALatin1ClientsBytes) {
+  Fixture f;
+  f.query("SET NAMES latin1");
+  auto sent = f.query("SELECT '\xe9' AS \xe9");
+  ASSERT_EQ(sent.size(), 4u);
+  EXPECT_EQ(column(sent[1]).name, "\xe9");
+  EXPECT_EQ(column(sent[1]).charset, 8);
+  EXPECT_EQ(sent[2].payload, (Bytes{0x01, 0xe9}));
+  sent = f.query("SELECT 1 1 \xa9");
+  ASSERT_EQ(sent.size(), 1u);
+  EXPECT_EQ(err(sent[0]).code, 1064);
+  EXPECT_NE(err(sent[0]).message.find("near '1 \xa9' at line 1"), std::string::npos) << err(sent[0]).message;
+  f.query("CREATE DATABASE `d\xe9`");
+  sent = packets(f.phase.received(command(command::init_db, "d\xe9")).out);
+  ASSERT_EQ(sent.size(), 1u);
+  EXPECT_EQ(sent[0].payload.at(0), 0x00);
+  EXPECT_EQ(f.session.database(), "dé");
+  sent = packets(f.phase.received(command(command::init_db, "\xe9")).out);
+  EXPECT_EQ(err(sent.at(0)).message, "Unknown database '\xe9'");
+}
+
 TEST(ServerCommands, TheVersionCommentQueryWithDeprecateEof) {
   Fixture f;
   const auto sent = f.query("select @@version_comment limit 1");
