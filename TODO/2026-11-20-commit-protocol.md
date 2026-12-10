@@ -119,6 +119,12 @@ the stale request expects.
   long ids are kept does (proposed: twice the record's expiry), and one
   dropped too soon costs a slow transaction a 1213, never a wrong value.
   An id whose intents are still laid is never dropped or passed by the floor.
+- Dannan's side (agreed 2026-12-10, not built): an id's first 8 bytes are its
+  begin stamp, and the resolver is called for every part in the list, laid or
+  not, possibly more than once, so it is idempotent by id. If the owner dies
+  before resolving and nobody finishes the transaction, a part may never be
+  called, and a late lay can land there: harmless, as its record is gone or
+  expired and whoever meets the intent puts the kept value back.
 - Ids and floor are part of the range's value: they move with it, a split
   gives both halves all of them, and a merge takes the union and the higher
   floor.
