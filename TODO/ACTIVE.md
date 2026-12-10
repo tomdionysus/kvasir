@@ -30,8 +30,7 @@ it. What landed, and how, is in `TODO/COMPLETED.md`; this file is the plan.
      and merged with `develop` on `feature/utf8mb3-merge` (checked out in
      the worktree `build/wt-develop`, on the forge), `session.expected`
      recorded again: 2166 statements, the earlier answers unchanged.
-     **Neither compiled nor tested, nor clang-formatted.** Next: format,
-     see the 3 new tests fail without the change, then the release gate
+     **Neither compiled nor tested**; clang-formatted. Next: see the 3 new tests fail without the change, then the release gate
      (456 tests, 2166 statements expected); then `develop` forward to it,
      push to the forge and origin. Queued for two cores on node-a or node-c.
      It is utf8mb4_unicode_ci's collation under utf8mb3; with it, COLLATE
@@ -127,8 +126,8 @@ it. What landed, and how, is in `TODO/COMPLETED.md`; this file is the plan.
    slots run at once; failing that, eight spaces over one shared log, and no
    shared log built for Kvasir before the figures.
 6. **Commits across ranges** on Dannan 0.15.0's `transact()` (its item 26,
-   design at `../dannan/TODO/2026-11-29-atomic-commit.md`, which Kvasir
-   confirms before code). Until then such a transaction is refused (1235).
+   design at `../dannan/TODO/2026-11-29-atomic-commit.md`, confirmed
+   2026-12-10). Until then such a transaction is refused (1235).
 7. **The cluster** at `decided` and `replicated`: ranges on Dannan's replica
    sets, moves by `transfer()`, the range map in slot registers; readiness,
    the node-program helper and keyed limits adopted here.
@@ -394,8 +393,10 @@ This plan names them by Lugh's reconciled item numbers from now on.
   is unscheduled, after P8.1. @lugh/admin-ui is
   the dashboard's shell.
 - **Atomic commit, answered to Dannan 2026-12-10** (its corrected design, in
-  `../dannan/build/wt-atomic/TODO/`): confirmed, if these are added; its
-  reply is awaited, and no `transact()` code here before it.
+  `../dannan/build/wt-atomic/TODO/`): confirmed, and Dannan took all of
+  these into the design for 0.15.0 the same day (nothing built there yet).
+  How a range refuses a late lay is in
+  `TODO/2026-11-20-commit-protocol.md`, "Across ranges".
   - A record keeps a lowest commit stamp, which a snapshot reader at S
     raises past S when it finds the record pending, so no snapshot sees one
     range before a commit and another after it. Without it, transactions
@@ -406,7 +407,8 @@ This plan names them by Lugh's reconciled item numbers from now on.
   - Only the node that uses the record need be in the record slot's set; the
     other parts' sets are not checked against it (four nodes with three
     copies have ranges with no node in common).
-  - Values are optional in the record: new rows travel in the intents.
+  - Values are optional in the record: new rows travel in the intents. At
+    most 256 parts, which Kvasir counts before it lays any.
   - An abort before expiry, as its own call, for rulings 15 and 27 only. A
     commit that meets a live intent refuses itself (1213), never waits.
 - **Mimir**: shares the level names; co-proposed the cross-range commit

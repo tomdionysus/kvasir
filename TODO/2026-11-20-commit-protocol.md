@@ -100,6 +100,29 @@ is recorded in the `History`.
 
 Each runs over many seeds in kvasir_tests; a failing seed is kept as a test.
 
+## Across ranges: an intent is never laid twice (2026-12-10, proposed)
+
+For Dannan's atomic commit (its `TODO/2026-11-29-atomic-commit.md`); nothing
+is built. A lay request delivered again after its transaction resolved must
+not lay: while the record still says committed, whoever met the intent would
+put the old value over a later write. The check of each row's expected
+version is not enough: a row inserted and since deleted is absent again, as
+the stale request expects.
+
+- A range's agreed value keeps the ids of the transactions it has resolved,
+  and a floor. A lay is refused when its id is among them, or when the id's
+  begin stamp is at or below the floor.
+- A resolve for an id with nothing laid here is remembered too, so a lay
+  that arrives after it is refused.
+- Dropping an id raises the floor to its begin stamp, in the same change.
+  So safety needs no bound on how late a copy arrives and no clock; only how
+  long ids are kept does (proposed: twice the record's expiry), and one
+  dropped too soon costs a slow transaction a 1213, never a wrong value.
+  An id whose intents are still laid is never dropped or passed by the floor.
+- Ids and floor are part of the range's value: they move with it, a split
+  gives both halves all of them, and a merge takes the union and the higher
+  floor.
+
 ## Not in this step
 
 Cross-range transactions (Dannan's item 26), ranges' splits, merges and moves, the
