@@ -576,6 +576,30 @@ To write, in this order:
   ("Invalid utf8mb4 character string: 'E962'"); latin1 takes every byte.
 - ascii to ascii warns 1300 again for what is past 7F.
 
+### Step (b), how the code is to be written (decided 2026-12-10)
+
+- The parser's function also takes each CAST and CONVERT node that names a
+  character set, not only string literals: MySQL gives every deprecation of a
+  statement before its 1300s, and once a mention, which only the parse can do.
+  The session keeps the two kinds apart and joins them, deprecations first.
+- The parser never backtracks over a taken token, so each node comes once. A
+  statement that waits for a lock is parsed again and so warns afresh; what
+  waited in the session from its first parse must be dropped.
+- `_binary'..'` holds the raw bytes as its value, and its `path` reads them as
+  ascii, so that the name drops the leading bytes past 7F.
+- `column_name(item, client set)` gives a name held in utf8mb3: a literal alone
+  from its own set, anything else from the client's. It goes out by
+  `sent_bytes("utf8mb3", results, name)`.
+- Values are converted in `Session::execute` before `reported()` puts the
+  results' collation in the type's place, so the differential test covers them.
+  A binary column's value is sent as it is: `sent_bytes` does not look for
+  "binary" itself.
+- SET NAMES checks the collation before any variable changes. The variables that
+  follow another are set without warning again.
+- A 1253 names the collation `utf8mb3_bin` where `utf8_bin` was written.
+- A set MySQL knows and Kvasir does not convert is 1235 as an introducer; an
+  unknown introducer is 1054 "Unknown column '_foo' in 'field list'".
+
 ### Step (b), by file (read 2026-12-10, before any of it was written)
 
 - `server/commands.cpp`: `query`, `prepare` and COM_INIT_DB hand over the
