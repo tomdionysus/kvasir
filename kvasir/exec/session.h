@@ -136,6 +136,8 @@ class Session : private VariableSource {
   // is one too), 1065 for no statement, 1300 for a utf8mb3 client's name past
   // the BMP. What its literals warn of waits for prepare() or execute().
   sql::Statement parse(std::string_view sent, bool placeholders = false);
+  // A name the client sent by itself (COM_INIT_DB's), from its bytes.
+  std::string from_client_bytes(std::string_view sent) const;
   // A message, or an OK's info, as the client reads it: in
   // character_set_results.
   std::string for_client(std::string_view text) const;
@@ -201,6 +203,8 @@ class Session : private VariableSource {
   Value user_value(const std::string& name) const override;
   bool session_function(const std::string& name, ResultType& type, Value& value) const override;
   [[noreturn]] void refuse_text(const SqlError& e);
+  // Throws SqlError 1300 for a name a utf8mb3 client may not send.
+  void refuse_wide_names(std::string_view text, const sql::LexerOptions& options) const;
   // A result as it goes to the client: names and values in its bytes, types as
   // it is told them.
   void send_columns(ResultSet& result) const;

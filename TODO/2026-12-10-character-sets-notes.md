@@ -615,13 +615,12 @@ To write, in this order:
   differential test then need no parser, no line counting and no catch of their
   own); `for_client(text)` for messages and info; `send_columns` for names and
   values; SET NAMES, SET CHARACTER SET, `bind`, `user_variable_type`.
-- Still to write: `Session::refuse_wide_names` (1300 for a utf8mb3 client's name
-  past the BMP: lex the text again, only when it has a byte from F0 up);
-  `server/commands.cpp` onto `parse` and `for_client`, COM_INIT_DB's name through
-  `from_charset`; the differential test's `answer()` onto `parse`; the fuzz
-  targets; `store.cpp`'s and `escaped_bytes`' use of `to_charset` looked at
-  again; the tests whose expectation changes and the new ones. Then the first
-  compile.
+- `Session::refuse_wide_names` (1300 for a utf8mb3 client's name past the BMP:
+  the text lexed again, only when it has a byte from F0 up);
+  `server/commands.cpp`, the differential test and the fuzz targets on the new
+  methods.
+- Still to do: `store.cpp`'s and `escaped_bytes`' use of `to_charset` looked at
+  again; the tests whose expectation changes and the new ones; the first compile.
 
 ### Step (b), by file (read 2026-12-10, before any of it was written)
 

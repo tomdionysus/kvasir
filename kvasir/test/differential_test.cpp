@@ -102,8 +102,7 @@ std::vector<Case> load(const std::string& name) {
 std::vector<std::string> answer(exec::Session& session, const std::string& statement) {
   std::vector<std::string> out;
   try {
-    const auto statements = sql::parse(statement, session.parser_options());
-    const auto outcome = session.execute(statements.at(0));
+    const auto outcome = session.execute(session.parse(statement));
     if (!outcome.result) return out;
     for (const auto& c : outcome.result->columns)
       out.push_back("column " + c.name + "|" + type_name(c.type.field_type) + "|" + std::to_string(c.type.collation) + "|" + std::to_string(c.type.length) +
@@ -113,14 +112,8 @@ std::vector<std::string> answer(exec::Session& session, const std::string& state
       for (size_t i = 0; i < row.size(); ++i) line += (i ? "\t" : "") + (row[i] ? trimmed(*row[i]) : std::string("\\N"));
       out.push_back(line);
     }
-  } catch (const sql::SyntaxError& e) {
-    session.record_error(1064, e.what());
-    out.push_back("error 1064|42000|" + std::string(e.what()));
-  } catch (const sql::EmptyQuery& e) {
-    session.record_error(1065, e.what());
-    out.push_back("error 1065|42000|" + std::string(e.what()));
   } catch (const exec::SqlError& e) {
-    out.push_back("error " + std::to_string(e.code()) + "|" + e.sqlstate() + "|" + e.what());
+    out.push_back("error " + std::to_string(e.code()) + "|" + e.sqlstate() + "|" + session.for_client(e.what()));
   }
   return out;
 }
