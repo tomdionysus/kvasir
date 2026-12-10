@@ -19,7 +19,8 @@ tools use them most; the rest by demand, each refused (1235) until then.
 ## Weights (WEIGHT_STRING of every byte)
 
 One byte a character. A UNIQUE latin1_swedish_ci column takes 'AB' as a
-duplicate of 'ab ', so it pads; `_bin` was not probed.
+duplicate of 'ab '. Every latin1 and ascii collation is PAD SPACE, `_bin`
+too ('ab' = 'ab ' under latin1_bin and ascii_bin).
 
 - `latin1_bin`, `ascii_bin`: the byte itself.
 - `ascii_general_ci`: a-z as A-Z, the rest itself.
@@ -29,6 +30,26 @@ duplicate of 'ab ', so it pads; `_bin` was not probed.
 - `latin1_german1_ci`, `latin1_general_ci` and `latin1_general_cs` have
   tables of their own. All the tables are made again by
   `WEIGHT_STRING(CONVERT(UNHEX(..) USING latin1) COLLATE ...)` over 0 to 255.
+
+Ids: latin1_swedish_ci 8, latin1_bin 47, ascii_general_ci 11, ascii_bin 65;
+for later, latin1_german1_ci 5, danish 15, german2 31 (sort length 2, the only
+one that is not 1), general_ci 48, general_cs 49, spanish 94. CHARACTER_SETS
+describes them as "cp1252 West European" and "US ASCII", MAXLEN 1.
+
+## Strings over a latin1 column
+
+- ORDER BY follows the weights, with or without a key on the column; ORDER BY
+  `CONVERT(l USING utf8mb4)` follows utf8mb4_0900_ai_ci instead.
+- LIKE and LOCATE compare by weight: `l LIKE 'e%'` and LOCATE('e', l) find
+  'É', and LIKE 'É' finds 'e'.
+- UPPER and LOWER stay latin1 and map accented letters (E9 and C9, FE and DE,
+  F8 and D8); ß, ÿ and the euro sign map to themselves.
+- CONCAT with a literal that fits, or a number, is latin1_swedish_ci. An
+  ascii column with a latin1_bin one gives latin1_bin, and so does a
+  latin1_bin column with a latin1_swedish_ci one.
+- `_ascii x'E9'` converted to utf8mb4 is `?`, with warning 1300, "Invalid
+  ascii character string: 'E9'". `_latin1 x'80818D'` is the euro sign, U+0081
+  and U+008D.
 
 ## Expressions
 
@@ -50,8 +71,10 @@ duplicate of 'ab ', so it pads; `_bin` was not probed.
 - SHOW CREATE DATABASE of a latin1 database: `DEFAULT CHARACTER SET latin1`,
   no COLLATE for the default collation.
 
+- A result's character the set lacks goes out as `?` (latin1 and ascii).
+  `SET NAMES ascii` makes literals ascii_general_ci.
+
 ## To probe before code
 
-PAD SPACE of `_bin`; a result's character latin1 lacks; a connection whose
-handshake asks for id 8; LIKE, LOCATE, UPPER and LOWER over latin1; index
-order; ORDER BY a converted column.
+A connection whose handshake asks for id 8 or 11; CONCAT of a latin1 column
+and a literal latin1 lacks (1267 expected).
