@@ -28,9 +28,9 @@ a syntax error (1064).
   basic arithmetic ones.
 - **Character sets.** utf8mb4, utf8mb3 and binary.
 - **Collations.** utf8mb4_0900_ai_ci and utf8mb4_0900_as_cs, from Unicode's UCA
-  9.0.0 table with every character weighed; utf8mb4_unicode_ci, from the UCA
-  4.0.0 table; the general_ci collations; and the binary ones. Language
-  tailorings are not built.
+  9.0.0 table with every character weighed; utf8mb4_unicode_ci and
+  utf8mb3_unicode_ci, from the UCA 4.0.0 table; the general_ci collations; and
+  the binary ones. Language tailorings are not built.
 - **information_schema.** SCHEMATA, TABLES and COLUMNS.
 
 ## SQL not covered
@@ -85,6 +85,8 @@ tests do not check which is chosen. Certificates and sign-in are not changed by 
 - A handshake asking for latin1 or utf8mb3 leaves utf8mb4; character set
   and collation variables refuse what Kvasir does not convert (1235) and
   collation ids (1232).
+- A utf8mb3 string beside a literal holding a character past the BMP: MySQL
+  refuses the mix of collations (1267), Kvasir compares them.
 - REPEAT of a utf8mb3 system variable past 16 MB is a LONG_BLOB (MySQL: a
   MEDIUM_BLOB).
 - A constant string read as an integer ('2x') warns once; MySQL twice.
@@ -98,8 +100,7 @@ tests do not check which is chosen. Certificates and sign-in are not changed by 
   refused (1235).
 - GROUP_CONCAT, the JSON aggregates and WITH ROLLUP are refused (1235).
 - An engine other than InnoDB is unknown. Column names compare
-  case-insensitively in ASCII only. utf8mb3_bin columns cannot yet be
-  compared in expressions.
+  case-insensitively in ASCII only.
 - A reply's status flags are autocommit and in-transaction only; MySQL also
   flags a statement that used no index and a dropped database.
 - COM_STATISTICS: slow queries, opens and table counts are 0.

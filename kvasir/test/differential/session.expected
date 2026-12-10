@@ -10167,6 +10167,127 @@ column LOCATE('A', 'bá' COLLATE utf8mb4_bin)|LONGLONG|63|11|0|BINARY NUM
 column LOCATE('A', 'bá' COLLATE utf8mb4_0900_as_cs)|LONGLONG|63|11|0|BINARY NUM
 row 2	2	4	0	0
 end
+statement CREATE DATABASE kv_uni3 CHARACTER SET utf8mb3 COLLATE utf8mb3_unicode_ci
+end
+statement USE kv_uni3
+end
+statement CREATE TABLE t (id INT PRIMARY KEY, c VARCHAR(10), KEY (c))
+end
+statement SELECT COLUMN_NAME, CHARACTER_SET_NAME, COLLATION_NAME, CHARACTER_OCTET_LENGTH FROM information_schema.COLUMNS WHERE TABLE_SCHEMA = 'kv_uni3' ORDER BY ORDINAL_POSITION
+column COLUMN_NAME|VAR_STRING|255|256|0|
+column CHARACTER_SET_NAME|VAR_STRING|255|256|0|
+column COLLATION_NAME|VAR_STRING|255|256|0|
+column CHARACTER_OCTET_LENGTH|LONGLONG|63|21|0|NUM
+row id	\N	\N	\N
+row c	utf8mb3	utf8mb3_unicode_ci	30
+end
+statement INSERT INTO t VALUES (1, 'ss'), (2, 'ß'), (3, 's'), (4, 'SS'), (5, 'a b'), (6, 'ab'), (7, 'á'), (8, 'a'), (9, '中'), (10, ''), (11, NULL), (12, 'a ')
+end
+statement INSERT INTO t VALUES (13, '😀')
+error 1366|HY000|Incorrect string value: '\xF0\x9F\x98\x80' for column 'c' at row 1
+end
+statement SELECT id, c FROM t ORDER BY c, id
+column id|LONG|63|11|0|NOT_NULL PRI_KEY NO_DEFAULT_VALUE NUM PART_KEY
+column c|VAR_STRING|255|40|0|MULTIPLE_KEY PART_KEY
+row 11	\N
+row 10	
+row 7	á
+row 8	a
+row 12	a
+row 5	a b
+row 6	ab
+row 3	s
+row 1	ss
+row 2	ß
+row 4	SS
+row 9	中
+end
+statement SELECT id FROM t WHERE c = 'ss' ORDER BY id
+column id|LONG|63|11|0|NOT_NULL PRI_KEY NO_DEFAULT_VALUE NUM PART_KEY
+row 1
+row 2
+row 4
+end
+statement SELECT id FROM t WHERE c LIKE 'A%' ORDER BY id
+column id|LONG|63|11|0|NOT_NULL PRI_KEY NO_DEFAULT_VALUE NUM PART_KEY
+row 5
+row 6
+row 7
+row 8
+row 12
+end
+statement SELECT id, LOCATE('ß', c), INSTR(c, 'S') FROM t WHERE id < 5 ORDER BY id
+column id|LONG|63|11|0|NOT_NULL PRI_KEY NO_DEFAULT_VALUE NUM PART_KEY
+column LOCATE('ß', c)|LONGLONG|63|11|0|BINARY NUM
+column INSTR(c, 'S')|LONGLONG|63|11|0|BINARY NUM
+row 1	1	1
+row 2	1	0
+row 3	0	1
+row 4	1	1
+end
+statement SELECT COUNT(DISTINCT c) FROM t
+column COUNT(DISTINCT c)|LONGLONG|63|21|0|NOT_NULL BINARY NUM
+row 7
+end
+statement SELECT id, UPPER(c), LOWER(c), CONCAT(c, 'x') FROM t WHERE id IN (2, 4, 7) ORDER BY id
+column id|LONG|63|11|0|NOT_NULL PRI_KEY NO_DEFAULT_VALUE NUM PART_KEY
+column UPPER(c)|VAR_STRING|255|40|31|
+column LOWER(c)|VAR_STRING|255|40|31|
+column CONCAT(c, 'x')|VAR_STRING|255|44|31|
+row 2	ß	ß	ßx
+row 4	SS	ss	SSx
+row 7	Á	á	áx
+end
+statement CREATE TABLE u (id INT, c VARCHAR(10) COLLATE utf8mb3_unicode_ci, UNIQUE KEY (c))
+end
+statement INSERT INTO u VALUES (1, 'ss')
+end
+statement INSERT INTO u VALUES (2, 'ß')
+error 1062|23000|Duplicate entry 'ß' for key 'u.c'
+end
+statement CREATE TABLE v (id INT, g VARCHAR(5) CHARACTER SET utf8mb3, b VARCHAR(5) CHARACTER SET utf8mb3 COLLATE utf8mb3_bin, n VARCHAR(5) CHARACTER SET utf8mb3 COLLATE utf8mb3_unicode_ci, m VARCHAR(5) CHARACTER SET utf8mb4)
+end
+statement INSERT INTO v VALUES (1, 'ß', 'ß', 'ß', 'ß'), (2, 'ss', 'ss', 'ss', 'ss')
+end
+statement SELECT id, n = m, b = n, n = 'SS', b = 'SS' FROM v ORDER BY id
+column id|LONG|63|11|0|NUM
+column n = m|LONGLONG|63|1|0|BINARY NUM
+column b = n|LONGLONG|63|1|0|BINARY NUM
+column n = 'SS'|LONGLONG|63|1|0|BINARY NUM
+column b = 'SS'|LONGLONG|63|1|0|BINARY NUM
+row 1	1	1	1	0
+row 2	1	1	1	0
+end
+statement SELECT g = n FROM v
+error 1267|HY000|Illegal mix of collations (utf8mb3_general_ci,IMPLICIT) and (utf8mb3_unicode_ci,IMPLICIT) for operation '='
+end
+statement SELECT id, g COLLATE utf8mb3_unicode_ci = 'ss' a, b COLLATE utf8mb3_unicode_ci = 'SS' b, n COLLATE utf8mb3_bin = 'SS' c, n COLLATE utf8mb3_general_ci = 's' d FROM v ORDER BY id
+column id|LONG|63|11|0|NUM
+column a|LONGLONG|63|1|0|BINARY NUM
+column b|LONGLONG|63|1|0|BINARY NUM
+column c|LONGLONG|63|1|0|BINARY NUM
+column d|LONGLONG|63|1|0|BINARY NUM
+row 1	1	1	0	1
+row 2	1	1	0	0
+end
+statement SELECT m COLLATE utf8mb3_unicode_ci FROM v
+error 1253|42000|COLLATION 'utf8mb3_unicode_ci' is not valid for CHARACTER SET 'utf8mb4'
+end
+statement SELECT n COLLATE utf8mb4_unicode_ci FROM v
+error 1253|42000|COLLATION 'utf8mb4_unicode_ci' is not valid for CHARACTER SET 'utf8mb3'
+end
+statement SELECT 'a' COLLATE utf8mb3_unicode_ci
+error 1253|42000|COLLATION 'utf8mb3_unicode_ci' is not valid for CHARACTER SET 'utf8mb4'
+end
+statement SELECT @@version_comment COLLATE utf8mb3_unicode_ci = 'x' e
+column e|LONGLONG|63|1|0|BINARY NUM
+row 0
+end
+statement CREATE TABLE w (c VARCHAR(5) CHARACTER SET utf8mb4 COLLATE utf8mb3_unicode_ci)
+error 1253|42000|COLLATION 'utf8mb3_unicode_ci' is not valid for CHARACTER SET 'utf8mb4'
+end
+statement DROP DATABASE kv_uni3
+end
 statement SET NAMES utf8mb4 COLLATE utf8mb4_unicode_ci
 end
 statement SELECT 'a' = 'A', 'a' = 'á', 'a' = 'a  ', 'ß' = 'ss', 'ß' = 's', 'a' < 'b', 'ab' < 'a b', '' = ' ', 'ĳ' = 'ij', '😀' = '😁' e, '😀' = 'z' f, '中' < '国'

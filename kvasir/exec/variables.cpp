@@ -97,6 +97,12 @@ const std::array<CollationInfo, 7> collations = {{
     {"utf8mb4_0900_bin", 309, "utf8mb4", false},
     {"binary", 63, "binary", true},
 }};
+// Those databases and columns hold, though no session yet speaks utf8mb3.
+const std::array<CollationInfo, 3> utf8mb3_collations = {{
+    {"utf8mb3_general_ci", 33, "utf8mb3", true},
+    {"utf8mb3_unicode_ci", 192, "utf8mb3", false},
+    {"utf8mb3_bin", 83, "utf8mb3", false},
+}};
 
 // Character sets MySQL has that Kvasir does not yet convert to.
 constexpr std::array<std::string_view, 12> other_charsets = {"latin1",  "utf8mb3", "utf8",   "ascii",  "ucs2",   "utf16",
@@ -165,12 +171,24 @@ const CollationInfo* default_collation(std::string_view charset) {
   return nullptr;
 }
 
+const CollationInfo* find_column_collation(std::string_view name) {
+  if (const auto* found = find_collation(name)) return found;
+  for (const auto& c : utf8mb3_collations)
+    if (sql::same_word(c.name, name)) return &c;
+  return nullptr;
+}
+
+const CollationInfo* default_column_collation(std::string_view charset) {
+  if (const auto* found = default_collation(charset)) return found;
+  for (const auto& c : utf8mb3_collations)
+    if (c.is_default && sql::same_word(c.charset, charset)) return &c;
+  return nullptr;
+}
+
 const CollationInfo* find_collation(uint16_t id) {
-  static const CollationInfo utf8mb3_general_ci{"utf8mb3_general_ci", 33, "utf8mb3", true};
-  static const CollationInfo utf8mb3_bin{"utf8mb3_bin", 83, "utf8mb3", false};
-  if (id == utf8mb3_general_ci.id) return &utf8mb3_general_ci;
-  if (id == utf8mb3_bin.id) return &utf8mb3_bin;
   for (const auto& c : collations)
+    if (c.id == id) return &c;
+  for (const auto& c : utf8mb3_collations)
     if (c.id == id) return &c;
   return nullptr;
 }
