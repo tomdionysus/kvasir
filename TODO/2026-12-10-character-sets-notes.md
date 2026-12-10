@@ -79,17 +79,22 @@ describes them as "cp1252 West European" and "US ASCII", MAXLEN 1.
 The same for latin1, ascii and utf8mb3 columns, with a utf8mb4 literal. All
 are HY000. A literal that fits keeps the column's collation.
 
-- Two strings, 1267: "Illegal mix of collations (latin1_swedish_ci,IMPLICIT)
-  and (utf8mb4_0900_ai_ci,COERCIBLE) for operation '='". Seen for `=`,
-  `like`, `concat`, `coalesce` and `if`, the operation named so.
-- Three strings, 1270: "Illegal mix of collations (latin1_swedish_ci,IMPLICIT),
-  (utf8mb4_0900_ai_ci,COERCIBLE), (utf8mb4_0900_ai_ci,COERCIBLE) for operation
-  'between'", and ' IN ' with its spaces. The literal that would fit is
-  listed as well. Four or more not probed.
-- LOCATE and REPLACE, 3854: "Cannot convert string '\xE4\xB8\xAD' from
-  utf8mb4 to latin1".
+- Which refusal depends on the function, then on how many strings it has:
+  - **Illegal mix**, the operation named as MySQL names it: `=` `like` `concat`
+    `coalesce` `if` `case` `ifnull` `nullif` `greatest` `strcmp`
+    `find_in_set` `concat_ws` `between` ` IN ` (with its spaces), and REGEXP
+    as `regexp_like`.
+    - Two strings, 1267: "Illegal mix of collations
+      (latin1_swedish_ci,IMPLICIT) and (utf8mb4_0900_ai_ci,COERCIBLE) for
+      operation '='".
+    - Three, 1270: the three in the arguments' order, with commas and no
+      "and". A literal that would fit is listed as well.
+    - Four or more, 1271: "Illegal mix of collations for operation 'concat'".
+  - **Cannot convert**, 3854, however many: LOCATE, POSITION, INSTR, REPLACE,
+    FIELD, TRIM, LPAD, INSERT, SUBSTRING_INDEX. "Cannot convert string
+    '\xE4\xB8\xAD' from utf8mb4 to latin1".
 
 ## To probe before code
 
-A connection whose handshake asks for id 8 or 11; an illegal mix of four or
-more strings; which other functions answer 3854.
+A connection whose handshake asks for id 8 or 11; RPAD, ELT, LEAST, `<=>` and
+the other comparisons, expected to follow their neighbours above.
