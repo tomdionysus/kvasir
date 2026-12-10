@@ -10,8 +10,8 @@
 #include <cstddef>
 #include <cstdint>
 
-// Unicode's collation element table for UCA 9.0.0, as kvasir-ducet compiles
-// it at build time from kvasir/data/unicode/allkeys-9.0.0.txt.
+// Unicode's collation element tables, as kvasir-ducet compiles them at build
+// time from kvasir/data/unicode/allkeys-9.0.0.txt and allkeys-4.0.0.txt.
 namespace kvasir::exec::ducet {
 
 struct Element {
@@ -30,8 +30,13 @@ struct Entry {
   uint16_t count;
 };
 
-extern const Element elements[];
-extern const Entry entries[];
-extern const size_t entry_count;
+struct Table {
+  const Element* elements;
+  const Entry* entries;
+  size_t entry_count;
+};
+
+extern const Table uca9;
+extern const Table uca4;
 
 }  // namespace kvasir::exec::ducet
