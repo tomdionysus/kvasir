@@ -49,13 +49,10 @@ it. What landed, and how, is in `TODO/COMPLETED.md`; this file is the plan.
     did, and what the manual leaves open: which contractions apply, Hangul,
     a combining mark against its composed character, LIKE and casing.
   - Then the two captures below, which wait on Docker too.
-- **Not pushed**: `develop`'s three commits of documents (LLMS.yaml and
-  `docs/mysql-compatibility.md`, e04b0cd; COMPLETED.md). They go with the
-  next gate's push. Step 4 changes both files' character sets and collations
-  in the same commit as the code.
-- **Asked of the maintainer** (2026-12-10): whether branches go to the forge
-  after each commit, ahead of origin. Until answered, origin first and the
-  forge after it, when a gate passes.
+- **Not on origin yet**: `develop`'s three commits of documents (LLMS.yaml
+  and `docs/mysql-compatibility.md`, e04b0cd). They go with the next gate's
+  push. Step 4 changes both files' character sets and collations in the same
+  commit as the code.
 - **Step 2, IoC, is done**: `develop` is 387fe2d on origin and the forge,
   hosted CI green (nine jobs). No claims are held.
 - **Release 0.1.0** (tag on `main`, 2026-11-20): one node, in memory,
@@ -217,6 +214,13 @@ The maintainer's, on the date given; relayed ones say who relayed them.
   pkg-config, module `libmariadb`), replacing the ExternalProject build of Oracle's
   Connector/C++ and libmysqlclient. Why: dependencies are linked, never
   built from their sources.
+
+### The forge after each commit (2026-12-10, question tool)
+
+- `develop` and the feature branches are pushed to the forge after each
+  commit, without waiting for a gate, so unfinished work is not only on one
+  machine. Origin still waits for a passed gate. Never forced. This
+  supersedes "origin first" in the mirror answer above, for branches.
 
 ### The shape of the IoC step (2026-12-10, Kvasir's own)
 
