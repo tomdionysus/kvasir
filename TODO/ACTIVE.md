@@ -58,7 +58,13 @@ it. What landed, and how, is in `TODO/COMPLETED.md`; this file is the plan.
      literal past the BMP (1267); a known difference in
      `docs/mysql-compatibility.md`.
      Then the other character sets.
-  3. The two captures of "Open from step 1" below.
+  3. The status flags of a reply (found 2026-12-10 by capturing the
+     reference server's packets; not built): MySQL sets 0x0020, no index
+     used, on a statement that scans a whole table (SELECT, UPDATE and
+     DELETE; not one that scans a secondary index, nor COUNT(*), nor a range
+     or a lookup), and 0x0100 on DROP DATABASE (seen with
+     no database chosen). Kvasir sends only autocommit and in-transaction.
+     Clients show the first in slow-query reports; nothing depends on it.
 - Probing a collation: a literal with an introducer (`_utf8mb4 0x...`) has
   the character set's default collation, not the connection's; state COLLATE
   on every operand. This misled the first LOCATE probes.
@@ -75,9 +81,6 @@ it. What landed, and how, is in `TODO/COMPLETED.md`; this file is the plan.
   COMPLETED.md), which found and fixed the OK packet's info encoding. Last
   gate: release **452 tests, 2100 of 2100** differential statements on
   node-c (2026-12-10); ASan and TSan last at 449 tests, before step 4.
-- **Open from step 1** (the reference server is up, 2026-12-10): capture MySQL 8.4's
-  OK packet bytes for a multiple-row INSERT (the length-encoded info), and
-  probe the client metadata test's information_schema queries.
 - **Waits on Dannan**: 0.15.0 on apt, which brings P0 crypto (step 3); it
   goes ahead of everything else the day it lands.
 - **Lugh** scheduled item 3 (`ApiClient::verify_app_password`) after its

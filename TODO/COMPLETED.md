@@ -2,6 +2,17 @@
 
 The record, newest first. Each entry says what landed, with its gate counts.
 
+## 2026-12-10: step 1's two checks against the reference server
+
+- MySQL 8.4.13's raw OK packets, read over TLS from a small script: a
+  multiple-row INSERT's info is length-encoded ("&Records: 2  Duplicates: 0
+  Warnings: 0", 0x26 its 38 bytes), an UPDATE's too, with and without
+  session tracking asked for; an empty info is left out. The encoder's form,
+  fixed on 2026-12-07 from the clients' behaviour, is confirmed.
+- The client metadata test's two information_schema queries, prepared on
+  MySQL, answer what the test expects. No code changed, so no gate.
+- Found by it: status flags Kvasir does not send (ACTIVE.md).
+
 ## 2026-12-10: utf8mb4_unicode_ci, and LOCATE's window
 
 - utf8mb4_unicode_ci (id 224) over Unicode's UCA 4.0.0 table
