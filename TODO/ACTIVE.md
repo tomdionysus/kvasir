@@ -38,11 +38,12 @@ it. What landed, and how, is in `TODO/COMPLETED.md`; this file is the plan.
         is done, and the differential statements are written and recorded
         (database kv_l1 in `session.sql`, uncommitted with the rest; the
         latin1 block ends by restoring `SET NAMES ... utf8mb4_unicode_ci`,
-        which the statements after it were recorded under). All the code to
-        change has been read, none of it changed. Next, as listed
-        under "Step (a), by file" in the notes: `expression.cpp`,
-        `functions.cpp`, `cast.cpp`, `store.cpp`, `session.cpp`; then two
-        cores for the red run and the gate, with
+        which the statements after it were recorded under).
+        `expression.{h,cpp}` is mostly written, also unbuilt: the choice of
+        collation with its refusals, and `under` at each comparison. Next,
+        as listed under "Step (a), by file" in the notes: what is left of
+        `expression.cpp`, then `functions.cpp`, `cast.cpp`, `store.cpp`,
+        `session.cpp`; then two cores for the red run and the gate, with
         `docs/mysql-compatibility.md` and LLMS.yaml in the same
         commit.
      b. Sessions that speak them: SET NAMES, the handshake, introducers.
