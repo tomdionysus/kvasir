@@ -249,3 +249,11 @@ variables and their unit tests (the first four items). The rest is to do.
 - `exec/session.cpp` `set_part` and what fills a result's columns: a column's
   own collation and coercibility, not the collation it is sent in, for UNION,
   derived tables and INSERT ... SELECT.
+
+How `aggregate_collations` is to change (decided 2026-12-10): it is given, for
+each string, its derivation, its expression and type, and whether the operation
+gives a string or compares. `text_derivation`'s callers in `functions.cpp`
+(STRCMP, CONCAT, CONCAT_WS) and `flow_type`'s in `expression.cpp` have the
+expressions to hand; `set_part` has only types, and needs the select items'
+expressions. Three operands make 1270 and four or more 1271, which today's code
+does not do (1270 for any number past two).
