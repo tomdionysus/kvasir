@@ -26,26 +26,41 @@ it. What landed, and how, is in `TODO/COMPLETED.md`; this file is the plan.
   (from `develop` 387fe2d). First utf8mb4_unicode_ci (id 224), then
   utf8mb3_unicode_ci and the other character sets. Step 1 waits on Dannan
   0.15.0, not tagged yet; it goes first when it lands.
-  - Built: Unicode's UCA 4.0.0 table (`ducet::uca4`) and
-    utf8mb4_unicode_ci over it in `kvasir/exec/collation.cpp`, from the
-    manual's rules below, applying no contraction. Its two tests were seen
-    failing first. Release on node-c: **451 tests, 2054 of 2054**
-    (2026-12-10). Not merged to `develop` until observed.
-  - From the MySQL manual alone (charset-unicode-sets, read 2026-12-10),
-    without the reference server: `_unicode_ci` is UCA 4.0.0, PAD SPACE, with
-    expansions (sharp s = ss), ignorable characters and contractions; a BMP
-    character the table does not list weighs aaaa bbbb, bases FB80 for
-    3400..4DB5, FB40 for 4E00..9FA5, FBC0 for the rest (U+04CF is
-    FBC084CF); every character past the BMP weighs FFFD; U+FFFD weighs
-    0DC6, A 0E33, B 0E4A.
-  - Next, once the maintainer has started Docker (they said on 2026-12-10
-    that they would): WEIGHT_STRING for every BMP code point, as ruling 33
-    did, and what the manual leaves open: which contractions apply, Hangul,
-    a combining mark against its composed character, LIKE and casing.
-    The probes are written, in `build/unicode-ci/` (all-bmp, contractions,
-    compare; not in git). LIKE as built compares sort keys, so one ignorable
-    character matches another, but not nothing: check it.
-  - Then the two captures below, which wait on Docker too.
+  - Built (f40513c, on the forge): Unicode's UCA 4.0.0 table
+    (`ducet::uca4`) and utf8mb4_unicode_ci over it in
+    `kvasir/exec/collation.cpp`. Its two tests were seen failing first.
+    Release on node-c: **451 tests, 2054 of 2054** (2026-12-10).
+  - Observed on MySQL 8.4.13 (2026-12-10; probes, answers and `check.py` in
+    `build/unicode-ci/`, not in git): of 63,488 BMP characters' weights all
+    but one are the rules' as built; none of the table's 77 contractions
+    applies; Hangul syllables weigh implicitly and are not their jamo;
+    ignorable characters are skipped, and NUL equals ''. Casing as built.
+  - To fix, each with a test seen failing first, before any merge:
+    1. U+FDFA, 18 weights in the table, weighs implicitly (FBC1FDFA). The
+       next longest, U+FDFB and U+337F, have 8 and are as listed.
+    2. LIKE under utf8mb4_unicode_ci: a character past the BMP matches only
+       itself, not another and not U+FFFD, though `=` calls any two equal
+       (under general_ci and 0900_ai_ci LIKE follows the weights, as built).
+       Kvasir's LIKE compares sort keys, so it matches any two.
+    3. Key images (`encode_key`, `kvasir/exec/rows.cpp`) pad by characters,
+       which holds only at one weight a character: under unicode_ci 'ss' and
+       sharp s in a CHAR(2) unique key get different bytes, and a duplicate
+       is let in. Proposed: drop trailing space weights; after each other
+       run of spaces' weights a byte 00 or 02 as the next weight is below or
+       above a space's, and at the end a space's weight and 01: ordered as
+       PAD SPACE compares, and self-terminating.
+    4. LOCATE, INSTR and POSITION, under every collation and on `develop`
+       too (its own commit): the window is the needle's length in bytes, not
+       characters, from each character's start; a character cut off at its
+       end is dropped; it matches when the weights are equal, not padded.
+       LOCATE('A', 'b' then a-acute) is 0, sharp s is found in 'ass' under
+       0900_ai_ci, a-acute in 'x', 'a', U+0301. Code:
+       `kvasir/exec/functions.cpp`, "INSTR"; the probes fit the rule.
+  - Then differential statements for all of it at the end of
+    `session.sql` (comparison, ORDER BY, GROUP BY, DISTINCT, unique keys,
+    LIKE, LOCATE), recorded by `tools/record_mysql.sh`; the gate; the merge
+    to `develop`; then utf8mb3_unicode_ci (id 192).
+  - Then the two captures below.
 - **Not on origin yet**: `develop`'s three commits of documents (LLMS.yaml
   and `docs/mysql-compatibility.md`, e04b0cd). They go with the next gate's
   push. Step 4 changes both files' character sets and collations in the same
@@ -62,7 +77,7 @@ it. What landed, and how, is in `TODO/COMPLETED.md`; this file is the plan.
   COMPLETED.md), which found and fixed the OK packet's info encoding. Last
   gate: release, ASan and TSan **449 tests, 2054 of 2054** differential
   statements on node-c (2026-12-10).
-- **Open from step 1, when Docker runs on the Mac**: capture MySQL 8.4's
+- **Open from step 1** (the reference server is up, 2026-12-10): capture MySQL 8.4's
   OK packet bytes for a multiple-row INSERT (the length-encoded info), and
   probe the client metadata test's information_schema queries.
 - **Waits on Dannan**: 0.15.0 on apt, which brings P0 crypto (step 3); it

@@ -30,8 +30,7 @@ a syntax error (1064).
 - **Collations.** utf8mb4_0900_ai_ci and utf8mb4_0900_as_cs, from Unicode's UCA
   9.0.0 table with every character weighed; utf8mb4_unicode_ci, from the UCA
   4.0.0 table; the general_ci collations; and the binary ones. Language
-  tailorings are not built, and utf8mb4_unicode_ci applies none of its table's
-  contractions: each character weighs alone.
+  tailorings are not built.
 - **information_schema.** SCHEMATA, TABLES and COLUMNS.
 
 ## SQL not covered
