@@ -74,6 +74,7 @@ add_library(kvasir STATIC
   exec/joined_type.cpp
   exec/ddl.cpp
   exec/like.cpp
+  exec/literal.cpp
   exec/decimal.cpp
   exec/expression.cpp
   exec/functions.cpp

@@ -13,7 +13,6 @@
 #include "kvasir/protocol/messages.h"
 #include "kvasir/protocol/statements.h"
 #include "kvasir/protocol/types.h"
-#include "kvasir/sql/parser.h"
 
 namespace kvasir::server {
 
@@ -52,14 +51,14 @@ void CommandPhase::ok(protocol::Bytes& out, uint64_t affected_rows, uint64_t las
   protocol::Ok ok;
   ok.affected_rows = affected_rows;
   ok.last_insert_id = last_insert_id;
-  ok.info = info;
+  ok.info = _session.for_client(info);
   ok.status = _session.status_flags();
   ok.warnings = warning_count();
   send(out, protocol::encode(ok));
 }
 
 void CommandPhase::error(protocol::Bytes& out, uint16_t code, const std::string& sqlstate, const std::string& message) {
-  send(out, protocol::encode(protocol::Err{code, sqlstate, message}));
+  send(out, protocol::encode(protocol::Err{code, sqlstate, _session.for_client(message)}));
 }
 
 CommandStep CommandPhase::received(const protocol::Packet& packet) {
@@ -105,7 +104,7 @@ CommandStep CommandPhase::receive(const protocol::Packet& packet) {
       case command::init_db: {
         sql::Statement use;
         use.kind = sql::Statement::Kind::use;
-        use.database = std::string(body);
+        use.database = _session.from_client_bytes(body);
         _session.execute(use);
         ok(step.out);
         return step;
@@ -194,16 +193,7 @@ CommandStep CommandPhase::prepare(std::string_view text) {
     error(step.out, code, sqlstate, message);
   };
   try {
-    auto options = _session.parser_options();
-    options.placeholders = true;
-    auto statements = sql::parse(text, options);
-    if (statements.size() > 1) {
-      uint32_t line = 1;
-      for (size_t i = 0; i < statements[1].offset; ++i)
-        if (text[i] == '\n') ++line;
-      throw sql::SyntaxError(text, statements[1].offset, line);
-    }
-    const auto p = _session.prepare(std::move(statements.front()));
+    const auto p = _session.prepare(_session.parse(text, true));
     if (p.params.size() > std::numeric_limits<uint16_t>::max()) {
       _session.close_prepared(p.id);
       throw exec::SqlError(1390, "HY000", "Prepared statement contains too many placeholders");
@@ -214,12 +204,6 @@ CommandStep CommandPhase::prepare(std::string_view text) {
     if (!p.columns.empty()) definitions(step.out, p.columns);
     _statements[p.id] =
         Statement{std::vector<std::optional<protocol::ValueType>>(p.params.size()), std::vector<std::optional<std::string>>(p.params.size()), 0};
-  } catch (const sql::SyntaxError& e) {
-    _session.record_error(sql::er_parse_error, e.what());
-    refuse(sql::er_parse_error, "42000", e.what());
-  } catch (const sql::EmptyQuery& e) {
-    _session.record_error(sql::er_empty_query, e.what());
-    refuse(sql::er_empty_query, "42000", e.what());
   } catch (const exec::SqlError& e) {
     refuse(e.code(), e.sqlstate(), e.what());
   }
@@ -309,22 +293,7 @@ CommandStep CommandPhase::query(std::string_view text) {
     error(step.out, code, sqlstate, message);
   };
   try {
-    const auto statements = sql::parse(text, _session.parser_options());
-    // Without CLIENT_MULTI_STATEMENTS, which Kvasir does not offer, a second
-    // statement is a syntax error where it begins.
-    if (statements.size() > 1) {
-      uint32_t line = 1;
-      for (size_t i = 0; i < statements[1].offset; ++i)
-        if (text[i] == '\n') ++line;
-      throw sql::SyntaxError(text, statements[1].offset, line);
-    }
-    respond(step.out, _session.execute(statements.front()), false);
-  } catch (const sql::SyntaxError& e) {
-    _session.record_error(sql::er_parse_error, e.what());
-    refuse(sql::er_parse_error, "42000", e.what());
-  } catch (const sql::EmptyQuery& e) {
-    _session.record_error(sql::er_empty_query, e.what());
-    refuse(sql::er_empty_query, "42000", e.what());
+    respond(step.out, _session.execute(_session.parse(text)), false);
   } catch (const exec::SqlError& e) {
     refuse(e.code(), e.sqlstate(), e.what());
   } catch (const exec::LockWaitNeeded& e) {

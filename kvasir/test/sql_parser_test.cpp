@@ -20,6 +20,7 @@
 #include <gtest/gtest.h>
 
 #include <string>
+#include <vector>
 
 #include "kvasir/sql/keywords.h"
 #include "kvasir/sql/parser.h"
@@ -141,6 +142,19 @@ TEST(SqlParser, AdjacentStringsAreJoined) {
   EXPECT_EQ(expr("'a' 'b' \"c\""), "'abc'");
   EXPECT_EQ(expr("_utf8mb4'x' 'y'"), "_utf8mb4'xy'");
   EXPECT_EQ(expr("N'x'"), "N'x'");
+}
+
+// "Character Set Introducers": one may stand before a hexadecimal or bit-value
+// literal too. The session's function sees each string whose set matters, and
+// each CAST or CONVERT that names one.
+TEST(SqlParser, IntroducersAndTheLiteralFunction) {
+  std::vector<std::string> seen;
+  ParserOptions options;
+  options.literal = [&](Expr& e) { seen.push_back(e.charset + ":" + (e.kind == ExprKind::string ? e.value : "")); };
+  const auto s = one("SELECT _latin1 x'4142', _latin1 0x41, _latin1 b'01000001', 'c' 'd', N'n', CAST(1 AS NCHAR(2)), CONVERT(1 USING ascii), x'41'", options);
+  ASSERT_EQ(s.select.items.size(), 8u);
+  EXPECT_EQ(s.select.items[0].expr->kind, ExprKind::string);
+  EXPECT_EQ(seen, (std::vector<std::string>{"latin1:AB", "latin1:A", "latin1:A", ":cd", "national:n", "national:", "ascii:"}));
 }
 
 TEST(SqlParser, Names) {

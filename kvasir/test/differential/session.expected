@@ -11385,3 +11385,715 @@ row c	2	1
 end
 statement DROP DATABASE kv_indexed
 end
+statement SET NAMES latin1
+end
+statement SHOW WARNINGS
+column Level|VAR_STRING|8|7|31|NOT_NULL
+column Code|LONG|63|5|0|NOT_NULL UNSIGNED BINARY NUM
+column Message|VAR_STRING|8|512|31|NOT_NULL
+end
+statement SELECT @@character_set_client, @@character_set_connection, @@character_set_results, @@collation_connection
+column @@character_set_client|VAR_STRING|8|21845|31|
+column @@character_set_connection|VAR_STRING|8|21845|31|
+column @@character_set_results|VAR_STRING|8|21845|31|
+column @@collation_connection|VAR_STRING|8|21845|31|
+row latin1	latin1	latin1	latin1_swedish_ci
+end
+statement SELECT 'é', LENGTH('é'), CHAR_LENGTH('é'), HEX('é')
+column é|VAR_STRING|8|2|31|NOT_NULL
+column LENGTH('é')|LONGLONG|63|10|0|NOT_NULL BINARY NUM
+column CHAR_LENGTH('é')|LONGLONG|63|10|0|NOT_NULL BINARY NUM
+column HEX('é')|VAR_STRING|8|4|31|
+row é	2	2	C3A9
+end
+statement SELECT HEX(_utf8mb4'é'), HEX(_binary'é'), HEX(_latin1'é'), CHAR_LENGTH(_utf8mb4'é'), CHAR_LENGTH(_latin1'é')
+column HEX(_utf8mb4'é')|VAR_STRING|8|8|31|
+column HEX(_binary'é')|VAR_STRING|8|4|31|
+column HEX(_latin1'é')|VAR_STRING|8|4|31|
+column CHAR_LENGTH(_utf8mb4'é')|LONGLONG|63|10|0|NOT_NULL BINARY NUM
+column CHAR_LENGTH(_latin1'é')|LONGLONG|63|10|0|NOT_NULL BINARY NUM
+row C3A9	C3A9	C3A9	1	2
+end
+statement SELECT HEX(_latin1 x'E9'), HEX(x'E9'), HEX(_utf8mb4 x'C3A9')
+column HEX(_latin1 x'E9')|VAR_STRING|8|2|31|
+column HEX(x'E9')|VAR_STRING|8|2|31|
+column HEX(_utf8mb4 x'C3A9')|VAR_STRING|8|8|31|
+row E9	E9	C3A9
+end
+statement SELECT _utf8mb4'中' AS c, HEX(_utf8mb4'中') AS h
+column c|VAR_STRING|8|1|31|NOT_NULL
+column h|VAR_STRING|8|8|31|
+row ?	E4B8AD
+end
+statement SELECT _utf8mb4 x'E9'
+error 1300|HY000|Invalid utf8mb4 character string: 'E9'
+end
+statement SELECT 'a' = 'A', 'a' = 'a ', 'a' < 'B', 'a' LIKE 'A'
+column 'a' = 'A'|LONGLONG|63|1|0|NOT_NULL BINARY NUM
+column 'a' = 'a '|LONGLONG|63|1|0|NOT_NULL BINARY NUM
+column 'a' < 'B'|LONGLONG|63|1|0|NOT_NULL BINARY NUM
+column 'a' LIKE 'A'|LONGLONG|63|1|0|NOT_NULL BINARY NUM
+row 1	1	1	1
+end
+statement SELECT CONCAT('é', 1), CONCAT(1), CAST(1 AS CHAR), USER() = USER(), DATE_FORMAT('2026-01-02', '%Y')
+column CONCAT('é', 1)|VAR_STRING|8|4|31|
+column CONCAT(1)|VAR_STRING|8|2|31|
+column CAST(1 AS CHAR)|VAR_STRING|8|2|31|
+column USER() = USER()|LONGLONG|63|1|0|BINARY NUM
+column DATE_FORMAT('2026-01-02', '%Y')|VAR_STRING|8|4|31|
+row é1	1	1	1	2026
+end
+statement SELECT UPPER('é'), LOWER('ABC'), REPEAT('é', 2), LEFT('é', 2), CHAR_LENGTH(REPEAT('é', 2))
+column UPPER('é')|VAR_STRING|8|2|31|
+column LOWER('ABC')|VAR_STRING|8|3|31|
+column REPEAT('é', 2)|VAR_STRING|8|4|31|
+column LEFT('é', 2)|VAR_STRING|8|2|31|
+column CHAR_LENGTH(REPEAT('é', 2))|LONGLONG|63|10|0|BINARY NUM
+row é	abc	éé	é	4
+end
+statement SELECT HEX(CONVERT('é' USING utf8mb4)), HEX(CAST('é' AS CHAR CHARACTER SET utf8mb4))
+column HEX(CONVERT('é' USING utf8mb4))|VAR_STRING|8|16|31|
+column HEX(CAST('é' AS CHAR CHARACTER SET utf8mb4))|VAR_STRING|8|16|31|
+row C383C2A9	C383C2A9
+end
+statement SELECT HEX(CONVERT('é' USING latin1)), HEX(CAST('é' AS CHAR CHARACTER SET latin1)), CONVERT('a' USING latin1)
+column HEX(CONVERT('é' USING latin1))|VAR_STRING|8|4|31|
+column HEX(CAST('é' AS CHAR CHARACTER SET latin1))|VAR_STRING|8|4|31|
+column CONVERT('a' USING latin1)|VAR_STRING|8|1|31|
+row C3A9	C3A9	a
+end
+statement SELECT 1 AS `é`
+column é|LONGLONG|63|2|0|NOT_NULL BINARY NUM
+row 1
+end
+statement SET @l = 'é'
+end
+statement SELECT @l, HEX(@l), @l = 'é'
+column @l|MEDIUM_BLOB|8|16777215|31|
+column HEX(@l)|LONG_BLOB|8|33554430|31|
+column @l = 'é'|LONGLONG|63|1|0|BINARY NUM
+row é	C3A9	1
+end
+statement SELECT 1 +
+error 1064|42000|You have an error in your SQL syntax; check the manual that corresponds to your MySQL server version for the right syntax to use near '' at line 1
+end
+statement CREATE DATABASE kv_sl
+end
+statement USE kv_sl
+end
+statement CREATE TABLE t (id INT, `é` INT, c VARCHAR(10) CHARACTER SET utf8mb4, l VARCHAR(10) CHARACTER SET latin1, a VARCHAR(10) CHARACTER SET ascii)
+end
+statement INSERT INTO t VALUES (1, 2, 'é', 'é', 'e')
+end
+statement INSERT INTO t (id, c) VALUES (2, _utf8mb4'中')
+end
+statement INSERT INTO t (id, a) VALUES (3, 'é')
+error 1366|HY000|Incorrect string value: '\xC3\xA9' for column 'a' at row 1
+end
+statement SELECT id, `é`, c, l, a, HEX(c), HEX(l) FROM t ORDER BY id
+column id|LONG|63|11|0|NUM
+column é|LONG|63|11|0|NUM
+column c|VAR_STRING|8|10|0|
+column l|VAR_STRING|8|10|0|
+column a|VAR_STRING|8|10|0|
+column HEX(c)|VAR_STRING|8|80|31|
+column HEX(l)|VAR_STRING|8|20|31|
+row 1	2	é	é	e	C383C2A9	C3A9
+row 2	\N	?	\N	\N	E4B8AD	\N
+end
+statement SELECT id FROM t WHERE c = 'é'
+column id|LONG|63|11|0|NUM
+row 1
+end
+statement SELECT id FROM t WHERE l = 'é'
+column id|LONG|63|11|0|NUM
+row 1
+end
+statement SELECT id FROM t WHERE c LIKE '%é%'
+column id|LONG|63|11|0|NUM
+row 1
+end
+statement SELECT CONCAT(c, 'é'), HEX(CONCAT(c, 'é')) FROM t WHERE id = 1
+column CONCAT(c, 'é')|VAR_STRING|8|12|31|
+column HEX(CONCAT(c, 'é'))|VAR_STRING|8|96|31|
+row éé	C383C2A9C383C2A9
+end
+statement SELECT COLUMN_NAME, HEX(COLUMN_NAME) FROM information_schema.COLUMNS WHERE TABLE_SCHEMA = 'kv_sl' ORDER BY ORDINAL_POSITION
+column COLUMN_NAME|VAR_STRING|8|64|0|
+column HEX(COLUMN_NAME)|VAR_STRING|8|384|0|
+row id	6964
+row é	C383C2A9
+row c	63
+row l	6C
+row a	61
+end
+statement SET NAMES utf8mb4
+end
+statement SELECT HEX(COLUMN_NAME) FROM information_schema.COLUMNS WHERE TABLE_SCHEMA = 'kv_sl' AND ORDINAL_POSITION = 2
+column HEX(COLUMN_NAME)|VAR_STRING|255|1536|31|
+row C383C2A9
+end
+statement SELECT c, HEX(c), l, HEX(l) FROM t ORDER BY id
+column c|VAR_STRING|255|40|0|
+column HEX(c)|VAR_STRING|255|320|31|
+column l|VAR_STRING|255|40|0|
+column HEX(l)|VAR_STRING|255|80|31|
+row Ã©	C383C2A9	Ã©	C3A9
+row 中	E4B8AD	\N	\N
+end
+statement SET NAMES latin1 COLLATE latin1_bin
+end
+statement SELECT 'a' = 'A', 'a' = 'a ', @@collation_connection, 'a'
+column 'a' = 'A'|LONGLONG|63|1|0|NOT_NULL BINARY NUM
+column 'a' = 'a '|LONGLONG|63|1|0|NOT_NULL BINARY NUM
+column @@collation_connection|VAR_STRING|47|21845|31|
+column a|VAR_STRING|47|1|31|NOT_NULL BINARY
+row 0	1	latin1_bin	a
+end
+statement SET NAMES latin1 COLLATE utf8mb4_bin
+error 1253|42000|COLLATION 'utf8mb4_bin' is not valid for CHARACTER SET 'latin1'
+end
+statement SET NAMES latin1 COLLATE ascii_bin
+error 1253|42000|COLLATION 'ascii_bin' is not valid for CHARACTER SET 'latin1'
+end
+statement SET NAMES latin1 COLLATE latin1_nope
+error 1273|HY000|Unknown collation: 'latin1_nope'
+end
+statement SELECT @@character_set_client, @@collation_connection
+column @@character_set_client|VAR_STRING|47|21845|31|
+column @@collation_connection|VAR_STRING|47|21845|31|
+row latin1	latin1_bin
+end
+statement SET NAMES DEFAULT
+end
+statement SET CHARACTER SET latin1
+end
+statement SELECT @@character_set_client, @@character_set_connection, @@character_set_results, @@collation_connection
+column @@character_set_client|VAR_STRING|8|21845|31|
+column @@character_set_connection|VAR_STRING|8|21845|31|
+column @@character_set_results|VAR_STRING|8|21845|31|
+column @@collation_connection|VAR_STRING|8|21845|31|
+row latin1	utf8mb4	latin1	utf8mb4_0900_ai_ci
+end
+statement SELECT HEX('é'), 'é', CHAR_LENGTH('é')
+column HEX('é')|VAR_STRING|8|16|31|
+column é|VAR_STRING|8|2|31|NOT_NULL
+column CHAR_LENGTH('é')|LONGLONG|63|10|0|NOT_NULL BINARY NUM
+row C383C2A9	é	2
+end
+statement SET NAMES latin1
+end
+statement SET character_set_connection = utf8mb4
+end
+statement SELECT HEX('é'), 'é', CHAR_LENGTH('é'), HEX(_latin1'é'), HEX(_utf8mb4'é')
+column HEX('é')|VAR_STRING|8|16|31|
+column é|VAR_STRING|8|2|31|NOT_NULL
+column CHAR_LENGTH('é')|LONGLONG|63|10|0|NOT_NULL BINARY NUM
+column HEX(_latin1'é')|VAR_STRING|8|4|31|
+column HEX(_utf8mb4'é')|VAR_STRING|8|8|31|
+row C383C2A9	é	2	C3A9	C3A9
+end
+statement SET NAMES utf8mb4
+end
+statement SET character_set_connection = latin1
+end
+statement SELECT @@collation_connection, HEX('é'), CHAR_LENGTH('é'), 'é'
+column @@collation_connection|VAR_STRING|255|87380|31|
+column HEX('é')|VAR_STRING|255|8|31|
+column CHAR_LENGTH('é')|LONGLONG|63|10|0|NOT_NULL BINARY NUM
+column é|VAR_STRING|255|4|31|NOT_NULL
+row latin1_swedish_ci	E9	1	é
+end
+statement SHOW WARNINGS
+column Level|VAR_STRING|255|28|31|NOT_NULL
+column Code|LONG|63|5|0|NOT_NULL UNSIGNED BINARY NUM
+column Message|VAR_STRING|255|2048|31|NOT_NULL
+end
+statement SELECT HEX('中'), '中'
+column HEX('中')|VAR_STRING|255|8|31|
+column ?|VAR_STRING|255|4|31|NOT_NULL
+row 3F	?
+end
+statement SHOW WARNINGS
+column Level|VAR_STRING|255|28|31|NOT_NULL
+column Code|LONG|63|5|0|NOT_NULL UNSIGNED BINARY NUM
+column Message|VAR_STRING|255|2048|31|NOT_NULL
+row Warning	1300	Cannot convert string '\xE4\xB8\xAD' from utf8mb4 to latin1
+row Warning	1300	Cannot convert string '\xE4\xB8\xAD' from utf8mb4 to latin1
+end
+statement SELECT '中', '中a'
+column ?|VAR_STRING|255|4|31|NOT_NULL
+column ?a|VAR_STRING|255|8|31|NOT_NULL
+row ?	?a
+end
+statement SHOW WARNINGS
+column Level|VAR_STRING|255|28|31|NOT_NULL
+column Code|LONG|63|5|0|NOT_NULL UNSIGNED BINARY NUM
+column Message|VAR_STRING|255|2048|31|NOT_NULL
+row Warning	1300	Cannot convert string '\xE4\xB8\xAD' from utf8mb4 to latin1
+row Warning	1300	Cannot convert string '\xE4\xB8\xADa' from utf8mb4 to latin1
+end
+statement SELECT id FROM t WHERE c = '中'
+column id|LONG|63|11|0|NUM
+end
+statement SET collation_connection = latin1_bin
+end
+statement SELECT @@character_set_connection, @@collation_connection, 'a' = 'A'
+column @@character_set_connection|VAR_STRING|255|87380|31|
+column @@collation_connection|VAR_STRING|255|87380|31|
+column 'a' = 'A'|LONGLONG|63|1|0|NOT_NULL BINARY NUM
+row latin1	latin1_bin	0
+end
+statement SET collation_connection = ascii_bin
+end
+statement SELECT @@character_set_connection, @@collation_connection, 'a' = 'A'
+column @@character_set_connection|VAR_STRING|255|87380|31|
+column @@collation_connection|VAR_STRING|255|87380|31|
+column 'a' = 'A'|LONGLONG|63|1|0|NOT_NULL BINARY NUM
+row ascii	ascii_bin	0
+end
+statement SET collation_connection = utf8mb3_unicode_ci
+end
+statement SELECT @@character_set_connection, @@collation_connection, 'a' = 'A'
+column @@character_set_connection|VAR_STRING|255|87380|31|
+column @@collation_connection|VAR_STRING|255|87380|31|
+column 'a' = 'A'|LONGLONG|63|1|0|NOT_NULL BINARY NUM
+row utf8mb3	utf8mb3_unicode_ci	1
+end
+statement SET NAMES ascii
+end
+statement SELECT @@character_set_client, @@character_set_connection, @@character_set_results, @@collation_connection
+column @@character_set_client|VAR_STRING|11|21845|31|
+column @@character_set_connection|VAR_STRING|11|21845|31|
+column @@character_set_results|VAR_STRING|11|21845|31|
+column @@collation_connection|VAR_STRING|11|21845|31|
+row ascii	ascii	ascii	ascii_general_ci
+end
+statement SELECT 'é', LENGTH('é'), CHAR_LENGTH('é'), HEX('é')
+column |VAR_STRING|11|2|31|NOT_NULL
+column LENGTH('??')|LONGLONG|63|10|0|NOT_NULL BINARY NUM
+column CHAR_LENGTH('??')|LONGLONG|63|10|0|NOT_NULL BINARY NUM
+column HEX('??')|VAR_STRING|11|4|31|
+row é	2	2	C3A9
+end
+statement SHOW WARNINGS
+column Level|VAR_STRING|11|7|31|NOT_NULL
+column Code|LONG|63|5|0|NOT_NULL UNSIGNED BINARY NUM
+column Message|VAR_STRING|11|512|31|NOT_NULL
+row Warning	1300	Invalid ascii character string: 'C3A9'
+row Warning	1300	Invalid ascii character string: 'C3A9'
+row Warning	1300	Invalid ascii character string: 'C3A9'
+row Warning	1300	Invalid ascii character string: 'C3A9'
+end
+statement SELECT 'é' = 'é', HEX(UPPER('é')), HEX(CONCAT('é', 'a')), HEX(LEFT('é', 1)), 'a' = 'A'
+column '??' = '??'|LONGLONG|63|1|0|NOT_NULL BINARY NUM
+column HEX(UPPER('??'))|VAR_STRING|11|4|31|
+column HEX(CONCAT('??', 'a'))|VAR_STRING|11|6|31|
+column HEX(LEFT('??', 1))|VAR_STRING|11|2|31|
+column 'a' = 'A'|LONGLONG|63|1|0|NOT_NULL BINARY NUM
+row 1	C3A9	C3A961	C3	1
+end
+statement SELECT HEX(_utf8mb4'é'), HEX(_latin1'é'), HEX(_ascii'é'), HEX(_binary'é')
+column HEX(_utf8mb4'??')|VAR_STRING|11|8|31|
+column HEX(_latin1'??')|VAR_STRING|11|4|31|
+column HEX(_ascii'??')|VAR_STRING|11|4|31|
+column HEX(_binary'??')|VAR_STRING|11|4|31|
+row C3A9	C3A9	C3A9	C3A9
+end
+statement SELECT HEX(CONVERT('é' USING utf8mb4))
+column HEX(CONVERT('??' USING utf8mb4))|VAR_STRING|11|16|31|
+row 3F3F
+end
+statement SHOW WARNINGS
+column Level|VAR_STRING|11|7|31|NOT_NULL
+column Code|LONG|63|5|0|NOT_NULL UNSIGNED BINARY NUM
+column Message|VAR_STRING|11|512|31|NOT_NULL
+row Warning	1300	Invalid ascii character string: 'C3A9'
+end
+statement SELECT HEX(CONVERT('é' USING latin1)), HEX(CONVERT('é' USING ascii)), HEX(CONVERT('é' USING binary))
+column HEX(CONVERT('??' USING latin1))|VAR_STRING|11|4|31|
+column HEX(CONVERT('??' USING ascii))|VAR_STRING|11|4|31|
+column HEX(CONVERT('??' USING binary))|VAR_STRING|11|4|31|
+row 3F3F	C3A9	C3A9
+end
+statement SHOW WARNINGS
+column Level|VAR_STRING|11|7|31|NOT_NULL
+column Code|LONG|63|5|0|NOT_NULL UNSIGNED BINARY NUM
+column Message|VAR_STRING|11|512|31|NOT_NULL
+row Warning	1300	Invalid ascii character string: 'C3A9'
+row Warning	1300	Invalid ascii character string: 'C3A9'
+row Warning	1300	Invalid ascii character string: 'C3A9'
+row Warning	1300	Invalid ascii character string: 'C3A9'
+end
+statement SELECT _utf8mb4'中a' AS c
+column c|VAR_STRING|11|2|31|NOT_NULL
+row ?a
+end
+statement INSERT INTO t (id, c) VALUES (4, 'é')
+error 1366|HY000|Incorrect string value: '\xC3\xA9' for column 'c' at row 1
+end
+statement INSERT INTO t (id, l) VALUES (4, 'é')
+error 1366|HY000|Incorrect string value: '\xC3\xA9' for column 'l' at row 1
+end
+statement INSERT INTO t (id, a) VALUES (4, 'é')
+error 1366|HY000|Incorrect string value: '\xC3\xA9' for column 'a' at row 1
+end
+statement SELECT id, HEX(c), HEX(l), HEX(a) FROM t WHERE id >= 4
+column id|LONG|63|11|0|NUM
+column HEX(c)|VAR_STRING|11|80|31|
+column HEX(l)|VAR_STRING|11|20|31|
+column HEX(a)|VAR_STRING|11|20|31|
+end
+statement SELECT id FROM t WHERE c = 'é'
+error 1267|HY000|Illegal mix of collations (utf8mb4_0900_ai_ci,IMPLICIT) and (ascii_general_ci,COERCIBLE) for operation '='
+end
+statement SELECT id FROM t WHERE c = 'e'
+column id|LONG|63|11|0|NUM
+end
+statement SELECT c, l FROM t ORDER BY id
+column c|VAR_STRING|11|10|0|
+column l|VAR_STRING|11|10|0|
+row ??	??
+row ?	\N
+end
+statement SELECT 1 AS `é`
+column ??|LONGLONG|63|2|0|NOT_NULL BINARY NUM
+row 1
+end
+statement SELECT c = CONCAT('é', 'a') FROM t
+error 1267|HY000|Illegal mix of collations (utf8mb4_0900_ai_ci,IMPLICIT) and (ascii_general_ci,COERCIBLE) for operation '='
+end
+statement SELECT id FROM t WHERE c LIKE 'é'
+error 1267|HY000|Illegal mix of collations (utf8mb4_0900_ai_ci,IMPLICIT) and (ascii_general_ci,COERCIBLE) for operation 'like'
+end
+statement SELECT id FROM t WHERE c IN ('a', 'é')
+error 1270|HY000|Illegal mix of collations (utf8mb4_0900_ai_ci,IMPLICIT), (ascii_general_ci,COERCIBLE), (ascii_general_ci,COERCIBLE) for operation ' IN '
+end
+statement SELECT id FROM t WHERE l = 'é'
+error 1267|HY000|Illegal mix of collations (latin1_swedish_ci,IMPLICIT) and (ascii_general_ci,COERCIBLE) for operation '='
+end
+statement SELECT CONCAT(c, 'é') FROM t
+error 1267|HY000|Illegal mix of collations (utf8mb4_0900_ai_ci,IMPLICIT) and (ascii_general_ci,COERCIBLE) for operation 'concat'
+end
+statement SELECT IF(id = 1, c, 'é') FROM t
+error 1267|HY000|Illegal mix of collations (utf8mb4_0900_ai_ci,IMPLICIT) and (ascii_general_ci,COERCIBLE) for operation 'if'
+end
+statement SELECT c FROM t UNION SELECT 'é'
+error 1267|HY000|Illegal mix of collations (utf8mb4_0900_ai_ci,IMPLICIT) and (ascii_general_ci,COERCIBLE) for operation 'UNION'
+end
+statement SELECT _utf8mb4'a' = 'é'
+error 1267|HY000|Illegal mix of collations (utf8mb4_0900_ai_ci,COERCIBLE) and (ascii_general_ci,COERCIBLE) for operation '='
+end
+statement SELECT CONCAT(c, 'e') FROM t ORDER BY id
+column CONCAT(c, 'e')|VAR_STRING|11|11|31|
+row ??e
+row ?e
+end
+statement SELECT LOCATE('é', c) FROM t WHERE id = 1
+error 3854|HY000|Cannot convert string '\xC3\xA9' from ascii to utf8mb4
+end
+statement SET character_set_connection = utf8mb4
+end
+statement SELECT HEX('é')
+column HEX('??')|VAR_STRING|11|16|31|
+row 3F3F
+end
+statement SHOW WARNINGS
+column Level|VAR_STRING|11|7|31|NOT_NULL
+column Code|LONG|63|5|0|NOT_NULL UNSIGNED BINARY NUM
+column Message|VAR_STRING|11|512|31|NOT_NULL
+row Warning	1300	Cannot convert string '\xC3\xA9' from ascii to utf8mb4
+end
+statement SET NAMES ascii COLLATE ascii_bin
+end
+statement SELECT 'a' = 'A', 'a' = 'a ', 'a'
+column 'a' = 'A'|LONGLONG|63|1|0|NOT_NULL BINARY NUM
+column 'a' = 'a '|LONGLONG|63|1|0|NOT_NULL BINARY NUM
+column a|VAR_STRING|65|1|31|NOT_NULL BINARY
+row 0	1	a
+end
+statement SET NAMES utf8mb3
+end
+statement SHOW WARNINGS
+column Level|VAR_STRING|33|21|31|NOT_NULL
+column Code|LONG|63|5|0|NOT_NULL UNSIGNED BINARY NUM
+column Message|VAR_STRING|33|1536|31|NOT_NULL
+row Warning	1287	'utf8mb3' is deprecated and will be removed in a future release. Please use utf8mb4 instead
+end
+statement SELECT @@character_set_client, @@character_set_connection, @@character_set_results, @@collation_connection
+column @@character_set_client|VAR_STRING|33|65535|31|
+column @@character_set_connection|VAR_STRING|33|65535|31|
+column @@character_set_results|VAR_STRING|33|65535|31|
+column @@collation_connection|VAR_STRING|33|65535|31|
+row utf8mb3	utf8mb3	utf8mb3	utf8mb3_general_ci
+end
+statement SELECT 'é', LENGTH('é'), CHAR_LENGTH('é'), HEX('é'), 'é' = 'E', 'a' = 'a '
+column é|VAR_STRING|33|3|31|NOT_NULL
+column LENGTH('é')|LONGLONG|63|10|0|NOT_NULL BINARY NUM
+column CHAR_LENGTH('é')|LONGLONG|63|10|0|NOT_NULL BINARY NUM
+column HEX('é')|VAR_STRING|33|18|31|
+column 'é' = 'E'|LONGLONG|63|1|0|NOT_NULL BINARY NUM
+column 'a' = 'a '|LONGLONG|63|1|0|NOT_NULL BINARY NUM
+row é	2	1	C3A9	1	1
+end
+statement SELECT HEX('a😀b'), LENGTH('a😀b')
+column HEX('a😀b')|VAR_STRING|33|108|31|
+column LENGTH('a😀b')|LONGLONG|63|10|0|NOT_NULL BINARY NUM
+row 61F09F988062	6
+end
+statement SHOW WARNINGS
+column Level|VAR_STRING|33|21|31|NOT_NULL
+column Code|LONG|63|5|0|NOT_NULL UNSIGNED BINARY NUM
+column Message|VAR_STRING|33|1536|31|NOT_NULL
+row Warning	1300	Invalid utf8mb3 character string: 'F09F98'
+row Warning	1300	Invalid utf8mb3 character string: 'F09F98'
+end
+statement SELECT 'a😀b'
+column a😀b|VAR_STRING|33|18|31|NOT_NULL
+row a😀b
+end
+statement SELECT HEX(_utf8mb4'a😀b') AS h, _utf8mb4'a😀b' AS v
+column h|VAR_STRING|33|72|31|
+column v|VAR_STRING|33|9|31|NOT_NULL
+row 61F09F988062	a?b
+end
+statement SELECT 1 AS `a😀`
+error 1300|HY000|Invalid utf8mb3 character string: 'a\xF0\x9F\x98\x80'
+end
+statement SELECT c, l, `Ã©` FROM t WHERE c = 'Ã©'
+column c|VAR_STRING|33|30|0|
+column l|VAR_STRING|33|30|0|
+column Ã©|LONG|63|11|0|NUM
+row Ã©	Ã©	2
+end
+statement SELECT id FROM t WHERE c = 'a😀b'
+error 1267|HY000|Illegal mix of collations (utf8mb4_0900_ai_ci,IMPLICIT) and (utf8mb3_general_ci,COERCIBLE) for operation '='
+end
+statement SELECT CONCAT(c, 'a😀b') FROM t
+error 1267|HY000|Illegal mix of collations (utf8mb4_0900_ai_ci,IMPLICIT) and (utf8mb3_general_ci,COERCIBLE) for operation 'concat'
+end
+statement SET character_set_connection = utf8mb4
+end
+statement SELECT HEX('a😀b')
+column HEX('a😀b')|VAR_STRING|33|144|31|
+row 613F3F3F3F62
+end
+statement SHOW WARNINGS
+column Level|VAR_STRING|33|21|31|NOT_NULL
+column Code|LONG|63|5|0|NOT_NULL UNSIGNED BINARY NUM
+column Message|VAR_STRING|33|1536|31|NOT_NULL
+row Warning	1300	Cannot convert string 'a\xF0\x9F\x98\x80b' from utf8mb3 to utf8mb4
+end
+statement SET NAMES utf8mb4
+end
+statement SET character_set_connection = utf8mb3
+end
+statement SELECT HEX('a😀b')
+column HEX('a?b')|VAR_STRING|255|72|31|
+row 613F62
+end
+statement SHOW WARNINGS
+column Level|VAR_STRING|255|28|31|NOT_NULL
+column Code|LONG|63|5|0|NOT_NULL UNSIGNED BINARY NUM
+column Message|VAR_STRING|255|2048|31|NOT_NULL
+row Warning	1300	Cannot convert string 'a\xF0\x9F\x98\x80b' from utf8mb4 to utf8mb3
+end
+statement SET NAMES utf8
+end
+statement SHOW WARNINGS
+column Level|VAR_STRING|33|21|31|NOT_NULL
+column Code|LONG|63|5|0|NOT_NULL UNSIGNED BINARY NUM
+column Message|VAR_STRING|33|1536|31|NOT_NULL
+row Warning	3719	'utf8' is currently an alias for the character set UTF8MB3, but will be an alias for UTF8MB4 in a future release. Please consider using UTF8MB4 in order to be unambiguous.
+end
+statement SELECT @@character_set_client, @@collation_connection, 'a'
+column @@character_set_client|VAR_STRING|33|65535|31|
+column @@collation_connection|VAR_STRING|33|65535|31|
+column a|VAR_STRING|33|3|31|NOT_NULL
+row utf8mb3	utf8mb3_general_ci	a
+end
+statement SET NAMES utf8 COLLATE utf8mb3_unicode_ci
+end
+statement SELECT @@character_set_client, @@collation_connection, 'ß' = 'ss'
+column @@character_set_client|VAR_STRING|192|65535|31|
+column @@collation_connection|VAR_STRING|192|65535|31|
+column 'ß' = 'ss'|LONGLONG|63|1|0|NOT_NULL BINARY NUM
+row utf8mb3	utf8mb3_unicode_ci	1
+end
+statement SET NAMES utf8 COLLATE utf8_bin
+end
+statement SET NAMES utf8mb3 COLLATE utf8mb3_bin
+end
+statement SELECT 'a' = 'A', 'a' = 'a ', 'a'
+column 'a' = 'A'|LONGLONG|63|1|0|NOT_NULL BINARY NUM
+column 'a' = 'a '|LONGLONG|63|1|0|NOT_NULL BINARY NUM
+column a|VAR_STRING|83|3|31|NOT_NULL BINARY
+row 0	1	a
+end
+statement SET character_set_client = 'utf8'
+end
+statement SHOW WARNINGS
+column Level|VAR_STRING|83|21|31|NOT_NULL
+column Code|LONG|63|5|0|NOT_NULL UNSIGNED BINARY NUM
+column Message|VAR_STRING|83|1536|31|NOT_NULL
+row Warning	3719	'utf8' is currently an alias for the character set UTF8MB3, but will be an alias for UTF8MB4 in a future release. Please consider using UTF8MB4 in order to be unambiguous.
+end
+statement SET NAMES utf8mb4
+end
+statement SET character_set_results = NULL
+end
+statement SELECT id, c, HEX(l), 'a' FROM t WHERE id = 1
+column id|LONG|63|11|0|NUM
+column c|VAR_STRING|255|40|0|
+column HEX(l)|VAR_STRING|255|80|31|
+column a|VAR_STRING|255|4|31|NOT_NULL
+row 1	Ã©	C3A9	a
+end
+statement SET character_set_results = ascii
+end
+statement SELECT c, l, 'é' AS e FROM t WHERE id = 1
+column c|VAR_STRING|11|10|0|
+column l|VAR_STRING|11|10|0|
+column e|VAR_STRING|11|1|31|NOT_NULL
+row ??	??	?
+end
+statement SET character_set_results = latin1
+end
+statement SELECT '中' AS z, 'a' AS a, 1 AS n, c, HEX(c) FROM t WHERE id = 2
+column z|VAR_STRING|8|1|31|NOT_NULL
+column a|VAR_STRING|8|1|31|NOT_NULL
+column n|LONGLONG|63|2|0|NOT_NULL BINARY NUM
+column c|VAR_STRING|8|10|0|
+column HEX(c)|VAR_STRING|8|80|31|
+row ?	a	1	?	E4B8AD
+end
+statement SET NAMES DEFAULT
+end
+statement DROP DATABASE kv_sl
+end
+statement SELECT @@character_set_client, @@collation_connection, @@character_set_results
+column @@character_set_client|VAR_STRING|255|87380|31|
+column @@collation_connection|VAR_STRING|255|87380|31|
+column @@character_set_results|VAR_STRING|255|87380|31|
+row utf8mb4	utf8mb4_0900_ai_ci	utf8mb4
+end
+statement CREATE DATABASE kv_hex
+end
+statement USE kv_hex
+end
+statement CREATE TABLE h (id INT PRIMARY KEY, i INT, u BIGINT UNSIGNED, y YEAR, n DECIMAL(30,1), d DOUBLE, s VARCHAR(10), l VARCHAR(10) CHARACTER SET latin1, b VARBINARY(10), x TEXT, o BLOB, w DATE, t TIME, m DATETIME(3))
+end
+statement INSERT INTO h VALUES (1, -1, 18446744073709551615, 2024, 2.5, 2.5, 'é', 'é', x'00FF', 'é', x'0A', '2024-01-02', '10:11:12', '2024-01-02 03:04:05.678')
+end
+statement INSERT INTO h VALUES (2, 0, 0, 1901, 99999999999999999999, 1e30, '', '', '', '', '', NULL, NULL, NULL)
+end
+statement INSERT INTO h VALUES (3, 255, 10, 2155, -99999999999999999999, -1e30, 'a', 'a', 'a', 'a', 'a', NULL, NULL, NULL)
+end
+statement SELECT HEX(i), HEX(u), HEX(y), HEX(s), HEX(l), HEX(b), HEX(x), HEX(o), HEX(w), HEX(t), HEX(m) FROM h ORDER BY id
+column HEX(i)|VAR_STRING|255|64|31|
+column HEX(u)|VAR_STRING|255|64|31|
+column HEX(y)|VAR_STRING|255|64|31|
+column HEX(s)|VAR_STRING|255|320|31|
+column HEX(l)|VAR_STRING|255|80|31|
+column HEX(b)|VAR_STRING|255|80|31|
+column HEX(x)|MEDIUM_BLOB|255|8388480|31|
+column HEX(o)|MEDIUM_BLOB|255|2097120|31|
+column HEX(w)|VAR_STRING|255|80|31|
+column HEX(t)|VAR_STRING|255|80|31|
+column HEX(m)|VAR_STRING|255|184|31|
+row FFFFFFFFFFFFFFFF	FFFFFFFFFFFFFFFF	7E8	C3A9	E9	00FF	C3A9	0A	323032342D30312D3032	31303A31313A3132	323032342D30312D30322030333A30343A30352E363738
+row 0	0	76D						\N	\N	\N
+row FF	A	86B	61	61	61	61	61	\N	\N	\N
+end
+statement SELECT HEX(n) FROM h WHERE id = 1
+column HEX(n)|VAR_STRING|255|64|31|
+row 3
+end
+statement SELECT HEX(d) FROM h WHERE id = 1
+column HEX(d)|VAR_STRING|255|64|31|
+row 2
+end
+statement SELECT HEX(n) FROM h WHERE id = 2
+column HEX(n)|VAR_STRING|255|64|31|
+row 7FFFFFFFFFFFFFFF
+end
+statement SHOW WARNINGS
+column Level|VAR_STRING|255|28|31|NOT_NULL
+column Code|LONG|63|5|0|NOT_NULL UNSIGNED BINARY NUM
+column Message|VAR_STRING|255|2048|31|NOT_NULL
+row Warning	1292	Truncated incorrect DECIMAL value: '99999999999999999999.0'
+end
+statement SELECT HEX(n) FROM h WHERE id = 3
+column HEX(n)|VAR_STRING|255|64|31|
+row 8000000000000000
+end
+statement SHOW WARNINGS
+column Level|VAR_STRING|255|28|31|NOT_NULL
+column Code|LONG|63|5|0|NOT_NULL UNSIGNED BINARY NUM
+column Message|VAR_STRING|255|2048|31|NOT_NULL
+row Warning	1292	Truncated incorrect DECIMAL value: '-99999999999999999999.0'
+end
+statement SELECT HEX(d) FROM h WHERE id = 2
+column HEX(d)|VAR_STRING|255|64|31|
+row 7FFFFFFFFFFFFFFF
+end
+statement SHOW WARNINGS
+column Level|VAR_STRING|255|28|31|NOT_NULL
+column Code|LONG|63|5|0|NOT_NULL UNSIGNED BINARY NUM
+column Message|VAR_STRING|255|2048|31|NOT_NULL
+row Warning	1292	Truncated incorrect INTEGER value: '1e30'
+end
+statement SELECT HEX(d) FROM h WHERE id = 3
+column HEX(d)|VAR_STRING|255|64|31|
+row 8000000000000000
+end
+statement SHOW WARNINGS
+column Level|VAR_STRING|255|28|31|NOT_NULL
+column Code|LONG|63|5|0|NOT_NULL UNSIGNED BINARY NUM
+column Message|VAR_STRING|255|2048|31|NOT_NULL
+row Warning	1292	Truncated incorrect INTEGER value: '-1e30'
+end
+statement SELECT HEX(''), HEX(NULL), HEX(255), HEX(0), HEX(-1), HEX(18446744073709551615), HEX(TRUE), HEX(x'0F'), HEX(1.5), HEX(-1.5), HEX(-0.4), HEX(2.5e0)
+column HEX('')|VAR_STRING|255|0|31|
+column HEX(NULL)|VAR_STRING|255|0|31|
+column HEX(255)|VAR_STRING|255|64|31|
+column HEX(0)|VAR_STRING|255|64|31|
+column HEX(-1)|VAR_STRING|255|64|31|
+column HEX(18446744073709551615)|VAR_STRING|255|64|31|
+column HEX(TRUE)|VAR_STRING|255|64|31|
+column HEX(x'0F')|VAR_STRING|255|8|31|
+column HEX(1.5)|VAR_STRING|255|64|31|
+column HEX(-1.5)|VAR_STRING|255|64|31|
+column HEX(-0.4)|VAR_STRING|255|64|31|
+column HEX(2.5e0)|VAR_STRING|255|64|31|
+row 	\N	FF	0	FFFFFFFFFFFFFFFF	FFFFFFFFFFFFFFFF	1	0F	2	FFFFFFFFFFFFFFFE	0	2
+end
+statement SELECT HEX(1e30)
+column HEX(1e30)|VAR_STRING|255|64|31|
+row 7FFFFFFFFFFFFFFF
+end
+statement SHOW WARNINGS
+column Level|VAR_STRING|255|28|31|NOT_NULL
+column Code|LONG|63|5|0|NOT_NULL UNSIGNED BINARY NUM
+column Message|VAR_STRING|255|2048|31|NOT_NULL
+end
+statement SELECT HEX(HEX('a')), HEX(CONCAT('a', 1)), HEX(DATE '2024-01-02'), HEX('a' COLLATE utf8mb4_bin), CONCAT(HEX(s), l) FROM h WHERE id = 1
+column HEX(HEX('a'))|VAR_STRING|255|256|31|
+column HEX(CONCAT('a', 1))|VAR_STRING|255|96|31|
+column HEX(DATE '2024-01-02')|VAR_STRING|255|80|31|
+column HEX('a' COLLATE utf8mb4_bin)|VAR_STRING|255|32|31|
+column CONCAT(HEX(s), l)|VAR_STRING|255|360|31|
+row 3631	6131	323032342D30312D3032	61	C3A9é
+end
+statement SELECT id FROM h WHERE HEX(s) = 'c3a9'
+column id|LONG|63|11|0|NOT_NULL PRI_KEY NO_DEFAULT_VALUE NUM PART_KEY
+row 1
+end
+statement SELECT HEX()
+error 1582|42000|Incorrect parameter count in the call to native function 'HEX'
+end
+statement SELECT HEX(1, 2)
+error 1582|42000|Incorrect parameter count in the call to native function 'HEX'
+end
+statement DROP DATABASE kv_hex
+end

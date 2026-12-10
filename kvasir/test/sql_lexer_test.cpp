@@ -134,6 +134,39 @@ TEST(SqlLexer, AnsiQuotesMakeDoubleQuotesAName) {
   EXPECT_EQ(shape("SELECT \"a\"\"b\" FROM 'x'", options), (V{"word:SELECT", "qid:a\"b", "word:FROM", "str:x"}));
 }
 
+// What a latin1 client may write in a bare name, observed for every byte on
+// MySQL 8.4.13 (2026-12-10): 83, 8A, 8C, 8E, 9A, 9C, 9E, 9F and C0 to FF but
+// D7 and F7. In quotes, anything.
+TEST(SqlLexer, ALatin1ClientsBareNames) {
+  LexerOptions options;
+  options.client = ClientSet::latin1;
+  for (const std::string letter : {"ƒ", "Š", "Œ", "Ž", "š", "œ", "ž", "Ÿ", "À", "Ö", "Ø", "ß", "é", "ö", "ø", "ÿ"}) {
+    SCOPED_TRACE(letter);
+    EXPECT_EQ(shape("a" + letter + "b", options), (V{"word:a" + letter + "b"}));
+    EXPECT_EQ(shape("@" + letter, options), (V{"var:" + letter}));
+  }
+  for (const std::string sign : {"€", "‚", "ˆ", "™", "\u00a0", "©", "ª", "µ", "º", "¿", "×", "÷", "\u0081"}) {
+    SCOPED_TRACE(sign);
+    EXPECT_EQ(error_of("a" + sign, options).offset(), 1u);
+    EXPECT_EQ(shape("a" + sign), (V{"word:a" + sign}));
+    EXPECT_EQ(shape("`a" + sign + "` '" + sign + "'", options), (V{"qid:a" + sign, "str:" + sign}));
+  }
+}
+
+// An ascii client's bytes past 7F, held as stand-ins: in no bare name, each a
+// question mark in a quoted one, and kept in a string (observed).
+TEST(SqlLexer, AnAsciiClientsBytesPast7F) {
+  LexerOptions options;
+  options.client = ClientSet::ascii;
+  const std::string held = "\xed\xb3\x83\xed\xb2\xa9";
+  EXPECT_EQ(error_of("a" + held, options).offset(), 1u);
+  EXPECT_EQ(shape("`a" + held + "b`", options), (V{"qid:a??b"}));
+  EXPECT_EQ(shape("'a" + held + "'", options), (V{"str:a" + held}));
+  // From any other client they are bytes that are not UTF-8.
+  EXPECT_EQ(error_of("`" + held + "`").offset(), 1u);
+  EXPECT_EQ(error_of("`\xed\xb3", options).offset(), 1u);
+}
+
 TEST(SqlLexer, NationalStrings) { EXPECT_EQ(shape("N'abc' n'd' N 'e'"), (V{"nstr:abc", "nstr:d", "word:N", "str:e"})); }
 
 TEST(SqlLexer, AnIntroducerIsAWordBeforeAString) { EXPECT_EQ(shape("_utf8mb4'abc'"), (V{"word:_utf8mb4", "str:abc"})); }

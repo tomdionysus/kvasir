@@ -9,6 +9,7 @@
 
 #include <cstddef>
 #include <cstdint>
+#include <functional>
 #include <stdexcept>
 #include <string_view>
 #include <vector>
@@ -47,6 +48,11 @@ struct ParserOptions {
   // A prepared statement's text: each ? is a parameter, numbered from 0 in
   // the order written. Otherwise ? is a syntax error, as MySQL's.
   bool placeholders = false;
+  // Called once, in the order written, on each string literal (the strings
+  // beside each other joined, its introducer in `charset`) and on each CAST or
+  // CONVERT that names a character set, as it is parsed: a session reads the
+  // literal in its character set there. What it throws leaves parse().
+  std::function<void(Expr&)> literal;
 };
 
 // Every statement in `text`, split at semicolons. Throws SyntaxError, or

@@ -244,8 +244,131 @@ TEST(ExecSession, SetNames) {
   auto r = refusal(s, "SET NAMES nope");
   EXPECT_EQ(r.code, 1115);
   EXPECT_EQ(r.message, "Unknown character set: 'nope'");
-  EXPECT_EQ(refusal(s, "SET NAMES latin1").code, 1235);
+  EXPECT_EQ(refusal(s, "SET NAMES latin2").code, 1235);
   EXPECT_EQ(refusal(s, "SET NAMES utf8mb4 COLLATE utf8mb4_nope").code, 1273);
+}
+
+// Observed on MySQL 8.4.13, 2026-12-10, as are the two tests after it.
+TEST(ExecSession, SetNamesInTheOtherSets) {
+  using V = std::vector<std::string>;
+  auto s = make();
+  const std::string sql = "SELECT @@character_set_client, @@character_set_connection, @@character_set_results, @@collation_connection";
+  run(s, "SET NAMES latin1");
+  EXPECT_TRUE(s.warnings().empty());
+  auto o = run(s, sql);
+  EXPECT_EQ(row(o), (V{"latin1", "latin1", "latin1", "latin1_swedish_ci"}));
+  EXPECT_EQ(o.result->columns[0].type.length, 21845u);
+  EXPECT_EQ(o.result->columns[0].type.collation, 8);
+  // Refused whole: nothing changes.
+  EXPECT_EQ(refusal(s, "SET NAMES utf8mb4 COLLATE latin1_bin").code, 1253);
+  EXPECT_EQ(refusal(s, "SET NAMES ascii COLLATE nope").code, 1273);
+  EXPECT_EQ(row(run(s, sql)), (V{"latin1", "latin1", "latin1", "latin1_swedish_ci"}));
+  run(s, "SET NAMES latin1 COLLATE latin1_bin");
+  o = run(s, "SELECT 'a'");
+  EXPECT_EQ(o.result->columns[0].type.collation, 47);
+  EXPECT_EQ(o.result->columns[0].type.flags, c::not_null | c::binary);
+
+  run(s, "SET NAMES utf8mb3");
+  ASSERT_EQ(s.warnings().size(), 1u);
+  EXPECT_EQ(s.warnings()[0].code, 1287);
+  run(s, "SET NAMES utf8");
+  ASSERT_EQ(s.warnings().size(), 1u);
+  EXPECT_EQ(s.warnings()[0].code, 3719);
+  EXPECT_EQ(row(run(s, sql)), (V{"utf8mb3", "utf8mb3", "utf8mb3", "utf8mb3_general_ci"}));
+}
+
+TEST(ExecSession, ValuesNamesAndErrorsInTheSessionsSets) {
+  using V = std::vector<std::string>;
+  auto s = make();
+  const auto ask = [&](const std::string& sql) { return s.execute(s.parse(sql)); };
+  ask("SET NAMES latin1");
+  auto o = ask("SELECT '\xe9', HEX('\xe9'), _utf8mb4'\xe4\xb8\xad'");
+  EXPECT_EQ(row(o), (V{"\xe9", "E9", "?"}));
+  EXPECT_EQ(o.result->columns[0].name, "\xe9");
+  EXPECT_EQ(o.result->columns[0].type.length, 1u);
+  // In a bare name é is a letter and © is not (observed on MySQL 8.4.13,
+  // 2026-12-10).
+  const auto refused = [&](const std::string& sql) {
+    try {
+      ask(sql);
+    } catch (const SqlError& e) {
+      return std::to_string(e.code()) + " " + s.for_client(e.what());
+    }
+    return std::string("ran");
+  };
+  EXPECT_EQ(refused("SELECT \xe9"), "1054 Unknown column '\xe9' in 'field list'");
+  const auto syntax = refused("SELECT \xa9");
+  EXPECT_EQ(syntax.substr(0, 5), "1064 ");
+  EXPECT_NE(syntax.find("near '\xa9' at line 1"), std::string::npos) << syntax;
+  // No results set: each column in its own set's bytes.
+  ask("SET character_set_results = NULL");
+  EXPECT_EQ(row(ask("SELECT '\xe9', _utf8mb4'\xc3\xa9'")), (V{"\xe9", "\xc3\xa9"}));
+
+  ask("SET NAMES ascii");
+  o = ask("SELECT '\xc3\xa9', HEX('\xc3\xa9')");
+  EXPECT_EQ(row(o), (V{"\xc3\xa9", "C3A9"}));
+  EXPECT_EQ(o.result->columns[0].name, "");
+  EXPECT_EQ(o.result->columns[1].name, "HEX('\?\?')");
+  ASSERT_EQ(s.warnings().size(), 2u);
+  EXPECT_EQ(s.warnings()[0].message, "Invalid ascii character string: 'C3A9'");
+
+  ask("SET NAMES utf8mb3");
+  EXPECT_EQ(row(ask("SELECT 'a\xf0\x9f\x98\x80', _utf8mb4'a\xf0\x9f\x98\x80'")), (V{"a\xf0\x9f\x98\x80", "a?"}));
+  try {
+    ask("SELECT 1 AS `a\xf0\x9f\x98\x80`");
+    FAIL() << "ran";
+  } catch (const SqlError& e) {
+    EXPECT_EQ(e.code(), 1300);
+    EXPECT_STREQ(e.what(), "Invalid utf8mb3 character string: 'a\\xF0\\x9F\\x98\\x80'");
+  }
+}
+
+// A literal holding what is no character of its own set joins no other set's
+// string (observed on MySQL 8.4.13, 2026-12-10).
+TEST(ExecSession, AConstantItsSetCannotConvert) {
+  auto s = make();
+  const auto refused = [&](const std::string& sql) {
+    try {
+      s.execute(s.parse(sql));
+    } catch (const SqlError& e) {
+      return std::to_string(e.code()) + " " + e.what();
+    }
+    return std::string("ran");
+  };
+  s.execute(s.parse("SET NAMES ascii"));
+  EXPECT_EQ(refused("SELECT _utf8mb4'a' = '\xc3\xa9'"),
+            "1267 Illegal mix of collations (utf8mb4_0900_ai_ci,COERCIBLE) and (ascii_general_ci,COERCIBLE) for operation '='");
+  EXPECT_EQ(refused("SELECT _latin1'a' = CONCAT('\xc3\xa9', 'a')"),
+            "1267 Illegal mix of collations (latin1_swedish_ci,COERCIBLE) and (ascii_general_ci,COERCIBLE) for operation '='");
+  EXPECT_EQ(refused("SELECT _utf8mb4'a' = 'a', '\xc3\xa9' = '\xc3\xa9', _binary'a' = '\xc3\xa9'"), "ran");
+  s.execute(s.parse("SET NAMES utf8mb3"));
+  EXPECT_EQ(refused("SELECT _utf8mb4'a' = 'a\xf0\x9f\x98\x80'"),
+            "1267 Illegal mix of collations (utf8mb4_0900_ai_ci,COERCIBLE) and (utf8mb3_general_ci,COERCIBLE) for operation '='");
+  EXPECT_EQ(refused("SELECT _utf8mb4'a' = '\xc3\xa9'"), "ran");
+  // SHOW WARNINGS is never BINARY, whatever the collation.
+  s.execute(s.parse("SET NAMES utf8mb3 COLLATE utf8mb3_bin"));
+  const auto o = run(s, "SHOW WARNINGS");
+  EXPECT_EQ(o.result->columns[0].type.flags, c::not_null);
+  EXPECT_EQ(o.result->columns[2].type.flags, c::not_null);
+}
+
+// What a text is refused for is the session's last error, as a statement's is.
+TEST(ExecSession, ParseRecordsItsRefusals) {
+  auto s = make();
+  const auto code = [&](const std::string& sql) {
+    try {
+      s.parse(sql);
+    } catch (const SqlError& e) {
+      EXPECT_EQ(e.sqlstate(), "42000");
+      EXPECT_EQ(s.warnings().size(), 1u);
+      return std::to_string(e.code()) + " " + e.what();
+    }
+    return std::string();
+  };
+  EXPECT_EQ(code("SELEC").substr(0, 5), "1064 ");
+  EXPECT_EQ(code(""), "1065 Query was empty");
+  const auto second = code("SELECT 1;\nSELECT 2");
+  EXPECT_NE(second.find("near 'SELECT 2' at line 2"), std::string::npos) << second;
 }
 
 // Observed on MySQL 8.4.13 (Oracle's container, 2026-11-19): the `mysql`
@@ -326,9 +449,9 @@ TEST(ExecSession, TheDatabaseCharacterSet) {
 // Observed on MySQL 8.4.13 (2026-11-20, Go's driver through a capturing
 // proxy): the collation a client asks for in its handshake is the session's
 // as SET NAMES <its character set> COLLATE <it> makes it, and results are
-// reported in it. Go asks for utf8mb4_general_ci (45) by default. A
-// character set Kvasir does not convert (latin1) leaves the server's
-// (MySQL takes it: a known difference).
+// reported in it. Go asks for utf8mb4_general_ci (45) by default;
+// latin1, ascii and utf8mb3 are 8, 11 and 33. One Kvasir does not know leaves
+// the server's.
 TEST(ExecSession, TheHandshakesCollation) {
   using V = std::vector<std::string>;
   const auto with = [](uint16_t collation) { return Session(registry(), node_catalog(), node_store(), wall(), SessionInfo{"root", "10.0.0.1", 7, collation}); };
@@ -350,10 +473,17 @@ TEST(ExecSession, TheHandshakesCollation) {
   for (const auto& c : o.result->columns) EXPECT_EQ(c.type.collation, 46) << c.name;
   EXPECT_EQ(o.result->columns[4].type.flags, c::not_null | c::binary);
 
+  auto latin1 = with(8);
+  EXPECT_EQ(row(run(latin1, sql)), (V{"latin1", "latin1", "latin1", "latin1_swedish_ci", "a"}));
+  auto ascii = with(11);
+  EXPECT_EQ(row(run(ascii, sql)), (V{"ascii", "ascii", "ascii", "ascii_general_ci", "a"}));
+  auto utf8mb3 = with(33);
+  EXPECT_EQ(row(run(utf8mb3, sql)), (V{"utf8mb3", "utf8mb3", "utf8mb3", "utf8mb3_general_ci", "a"}));
+
   auto binary = with(63);
   EXPECT_EQ(row(run(binary, sql)), (V{"binary", "binary", "binary", "binary", "a"}));
 
-  for (const uint16_t other : {uint16_t{8}, uint16_t{0}, uint16_t{255}}) {
+  for (const uint16_t other : {uint16_t{0}, uint16_t{255}}) {
     auto s2 = with(other);
     EXPECT_EQ(row(run(s2, sql)), (V{"utf8mb4", "utf8mb4", "utf8mb4", "utf8mb4_0900_ai_ci", "a"})) << other;
   }
@@ -720,7 +850,8 @@ TEST(ExecSession, Casts) {
   EXPECT_EQ(
       row(run(s, "SELECT CAST('1e-2' AS DECIMAL(5,3)), CAST('12.5e-1' AS DECIMAL(5,2)), CAST(2.5e0 AS UNSIGNED), CAST(18446744073709551615 AS DECIMAL(20,0))")),
       (std::vector<std::string>{"0.010", "1.25", "3", "18446744073709551615"}));
-  EXPECT_EQ(refusal(s, "SELECT CAST('a' AS CHAR CHARACTER SET latin1)").code, 1235);
+  EXPECT_EQ(row(run(s, "SELECT CAST('a' AS CHAR CHARACTER SET latin1)")), (std::vector<std::string>{"a"}));
+  EXPECT_EQ(refusal(s, "SELECT CAST('a' AS CHAR CHARACTER SET latin2)").code, 1235);
   // An unsigned number, a DOUBLE and a hex literal as dates and times.
   EXPECT_EQ(row(run(s, "SELECT CAST(18446744073709551615 AS DATE), CAST(20240203e0 AS DATE), CAST(X'01' AS TIME), CAST(10203.5e0 AS TIME)")),
             (std::vector<std::string>{"NULL", "2024-02-03", "00:00:01", "01:02:04"}));

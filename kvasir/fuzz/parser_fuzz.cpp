@@ -9,7 +9,7 @@
 // small nesting bound: it returns statements that lie within the text, in
 // order, or refuses with a SyntaxError pointing into the text or EmptyQuery,
 // never anything else; every tree it builds prints. The first byte picks the
-// modes. Registered with Dannan's fuzz harness (dannan/fuzz/fuzz.h).
+// modes and the client's character set. Registered with Dannan's fuzz harness (dannan/fuzz/fuzz.h).
 
 #include <cstddef>
 #include <cstdint>
@@ -30,6 +30,9 @@ void run(std::span<const uint8_t> data) {
   options.lexer.ansi_quotes = (data[0] & 1) != 0;
   options.lexer.no_backslash_escapes = (data[0] & 2) != 0;
   options.pipes_as_concat = (data[0] & 4) != 0;
+  // The client's character set: one in four each of latin1 and ascii.
+  const auto set = (data[0] >> 3) & 3;
+  options.lexer.client = set == 1 ? kvasir::sql::ClientSet::latin1 : set == 2 ? kvasir::sql::ClientSet::ascii : kvasir::sql::ClientSet::utf8;
   options.max_depth = 32;
   const std::string_view text(reinterpret_cast<const char*>(data.data() + 1), data.size() - 1);
   try {
@@ -62,6 +65,7 @@ const dannan::fuzz::Registration registration("parser", run, [] {
       seed(1, "SELECT \"a\" FROM `t` WHERE c LIKE 'x%' ESCAPE '|'"),
       seed(4, "SELECT 'a' || 'b', CASE WHEN 1 THEN 2 ELSE 3 END, -(1 + 2) * 3 DIV 4"),
       seed(0, "CREATE TABLE t (id INT PRIMARY KEY AUTO_INCREMENT, v VARCHAR(10) NOT NULL DEFAULT 'x')"),
+      seed(8, "SELECT _latin1 x'E9', _utf8mb4 0xC3A9, CAST('\xc3\xa9' AS NCHAR(2)), CONVERT('a' USING latin1)"),
   };
 });
 
