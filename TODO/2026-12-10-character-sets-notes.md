@@ -235,8 +235,7 @@ and `functions.cpp`. "Where the code stands", at the end, says what is left.
   `compare_values` (11 places) and LIKE, gives an operand as the chosen
   collation compares it: text beside binary as its set's bytes, binary beside
   latin1 or ascii text read in that set, text the set lacks 3854. It needs the
-  operand's own set (`charset_of`, from `derivation`); `ResultType::collation`
-  is the one it is sent in, not its own.
+  operand's own set (`charset_of`, from `derivation`).
 - `exec/functions.cpp`: LENGTH and OCTET_LENGTH of the set's bytes; the 3854
   functions convert each argument to their first (or searched) string's set;
   CONCAT with a binary string joins the set's bytes; STRCMP as a comparison.
@@ -285,40 +284,41 @@ Found reading the rest of the code (2026-12-10):
 
 ### Where the code stands (2026-12-10, written but never compiled)
 
-Written: `expression.{h,cpp}` and `functions.cpp`, all of it.
+Written: `expression`, `functions`, `cast`, `store` and `ddl`, all of them.
 
 - `TextOperand` (derivation, a constant's text, whether it is ASCII only,
   whether it is a parameter, for 3988) is what choosing a collation asks of a
   string. `text_operand(expr)` gives it, and `aggregate_collations` takes a
   function giving the operand at a place, asked only when the chosen set is
   narrower than that string's. `aggregate_texts` is the same over expressions,
-  for `functions.cpp`; `aggregated_collation` over operands, for `set_part`.
-- `under(value, expr, type, collation)` and `under(value, charset, collation)`
-  are called wherever strings are compared, the row comparisons by way of
-  `compare_elements` (IN over rows converts even a constant by its value), and
-  in `flow_value`, whose result is in the merged collation.
+  for `functions.cpp`; `aggregated_collation` over operands, for `select_set`.
+- `under(value, expr, type, collation)` and the public `under(value, charset,
+  collation)` are called wherever strings are compared, the row comparisons by
+  way of `compare_elements` (IN over rows converts even a constant by its
+  value), and in `flow_value`, whose result is in the merged collation.
+- `text_charset(expr)` is the set a value is in as a column stores it or a cast
+  reads it; `store` and `stored_text` take that set, `escaped_bytes` both sets.
+  `charset_end` (charset.h) is where the first character a set lacks begins.
+- `Column::text` (session.h) is the column's `TextOperand`: filled by
+  `TableColumns::column` for a table's, by `item_operand` for an expression,
+  and by `select_set` for a joined column. `select_set` converts each part's
+  strings to the joined collation; INSERT ... SELECT stores by
+  `operand_charset`. `derived_view` needs no change: a column's `type` is in
+  its own collation already (`reported()` alone gives the client's).
 
-Left to write, in this order:
+Left to write, all in `session.{h,cpp}` (the tree does not compile until then):
 
-1. `cast.cpp`, the end of `cast_value`: a cast to binary of character text
-   gives `to_charset(charset_of(operand), text)`.
-2. `store.{h,cpp}`: `store` is told the value's own character set. Character
-   text into a binary column is the set's bytes; binary into latin1 is read by
-   `from_charset`, into the others 1366 when it is not theirs; what the
-   column's set lacks is invalid, kept as `?` for latin1 and ascii when
-   lenient, and cut before the first bad character for utf8mb3 and utf8mb4;
-   TEXT lengths count the set's bytes. Its callers: `ddl.cpp` `set_default`,
-   `session.cpp` `stored_text` (INSERT, upsert, UPDATE) and `key_range`
-   (integers, no change). `escaped_bytes` shows from the first character the
-   set lacks.
-3. `session.{h,cpp}`: `Column` carries its `TextOperand`, filled where each
-   kind of SELECT pushes its result columns (a table's column: its own
-   collation, IMPLICIT; an expression: `text_operand`; a set operation: the
-   joined derivation). `Session::Queries` implements `query_operands`.
-   `select_set` passes the operands to `aggregated_collation` and converts each
-   part's strings to the joined collation. `derived_view` takes a column's own
-   collation, not the one it is sent in, and INSERT ... SELECT its own set.
+1. `select_set` calls `part_of`, not yet written. The parts are now plain
+   ResultSets: drop `SetPart` and `set_part` from session.h, make `part_of` a
+   lambda that runs `select`, adds `_warnings` to `warnings` and gives the
+   result, and read `part.columns` and `part.rows` for `part.result.*`.
+2. `item_operand` only where operands are wanted: a member flag, false inside
+   `nested_select` unless `query_operands` asks (restored by its `Restore`),
+   true while `select_set` runs its parts and INSERT ... SELECT its source,
+   and restored when either throws. The four places that push an expression's
+   column leave `text` empty without it.
 
-To check when it first compiles: that `flow_value`'s `to.collation` is the
-merged derivation's; that STRCMP evaluates both arguments before a mix matters;
-that a row subquery's types and operands are the same length.
+To check when it first compiles: that STRCMP evaluates both arguments before a
+mix matters; that a row subquery's types and operands are the same length;
+that `store.cpp` includes `charset.h`, and Dannan's `base.h` only if used; that
+`lower_text` is defined before its first use.

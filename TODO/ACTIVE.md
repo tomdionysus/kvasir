@@ -39,10 +39,10 @@ it. What landed, and how, is in `TODO/COMPLETED.md`; this file is the plan.
         (database kv_l1 in `session.sql`, uncommitted with the rest; the
         latin1 block ends by restoring `SET NAMES ... utf8mb4_unicode_ci`,
         which the statements after it were recorded under).
-        `expression.{h,cpp}` and `functions.cpp` are written, also
-        unbuilt. Next, as listed under "Where the code stands" at the end
-        of the notes: `cast.cpp`, `store.{h,cpp}`, `session.{h,cpp}`; then
-        two cores for the red run and the gate, with
+        `expression`, `functions`, `cast`, `store`, `ddl` and most of
+        `session` are written, also unbuilt. Next, as listed under "Where
+        the code stands" at the end of the notes: finish `session.{h,cpp}`;
+        then two cores for the red run and the gate, with
         `docs/mysql-compatibility.md` and LLMS.yaml in the same commit.
      b. Sessions that speak them: SET NAMES, the handshake, introducers.
   2. The status flags of a reply (found 2026-12-10 by capturing the
@@ -52,6 +52,12 @@ it. What landed, and how, is in `TODO/COMPLETED.md`; this file is the plan.
      or a lookup), and 0x0100 on DROP DATABASE (seen with
      no database chosen). Kvasir sends only autocommit and in-transaction.
      Clients show the first in slow-query reports; nothing depends on it.
+  3. Typing is exponential in nesting (found by reading, 2026-12-10, not yet
+     measured): `merged` asks each argument's type and then its derivation,
+     and for IFNULL, COALESCE, NULLIF, IF and CASE each types the argument
+     again, so nested COALESCE doubles at every level, up to the parser's
+     depth of 200. Any client can send it. To prove with a timed test, then
+     to fix by remembering each expression's type for the statement.
 - **Where the work is**: the main checkout, on `feature/latin1-ascii`.
   `build/wt-develop` is a spare worktree, detached at 98674ed, holding only
   a copy of the new test; remove it when that test is committed.
@@ -277,6 +283,13 @@ The maintainer's, on the date given; relayed ones say who relayed them.
 - Choosing a collation refuses a constant the set lacks; any other operand is
   converted where values are compared. Why: that is the line MySQL draws
   between the illegal mix and 3854 (the notes).
+
+A result column's `type` is in its own collation (only `reported()`, as the
+result is sent, gives the client's), and `Column::text` adds how strongly it
+holds it, a constant's text and whether it is ASCII. `text` is worked out only
+where it is asked for (a set operation's parts, INSERT ... SELECT's source, a
+subquery beside a string), because working it out runs a subquery item's
+typing a second time.
 
 ### utf8mb4_unicode_ci's table (2026-12-10, Kvasir's own, under ruling 32)
 
