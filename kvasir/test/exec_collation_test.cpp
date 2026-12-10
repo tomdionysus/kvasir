@@ -332,6 +332,19 @@ TEST(ExecCollation, UnicodeCiComparesWithExpansionsAndPads) {
   EXPECT_EQ(c->compare(std::string("a\0b", 3), "ab"), 0);
 }
 
+// Observed on MySQL 8.4.13, 2026-12-10: over the BMP the two weigh alike.
+TEST(ExecCollation, Utf8mb3UnicodeCiWeighsAsUtf8mb4s) {
+  const auto* c = collation_by_id(192);
+  ASSERT_TRUE(c);
+  EXPECT_EQ(hex(c->sort_key(bytes("C39F"))), "0FEA0FEA");
+  EXPECT_EQ(hex(c->sort_key(bytes("E9BEA6"))), "FBC19FA6");
+  EXPECT_EQ(hex(c->sort_key(bytes("EFB7BA"))), "FBC1FDFA");
+  EXPECT_EQ(c->compare("a", "A  "), 0);
+  EXPECT_LT(c->compare("a\t", "a"), 0);
+  EXPECT_TRUE(c->like(bytes("C3A1"), "A", "\\"));
+  EXPECT_FALSE(c->like(bytes("C39F"), "ss", "\\"));
+}
+
 TEST(ExecCollation, CollationsNotYetBuiltAreNone) {
   EXPECT_FALSE(collation_by_id(246));  // utf8mb4_unicode_520_ci
   EXPECT_FALSE(collation_by_id(9999));

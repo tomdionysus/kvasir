@@ -273,7 +273,7 @@ standards:
     relationship: implements
     conformance: >-
       The default weights, as two of MySQL's 0900 collations apply them.
-      utf8mb4_unicode_ci uses version 4.0.0's. Language tailorings are not built.
+      The unicode_ci collations use version 4.0.0's. Language tailorings are not built.
   - name: Unicode Character Database
     title: "Unicode Standard Annex #44: Unicode Character Database"
     publisher: Unicode Consortium
