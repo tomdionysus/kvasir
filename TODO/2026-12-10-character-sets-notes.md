@@ -551,6 +551,31 @@ To write, in this order:
   written, NOT NULL; `_binary x'61'` is a VAR_STRING of length 1, BINARY.
 - `N'ab' 'cd'` is one string, named `ab`, as without the N.
 
+### Step (b), literals and casts probed last (observed 2026-12-10)
+
+- N'..' reads the bytes as sent, as `_utf8mb3'..'` does (from a latin1 client
+  HEX(N'é') is C3A9, one character): the two are one case.
+- Order: the deprecations of the whole statement (1287, 3719, 3720; CONVERT's
+  and CAST's too) come first, then the 1300s in order.
+- `_set'..'` has its set's default collation, without the BINARY flag, also
+  under SET NAMES utf8mb4 COLLATE utf8mb4_bin; so do CONVERT USING and CAST
+  CHARACTER SET. `_utf8mb4 x'..'` is NOT NULL, its length by its characters.
+- A literal alone is named by its own value sent to the results' set:
+  `_latin1'é'` from utf8mb4 `Ã©`, `_utf8mb3'a😀'` `a????`, N'é' to latin1 the
+  byte E9. `_ascii'éa'` and `_binary'éa'` are `a`, the leading bytes past 7F
+  dropped, whatever the client; `_binary'é'` has an empty name.
+- A generated name keeps a character past the BMP from a utf8mb3 client
+  (`1 + 'a😀'` whole); from a utf8mb4 client it is `?`. An alias `a😀` is `a?`
+  from a utf8mb4 client, and 1300 from a utf8mb3 one, as a table's name is.
+- A 1466 or a message shows no more than that. `1 AS '中'` in latin1 goes back
+  whole, as bytes.
+- CONVERT('中' USING latin1) and CAST('é' AS CHAR CHARACTER SET ascii) are `?`
+  with no warning; CONVERT('a😀' USING utf8mb3) is `a?`, no warning.
+- From binary: USING ascii x'E9' is the byte E9 (HEX E9, sent `?`) with 1300;
+  USING utf8mb3 or utf8mb4 a byte that is not its own gives NULL with 1300
+  ("Invalid utf8mb4 character string: 'E962'"); latin1 takes every byte.
+- ascii to ascii warns 1300 again for what is past 7F.
+
 ### Step (b), by file (read 2026-12-10, before any of it was written)
 
 - `server/commands.cpp`: `query`, `prepare` and COM_INIT_DB hand over the
