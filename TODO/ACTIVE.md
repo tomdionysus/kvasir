@@ -30,16 +30,21 @@ it. What landed, and how, is in `TODO/COMPLETED.md`; this file is the plan.
      and merged with `develop` on `feature/utf8mb3-merge` (checked out in
      the worktree `build/wt-develop`, on the forge), `session.expected`
      recorded again: 2166 statements, the earlier answers unchanged.
-     **Neither compiled nor tested**; clang-formatted. Next: see the 3 new tests fail without the change, then the release gate
-     (456 tests, 2166 statements expected); then `develop` forward to it,
-     push to the forge and origin. Queued for two cores on node-a or node-c.
+     **Neither compiled nor tested**; clang-formatted. Next: see the 3 new
+     tests fail without the change (the branch's tree with `develop`'s
+     `kvasir/exec` over it, laid out in `build/red-utf8mb3`), then the
+     release gate (456 tests, 2166 statements expected); then `develop`
+     forward to it, push to the forge and origin. Queued for two cores; a
+     start on node-b was given up to a priority session as it began to
+     compile. node-b has libmariadb-dev now, so it can run the tests, but its
+     tree holds the red sources: sync the whole tree before a gate there.
      It is utf8mb4_unicode_ci's collation under utf8mb3; with it, COLLATE
      takes utf8mb3's collations and a database can be utf8mb3.
      Found with it, not built: MySQL refuses a utf8mb3 string beside a
      literal past the BMP (1267); a known difference in
      `docs/mysql-compatibility.md`.
      Then latin1 and ascii, as `TODO/2026-12-10-character-sets-notes.md`
-     has them (MySQL's behaviour probed, nothing written).
+     has them (MySQL's behaviour probed, but for two points; nothing written).
   2. The status flags of a reply (found 2026-12-10 by capturing the
      reference server's packets; not built): MySQL sets 0x0020, no index
      used, on a statement that scans a whole table (SELECT, UPDATE and
@@ -51,7 +56,7 @@ it. What landed, and how, is in `TODO/COMPLETED.md`; this file is the plan.
   the character set's default collation, not the connection's; state COLLATE
   on every operand. This misled the first LOCATE probes.
 - **Step 2, IoC, is done.** The grouped columns' flags are
-  done too (f8fb6c1); watch its hosted CI run.
+  done too (e368930, its hosted CI run passed).
 - **Release 0.1.0** (tag on `main`, 2026-11-20): one node, in memory,
   `ephemeral` only. A prototype until it has a durable store and has run on
   a cluster; no package is published.
