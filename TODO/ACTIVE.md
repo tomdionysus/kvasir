@@ -39,13 +39,11 @@ it. What landed, and how, is in `TODO/COMPLETED.md`; this file is the plan.
         (database kv_l1 in `session.sql`, uncommitted with the rest; the
         latin1 block ends by restoring `SET NAMES ... utf8mb4_unicode_ci`,
         which the statements after it were recorded under).
-        `expression.{h,cpp}` is mostly written, also unbuilt: the choice of
-        collation with its refusals, and `under` at each comparison. Next,
-        as listed under "Step (a), by file" in the notes: what is left of
-        `expression.cpp`, then `functions.cpp`, `cast.cpp`, `store.cpp`,
-        `session.cpp`; then two cores for the red run and the gate, with
-        `docs/mysql-compatibility.md` and LLMS.yaml in the same
-        commit.
+        `expression.{h,cpp}` and `functions.cpp` are written, also
+        unbuilt. Next, as listed under "Where the code stands" at the end
+        of the notes: `cast.cpp`, `store.{h,cpp}`, `session.{h,cpp}`; then
+        two cores for the red run and the gate, with
+        `docs/mysql-compatibility.md` and LLMS.yaml in the same commit.
      b. Sessions that speak them: SET NAMES, the handshake, introducers.
   2. The status flags of a reply (found 2026-12-10 by capturing the
      reference server's packets; not built): MySQL sets 0x0020, no index
