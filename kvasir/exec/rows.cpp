@@ -39,17 +39,6 @@ void append_terminated(std::string& out, const std::string& bytes) {
   out.push_back('\0');
 }
 
-// Whether a collation pads with spaces: utf8mb4_bin, utf8mb3_bin and the
-// general_ci collations.
-bool pads(uint16_t collation) { return collation == 46 || collation == 83 || collation == 45 || collation == 33; }
-
-size_t characters(const std::string& s) {
-  size_t n = 0;
-  for (const char ch : s)
-    if ((static_cast<uint8_t>(ch) & 0xc0) != 0x80) ++n;
-  return n;
-}
-
 int sign_of(double d) { return d < 0 ? -1 : d > 0 ? 1 : 0; }
 
 }  // namespace
@@ -134,20 +123,10 @@ std::string encode_key(const catalog::Table& table, const catalog::Key& key, con
     } else {
       auto text = std::get<std::string>(v);
       if (catalog::is_text(type.kind)) {
-        const uint16_t id = column_collation_id(column);
         if (part.prefix) text.resize(character_end(text, part.prefix));
-        const auto* collation = collation_by_id(id);
+        const auto* collation = collation_by_id(column_collation_id(column));
         if (!collation) collation = collation_by_id(46);
-        if (pads(id)) {
-          // Padded to the key's length in characters, as MySQL's key images
-          // are, so that trailing spaces do not count.
-          const uint64_t width = part.prefix ? part.prefix : catalog::is_blob(type.kind) ? characters(text) : type.length;
-          const size_t have = characters(text);
-          if (have < width) text.append(width - have, ' ');
-          out += collation->sort_key(text);
-        } else {
-          append_terminated(out, collation->sort_key(text));
-        }
+        out += collation->key_image(text);
       } else {
         if (part.prefix && text.size() > part.prefix) text.resize(part.prefix);
         append_terminated(out, text);
