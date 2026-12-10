@@ -49,5 +49,12 @@ size_t invalid_at(std::string_view charset, std::string_view bytes);
 size_t charset_end(std::string_view charset, std::string_view utf8);
 // Whether every character of the string is in the set.
 bool charset_holds(std::string_view charset, std::string_view utf8);
+// Bytes as errors 3854 and 1300 show a string they could not convert: the
+// first six, then "..." when there are more, one that is not printable ASCII as
+// \xHH (observed).
+std::string shown_bytes(std::string_view bytes);
+// Bytes as 1300 shows those no character begins with: the first three in hex
+// (observed).
+std::string invalid_bytes(std::string_view bytes);
 
 }  // namespace kvasir::exec

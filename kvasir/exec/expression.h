@@ -440,8 +440,13 @@ std::string mysql_text(const sql::Expr& expr, const ColumnSource* columns = null
 // A result column's name, as MySQL gives it: the alias; else a string
 // literal's value; else the item as written. Leading blanks and control
 // characters go; a generated name keeps at most 255 bytes, an alias 256, a
-// character whole (observed).
-std::string column_name(const sql::SelectItem& item);
+// character whole (observed). It is held in utf8mb3, read from the client's
+// character set, or a literal's from its own (the connection's, where no
+// introducer names one).
+std::string column_name(const sql::SelectItem& item, const std::string& client, const std::string& connection);
+// A name as the client sent it, as utf8mb3 holds it: a question mark for a
+// character that set lacks, but whole from a utf8mb3 client (observed).
+std::string held_name(const std::string& client, const std::string& name);
 // An alias as a result column's name holds it.
 std::string alias_name(const std::string& alias);
 // What MySQL warns of an alias it changed: 1466 (with its unchanged text) or,

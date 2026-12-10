@@ -348,7 +348,7 @@ Value Evaluator::string_function_value(const Expr& e) {
     // A string's bytes are its own character set's; a binary string's
     // characters are its bytes.
     if (name == "LENGTH" || name == "OCTET_LENGTH")
-      return static_cast<int64_t>(is_string_type(t) ? to_charset(charset_of(*e.args[0], t), *s).size() : s->size());
+      return static_cast<int64_t>(is_string_type(t) ? own_bytes(charset_of(*e.args[0], t), *s).size() : s->size());
     if (is_string_type(t) && t.collation == binary_collation) return static_cast<int64_t>(s->size());
     return static_cast<int64_t>(characters(*s));
   }
@@ -470,8 +470,8 @@ Value Evaluator::string_function_value(const Expr& e) {
     if (bytes) {
       const auto* info = find_collation(searched);
       const std::string charset = info ? info->charset : "binary";
-      needle = to_charset(charset, *needle);
-      haystack = to_charset(charset, *haystack);
+      needle = own_bytes(charset, *needle);
+      haystack = own_bytes(charset, *haystack);
     }
     const auto hay = character_starts(*haystack, bytes);
     const auto count = static_cast<int64_t>(hay.size()) - 1;

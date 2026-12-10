@@ -14,6 +14,7 @@
 #include <memory>
 #include <optional>
 #include <string>
+#include <string_view>
 #include <utility>
 #include <vector>
 
@@ -21,6 +22,7 @@
 #include "kvasir/catalog/catalog.h"
 #include "kvasir/exec/expression.h"
 #include "kvasir/exec/information_schema.h"
+#include "kvasir/exec/literal.h"
 #include "kvasir/exec/variables.h"
 #include "kvasir/protocol/statements.h"
 #include "kvasir/sql/ast.h"
@@ -129,6 +131,15 @@ class Session : private VariableSource {
   Session(Session&&) = default;
   Session& operator=(Session&&) = delete;
 
+  // Reads one statement as the client sent it, in character_set_client. Throws
+  // SqlError, recorded as an error is: a syntax error (1064; a second statement
+  // is one too), 1065 for no statement, 1300 for a utf8mb3 client's name past
+  // the BMP. What its literals warn of waits for prepare() or execute().
+  sql::Statement parse(std::string_view sent, bool placeholders = false);
+  // A message, or an OK's info, as the client reads it: in
+  // character_set_results.
+  std::string for_client(std::string_view text) const;
+
   // Prepares one statement, parsed with placeholders: refuses what MySQL
   // refuses at prepare (a table that is not there), and types its
   // parameters and its result without running it. Throws SqlError: 1461
@@ -176,8 +187,10 @@ class Session : private VariableSource {
   uint16_t status_flags() const;
   const std::optional<std::string>& database() const noexcept { return _database; }
   bool in_transaction() const noexcept { return _in_transaction; }
-  // How the session's sql_mode has statements read.
-  sql::ParserOptions parser_options() const;
+  // How the session has a statement's text, already held in UTF-8, read: by
+  // its sql_mode and character sets. Forgets what the literals of a text read
+  // before warned of; the session must outlive the options.
+  sql::ParserOptions parser_options();
   SessionVariables& variables() noexcept { return _variables; }
   const SessionInfo& info() const noexcept { return _info; }
 
@@ -187,6 +200,11 @@ class Session : private VariableSource {
   ResultType user_type(const std::string& name) const override;
   Value user_value(const std::string& name) const override;
   bool session_function(const std::string& name, ResultType& type, Value& value) const override;
+  [[noreturn]] void refuse_text(const SqlError& e);
+  // A result as it goes to the client: names and values in its bytes, types as
+  // it is told them.
+  void send_columns(ResultSet& result) const;
+  std::string item_name(const sql::SelectItem& item) const;
   Outcome show_warnings(const sql::Statement& statement);
 
   EvalSettings eval_settings() const;
@@ -358,6 +376,8 @@ class Session : private VariableSource {
   // The collation SET NAMES ... COLLATE named, which results are reported in
   // while character_set_results is its character set; empty otherwise.
   std::string _results_collation;
+  // What the literals of the statement last parsed warned of, until it runs.
+  LiteralWarnings _literals;
   bool _in_transaction = false;
   bool _read_only_transaction = false;
   std::vector<Warning> _warnings;

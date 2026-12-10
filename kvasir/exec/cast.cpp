@@ -18,7 +18,9 @@
 
 #include "kvasir/exec/charset.h"
 #include "kvasir/exec/expression.h"
+#include "kvasir/exec/literal.h"
 #include "kvasir/exec/temporal.h"
+#include "kvasir/exec/variables.h"
 #include "kvasir/protocol/types.h"
 #include "kvasir/sql/keywords.h"
 
@@ -385,7 +387,6 @@ ResultType Evaluator::cast_type(const Expr& e) const {
   }
   if (to == "CHAR" || to == "BINARY") {
     const bool binary = to == "BINARY" || sql::same_word(e.charset, "binary");
-    if (!binary && !e.charset.empty() && !sql::same_word(e.charset, "utf8mb4")) not_yet("CHARACTER SET " + e.charset);
     // As long as asked, or as the operand's text is: in characters, or as
     // BINARY in its bytes (observed: 'abc' as BINARY is 12 long).
     uint64_t length = 0;
@@ -410,8 +411,8 @@ ResultType Evaluator::cast_type(const Expr& e) const {
       t.flags = c::binary;
       return t;
     }
-    t.collation = e.charset.empty() ? _settings.result_collation : utf8mb4_collation;
-    const uint64_t bytes = e.charset.empty() ? _settings.result_max_bytes : 4;
+    t.collation = e.charset.empty() ? _settings.result_collation : named_set(e.charset).id;
+    const uint64_t bytes = e.charset.empty() ? _settings.result_max_bytes : widest_character(t.collation);
     t.length = static_cast<uint32_t>(std::min<uint64_t>(length * bytes, std::numeric_limits<uint32_t>::max()));
     if (e.charset.empty() && _settings.result_collation_binary) t.flags = c::binary;
     return t;
@@ -584,7 +585,23 @@ Value Evaluator::cast_value(const Expr& e) {
   // warning 1292 (observed: "Truncated incorrect CHAR(2) value: '123'"). As
   // binary, text is its own set's bytes.
   std::string out = text ? *text : *to_text(v, from);
-  if (text && t.collation == binary_collation) out = to_charset(text_charset(*e.args[0]), out);
+  const std::string held = text ? text_charset(*e.args[0]) : "ascii";
+  const auto* info = find_collation(t.collation);
+  const std::string wanted = info ? info->charset : "binary";
+  if (wanted == "binary") {
+    out = own_bytes(held, out);
+  } else if (held != wanted && held != "binary") {
+    out = converted(held, wanted, out);
+  } else if (held == "binary" || held == "ascii") {
+    // Bytes are read in the set, those not of it with 1300: ascii keeps them,
+    // UTF-8 has no string at all then (observed).
+    const auto bytes = own_bytes(held, out);
+    const auto at = invalid_at(wanted, bytes);
+    if (at != bytes.size())
+      _warnings.push_back({"Warning", 1300, "Invalid " + wanted + " character string: '" + invalid_bytes(std::string_view(bytes).substr(at)) + "'"});
+    if (at != bytes.size() && wanted != "ascii") return {};
+    out = from_charset(wanted, bytes);
+  }
   if (const auto n = written(e, 1)) {
     const bool binary = t.collation == binary_collation;
     const size_t keep = binary ? std::min<uint64_t>(*n, out.size()) : utf8_prefix(out, *n);
