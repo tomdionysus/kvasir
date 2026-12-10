@@ -33,7 +33,7 @@ it. What landed, and how, is in `TODO/COMPLETED.md`; this file is the plan.
      2123 of 2125 do. The rest is written since, with 15 more statements,
      **neither compiled nor tested**: next is the release gate (453 tests,
      2140 statements expected), then clang-format, one commit, and a push to
-     the forge and origin.
+     the forge and origin. Queued for two cores on node-a or node-c.
      The rule, observed: GROUP BY names the index's leading columns in its
      order, ORDER BY the first of those, all along the index (descending
      parts included) or all against it; a column WHERE fixes and a constant
@@ -48,13 +48,15 @@ it. What landed, and how, is in `TODO/COMPLETED.md`; this file is the plan.
      2026-12-10: over the BMP (63,487 characters, NUL left out) its weights,
      bytes and casing are utf8mb4_unicode_ci's; PAD SPACE, SORTLEN 8, not
      its character set's default. So it is that collation registered for
-     utf8mb3.
+     utf8mb3. Being written meanwhile on `feature/utf8mb3-unicode-ci`, in
+     the main checkout, so that item 1's gate holds only its own change.
   3. The two captures of "Open from step 1" below.
 - Probing a collation: a literal with an introducer (`_utf8mb4 0x...`) has
   the character set's default collation, not the connection's; state COLLATE
   on every operand. This misled the first LOCATE probes.
-- **Step 2, IoC, is done**: `develop` is 387fe2d on origin and the forge,
-  hosted CI green (nine jobs). No claims are held.
+- **Step 2, IoC, is done.** origin's `develop` is e47f396, hosted CI green
+  (nine jobs); the forge's is ahead of it by commits that wait on item 1's
+  gate.
 - **Release 0.1.0** (tag on `main`, 2026-11-20): one node, in memory,
   `ephemeral` only. A prototype until it has a durable store and has run on
   a cluster; no package is published.
