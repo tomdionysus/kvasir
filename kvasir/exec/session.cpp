@@ -866,9 +866,14 @@ class IndexedColumns : public ColumnSource {
   // `known` columns and those that follow from them, as ONLY_FULL_GROUP_BY
   // finds them: a table one of whose keys is known is known whole.
   virtual std::vector<size_t> determined(std::vector<size_t> known) const = 0;
-  // Whether grouping by these columns reads the groups off an index, with
-  // no temporary table.
-  virtual bool grouped_by_index(const std::vector<size_t>& by) const = 0;
+  // Whether grouping by these columns and then sorting by `order` reads the
+  // groups off an index, with no temporary table. WHERE holds the `fixed`
+  // columns to one value.
+  struct Ordered {
+    size_t column = 0;
+    bool descending = false;
+  };
+  virtual bool grouped_by_index(const std::vector<size_t>& by, const std::vector<Ordered>& order, const std::vector<size_t>& fixed) const = 0;
 };
 
 // One table's columns, as a statement over it names them: column,
@@ -943,19 +948,43 @@ class TableColumns : public IndexedColumns {
     return known;
   }
 
-  // Grouped by the leading columns of an index (in any order), MySQL reads
-  // the groups off the index (observed: GROUP BY c, k with k the primary
-  // key still uses a temporary table). A view has no index.
-  bool grouped_by_index(const std::vector<size_t>& by) const override {
+  // MySQL reads the groups off an index when GROUP BY names its leading
+  // columns in its order, and ORDER BY the first of those, all along the
+  // index or all against it. A fixed column counts in neither, and an index
+  // goes on into the primary key (all observed). A view has no index.
+  bool grouped_by_index(const std::vector<size_t>& by, const std::vector<Ordered>& order, const std::vector<size_t>& fixed) const override {
     if (_view) return false;
-    std::vector<size_t> distinct;
+    const auto has = [](const std::vector<size_t>& v, size_t i) { return std::find(v.begin(), v.end(), i) != v.end(); };
+    std::vector<size_t> groups;
     for (const auto i : by)
-      if (std::find(distinct.begin(), distinct.end(), i) == distinct.end()) distinct.push_back(i);
-    for (const auto& key : _table.keys) {
-      bool leading = key.parts.size() >= distinct.size();
-      for (size_t p = 0; leading && p < distinct.size(); ++p)
-        leading = !key.parts[p].prefix && std::find(distinct.begin(), distinct.end(), key.parts[p].column) != distinct.end();
-      if (leading) return true;
+      if (!has(fixed, i) && !has(groups, i)) groups.push_back(i);
+    std::vector<size_t> sorted;
+    std::vector<bool> descending;
+    for (const auto& o : order) {
+      if (has(fixed, o.column) || has(sorted, o.column)) continue;
+      sorted.push_back(o.column);
+      descending.push_back(o.descending);
+    }
+    if (sorted.size() > groups.size()) return false;
+    const auto primary = _table.primary_key();
+    for (size_t k = 0; k < _table.keys.size(); ++k) {
+      auto parts = _table.keys[k].parts;
+      if (primary && *primary != k) parts.insert(parts.end(), _table.keys[*primary].parts.begin(), _table.keys[*primary].parts.end());
+      std::vector<size_t> matched;
+      bool serves = true, backwards = false;
+      for (const auto& part : parts) {
+        if (!serves || part.prefix || matched.size() == groups.size()) break;
+        if (has(fixed, part.column) || has(matched, part.column)) continue;
+        const size_t at = matched.size();
+        serves = groups[at] == part.column;
+        if (serves && at < sorted.size()) {
+          const bool against = descending[at] != part.descending;
+          if (at == 0) backwards = against;
+          serves = sorted[at] == part.column && against == backwards;
+        }
+        matched.push_back(part.column);
+      }
+      if (serves && matched.size() == groups.size()) return true;
     }
     return false;
   }
@@ -2634,14 +2663,22 @@ class JoinIndexed : public IndexedColumns {
 
   // Off an index only when the plan's first table is grouped by one of its
   // indexes and each table after it is found through an index (observed).
-  bool grouped_by_index(const std::vector<size_t>& by) const override {
+  bool grouped_by_index(const std::vector<size_t>& by, const std::vector<Ordered>& order, const std::vector<size_t>& fixed) const override {
     const size_t first = _from.root->plan.front();
-    std::vector<size_t> own;
+    std::vector<size_t> own, own_fixed;
     for (const auto i : by) {
       if (place(i).leaf != first) return false;
       own.push_back(place(i).column);
     }
-    return _from.leaves[first]->columns->grouped_by_index(own) && found_through_indexes(_select, *_from.root, _from.leaves, *_from.columns);
+    std::vector<Ordered> own_order;
+    for (const auto& o : order) {
+      if (place(o.column).leaf != first) return false;
+      own_order.push_back({place(o.column).column, o.descending});
+    }
+    for (const auto i : fixed)
+      if (place(i).leaf == first) own_fixed.push_back(place(i).column);
+    return _from.leaves[first]->columns->grouped_by_index(own, own_order, own_fixed) &&
+           found_through_indexes(_select, *_from.root, _from.leaves, *_from.columns);
   }
 
  private:
@@ -3102,12 +3139,41 @@ Outcome Session::select_groups(const sql::Select& select, const catalog::Table* 
   }
   const auto has = [](const std::vector<size_t>& v, size_t i) { return std::find(v.begin(), v.end(), i) != v.end(); };
   // Grouped by columns that lead an index, MySQL reads the groups off the
-  // index with no temporary table (observed: expressions keep BINARY).
-  const auto grouped_by_index = [&](const std::vector<const sql::Expr*>& by) {
+  // index with no temporary table (observed: expressions keep BINARY), if
+  // ORDER BY can use its order. A constant sorts nothing.
+  const auto constant = [](const sql::Expr& e) { return !mentions_column(e) && !contains_aggregate(e); };
+  const auto grouped_by_index = [&](const std::vector<Sort>& sorted_by) {
     if (!columns) return false;
-    for (const auto* g : by)
+    for (const auto* g : groups_by)
       if (g->kind != sql::ExprKind::column) return false;
-    return columns->grouped_by_index(grouped);
+    std::vector<IndexedColumns::Ordered> order;
+    for (const auto& s : sorted_by) {
+      if (constant(*s.expr)) continue;
+      if (s.expr->kind != sql::ExprKind::column) return false;
+      const auto i = columns->index(s.expr->path);
+      if (!i) return false;
+      order.push_back({*i, s.descending});
+    }
+    return columns->grouped_by_index(grouped, order, fixed);
+  };
+  // The rows are sorted into their groups for a DISTINCT aggregate, and that
+  // serves ORDER BY when it names the first of GROUP BY's in their order,
+  // each either way (observed).
+  const auto sorted_as_grouped = [&] {
+    const auto sorting = [&](const std::vector<const sql::Expr*>& named) {
+      std::vector<const sql::Expr*> out;
+      for (const auto* e : named) {
+        if (constant(*e)) continue;
+        if (columns && e->kind == sql::ExprKind::column)
+          if (const auto i = columns->index(e->path); i && has(fixed, *i)) continue;
+        if (std::none_of(out.begin(), out.end(), [&](const auto* o) { return same_expr(*o, *e, columns); })) out.push_back(e);
+      }
+      return out;
+    };
+    const auto groups = sorting({groups_by.begin(), groups_by.end()});
+    const auto order = sorting({order_exprs.begin(), order_exprs.end()});
+    return order.size() <= groups.size() &&
+           std::equal(order.begin(), order.end(), groups.begin(), [&](const auto* a, const auto* b) { return same_expr(*a, *b, columns); });
   };
 
   if (columns && has_mode(_variables.text("sql_mode"), "ONLY_FULL_GROUP_BY") && !per_row) {
@@ -3160,25 +3226,35 @@ Outcome Session::select_groups(const sql::Select& select, const catalog::Table* 
 
   // What the columns report. Grouping through a temporary table (the usual
   // way) reports what it holds as that table's fields; a group WHERE fixes,
-  // a DISTINCT aggregate, or a condition found false needs none (observed:
-  // HAVING FALSE reports COUNT(*) BINARY, as its own type).
-  bool temporary = !groups_by.empty() && !impossible;
+  // or a condition found false, needs none (observed: HAVING FALSE reports
+  // COUNT(*) BINARY, as its own type), nor do groups read in their order
+  // when nothing after needs another. Only a table that does the grouping
+  // itself, not one that sorts or sifts the groups of a DISTINCT aggregate
+  // or of an index, sets GROUP_FLAG (observed).
+  bool temporary = !groups_by.empty() && !impossible, flags_groups = false;
   if (temporary) {
     bool all_fixed = true;
     for (const auto* g : groups_by) all_fixed = all_fixed && g->kind == sql::ExprKind::column && has(fixed, *columns->index(g->path));
     bool distinct = false;
     for (const auto& spec : specs) distinct = distinct || spec.call().distinct;
-    // SELECT DISTINCT goes through one all the same.
-    temporary = !all_fixed && !distinct && (select.distinct || !grouped_by_index(groups_by));
+    // SELECT DISTINCT does nothing when every group is told apart by the
+    // select list (observed).
+    const bool sifted = select.distinct && !std::all_of(groups_by.begin(), groups_by.end(), [&](const auto* g) {
+                          return std::any_of(outputs.begin(), outputs.end(), [&](const auto& o) {
+                            if (o.column) return g->kind == sql::ExprKind::column && columns->index(g->path) == o.column;
+                            return same_expr(*o.expr, *g, columns);
+                          });
+                        });
+    temporary = !all_fixed && (sifted || (distinct ? !sorted_as_grouped() : !grouped_by_index(sorts)));
+    flags_groups = temporary && !distinct && (sifted || !grouped_by_index({}));
   }
   ResultSet result;
   for (const auto& o : outputs) {
     if (o.column) {
       auto column = columns->column(*o.column, o.name);
       if (implicit) column.type.flags = static_cast<uint16_t>(column.type.flags & ~c::not_null);
-      if (temporary && column.type.nullable() && has(grouped, *o.column)) column.type.flags = static_cast<uint16_t>(column.type.flags | group_flag);
-      // A join's temporary table holds no keys (observed).
-      if (temporary && join) column.type = without_keys(column.type);
+      if (flags_groups && column.type.nullable() && has(grouped, *o.column)) column.type.flags = static_cast<uint16_t>(column.type.flags | group_flag);
+      if (temporary) column.type = without_keys(column.type);
       result.columns.push_back(std::move(column));
       continue;
     }

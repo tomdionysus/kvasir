@@ -10398,3 +10398,257 @@ row 11
 end
 statement DROP DATABASE kv_uni
 end
+statement CREATE DATABASE kv_indexed
+end
+statement CREATE TABLE kv_indexed.ix (id INT PRIMARY KEY, c INT, d INT, e INT, KEY (c, d))
+end
+statement INSERT INTO kv_indexed.ix VALUES (1, 1, 1, 1), (2, 1, 2, 1), (3, 2, 2, 2), (4, 3, 1, 2)
+end
+statement CREATE TABLE kv_indexed.iz (id INT PRIMARY KEY, a_id INT, v INT, KEY (a_id))
+end
+statement INSERT INTO kv_indexed.iz VALUES (1, 1, 5), (2, 1, 6), (3, 2, 7), (4, 3, 8), (5, 4, 9)
+end
+statement SELECT c, COUNT(*) AS n, SUM(e) AS s FROM kv_indexed.ix GROUP BY c ORDER BY c DESC
+column c|LONG|63|11|0|MULTIPLE_KEY NUM PART_KEY
+column n|LONGLONG|63|21|0|NOT_NULL BINARY NUM
+column s|NEWDECIMAL|63|33|0|BINARY NUM
+row 3	1	2
+row 2	1	2
+row 1	2	2
+end
+statement SELECT c, COUNT(*) AS n, SUM(e) AS s FROM kv_indexed.ix GROUP BY c ORDER BY SUM(e), c
+column c|LONG|63|11|0|NUM
+column n|LONGLONG|63|21|0|NOT_NULL NUM
+column s|NEWDECIMAL|63|33|0|NUM
+row 1	2	2
+row 2	1	2
+row 3	1	2
+end
+statement SELECT c, COUNT(*) AS n, SUM(e) AS s FROM kv_indexed.ix GROUP BY c ORDER BY 5+1, c
+column c|LONG|63|11|0|MULTIPLE_KEY NUM PART_KEY
+column n|LONGLONG|63|21|0|NOT_NULL BINARY NUM
+column s|NEWDECIMAL|63|33|0|BINARY NUM
+row 1	2	2
+row 2	1	2
+row 3	1	2
+end
+statement SELECT c, COUNT(*) AS n, SUM(e) AS s FROM kv_indexed.ix GROUP BY c ORDER BY c + 0
+column c|LONG|63|11|0|NUM
+column n|LONGLONG|63|21|0|NOT_NULL NUM
+column s|NEWDECIMAL|63|33|0|NUM
+row 1	2	2
+row 2	1	2
+row 3	1	2
+end
+statement SELECT COUNT(*) AS n, MIN(e) AS m FROM kv_indexed.ix GROUP BY c, d ORDER BY c DESC, d DESC
+column n|LONGLONG|63|21|0|NOT_NULL BINARY NUM
+column m|LONG|63|11|0|BINARY NUM
+row 1	2
+row 1	2
+row 1	1
+row 1	1
+end
+statement SELECT COUNT(*) AS n, MIN(e) AS m FROM kv_indexed.ix GROUP BY c, d ORDER BY c, d DESC
+column n|LONGLONG|63|21|0|NOT_NULL NUM
+column m|LONG|63|11|0|NUM
+row 1	1
+row 1	1
+row 1	2
+row 1	2
+end
+statement SELECT COUNT(*) AS n, MIN(e) AS m FROM kv_indexed.ix GROUP BY c, d ORDER BY d, c
+column n|LONGLONG|63|21|0|NOT_NULL NUM
+column m|LONG|63|11|0|NUM
+row 1	1
+row 1	2
+row 1	1
+row 1	2
+end
+statement SELECT COUNT(*) AS n, MIN(e) AS m FROM kv_indexed.ix GROUP BY d, c ORDER BY c, d
+column n|LONGLONG|63|21|0|NOT_NULL NUM
+column m|LONG|63|11|0|NUM
+row 1	1
+row 1	1
+row 1	2
+row 1	2
+end
+statement SELECT COUNT(*) AS n, MIN(e) AS m FROM kv_indexed.ix GROUP BY c, d, id ORDER BY c, d, id
+column n|LONGLONG|63|21|0|NOT_NULL BINARY NUM
+column m|LONG|63|11|0|BINARY NUM
+row 1	1
+row 1	1
+row 1	2
+row 1	2
+end
+statement SELECT COUNT(*) AS n, MIN(e) AS m FROM kv_indexed.ix GROUP BY c, id ORDER BY c, id
+column n|LONGLONG|63|21|0|NOT_NULL NUM
+column m|LONG|63|11|0|NUM
+row 1	1
+row 1	1
+row 1	2
+row 1	2
+end
+statement SELECT COUNT(*) AS n, MIN(e) AS m FROM kv_indexed.ix WHERE c = 1 GROUP BY d ORDER BY d DESC
+column n|LONGLONG|63|21|0|NOT_NULL BINARY NUM
+column m|LONG|63|11|0|BINARY NUM
+row 1	1
+row 1	1
+end
+statement SELECT COUNT(*) AS n, MIN(e) AS m FROM kv_indexed.ix WHERE d = 1 GROUP BY c ORDER BY d, c
+column n|LONGLONG|63|21|0|NOT_NULL BINARY NUM
+column m|LONG|63|11|0|BINARY NUM
+row 1	1
+row 1	2
+end
+statement SELECT COUNT(DISTINCT d) AS n, MIN(e) AS m FROM kv_indexed.ix GROUP BY e ORDER BY e DESC
+column n|LONGLONG|63|21|0|NOT_NULL BINARY NUM
+column m|LONG|63|11|0|BINARY NUM
+row 2	2
+row 2	1
+end
+statement SELECT COUNT(DISTINCT d) AS n, MIN(e) AS m FROM kv_indexed.ix GROUP BY e ORDER BY MAX(id)
+column n|LONGLONG|63|21|0|NOT_NULL NUM
+column m|LONG|63|11|0|NUM
+row 2	1
+row 2	2
+end
+statement SELECT COUNT(DISTINCT d) AS n, MIN(e) AS m FROM kv_indexed.ix GROUP BY c, d ORDER BY c, d DESC
+column n|LONGLONG|63|21|0|NOT_NULL BINARY NUM
+column m|LONG|63|11|0|BINARY NUM
+row 1	1
+row 1	1
+row 1	2
+row 1	2
+end
+statement SELECT COUNT(DISTINCT d) AS n, MIN(e) AS m FROM kv_indexed.ix GROUP BY c, d ORDER BY d, c
+column n|LONGLONG|63|21|0|NOT_NULL NUM
+column m|LONG|63|11|0|NUM
+row 1	1
+row 1	2
+row 1	1
+row 1	2
+end
+statement SELECT COUNT(*) AS n, MAX(b.v) AS m FROM kv_indexed.ix a LEFT JOIN kv_indexed.iz b ON b.a_id = a.id GROUP BY a.c ORDER BY a.c DESC
+column n|LONGLONG|63|21|0|NOT_NULL BINARY NUM
+column m|LONG|63|11|0|BINARY NUM
+row 1	9
+row 1	8
+row 3	7
+end
+statement SELECT COUNT(*) AS n, MAX(b.v) AS m FROM kv_indexed.ix a LEFT JOIN kv_indexed.iz b ON b.a_id = a.id GROUP BY a.c ORDER BY MAX(b.v)
+column n|LONGLONG|63|21|0|NOT_NULL NUM
+column m|LONG|63|11|0|NUM
+row 3	7
+row 1	8
+row 1	9
+end
+statement SELECT COUNT(*) AS n, MAX(b.v) AS m FROM kv_indexed.ix a LEFT JOIN kv_indexed.iz b ON b.a_id = a.id GROUP BY a.c, a.d ORDER BY a.d, a.c
+column n|LONGLONG|63|21|0|NOT_NULL NUM
+column m|LONG|63|11|0|NUM
+row 2	6
+row 1	9
+row 1	7
+row 1	8
+end
+statement CREATE TABLE kv_indexed.iv (id INT PRIMARY KEY, s VARCHAR(5), x VARCHAR(5), d INT, u INT NOT NULL, UNIQUE KEY (u), KEY (s))
+end
+statement INSERT INTO kv_indexed.iv VALUES (1, 'a', 'p', 1, 1), (2, 'a', 'q', 2, 2), (3, 'b', 'p', 2, 3), (4, 'c', 'q', 1, 4)
+end
+statement SELECT id, s, u, d FROM kv_indexed.iv GROUP BY id ORDER BY COUNT(*), id
+column id|LONG|63|11|0|NOT_NULL NO_DEFAULT_VALUE NUM
+column s|VAR_STRING|224|20|0|
+column u|LONG|63|11|0|NOT_NULL NO_DEFAULT_VALUE NUM
+column d|LONG|63|11|0|NUM
+row 1	a	1	1
+row 2	a	2	2
+row 3	b	3	2
+row 4	c	4	1
+end
+statement SELECT u, id, s FROM kv_indexed.iv GROUP BY u ORDER BY COUNT(*), u
+column u|LONG|63|11|0|NOT_NULL NO_DEFAULT_VALUE NUM
+column id|LONG|63|11|0|NOT_NULL NO_DEFAULT_VALUE NUM
+column s|VAR_STRING|224|20|0|
+row 1	1	a
+row 2	2	a
+row 3	3	b
+row 4	4	c
+end
+statement SELECT s, COUNT(*) AS n FROM kv_indexed.iv GROUP BY s ORDER BY COUNT(*), s
+column s|VAR_STRING|224|20|0|
+column n|LONGLONG|63|21|0|NOT_NULL NUM
+row b	1
+row c	1
+row a	2
+end
+statement SELECT x, COUNT(*) AS n FROM kv_indexed.iv GROUP BY x ORDER BY COUNT(*), x
+column x|VAR_STRING|224|20|0|NUM
+column n|LONGLONG|63|21|0|NOT_NULL NUM
+row p	2
+row q	2
+end
+statement SELECT x, COUNT(DISTINCT d) AS n FROM kv_indexed.iv GROUP BY x ORDER BY COUNT(*), x
+column x|VAR_STRING|224|20|0|
+column n|LONGLONG|63|21|0|NOT_NULL NUM
+row p	2
+row q	2
+end
+statement SELECT s, x, COUNT(*) AS n FROM kv_indexed.iv GROUP BY s, x ORDER BY s, x
+column s|VAR_STRING|224|20|0|NUM
+column x|VAR_STRING|224|20|0|NUM
+column n|LONGLONG|63|21|0|NOT_NULL NUM
+row a	p	1
+row a	q	1
+row b	p	1
+row c	q	1
+end
+statement SELECT DISTINCT s, COUNT(*) AS n FROM kv_indexed.iv GROUP BY s ORDER BY s
+column s|VAR_STRING|224|20|0|MULTIPLE_KEY PART_KEY
+column n|LONGLONG|63|21|0|NOT_NULL BINARY NUM
+row a	2
+row b	1
+row c	1
+end
+statement SELECT DISTINCT s, COUNT(*) AS n FROM kv_indexed.iv GROUP BY s, id ORDER BY s
+column s|VAR_STRING|224|20|0|NUM
+column n|LONGLONG|63|21|0|NOT_NULL NUM
+row a	1
+row b	1
+row c	1
+end
+statement SELECT DISTINCT s, id, COUNT(*) AS n FROM kv_indexed.iv GROUP BY s, id ORDER BY s, id
+column s|VAR_STRING|224|20|0|MULTIPLE_KEY PART_KEY
+column id|LONG|63|11|0|NOT_NULL PRI_KEY NO_DEFAULT_VALUE NUM PART_KEY
+column n|LONGLONG|63|21|0|NOT_NULL BINARY NUM
+row a	1	1
+row a	2	1
+row b	3	1
+row c	4	1
+end
+statement SELECT DISTINCT COUNT(*) AS n FROM kv_indexed.iv GROUP BY s ORDER BY n
+column n|LONGLONG|63|21|0|NOT_NULL NUM
+row 1
+row 2
+end
+statement SELECT DISTINCT x, COUNT(DISTINCT s) AS n FROM kv_indexed.iv GROUP BY x, d ORDER BY x
+column x|VAR_STRING|224|20|0|
+column n|LONGLONG|63|21|0|NOT_NULL NUM
+row p	1
+row q	1
+end
+statement SELECT DISTINCT s, COUNT(*) AS n FROM kv_indexed.iv WHERE x = 'p' GROUP BY s, x ORDER BY s
+column s|VAR_STRING|224|20|0|NUM
+column n|LONGLONG|63|21|0|NOT_NULL NUM
+row a	1
+row b	1
+end
+statement SELECT DISTINCT s, d + 1 AS e, COUNT(DISTINCT x) AS n FROM kv_indexed.iv GROUP BY s, d + 1 ORDER BY s, d + 1
+column s|VAR_STRING|224|20|0|MULTIPLE_KEY PART_KEY
+column e|LONGLONG|63|12|0|BINARY NUM
+column n|LONGLONG|63|21|0|NOT_NULL BINARY NUM
+row a	2	1
+row a	3	1
+row b	3	1
+row c	2	1
+end
+statement DROP DATABASE kv_indexed
+end

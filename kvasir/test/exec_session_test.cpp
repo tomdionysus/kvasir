@@ -2397,6 +2397,76 @@ TEST(ExecSessionGroups, GroupedColumns) {
                                {f::var_string, ai, 12, 31, 0}}));
 }
 
+// Groups read off an index, or sorted for a DISTINCT aggregate, need no
+// temporary table (COUNT(*) keeps BINARY), but only when ORDER BY can use
+// the same order (observed on MySQL 8.4).
+TEST(ExecSessionGroups, GroupedInAnIndexsOrder) {
+  GroupBed b;
+  run(b.s, "CREATE TABLE ix (id INT PRIMARY KEY, c INT, d INT, e INT, f INT, KEY (c, d))");
+  run(b.s, "INSERT INTO ix VALUES (1,1,1,1,1),(2,1,2,1,2),(3,2,2,2,1),(4,3,1,2,1)");
+  run(b.s, "CREATE TABLE iy (id INT PRIMARY KEY, c INT, d INT, KEY (c, d DESC))");
+  run(b.s, "INSERT INTO iy VALUES (1,1,1),(2,1,2),(3,2,2)");
+  run(b.s, "CREATE TABLE iz (id INT PRIMARY KEY, a_id INT, v INT, KEY (a_id))");
+  run(b.s, "INSERT INTO iz VALUES (1,1,5),(2,1,6),(3,2,7),(4,3,8),(5,4,9)");
+  const auto direct = [&](const std::string& count, const std::string& rest) {
+    const auto shape = b.shapes_of("SELECT COUNT(" + count + ") FROM " + rest).front();
+    return shape == Shape{f::longlong, bin, 21, 0, nn | binflag | num};
+  };
+  for (const char* rest : {"ix GROUP BY c",
+                           "ix GROUP BY c ORDER BY NULL",
+                           "ix GROUP BY c ORDER BY 5+1",
+                           "ix GROUP BY c ORDER BY NULL, c",
+                           "ix GROUP BY c ORDER BY c DESC",
+                           "ix GROUP BY c, d",
+                           "ix GROUP BY c, d ORDER BY c",
+                           "ix GROUP BY c, d ORDER BY c DESC, d DESC",
+                           "ix GROUP BY c, d, c ORDER BY c, c DESC, d",
+                           "ix GROUP BY c, d, id ORDER BY c, d, id",
+                           "ix WHERE c = 1 GROUP BY d",
+                           "ix WHERE c = 1 GROUP BY d, c ORDER BY d DESC",
+                           "ix WHERE c = 1 GROUP BY c, d ORDER BY c, d DESC",
+                           "ix WHERE d = 1 GROUP BY c ORDER BY d",
+                           "ix WHERE c = 1 GROUP BY c ORDER BY MAX(d)",
+                           "iy GROUP BY c, d ORDER BY c, d DESC",
+                           "iy GROUP BY c, d ORDER BY c DESC, d",
+                           "ix LEFT JOIN iz ON iz.a_id = ix.id GROUP BY ix.c",
+                           "ix LEFT JOIN iz ON iz.a_id = ix.id GROUP BY ix.c ORDER BY ix.c DESC",
+                           "ix LEFT JOIN iz ON iz.a_id = ix.id WHERE ix.c = 1 GROUP BY ix.d"})
+    EXPECT_TRUE(direct("*", rest)) << rest;
+  for (const char* rest :
+       {"ix GROUP BY c ORDER BY COUNT(*)", "ix GROUP BY c ORDER BY 1", "ix GROUP BY c ORDER BY c DESC, MAX(d)", "ix GROUP BY c ORDER BY c + 0",
+        "ix GROUP BY c ORDER BY COUNT(*) LIMIT 1", "ix GROUP BY c, d ORDER BY d", "ix GROUP BY c, d ORDER BY d, c", "ix GROUP BY c, d ORDER BY c, d DESC",
+        "ix GROUP BY d, c", "ix GROUP BY d, c ORDER BY c, d", "ix GROUP BY id, c", "ix GROUP BY id ORDER BY id, c", "ix GROUP BY c, id",
+        "iy GROUP BY c, d ORDER BY c, d", "ix LEFT JOIN iz ON iz.a_id = ix.id GROUP BY ix.c ORDER BY MAX(iz.v)",
+        "ix LEFT JOIN iz ON iz.a_id = ix.id GROUP BY ix.id ORDER BY COUNT(*)", "ix LEFT JOIN iz ON iz.a_id = ix.id GROUP BY ix.c, ix.d ORDER BY ix.d"})
+    EXPECT_FALSE(direct("*", rest)) << rest;
+  for (const char* rest :
+       {"ix GROUP BY e ORDER BY e DESC", "ix GROUP BY e, f ORDER BY e", "ix GROUP BY e, f ORDER BY e, f DESC", "ix GROUP BY e, f ORDER BY NULL",
+        "ix GROUP BY d, c", "ix GROUP BY e + 1 ORDER BY e + 1", "ix WHERE f = 1 GROUP BY e, f ORDER BY f, e"})
+    EXPECT_TRUE(direct("DISTINCT d", rest)) << rest;
+  for (const char* rest : {"ix GROUP BY e ORDER BY MAX(d)", "ix GROUP BY e ORDER BY 1 LIMIT 1", "ix GROUP BY e, f ORDER BY f", "ix GROUP BY e, f ORDER BY f, e",
+                           "ix GROUP BY c, d ORDER BY d", "ix GROUP BY c ORDER BY COUNT(*)"})
+    EXPECT_FALSE(direct("DISTINCT d", rest)) << rest;
+
+  // Through a temporary table a column loses its keys, and one that table
+  // groups by has GROUP_FLAG; not where it only sorts or sifts the groups.
+  run(b.s, "CREATE TABLE iv (id INT PRIMARY KEY, s VARCHAR(5), x VARCHAR(5), d INT, KEY (s))");
+  run(b.s, "INSERT INTO iv VALUES (1,'a','p',1),(2,'a','q',2),(3,'b','p',2),(4,'c','q',1)");
+  const auto text = [&](const std::string& sql, uint16_t flags) { EXPECT_EQ(b.shapes_of(sql).front(), (Shape{f::var_string, ai, 20, 0, flags})) << sql; };
+  const uint16_t keyed = c::multiple_key | part;
+  text("SELECT s, COUNT(*) FROM iv GROUP BY s ORDER BY s", keyed);
+  text("SELECT s, COUNT(*) FROM iv GROUP BY s ORDER BY COUNT(*)", 0);
+  text("SELECT s, x, COUNT(*) FROM iv GROUP BY s, x", group_flag);
+  text("SELECT x, COUNT(*) FROM iv GROUP BY x ORDER BY COUNT(*)", group_flag);
+  text("SELECT x, COUNT(DISTINCT d) FROM iv GROUP BY x ORDER BY COUNT(*)", 0);
+  text("SELECT DISTINCT s, COUNT(*) FROM iv GROUP BY s", keyed);
+  text("SELECT DISTINCT s, id, COUNT(*) FROM iv GROUP BY s, id", keyed);
+  text("SELECT DISTINCT s, COUNT(*) FROM iv GROUP BY s, id", group_flag);
+  text("SELECT DISTINCT s, COUNT(*) FROM iv GROUP BY s ORDER BY COUNT(*)", 0);
+  text("SELECT DISTINCT x, COUNT(DISTINCT s) FROM iv GROUP BY x, d", 0);
+  text("SELECT DISTINCT s, COUNT(*) FROM iv WHERE x = 'p' GROUP BY s, x", group_flag);
+}
+
 // The refusals: ONLY_FULL_GROUP_BY (1055, 1140), an aggregate where none
 // may be (1111, 1056), a name or position not there (1054); without
 // ONLY_FULL_GROUP_BY a column not grouped takes its group's first row.
