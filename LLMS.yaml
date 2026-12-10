@@ -48,7 +48,7 @@ project:
   context:
     background: >-
       Kvasir is similar in concept to Amazon Aurora, where the log is the
-      database. It is the SQL member of a stack of self-hosted projects that
+      database. It is the SQL member of the Tir stack, self-hosted projects that
       share a network layer, a store and one set of conventions.
     environment:
       - Debian 13.
@@ -67,7 +67,7 @@ project:
       - The only character sets are utf8mb4, utf8mb3 and binary.
 
 stack:
-  name: The Dannan stack
+  name: The Tir stack
   description: Self-hosted distributed systems that share one network layer, one store and no duplicated code.
   role: The distributed SQL database.
   projects:
