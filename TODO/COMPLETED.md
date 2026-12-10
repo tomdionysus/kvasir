@@ -2,6 +2,16 @@
 
 The record, newest first. Each entry says what landed, with its gate counts.
 
+## 2026-12-10: the project map, LLMS.yaml
+
+- `LLMS.yaml` in the root, valid against the LLMS.yaml project's schema v1,
+  every path and cross-reference in it resolving; linked from the README,
+  whose out-of-date statements about SQL were corrected against the code.
+- `docs/mysql-compatibility.md`: the SQL and protocol covered, what is not,
+  and the known differences, which lived in the plan. LLMS.yaml points to it.
+- Read by the coordinator and cleared for the next tag. Documents only: no
+  build or test was run for it.
+
 ## 2026-12-10: inversion of control (step 2 done)
 
 - `main` in `tools/kvasir_node.cpp` is the composition root: it makes the

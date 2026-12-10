@@ -30,20 +30,32 @@ it. What landed, and how, is in `TODO/COMPLETED.md`; this file is the plan.
     `kvasir/data/unicode/` with its README entry; `kvasir-ducet` takes the
     table's name, and the build makes `ducet::uca9` and `ducet::uca4`. No
     behaviour changes until a collation uses `uca4`.
-  - The reference server must be up first: the maintainer said on 2026-12-10
-    that they will start Docker. Then observe WEIGHT_STRING under
-    utf8mb4_unicode_ci for every BMP code point, as ruling 33 did, and
-    probe: PAD SPACE, characters past the BMP, ignorable characters,
-    implicit weights, expansions, contractions, Hangul, LIKE and casing.
-  - Then the tests, seen failing (`ExecCollation.CollationsNotYetBuiltAreNone`
-    names 224 and moves to an id still unbuilt), then the
-    collation over `uca4` in `kvasir/exec/collation.cpp`, whose `weigh`
-    names `uca9` today.
+  - From the MySQL manual alone (charset-unicode-sets, read 2026-12-10),
+    without the reference server: `_unicode_ci` is UCA 4.0.0, PAD SPACE, with
+    expansions (sharp s = ss), ignorable characters and contractions; a BMP
+    character the table does not list weighs aaaa bbbb, bases FB80 for
+    3400..4DB5, FB40 for 4E00..9FA5, FBC0 for the rest (U+04CF is
+    FBC084CF); every character past the BMP weighs FFFD; U+FFFD weighs
+    0DC6, A 0E33, B 0E4A.
+  - Next: those as tests in `kvasir/test/exec_collation_test.cpp`, seen
+    failing on a Pi (a wait for two cores is queued on the claim board), and
+    `CollationsNotYetBuiltAreNone` moved from 224 to an id still unbuilt; then
+    a padded, primary-weight collation over `uca4` in
+    `kvasir/exec/collation.cpp`, whose `weigh` names `uca9` today, with
+    the manual's implicit weights, not UCA 9.0.0's. Id 224 is already in
+    `kvasir/exec/variables.cpp`'s list.
+  - Then, once the maintainer has started Docker (they said on 2026-12-10
+    that they would): WEIGHT_STRING for every BMP code point, as ruling 33
+    did, and what the manual leaves open: which contractions apply, Hangul,
+    a combining mark against its composed character, LIKE and casing.
   - Then the two captures below, which wait on Docker too.
-- **LLMS.yaml** is written, detailed and valid against the schema; it is on
-  `develop` (62a140c), not pushed: it goes with the next gate's push and the
-  next tagged release. What remains is a change to it whenever what it
-  describes changes: step 4 changes its character sets and collations.
+- **Not pushed**: `develop`'s three commits of documents (LLMS.yaml and
+  `docs/mysql-compatibility.md`, e04b0cd; COMPLETED.md). They go with the
+  next gate's push. Step 4 changes both files' character sets and collations
+  in the same commit as the code.
+- **Asked of the maintainer** (2026-12-10): whether branches go to the forge
+  after each commit, ahead of origin. Until answered, origin first and the
+  forge after it, when a gate passes.
 - **Step 2, IoC, is done**: `develop` is 387fe2d on origin and the forge,
   hosted CI green (nine jobs). No claims are held.
 - **Release 0.1.0** (tag on `main`, 2026-11-20): one node, in memory,
@@ -92,7 +104,10 @@ it. What landed, and how, is in `TODO/COMPLETED.md`; this file is the plan.
    `system_wall_clock()` and the defaults that used them removed (Dannan
    b4f9240), and a clock left null in an options struct throws. Kvasir's IoC
    step has stopped using both. Dannan's `Entropy` port replaces Kvasir's,
-   which has its shape. 0.15.0 needs OpenSSL 3.5 or later (Dannan,
+   which has its shape. The MySQL listener names no TLS groups today, so
+   OpenSSL's defaults apply (Debian 13's offer X25519MLKEM768); with the
+   repin they are named and a test reads what a handshake agreed, and
+   `docs/mysql-compatibility.md` and LLMS.yaml say so. 0.15.0 needs OpenSSL 3.5 or later (Dannan,
    2026-12-07): Kvasir's `find_package(OpenSSL 3.5)` and debian/control's
    `libssl-dev (>= 3.5)` move with it; Debian 13 has 3.5.10.
 4. **SQL, while the store and cluster wait**: utf8mb4_unicode_ci and the
@@ -115,7 +130,9 @@ it. What landed, and how, is in `TODO/COMPLETED.md`; this file is the plan.
    today. Several spaces each have their own queue, but share no sync until
    Dagda's DurableStore shares a log between them. Different slots at once
    is a Dannan 0.16.0 proposal, for the maintainer. Dagda will measure one
-   space and eight, and asks how many spaces Kvasir would want.
+   space and eight. Kvasir's provisional answer to it: one space with its
+   slots run at once; failing that, eight spaces over one shared log, and no
+   shared log built for Kvasir before the figures.
 6. **Commits across ranges** on Dannan 0.15.0's `transact()` (its item 26,
    design at `../dannan/TODO/2026-11-29-atomic-commit.md`, which Kvasir
    confirms before code). Until then such a transaction is refused (1235).
@@ -171,7 +188,7 @@ The maintainer's, on the date given; relayed ones say who relayed them.
   It refers and does not contain (the maintainer, 2026-12-10, relayed): one
   interface entry per contract, a conformance note of a sentence, and the
   detail in the document it points to; a missing document is planned, not
-  written out there. A size limit is to come from that session.
+  written out there. The size limit is 1 MB.
 - **Questions to the maintainer** through the question tool only, with a
   recommendation first.
 - **No dates or estimates.** Root causes, never masked; no brute-force
