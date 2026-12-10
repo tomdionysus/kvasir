@@ -221,10 +221,29 @@ variables and their unit tests (the first four items). The rest is to do.
   `widest_character`: 1 for both.
 - `exec/store.cpp` `store_string`: `charset_holds` for the utf8mb3 special
   case (1366 for what the set lacks); lengths in bytes (TEXT) are the set's.
-- `exec/expression.cpp`: `superset` (utf8mb4, then utf8mb3, latin1, ascii);
-  `aggregate_collations` must learn whether each literal fits the chosen set,
-  and answers 1271 for four strings or more; LOCATE and its like answer 3854
-  instead, and `functions.cpp`'s LOCATE must stop swallowing the refusal.
-- `exec/functions.cpp` LENGTH and OCTET_LENGTH, `exec/cast.cpp` CAST AS
-  BINARY, and a string that becomes binary beside a binary one: the set's
-  bytes.
+- `exec/expression.cpp`: `superset` (utf8mb4, then utf8mb3, latin1, ascii).
+  `aggregate_collations` takes the operands' expressions beside their
+  derivations and, once a collation is chosen, refuses (1267, 1270, 1271 for
+  four or more) an operand of a wider set that is a column or other IMPLICIT
+  one, a constant whose value the set lacks, and, where the result is a string,
+  one that is neither constant nor ASCII. Constants are found by `foldable`
+  (`functions.cpp`), with a subquery of a constant and no FROM added.
+- A new `Evaluator::under(value, operand, collation)`, called at each
+  `compare_values` (11 places) and LIKE, gives an operand as the chosen
+  collation compares it: text beside binary as its set's bytes, binary beside
+  latin1 or ascii text read in that set, text the set lacks 3854. It needs the
+  operand's own set (`charset_of`, from `derivation`); `ResultType::collation`
+  is the one it is sent in, not its own.
+- `exec/functions.cpp`: LENGTH and OCTET_LENGTH of the set's bytes; the 3854
+  functions convert each argument to their first (or searched) string's set;
+  CONCAT with a binary string joins the set's bytes; STRCMP as a comparison.
+- `exec/cast.cpp` CAST AS BINARY, and `flow_value` where the result is binary:
+  the set's bytes.
+- `exec/store.cpp` and its callers (`session.cpp` `stored_text`, `ddl.cpp`
+  305): `store` must be told the value's own set, for text into a BLOB and
+  binary into latin1; a character latin1 or ascii lacks becomes `?` under
+  IGNORE, and 1366 shows the text from that character on (`escaped_bytes` now
+  starts at the first byte past ASCII).
+- `exec/session.cpp` `set_part` and what fills a result's columns: a column's
+  own collation and coercibility, not the collation it is sent in, for UNION,
+  derived tables and INSERT ... SELECT.
