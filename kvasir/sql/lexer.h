@@ -54,12 +54,25 @@ struct Token {
   uint32_t line = 1;
 };
 
+// The character set a client's statement came in, as far as it changes
+// lexing. The text itself is UTF-8 whichever it was.
+enum class ClientSet : uint8_t {
+  utf8,
+  // A bare name takes latin1's letters only, not its signs (observed: ƒ is
+  // one, © and ª are not).
+  latin1,
+  // A byte past 7F, held as a stand-in (exec/utf8.h), is in no bare name, and
+  // is a question mark in a quoted one (observed).
+  ascii,
+};
+
 // The session's sql_mode, as far as it changes lexing, and the version an
 // executable comment (/*!80000 ... */) is compared with.
 struct LexerOptions {
   bool ansi_quotes = false;
   bool no_backslash_escapes = false;
   uint32_t server_version = 80400;
+  ClientSet client = ClientSet::utf8;
 };
 
 inline constexpr uint16_t er_parse_error = 1064;
@@ -104,6 +117,8 @@ class Lexer {
   // one (Dannan's encoding::utf8_length).
   size_t utf8_length(size_t at) const noexcept;
   bool word_byte(size_t at) const noexcept;
+  // Whether an ascii client's byte past 7F is held at `at`, in three bytes.
+  bool stand_in(size_t at) const noexcept;
   [[noreturn]] void fail(size_t at) const;
 
   std::string_view _text;

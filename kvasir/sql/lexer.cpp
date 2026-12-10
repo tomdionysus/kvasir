@@ -7,6 +7,7 @@
 
 #include "kvasir/sql/lexer.h"
 
+#include <algorithm>
 #include <array>
 #include <cctype>
 
@@ -26,6 +27,16 @@ constexpr std::array<std::string_view, 34> symbols = {
 // The keywords an optimizer hint may follow; COMMIT is Kvasir's, for
 // ack_level.
 constexpr std::array<std::string_view, 6> hint_keywords = {"SELECT", "INSERT", "REPLACE", "UPDATE", "DELETE", "COMMIT"};
+
+// latin1's letters past 7F, but for C0 to FF (observed for every byte on
+// MySQL 8.4.13).
+constexpr std::array<std::string_view, 8> latin1_letters = {"ƒ", "Š", "Œ", "Ž", "š", "œ", "ž", "Ÿ"};
+
+bool latin1_letter(std::string_view character) noexcept {
+  // C0 to FF but the multiplication and division signs.
+  if (character.size() == 2 && character[0] == '\xc3') return character != "×" && character != "÷";
+  return std::find(latin1_letters.begin(), latin1_letters.end(), character) != latin1_letters.end();
+}
 
 bool ascii_digit(char c) noexcept { return c >= '0' && c <= '9'; }
 bool hex_digit(char c) noexcept { return ascii_digit(c) || (c >= 'a' && c <= 'f') || (c >= 'A' && c <= 'F'); }
@@ -95,7 +106,14 @@ bool Lexer::word_byte(size_t at) const noexcept {
   if (std::isalnum(static_cast<unsigned char>(c)) || c == '_' || c == '$') return true;
   // U+0080 up: the manual permits U+FFFF at most in an unquoted name, but
   // MySQL takes past it too (observed).
-  return utf8_length(at) > 1;
+  const size_t length = utf8_length(at);
+  if (length < 2) return false;
+  return _options.client != ClientSet::latin1 || latin1_letter(_text.substr(at, length));
+}
+
+bool Lexer::stand_in(size_t at) const noexcept {
+  if (_options.client != ClientSet::ascii || _text.size() - at < 3) return false;
+  return _text[at] == '\xed' && (_text[at + 1] == '\xb2' || _text[at + 1] == '\xb3') && (static_cast<uint8_t>(_text[at + 2]) & 0xc0) == 0x80;
 }
 
 void Lexer::skip_space_and_comments() {
@@ -339,6 +357,11 @@ Token Lexer::quoted(char quote, TokenKind kind, size_t start, size_t content) {
       break;
     }
     if (name) {
+      if (stand_in(at)) {
+        value.push_back('?');
+        at += 3;
+        continue;
+      }
       // A name is UTF-8 with no NUL.
       const auto length = c == '\0' ? 0 : utf8_length(at);
       if (length == 0) fail(at);
