@@ -62,11 +62,55 @@ TEST(ExecCharset, WhatASetHolds) {
 TEST(ExecCharset, WhatASetLacksIsAQuestionMark) {
   EXPECT_EQ(to_charset("latin1", "a中b\U0001f600"), "a?b?");
   EXPECT_EQ(to_charset("ascii", "é"), "?");
-  EXPECT_EQ(from_charset("ascii", "a\xe9"), "a?");
   EXPECT_EQ(to_charset("utf8mb3", "中\U0001f600"), "中?");
   // These hold the bytes as they are.
   EXPECT_EQ(to_charset("utf8mb4", "\U0001f600"), "\U0001f600");
   EXPECT_EQ(to_charset("binary", "\xe9"), "\xe9");
+}
+
+// MySQL gives an ascii client's bytes past 7F back as sent, a question mark
+// to any other set, and stores them in no column (observed, 2026-12-10). No
+// character is theirs, so a stand-in holds each.
+TEST(ExecCharset, AsciiKeepsTheBytesItHasNoCharacterFor) {
+  for (int b = 0x80; b < 256; ++b) {
+    SCOPED_TRACE(b);
+    const auto held = from_charset("ascii", byte(b));
+    EXPECT_EQ(to_charset("ascii", held), byte(b));
+    for (const char* other : {"latin1", "utf8mb3", "utf8mb4"}) {
+      SCOPED_TRACE(other);
+      EXPECT_EQ(to_charset(other, held), "?");
+      EXPECT_FALSE(charset_holds(other, held));
+    }
+    EXPECT_FALSE(charset_holds("ascii", held));
+  }
+  const auto held = from_charset("ascii", "a\xc3\xa9" "b");
+  EXPECT_EQ(to_charset("ascii", held), "a\xc3\xa9" "b");
+  EXPECT_EQ(to_charset("utf8mb4", held), "a??b");
+  EXPECT_EQ(charset_end("ascii", held), 1u);
+}
+
+// Only ascii's bytes make a stand-in: text and bytes in any other set that
+// look like one stay as they are, which no column takes.
+TEST(ExecCharset, NothingElseMakesAStandIn) {
+  EXPECT_EQ(from_charset("utf8mb4", "\xed\xb2\x80"), "\xed\xb2\x80");
+  EXPECT_EQ(from_charset("binary", "\xed\xb2\x80"), "\xed\xb2\x80");
+  EXPECT_FALSE(charset_holds("utf8mb4", "\xed\xb2\x80"));
+  // The surrogates beside the stand-ins are no characters either.
+  EXPECT_EQ(to_charset("ascii", "\xed\xb1\xbf"), "???");
+  EXPECT_EQ(to_charset("ascii", "\xed\xb2"), "??");
+}
+
+// A stand-in is one character of its own: CHAR_LENGTH('é') is 2 from an
+// ascii client, INSTR('aéb', 'b') 4 and REVERSE by the byte (observed).
+TEST(ExecCharset, AStandInIsOneCharacter) {
+  const auto held = from_charset("ascii", "a\xc3\xa9");
+  const auto* ci = collation_by_id(ascii_general_ci);
+  ASSERT_TRUE(ci);
+  EXPECT_TRUE(ci->like(held, "a__", "\\"));
+  EXPECT_FALSE(ci->like(held, "a_", "\\"));
+  EXPECT_EQ(ci->compare(held, from_charset("ascii", "A\xc3\xa9")), 0);
+  EXPECT_NE(ci->compare(held, from_charset("ascii", "a\xc3\xaa")), 0);
+  EXPECT_EQ(upper(held, casing_of(ascii_general_ci)), from_charset("ascii", "A\xc3\xa9"));
 }
 
 // WEIGHT_STRING() of each byte from C0 to DE; the small letters weigh as the

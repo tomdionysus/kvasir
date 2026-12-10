@@ -29,7 +29,23 @@ inline std::pair<char32_t, size_t> decode(std::string_view s, size_t at) {
   return {c, length};
 }
 
-// Appends a code point, which is at most U+10FFFF and no surrogate.
+// A byte past 7F that an ascii client sent has no character. It is held as
+// the code point DC00 more than it, which no UTF-8 text has.
+inline constexpr char32_t stand_in_base = 0xdc00;
+inline bool is_stand_in(char32_t c) { return c >= stand_in_base + 0x80 && c <= stand_in_base + 0xff; }
+
+// As decode(), a stand-in being a character too.
+inline std::pair<char32_t, size_t> decode_held(std::string_view s, size_t at) {
+  const auto found = decode(s, at);
+  if (found.second != 0 || s.size() - at < 3 || s[at] != '\xed') return found;
+  const auto second = static_cast<uint8_t>(s[at + 1]);
+  const auto third = static_cast<uint8_t>(s[at + 2]);
+  if ((second != 0xb2 && second != 0xb3) || (third & 0xc0) != 0x80) return found;
+  return {0xd000u | ((second & 0x3fu) << 6) | (third & 0x3fu), 3};
+}
+
+// Appends a code point, which is at most U+10FFFF and no surrogate but a
+// stand-in.
 inline void encode(char32_t c, std::string& out) {
   if (c < 0x80) {
     out.push_back(static_cast<char>(c));
