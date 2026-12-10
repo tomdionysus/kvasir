@@ -2,6 +2,23 @@
 
 The record, newest first. Each entry says what landed, with its gate counts.
 
+## 2026-12-10: the flags of grouped columns
+
+- The rule, observed: GROUP BY names the index's leading columns in its
+  order, ORDER BY the first of those, all along the index (descending
+  parts included) or all against it; a column WHERE fixes and a constant
+  count in neither; a secondary key goes on into the primary key. With a
+  DISTINCT aggregate, ORDER BY need only name the first of GROUP BY's
+  expressions in their order, either way. A temporary table drops every
+  column's key flags. It sets GROUP_FLAG only when it does the grouping:
+  not when it only sorts groups read off an index, and never with a
+  DISTINCT aggregate. SELECT DISTINCT forces one only when the select list
+  leaves out a GROUP BY expression.
+- Seen failing first (2 of 453 tests, 2114 of 2125 statements), with an
+  earlier part of the change; 40 statements added in all. Gate on node-a:
+  release **453 tests**, **2140 of 2140** differential statements. No
+  sanitizer run.
+
 ## 2026-12-10: step 1's two checks against the reference server
 
 - MySQL 8.4.13's raw OK packets, read over TLS from a small script: a

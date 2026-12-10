@@ -26,33 +26,14 @@ it. What landed, and how, is in `TODO/COMPLETED.md`; this file is the plan.
 - **In progress: step 4, SQL character sets.** utf8mb4_unicode_ci (id 224)
   is done and merged (COMPLETED.md). Step 1 waits on Dannan 0.15.0, not
   tagged yet; it goes first when it lands. Next, in order:
-  1. Flags of a group read off an index: written, in the worktree
-     `build/wt-develop`, not committed (`kvasir/exec/session.cpp`, test
-     `ExecSessionGroups.GroupedInAnIndexsOrder`, 25 differential
-     statements). On node-a, 2026-12-10: without it 2 of 453 tests failed as
-     intended (2114 of 2125 statements); with it the new test passes and
-     2123 of 2125 do. The rest is written since, with 15 more statements,
-     **neither compiled nor tested**: next is the release gate (453 tests,
-     2140 statements expected), then clang-format, one commit, and a push to
-     the forge and origin. Queued for two cores on node-a or node-c.
-     The rule, observed: GROUP BY names the index's leading columns in its
-     order, ORDER BY the first of those, all along the index (descending
-     parts included) or all against it; a column WHERE fixes and a constant
-     count in neither; a secondary key goes on into the primary key. With a
-     DISTINCT aggregate, ORDER BY need only name the first of GROUP BY's
-     expressions in their order, either way.
-     A temporary table drops every column's key flags. It sets GROUP_FLAG
-     only when it does the grouping: not when it only sorts groups read off
-     an index, and never with a DISTINCT aggregate. SELECT DISTINCT forces
-     one only when the select list leaves out a GROUP BY expression.
-  2. utf8mb3_unicode_ci (id 192): written on `feature/utf8mb3-unicode-ci`
+  1. utf8mb3_unicode_ci (id 192): written on `feature/utf8mb3-unicode-ci`
      (the main checkout, pushed to the forge), **neither compiled nor
      tested, nor clang-formatted**. It is utf8mb4_unicode_ci's collation
      under utf8mb3 (observed 2026-12-10: the same weights, bytes and casing
      over the BMP; PAD SPACE, SORTLEN 8). With it, COLLATE takes utf8mb3's
      collations in expressions, and a database can be utf8mb3. 3 tests and
-     26 differential statements (`kv_uni3`) added. After item 1 is on
-     `develop`: merge `develop` in, record `session.expected` again (the
+     26 differential statements (`kv_uni3`) added. Next:
+     merge `develop` in, record `session.expected` again (the
      branch has only the statements), see the new tests fail without the
      change, then the gate.
      Found with it, not built: MySQL refuses a utf8mb3 string beside a
@@ -60,7 +41,7 @@ it. What landed, and how, is in `TODO/COMPLETED.md`; this file is the plan.
      `docs/mysql-compatibility.md`.
      Then latin1 and ascii, as `TODO/2026-12-10-character-sets-notes.md`
      has them (MySQL's behaviour probed, nothing written).
-  3. The status flags of a reply (found 2026-12-10 by capturing the
+  2. The status flags of a reply (found 2026-12-10 by capturing the
      reference server's packets; not built): MySQL sets 0x0020, no index
      used, on a statement that scans a whole table (SELECT, UPDATE and
      DELETE; not one that scans a secondary index, nor COUNT(*), nor a range
@@ -70,9 +51,8 @@ it. What landed, and how, is in `TODO/COMPLETED.md`; this file is the plan.
 - Probing a collation: a literal with an introducer (`_utf8mb4 0x...`) has
   the character set's default collation, not the connection's; state COLLATE
   on every operand. This misled the first LOCATE probes.
-- **Step 2, IoC, is done.** origin's `develop` is e47f396, hosted CI green
-  (nine jobs); the forge's is ahead of it by commits that wait on item 1's
-  gate.
+- **Step 2, IoC, is done.** The grouped columns' flags are
+  done too (f8fb6c1); watch its hosted CI run.
 - **Release 0.1.0** (tag on `main`, 2026-11-20): one node, in memory,
   `ephemeral` only. A prototype until it has a durable store and has run on
   a cluster; no package is published.
@@ -81,8 +61,8 @@ it. What landed, and how, is in `TODO/COMPLETED.md`; this file is the plan.
   2026-12-07 links libdannan-dev 0.14.1 from the apt repository and drives
   its client tests with Debian's MariaDB client (step 1, done;
   COMPLETED.md), which found and fixed the OK packet's info encoding. Last
-  gate: release **452 tests, 2100 of 2100** differential statements on
-  node-c (2026-12-10); ASan and TSan last at 449 tests, before step 4.
+  gate: release **453 tests, 2140 of 2140** differential statements on
+  node-a (2026-12-10); ASan and TSan last at 449 tests, before step 4.
 - **Waits on Dannan**: 0.15.0 on apt, which brings P0 crypto (step 3); it
   goes ahead of everything else the day it lands.
 - **Lugh** scheduled item 3 (`ApiClient::verify_app_password`) after its
