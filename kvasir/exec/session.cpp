@@ -831,9 +831,15 @@ Outcome Session::show_warnings(const sql::Statement& statement) {
     code.collation = protocol::collation::binary;
     code.length = 5;
     code.flags = c::not_null | c::unsigned_ | c::binary | c::num;
-    result.columns.push_back({"Level", text_type(e, 7, true)});
+    // Never BINARY, whatever the collation (observed).
+    const auto text = [&](uint32_t characters) {
+      auto t = text_type(e, characters, true);
+      t.flags = c::not_null;
+      return t;
+    };
+    result.columns.push_back({"Level", text(7)});
     result.columns.push_back({"Code", code});
-    result.columns.push_back({"Message", text_type(e, 512, true)});
+    result.columns.push_back({"Message", text(512)});
     const uint64_t offset = statement.select.offset ? limit_of(*statement.select.offset) : 0;
     const uint64_t limit = statement.select.limit ? limit_of(*statement.select.limit) : UINT64_MAX;
     for (size_t i = 0; i < listed.size(); ++i) {

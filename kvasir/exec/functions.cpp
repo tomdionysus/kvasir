@@ -186,12 +186,12 @@ std::optional<Evaluator::Merged> Evaluator::string_function(const Expr& e) const
     size_t least, most;
   };
   static constexpr size_t any = std::numeric_limits<size_t>::max();
-  static constexpr std::array<Arity, 27> arities = {
+  static constexpr std::array<Arity, 28> arities = {
       {{"CONCAT", 1, any},  {"CONCAT_WS", 2, any}, {"LENGTH", 1, 1},  {"OCTET_LENGTH", 1, 1}, {"CHAR_LENGTH", 1, 1}, {"CHARACTER_LENGTH", 1, 1},
        {"SUBSTRING", 2, 3}, {"SUBSTR", 2, 3},      {"MID", 2, 3},     {"LEFT", 2, 2},         {"RIGHT", 2, 2},       {"TRIM", 1, 2},
        {"LTRIM", 1, 1},     {"RTRIM", 1, 1},       {"REPLACE", 3, 3}, {"LOCATE", 2, 3},       {"INSTR", 2, 2},       {"POSITION", 2, 2},
        {"LPAD", 3, 3},      {"RPAD", 3, 3},        {"REPEAT", 2, 2},  {"REVERSE", 1, 1},      {"UPPER", 1, 1},       {"UCASE", 1, 1},
-       {"LOWER", 1, 1},     {"LCASE", 1, 1},       {"STRCMP", 2, 2}}};
+       {"LOWER", 1, 1},     {"LCASE", 1, 1},       {"STRCMP", 2, 2},      {"HEX", 1, 1}}};
   const auto found = std::find_if(arities.begin(), arities.end(), [&](const Arity& a) { return a.name == name; });
   if (found == arities.end()) return std::nullopt;
   if (e.args.size() < found->least || e.args.size() > found->most) wrong_count(name);
@@ -231,6 +231,9 @@ std::optional<Evaluator::Merged> Evaluator::string_function(const Expr& e) const
   }
   // The others hold their first argument's collation.
   m.derivation = aggregate_texts(texts, concat ? "concat" : "concat_ws", true);
+  // HEX's digits are in the connection's collation, whatever it is given.
+  const bool hex = name == "HEX";
+  if (hex) m.derivation = {_settings.result_collation, coercible_coercibility};
   const bool binary = m.derivation.first == binary_collation;
   // Each argument's text at its longest: characters, or bytes when the
   // result is binary; a BLOB's length as it is.
@@ -254,6 +257,19 @@ std::optional<Evaluator::Merged> Evaluator::string_function(const Expr& e) const
     for (size_t i = concat_ws ? 1 : 0; i < types.size(); ++i) total += longest(types[i]);
     // CONCAT_WS: a separator between each two arguments, NULL or not.
     if (concat_ws) total += longest(types[0]) * (types.size() - 2);
+  } else if (hex) {
+    // Two digits for each byte the string's own set could need, a BLOB's or
+    // TEXT's length counted as characters; a number's is its 64 bits
+    // (observed).
+    const auto& a = types[0];
+    if (a.field_type == f::null) {
+      total = 0;
+    } else if (is_string_type(a)) {
+      const bool blob = a.field_type == f::blob || a.field_type == f::tiny_blob || a.field_type == f::medium_blob || a.field_type == f::long_blob;
+      total = uint64_t{a.length} * (blob ? widest_character(a.collation) : 1) * 2;
+    } else {
+      total = is_temporal(a) ? uint64_t{a.length} * 2 : 16;
+    }
   } else if (is_trim(name) || name == "REVERSE" || is_case(name)) {
     total = longest(types[0]);
   } else if (name == "REPLACE") {
@@ -332,6 +348,50 @@ std::optional<Evaluator::Merged> Evaluator::string_function(const Expr& e) const
   return m;
 }
 
+Value Evaluator::hex_value(const Expr& x) {
+  const auto t = type(x);
+  const auto v = value(x);
+  if (is_null(v)) return {};
+  static constexpr std::string_view digits = "0123456789ABCDEF";
+  if (std::holds_alternative<std::string>(v)) {
+    const auto held = to_text(v, t).value_or("");
+    const auto bytes = is_string_type(t) ? own_bytes(charset_of(x, t), held) : held;
+    std::string out;
+    out.reserve(bytes.size() * 2);
+    for (const char ch : bytes) {
+      out.push_back(digits[static_cast<uint8_t>(ch) >> 4]);
+      out.push_back(digits[static_cast<uint8_t>(ch) & 0xf]);
+    }
+    return out;
+  }
+  // A number's 64 bits, a DECIMAL or DOUBLE rounded and held to a BIGINT's
+  // range, with a warning that a constant DOUBLE does not give (observed).
+  constexpr int64_t most = std::numeric_limits<int64_t>::max(), least = std::numeric_limits<int64_t>::min();
+  uint64_t bits = 0;
+  bool outside = false;
+  if (const auto* i = std::get_if<int64_t>(&v)) {
+    bits = static_cast<uint64_t>(*i);
+  } else if (const auto* u = std::get_if<uint64_t>(&v)) {
+    bits = *u;
+  } else if (const auto* d = std::get_if<Decimal>(&v)) {
+    const auto whole = d->rounded(0).to_int();
+    outside = !whole;
+    bits = static_cast<uint64_t>(whole ? *whole : d->negative() ? least : most);
+  } else if (const auto* r = std::get_if<double>(&v)) {
+    const double whole = std::nearbyint(*r);
+    const bool below = !(whole > -9223372036854775808.0), above = !(whole < 9223372036854775808.0);
+    outside = (below || above) && !is_constant(x);
+    bits = static_cast<uint64_t>(below ? least : above ? most : static_cast<int64_t>(whole));
+  }
+  if (outside)
+    _warnings.push_back({"Warning", er_truncated_wrong_value,
+                         std::string("Truncated incorrect ") + (std::holds_alternative<Decimal>(v) ? "DECIMAL" : "INTEGER") + " value: '" + to_text(v, t).value_or("") + "'"});
+  std::string out;
+  do out.insert(out.begin(), digits[bits & 0xf]);
+  while (bits >>= 4);
+  return out;
+}
+
 Value Evaluator::string_function_value(const Expr& e) {
   const auto& name = e.value;
   // An argument's text, or nothing for NULL.
@@ -352,6 +412,7 @@ Value Evaluator::string_function_value(const Expr& e) {
     if (is_string_type(t) && t.collation == binary_collation) return static_cast<int64_t>(s->size());
     return static_cast<int64_t>(characters(*s));
   }
+  if (name == "HEX") return hex_value(*e.args[0]);
   if (is_substring(name) || is_left_right(name)) {
     const bool bytes = string_function(e)->type.collation == binary_collation;
     const auto s = text(*e.args[0]);

@@ -11760,6 +11760,38 @@ statement SELECT 1 AS `é`
 column ??|LONGLONG|63|2|0|NOT_NULL BINARY NUM
 row 1
 end
+statement SELECT c = CONCAT('é', 'a') FROM t
+error 1267|HY000|Illegal mix of collations (utf8mb4_0900_ai_ci,IMPLICIT) and (ascii_general_ci,COERCIBLE) for operation '='
+end
+statement SELECT id FROM t WHERE c LIKE 'é'
+error 1267|HY000|Illegal mix of collations (utf8mb4_0900_ai_ci,IMPLICIT) and (ascii_general_ci,COERCIBLE) for operation 'like'
+end
+statement SELECT id FROM t WHERE c IN ('a', 'é')
+error 1270|HY000|Illegal mix of collations (utf8mb4_0900_ai_ci,IMPLICIT), (ascii_general_ci,COERCIBLE), (ascii_general_ci,COERCIBLE) for operation ' IN '
+end
+statement SELECT id FROM t WHERE l = 'é'
+error 1267|HY000|Illegal mix of collations (latin1_swedish_ci,IMPLICIT) and (ascii_general_ci,COERCIBLE) for operation '='
+end
+statement SELECT CONCAT(c, 'é') FROM t
+error 1267|HY000|Illegal mix of collations (utf8mb4_0900_ai_ci,IMPLICIT) and (ascii_general_ci,COERCIBLE) for operation 'concat'
+end
+statement SELECT IF(id = 1, c, 'é') FROM t
+error 1267|HY000|Illegal mix of collations (utf8mb4_0900_ai_ci,IMPLICIT) and (ascii_general_ci,COERCIBLE) for operation 'if'
+end
+statement SELECT c FROM t UNION SELECT 'é'
+error 1267|HY000|Illegal mix of collations (utf8mb4_0900_ai_ci,IMPLICIT) and (ascii_general_ci,COERCIBLE) for operation 'UNION'
+end
+statement SELECT _utf8mb4'a' = 'é'
+error 1267|HY000|Illegal mix of collations (utf8mb4_0900_ai_ci,COERCIBLE) and (ascii_general_ci,COERCIBLE) for operation '='
+end
+statement SELECT CONCAT(c, 'e') FROM t ORDER BY id
+column CONCAT(c, 'e')|VAR_STRING|11|11|31|
+row ??e
+row ?e
+end
+statement SELECT LOCATE('é', c) FROM t WHERE id = 1
+error 3854|HY000|Cannot convert string '\xC3\xA9' from ascii to utf8mb4
+end
 statement SET character_set_connection = utf8mb4
 end
 statement SELECT HEX('é')
@@ -11833,6 +11865,12 @@ column c|VAR_STRING|33|30|0|
 column l|VAR_STRING|33|30|0|
 column Ã©|LONG|63|11|0|NUM
 row Ã©	Ã©	2
+end
+statement SELECT id FROM t WHERE c = 'a😀b'
+error 1267|HY000|Illegal mix of collations (utf8mb4_0900_ai_ci,IMPLICIT) and (utf8mb3_general_ci,COERCIBLE) for operation '='
+end
+statement SELECT CONCAT(c, 'a😀b') FROM t
+error 1267|HY000|Illegal mix of collations (utf8mb4_0900_ai_ci,IMPLICIT) and (utf8mb3_general_ci,COERCIBLE) for operation 'concat'
 end
 statement SET character_set_connection = utf8mb4
 end
@@ -11938,4 +11976,124 @@ column @@character_set_client|VAR_STRING|255|87380|31|
 column @@collation_connection|VAR_STRING|255|87380|31|
 column @@character_set_results|VAR_STRING|255|87380|31|
 row utf8mb4	utf8mb4_0900_ai_ci	utf8mb4
+end
+statement CREATE DATABASE kv_hex
+end
+statement USE kv_hex
+end
+statement CREATE TABLE h (id INT PRIMARY KEY, i INT, u BIGINT UNSIGNED, y YEAR, n DECIMAL(30,1), d DOUBLE, s VARCHAR(10), l VARCHAR(10) CHARACTER SET latin1, b VARBINARY(10), x TEXT, o BLOB, w DATE, t TIME, m DATETIME(3))
+end
+statement INSERT INTO h VALUES (1, -1, 18446744073709551615, 2024, 2.5, 2.5, 'é', 'é', x'00FF', 'é', x'0A', '2024-01-02', '10:11:12', '2024-01-02 03:04:05.678')
+end
+statement INSERT INTO h VALUES (2, 0, 0, 1901, 99999999999999999999, 1e30, '', '', '', '', '', NULL, NULL, NULL)
+end
+statement INSERT INTO h VALUES (3, 255, 10, 2155, -99999999999999999999, -1e30, 'a', 'a', 'a', 'a', 'a', NULL, NULL, NULL)
+end
+statement SELECT HEX(i), HEX(u), HEX(y), HEX(s), HEX(l), HEX(b), HEX(x), HEX(o), HEX(w), HEX(t), HEX(m) FROM h ORDER BY id
+column HEX(i)|VAR_STRING|255|64|31|
+column HEX(u)|VAR_STRING|255|64|31|
+column HEX(y)|VAR_STRING|255|64|31|
+column HEX(s)|VAR_STRING|255|320|31|
+column HEX(l)|VAR_STRING|255|80|31|
+column HEX(b)|VAR_STRING|255|80|31|
+column HEX(x)|MEDIUM_BLOB|255|8388480|31|
+column HEX(o)|MEDIUM_BLOB|255|2097120|31|
+column HEX(w)|VAR_STRING|255|80|31|
+column HEX(t)|VAR_STRING|255|80|31|
+column HEX(m)|VAR_STRING|255|184|31|
+row FFFFFFFFFFFFFFFF	FFFFFFFFFFFFFFFF	7E8	C3A9	E9	00FF	C3A9	0A	323032342D30312D3032	31303A31313A3132	323032342D30312D30322030333A30343A30352E363738
+row 0	0	76D						\N	\N	\N
+row FF	A	86B	61	61	61	61	61	\N	\N	\N
+end
+statement SELECT HEX(n) FROM h WHERE id = 1
+column HEX(n)|VAR_STRING|255|64|31|
+row 3
+end
+statement SELECT HEX(d) FROM h WHERE id = 1
+column HEX(d)|VAR_STRING|255|64|31|
+row 2
+end
+statement SELECT HEX(n) FROM h WHERE id = 2
+column HEX(n)|VAR_STRING|255|64|31|
+row 7FFFFFFFFFFFFFFF
+end
+statement SHOW WARNINGS
+column Level|VAR_STRING|255|28|31|NOT_NULL
+column Code|LONG|63|5|0|NOT_NULL UNSIGNED BINARY NUM
+column Message|VAR_STRING|255|2048|31|NOT_NULL
+row Warning	1292	Truncated incorrect DECIMAL value: '99999999999999999999.0'
+end
+statement SELECT HEX(n) FROM h WHERE id = 3
+column HEX(n)|VAR_STRING|255|64|31|
+row 8000000000000000
+end
+statement SHOW WARNINGS
+column Level|VAR_STRING|255|28|31|NOT_NULL
+column Code|LONG|63|5|0|NOT_NULL UNSIGNED BINARY NUM
+column Message|VAR_STRING|255|2048|31|NOT_NULL
+row Warning	1292	Truncated incorrect DECIMAL value: '-99999999999999999999.0'
+end
+statement SELECT HEX(d) FROM h WHERE id = 2
+column HEX(d)|VAR_STRING|255|64|31|
+row 7FFFFFFFFFFFFFFF
+end
+statement SHOW WARNINGS
+column Level|VAR_STRING|255|28|31|NOT_NULL
+column Code|LONG|63|5|0|NOT_NULL UNSIGNED BINARY NUM
+column Message|VAR_STRING|255|2048|31|NOT_NULL
+row Warning	1292	Truncated incorrect INTEGER value: '1e30'
+end
+statement SELECT HEX(d) FROM h WHERE id = 3
+column HEX(d)|VAR_STRING|255|64|31|
+row 8000000000000000
+end
+statement SHOW WARNINGS
+column Level|VAR_STRING|255|28|31|NOT_NULL
+column Code|LONG|63|5|0|NOT_NULL UNSIGNED BINARY NUM
+column Message|VAR_STRING|255|2048|31|NOT_NULL
+row Warning	1292	Truncated incorrect INTEGER value: '-1e30'
+end
+statement SELECT HEX(''), HEX(NULL), HEX(255), HEX(0), HEX(-1), HEX(18446744073709551615), HEX(TRUE), HEX(x'0F'), HEX(1.5), HEX(-1.5), HEX(-0.4), HEX(2.5e0)
+column HEX('')|VAR_STRING|255|0|31|
+column HEX(NULL)|VAR_STRING|255|0|31|
+column HEX(255)|VAR_STRING|255|64|31|
+column HEX(0)|VAR_STRING|255|64|31|
+column HEX(-1)|VAR_STRING|255|64|31|
+column HEX(18446744073709551615)|VAR_STRING|255|64|31|
+column HEX(TRUE)|VAR_STRING|255|64|31|
+column HEX(x'0F')|VAR_STRING|255|8|31|
+column HEX(1.5)|VAR_STRING|255|64|31|
+column HEX(-1.5)|VAR_STRING|255|64|31|
+column HEX(-0.4)|VAR_STRING|255|64|31|
+column HEX(2.5e0)|VAR_STRING|255|64|31|
+row 	\N	FF	0	FFFFFFFFFFFFFFFF	FFFFFFFFFFFFFFFF	1	0F	2	FFFFFFFFFFFFFFFE	0	2
+end
+statement SELECT HEX(1e30)
+column HEX(1e30)|VAR_STRING|255|64|31|
+row 7FFFFFFFFFFFFFFF
+end
+statement SHOW WARNINGS
+column Level|VAR_STRING|255|28|31|NOT_NULL
+column Code|LONG|63|5|0|NOT_NULL UNSIGNED BINARY NUM
+column Message|VAR_STRING|255|2048|31|NOT_NULL
+end
+statement SELECT HEX(HEX('a')), HEX(CONCAT('a', 1)), HEX(DATE '2024-01-02'), HEX('a' COLLATE utf8mb4_bin), CONCAT(HEX(s), l) FROM h WHERE id = 1
+column HEX(HEX('a'))|VAR_STRING|255|256|31|
+column HEX(CONCAT('a', 1))|VAR_STRING|255|96|31|
+column HEX(DATE '2024-01-02')|VAR_STRING|255|80|31|
+column HEX('a' COLLATE utf8mb4_bin)|VAR_STRING|255|32|31|
+column CONCAT(HEX(s), l)|VAR_STRING|255|360|31|
+row 3631	6131	323032342D30312D3032	61	C3A9é
+end
+statement SELECT id FROM h WHERE HEX(s) = 'c3a9'
+column id|LONG|63|11|0|NOT_NULL PRI_KEY NO_DEFAULT_VALUE NUM PART_KEY
+row 1
+end
+statement SELECT HEX()
+error 1582|42000|Incorrect parameter count in the call to native function 'HEX'
+end
+statement SELECT HEX(1, 2)
+error 1582|42000|Incorrect parameter count in the call to native function 'HEX'
+end
+statement DROP DATABASE kv_hex
 end

@@ -316,6 +316,35 @@ TEST(ExecSession, ValuesNamesAndErrorsInTheSessionsSets) {
   }
 }
 
+// A literal holding what is no character of its own set joins no other set's
+// string (observed on MySQL 8.4.13, 2026-12-10).
+TEST(ExecSession, AConstantItsSetCannotConvert) {
+  auto s = make();
+  const auto refused = [&](const std::string& sql) {
+    try {
+      s.execute(s.parse(sql));
+    } catch (const SqlError& e) {
+      return std::to_string(e.code()) + " " + e.what();
+    }
+    return std::string("ran");
+  };
+  s.execute(s.parse("SET NAMES ascii"));
+  EXPECT_EQ(refused("SELECT _utf8mb4'a' = '\xc3\xa9'"),
+            "1267 Illegal mix of collations (utf8mb4_0900_ai_ci,COERCIBLE) and (ascii_general_ci,COERCIBLE) for operation '='");
+  EXPECT_EQ(refused("SELECT _latin1'a' = CONCAT('\xc3\xa9', 'a')"),
+            "1267 Illegal mix of collations (latin1_swedish_ci,COERCIBLE) and (ascii_general_ci,COERCIBLE) for operation '='");
+  EXPECT_EQ(refused("SELECT _utf8mb4'a' = 'a', '\xc3\xa9' = '\xc3\xa9', _binary'a' = '\xc3\xa9'"), "ran");
+  s.execute(s.parse("SET NAMES utf8mb3"));
+  EXPECT_EQ(refused("SELECT _utf8mb4'a' = 'a\xf0\x9f\x98\x80'"),
+            "1267 Illegal mix of collations (utf8mb4_0900_ai_ci,COERCIBLE) and (utf8mb3_general_ci,COERCIBLE) for operation '='");
+  EXPECT_EQ(refused("SELECT _utf8mb4'a' = '\xc3\xa9'"), "ran");
+  // SHOW WARNINGS is never BINARY, whatever the collation.
+  s.execute(s.parse("SET NAMES utf8mb3 COLLATE utf8mb3_bin"));
+  const auto o = run(s, "SHOW WARNINGS");
+  EXPECT_EQ(o.result->columns[0].type.flags, c::not_null);
+  EXPECT_EQ(o.result->columns[2].type.flags, c::not_null);
+}
+
 // What a text is refused for is the session's last error, as a statement's is.
 TEST(ExecSession, ParseRecordsItsRefusals) {
   auto s = make();
@@ -814,7 +843,8 @@ TEST(ExecSession, Casts) {
   EXPECT_EQ(
       row(run(s, "SELECT CAST('1e-2' AS DECIMAL(5,3)), CAST('12.5e-1' AS DECIMAL(5,2)), CAST(2.5e0 AS UNSIGNED), CAST(18446744073709551615 AS DECIMAL(20,0))")),
       (std::vector<std::string>{"0.010", "1.25", "3", "18446744073709551615"}));
-  EXPECT_EQ(refusal(s, "SELECT CAST('a' AS CHAR CHARACTER SET latin1)").code, 1235);
+  EXPECT_EQ(row(run(s, "SELECT CAST('a' AS CHAR CHARACTER SET latin1)")), (std::vector<std::string>{"a"}));
+  EXPECT_EQ(refusal(s, "SELECT CAST('a' AS CHAR CHARACTER SET latin2)").code, 1235);
   // An unsigned number, a DOUBLE and a hex literal as dates and times.
   EXPECT_EQ(row(run(s, "SELECT CAST(18446744073709551615 AS DATE), CAST(20240203e0 AS DATE), CAST(X'01' AS TIME), CAST(10203.5e0 AS TIME)")),
             (std::vector<std::string>{"NULL", "2024-02-03", "00:00:01", "01:02:04"}));

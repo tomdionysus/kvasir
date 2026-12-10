@@ -2420,6 +2420,17 @@ SELECT id FROM t WHERE c = 'é'
 SELECT id FROM t WHERE c = 'e'
 SELECT c, l FROM t ORDER BY id
 SELECT 1 AS `é`
+# What ascii has no character for cannot join another set's string.
+SELECT c = CONCAT('é', 'a') FROM t
+SELECT id FROM t WHERE c LIKE 'é'
+SELECT id FROM t WHERE c IN ('a', 'é')
+SELECT id FROM t WHERE l = 'é'
+SELECT CONCAT(c, 'é') FROM t
+SELECT IF(id = 1, c, 'é') FROM t
+SELECT c FROM t UNION SELECT 'é'
+SELECT _utf8mb4'a' = 'é'
+SELECT CONCAT(c, 'e') FROM t ORDER BY id
+SELECT LOCATE('é', c) FROM t WHERE id = 1
 SET character_set_connection = utf8mb4
 SELECT HEX('é')
 SHOW WARNINGS
@@ -2436,6 +2447,8 @@ SELECT 'a😀b'
 SELECT HEX(_utf8mb4'a😀b') AS h, _utf8mb4'a😀b' AS v
 SELECT 1 AS `a😀`
 SELECT c, l, `Ã©` FROM t WHERE c = 'Ã©'
+SELECT id FROM t WHERE c = 'a😀b'
+SELECT CONCAT(c, 'a😀b') FROM t
 SET character_set_connection = utf8mb4
 SELECT HEX('a😀b')
 SHOW WARNINGS
@@ -2464,3 +2477,29 @@ SELECT '中' AS z, 'a' AS a, 1 AS n, c, HEX(c) FROM t WHERE id = 2
 SET NAMES DEFAULT
 DROP DATABASE kv_sl
 SELECT @@character_set_client, @@collation_connection, @@character_set_results
+# HEX: a string's own bytes, a number's 64 bits.
+CREATE DATABASE kv_hex
+USE kv_hex
+CREATE TABLE h (id INT PRIMARY KEY, i INT, u BIGINT UNSIGNED, y YEAR, n DECIMAL(30,1), d DOUBLE, s VARCHAR(10), l VARCHAR(10) CHARACTER SET latin1, b VARBINARY(10), x TEXT, o BLOB, w DATE, t TIME, m DATETIME(3))
+INSERT INTO h VALUES (1, -1, 18446744073709551615, 2024, 2.5, 2.5, 'é', 'é', x'00FF', 'é', x'0A', '2024-01-02', '10:11:12', '2024-01-02 03:04:05.678')
+INSERT INTO h VALUES (2, 0, 0, 1901, 99999999999999999999, 1e30, '', '', '', '', '', NULL, NULL, NULL)
+INSERT INTO h VALUES (3, 255, 10, 2155, -99999999999999999999, -1e30, 'a', 'a', 'a', 'a', 'a', NULL, NULL, NULL)
+SELECT HEX(i), HEX(u), HEX(y), HEX(s), HEX(l), HEX(b), HEX(x), HEX(o), HEX(w), HEX(t), HEX(m) FROM h ORDER BY id
+SELECT HEX(n) FROM h WHERE id = 1
+SELECT HEX(d) FROM h WHERE id = 1
+SELECT HEX(n) FROM h WHERE id = 2
+SHOW WARNINGS
+SELECT HEX(n) FROM h WHERE id = 3
+SHOW WARNINGS
+SELECT HEX(d) FROM h WHERE id = 2
+SHOW WARNINGS
+SELECT HEX(d) FROM h WHERE id = 3
+SHOW WARNINGS
+SELECT HEX(''), HEX(NULL), HEX(255), HEX(0), HEX(-1), HEX(18446744073709551615), HEX(TRUE), HEX(x'0F'), HEX(1.5), HEX(-1.5), HEX(-0.4), HEX(2.5e0)
+SELECT HEX(1e30)
+SHOW WARNINGS
+SELECT HEX(HEX('a')), HEX(CONCAT('a', 1)), HEX(DATE '2024-01-02'), HEX('a' COLLATE utf8mb4_bin), CONCAT(HEX(s), l) FROM h WHERE id = 1
+SELECT id FROM h WHERE HEX(s) = 'c3a9'
+SELECT HEX()
+SELECT HEX(1, 2)
+DROP DATABASE kv_hex

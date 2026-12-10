@@ -267,6 +267,8 @@ class Evaluator {
   // The string functions (functions.cpp): a call's type and the collation
   // its result holds, or nothing for a name that is not one of them.
   std::optional<Merged> string_function(const sql::Expr& e) const;
+  // HEX of its argument: a string's own bytes, a number's 64 bits.
+  Value hex_value(const sql::Expr& x);
   Value string_function_value(const sql::Expr& e);
   // VALUES(column) as ON DUPLICATE KEY UPDATE reads it: the inserted row's
   // column, or nothing when `e` is not that or the statement has none.

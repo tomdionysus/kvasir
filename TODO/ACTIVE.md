@@ -33,19 +33,17 @@ it. What landed, and how, is in `TODO/COMPLETED.md`; this file is the plan.
      Observed and designed, by file, under "Step (b)" in
      `TODO/2026-12-10-character-sets-notes.md`. The differential statements
      are recorded (database `kv_sl`), so the branch is red until the code is
-     in. It compiles; the first run (release, node-c, 2026-12-10): 479 of 483
-     tests, 2376 of 2417 differential statements. What is left is three
-     things, each observed and laid out under "The first run" in the notes:
-     HEX is not built (40 of the 41 statements or so, and two unit tests), a
-     constant its set cannot give to another must be 1267 and not 3854, and
-     SHOW WARNINGS is never BINARY under a _bin collation. The fourth unit
-     test, `ExecSession.Casts`, expects `CAST('a' AS CHAR CHARACTER SET
-     latin1)` refused: that is built now, so it asks for latin2 instead.
+     in. The first run (release, node-c, 2026-12-10): 479 of 483 tests,
+     2376 of 2417 differential statements. What it asked for is written and
+     not yet compiled: HEX (`Evaluator::hex_value`, `exec/functions.cpp`), a
+     constant its own set cannot convert refused 1267 (3988 for a parameter;
+     `aggregate_collations`), SHOW WARNINGS never BINARY, with unit tests and
+     39 more recorded statements (2456 in all; database `kv_hex`).
      Decided: a literal is converted once, as it is parsed, by a function the
      session gives the parser; a statement's bytes are read by one method,
-     `Session::parse`. HEX is built now rather than the statements rewritten:
-     they are recorded with it, and it is the only function that shows what
-     bytes a value has. Next: those three, the tests green, clang-format, the
+     `Session::parse`; HEX was built rather than the statements rewritten,
+     since it is the only function that shows what bytes a value has. Next:
+     build and tests (2 cores, `build/pi-build.sh <ip>`), clang-format, the
      red run over `develop`'s code, the gate, the merge.
   2. The status flags of a reply (found 2026-12-10 by capturing the
      reference server's packets; not built): MySQL sets 0x0020, no index
