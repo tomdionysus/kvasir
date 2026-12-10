@@ -2140,3 +2140,43 @@ INSERT INTO k VALUES ('straße', 1), ('a', 2)
 INSERT INTO k VALUES ('STRASSE', 3) ON DUPLICATE KEY UPDATE n = n + 10
 SELECT n FROM k WHERE c = 'strasse'
 DROP DATABASE kv_uni
+CREATE DATABASE kv_indexed
+CREATE TABLE kv_indexed.ix (id INT PRIMARY KEY, c INT, d INT, e INT, KEY (c, d))
+INSERT INTO kv_indexed.ix VALUES (1, 1, 1, 1), (2, 1, 2, 1), (3, 2, 2, 2), (4, 3, 1, 2)
+CREATE TABLE kv_indexed.iz (id INT PRIMARY KEY, a_id INT, v INT, KEY (a_id))
+INSERT INTO kv_indexed.iz VALUES (1, 1, 5), (2, 1, 6), (3, 2, 7), (4, 3, 8), (5, 4, 9)
+SELECT c, COUNT(*) AS n, SUM(e) AS s FROM kv_indexed.ix GROUP BY c ORDER BY c DESC
+SELECT c, COUNT(*) AS n, SUM(e) AS s FROM kv_indexed.ix GROUP BY c ORDER BY SUM(e), c
+SELECT c, COUNT(*) AS n, SUM(e) AS s FROM kv_indexed.ix GROUP BY c ORDER BY 5+1, c
+SELECT c, COUNT(*) AS n, SUM(e) AS s FROM kv_indexed.ix GROUP BY c ORDER BY c + 0
+SELECT COUNT(*) AS n, MIN(e) AS m FROM kv_indexed.ix GROUP BY c, d ORDER BY c DESC, d DESC
+SELECT COUNT(*) AS n, MIN(e) AS m FROM kv_indexed.ix GROUP BY c, d ORDER BY c, d DESC
+SELECT COUNT(*) AS n, MIN(e) AS m FROM kv_indexed.ix GROUP BY c, d ORDER BY d, c
+SELECT COUNT(*) AS n, MIN(e) AS m FROM kv_indexed.ix GROUP BY d, c ORDER BY c, d
+SELECT COUNT(*) AS n, MIN(e) AS m FROM kv_indexed.ix GROUP BY c, d, id ORDER BY c, d, id
+SELECT COUNT(*) AS n, MIN(e) AS m FROM kv_indexed.ix GROUP BY c, id ORDER BY c, id
+SELECT COUNT(*) AS n, MIN(e) AS m FROM kv_indexed.ix WHERE c = 1 GROUP BY d ORDER BY d DESC
+SELECT COUNT(*) AS n, MIN(e) AS m FROM kv_indexed.ix WHERE d = 1 GROUP BY c ORDER BY d, c
+SELECT COUNT(DISTINCT d) AS n, MIN(e) AS m FROM kv_indexed.ix GROUP BY e ORDER BY e DESC
+SELECT COUNT(DISTINCT d) AS n, MIN(e) AS m FROM kv_indexed.ix GROUP BY e ORDER BY MAX(id)
+SELECT COUNT(DISTINCT d) AS n, MIN(e) AS m FROM kv_indexed.ix GROUP BY c, d ORDER BY c, d DESC
+SELECT COUNT(DISTINCT d) AS n, MIN(e) AS m FROM kv_indexed.ix GROUP BY c, d ORDER BY d, c
+SELECT COUNT(*) AS n, MAX(b.v) AS m FROM kv_indexed.ix a LEFT JOIN kv_indexed.iz b ON b.a_id = a.id GROUP BY a.c ORDER BY a.c DESC
+SELECT COUNT(*) AS n, MAX(b.v) AS m FROM kv_indexed.ix a LEFT JOIN kv_indexed.iz b ON b.a_id = a.id GROUP BY a.c ORDER BY MAX(b.v)
+SELECT COUNT(*) AS n, MAX(b.v) AS m FROM kv_indexed.ix a LEFT JOIN kv_indexed.iz b ON b.a_id = a.id GROUP BY a.c, a.d ORDER BY a.d, a.c
+CREATE TABLE kv_indexed.iv (id INT PRIMARY KEY, s VARCHAR(5), x VARCHAR(5), d INT, u INT NOT NULL, UNIQUE KEY (u), KEY (s))
+INSERT INTO kv_indexed.iv VALUES (1, 'a', 'p', 1, 1), (2, 'a', 'q', 2, 2), (3, 'b', 'p', 2, 3), (4, 'c', 'q', 1, 4)
+SELECT id, s, u, d FROM kv_indexed.iv GROUP BY id ORDER BY COUNT(*), id
+SELECT u, id, s FROM kv_indexed.iv GROUP BY u ORDER BY COUNT(*), u
+SELECT s, COUNT(*) AS n FROM kv_indexed.iv GROUP BY s ORDER BY COUNT(*), s
+SELECT x, COUNT(*) AS n FROM kv_indexed.iv GROUP BY x ORDER BY COUNT(*), x
+SELECT x, COUNT(DISTINCT d) AS n FROM kv_indexed.iv GROUP BY x ORDER BY COUNT(*), x
+SELECT s, x, COUNT(*) AS n FROM kv_indexed.iv GROUP BY s, x ORDER BY s, x
+SELECT DISTINCT s, COUNT(*) AS n FROM kv_indexed.iv GROUP BY s ORDER BY s
+SELECT DISTINCT s, COUNT(*) AS n FROM kv_indexed.iv GROUP BY s, id ORDER BY s
+SELECT DISTINCT s, id, COUNT(*) AS n FROM kv_indexed.iv GROUP BY s, id ORDER BY s, id
+SELECT DISTINCT COUNT(*) AS n FROM kv_indexed.iv GROUP BY s ORDER BY n
+SELECT DISTINCT x, COUNT(DISTINCT s) AS n FROM kv_indexed.iv GROUP BY x, d ORDER BY x
+SELECT DISTINCT s, COUNT(*) AS n FROM kv_indexed.iv WHERE x = 'p' GROUP BY s, x ORDER BY s
+SELECT DISTINCT s, d + 1 AS e, COUNT(DISTINCT x) AS n FROM kv_indexed.iv GROUP BY s, d + 1 ORDER BY s, d + 1
+DROP DATABASE kv_indexed
