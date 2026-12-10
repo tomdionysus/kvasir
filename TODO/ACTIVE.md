@@ -44,12 +44,20 @@ it. What landed, and how, is in `TODO/COMPLETED.md`; this file is the plan.
      only when it does the grouping: not when it only sorts groups read off
      an index, and never with a DISTINCT aggregate. SELECT DISTINCT forces
      one only when the select list leaves out a GROUP BY expression.
-  2. utf8mb3_unicode_ci (id 192), then the other character sets. Observed
-     2026-12-10: over the BMP (63,487 characters, NUL left out) its weights,
-     bytes and casing are utf8mb4_unicode_ci's; PAD SPACE, SORTLEN 8, not
-     its character set's default. So it is that collation registered for
-     utf8mb3. Being written meanwhile on `feature/utf8mb3-unicode-ci`, in
-     the main checkout, so that item 1's gate holds only its own change.
+  2. utf8mb3_unicode_ci (id 192): written on `feature/utf8mb3-unicode-ci`
+     (the main checkout, pushed to the forge), **neither compiled nor
+     tested, nor clang-formatted**. It is utf8mb4_unicode_ci's collation
+     under utf8mb3 (observed 2026-12-10: the same weights, bytes and casing
+     over the BMP; PAD SPACE, SORTLEN 8). With it, COLLATE takes utf8mb3's
+     collations in expressions, and a database can be utf8mb3. 3 tests and
+     26 differential statements (`kv_uni3`) added. After item 1 is on
+     `develop`: merge `develop` in, record `session.expected` again (the
+     branch has only the statements), see the new tests fail without the
+     change, then the gate.
+     Found with it, not built: MySQL refuses a utf8mb3 string beside a
+     literal past the BMP (1267); a known difference in
+     `docs/mysql-compatibility.md`.
+     Then the other character sets.
   3. The two captures of "Open from step 1" below.
 - Probing a collation: a literal with an introducer (`_utf8mb4 0x...`) has
   the character set's default collation, not the connection's; state COLLATE
