@@ -2098,6 +2098,32 @@ SELECT LOCATE('A', 'bá'), LOCATE('á', 'baa'), LOCATE('á', 'bÁ'), LOCATE('ß'
 SELECT LOCATE('á', 'xaẞ' COLLATE utf8mb4_general_ci), LOCATE('á', 'xaÁ' COLLATE utf8mb4_general_ci), LOCATE('ß', 'ass' COLLATE utf8mb4_general_ci), LOCATE('ab ', 'abá' COLLATE utf8mb4_general_ci), LOCATE('😀', 'x😁' COLLATE utf8mb4_general_ci) e
 SELECT LOCATE('á', 'xaẞ' COLLATE utf8mb4_unicode_ci), LOCATE('ß', 'ass' COLLATE utf8mb4_unicode_ci), LOCATE('ss', 'aß' COLLATE utf8mb4_unicode_ci), LOCATE('æ', 'xae' COLLATE utf8mb4_unicode_ci), LOCATE('😀', 'x😁' COLLATE utf8mb4_unicode_ci) e, LOCATE('a ', 'xá' COLLATE utf8mb4_unicode_ci)
 SELECT INSTR('aß' COLLATE utf8mb4_unicode_ci, 'ss'), POSITION('ß' IN 'ass' COLLATE utf8mb4_unicode_ci), LOCATE('ß', 'ssass' COLLATE utf8mb4_unicode_ci, 2), LOCATE('A', 'bá' COLLATE utf8mb4_bin), LOCATE('A', 'bá' COLLATE utf8mb4_0900_as_cs)
+CREATE DATABASE kv_uni3 CHARACTER SET utf8mb3 COLLATE utf8mb3_unicode_ci
+USE kv_uni3
+CREATE TABLE t (id INT PRIMARY KEY, c VARCHAR(10), KEY (c))
+SELECT COLUMN_NAME, CHARACTER_SET_NAME, COLLATION_NAME, CHARACTER_OCTET_LENGTH FROM information_schema.COLUMNS WHERE TABLE_SCHEMA = 'kv_uni3' ORDER BY ORDINAL_POSITION
+INSERT INTO t VALUES (1, 'ss'), (2, 'ß'), (3, 's'), (4, 'SS'), (5, 'a b'), (6, 'ab'), (7, 'á'), (8, 'a'), (9, '中'), (10, ''), (11, NULL), (12, 'a ')
+INSERT INTO t VALUES (13, '😀')
+SELECT id, c FROM t ORDER BY c, id
+SELECT id FROM t WHERE c = 'ss' ORDER BY id
+SELECT id FROM t WHERE c LIKE 'A%' ORDER BY id
+SELECT id, LOCATE('ß', c), INSTR(c, 'S') FROM t WHERE id < 5 ORDER BY id
+SELECT COUNT(DISTINCT c) FROM t
+SELECT id, UPPER(c), LOWER(c), CONCAT(c, 'x') FROM t WHERE id IN (2, 4, 7) ORDER BY id
+CREATE TABLE u (id INT, c VARCHAR(10) COLLATE utf8mb3_unicode_ci, UNIQUE KEY (c))
+INSERT INTO u VALUES (1, 'ss')
+INSERT INTO u VALUES (2, 'ß')
+CREATE TABLE v (id INT, g VARCHAR(5) CHARACTER SET utf8mb3, b VARCHAR(5) CHARACTER SET utf8mb3 COLLATE utf8mb3_bin, n VARCHAR(5) CHARACTER SET utf8mb3 COLLATE utf8mb3_unicode_ci, m VARCHAR(5) CHARACTER SET utf8mb4)
+INSERT INTO v VALUES (1, 'ß', 'ß', 'ß', 'ß'), (2, 'ss', 'ss', 'ss', 'ss')
+SELECT id, n = m, b = n, n = 'SS', b = 'SS' FROM v ORDER BY id
+SELECT g = n FROM v
+SELECT id, g COLLATE utf8mb3_unicode_ci = 'ss' a, b COLLATE utf8mb3_unicode_ci = 'SS' b, n COLLATE utf8mb3_bin = 'SS' c, n COLLATE utf8mb3_general_ci = 's' d FROM v ORDER BY id
+SELECT m COLLATE utf8mb3_unicode_ci FROM v
+SELECT n COLLATE utf8mb4_unicode_ci FROM v
+SELECT 'a' COLLATE utf8mb3_unicode_ci
+SELECT @@version_comment COLLATE utf8mb3_unicode_ci = 'x' e
+CREATE TABLE w (c VARCHAR(5) CHARACTER SET utf8mb4 COLLATE utf8mb3_unicode_ci)
+DROP DATABASE kv_uni3
 SET NAMES utf8mb4 COLLATE utf8mb4_unicode_ci
 SELECT 'a' = 'A', 'a' = 'á', 'a' = 'a  ', 'ß' = 'ss', 'ß' = 's', 'a' < 'b', 'ab' < 'a b', '' = ' ', 'ĳ' = 'ij', '😀' = '😁' e, '😀' = 'z' f, '中' < '国'
 SELECT 'ß' LIKE 'ss', 'ß' LIKE '_', 'ß' LIKE 'ẞ', 'á' LIKE 'A', 'a ' LIKE 'a', '😀' LIKE '😁' e, '😀' LIKE '😀' f, '😀' LIKE '_' g, 'x😀y' LIKE '%😀%' h, '😀' LIKE '😁' COLLATE utf8mb4_general_ci i

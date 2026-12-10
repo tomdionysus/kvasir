@@ -278,7 +278,8 @@ class General : public Padded {
   int width() const override { return 2; }
 };
 
-// utf8mb4_unicode_ci: UCA 4.0.0's primary weights, as the MySQL manual's
+// utf8mb4_unicode_ci and utf8mb3_unicode_ci, which agree on every BMP
+// character (observed): UCA 4.0.0's primary weights, as the MySQL manual's
 // "Unicode Character Sets" gives them, its implicit weights for a BMP
 // character the table does not list included (they are not UCA 9.0.0's: the
 // Han ranges are older, and a Hangul syllable is not decomposed). Every
@@ -351,6 +352,7 @@ const Collation* collation_by_id(uint16_t id) {
     case 33:  // utf8mb3_general_ci
       return &general_weights;
     case 224:  // utf8mb4_unicode_ci
+    case 192:  // utf8mb3_unicode_ci
       return &unicode_weights;
     default:
       return nullptr;

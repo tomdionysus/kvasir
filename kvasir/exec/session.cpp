@@ -4456,19 +4456,21 @@ Outcome Session::create_database(const sql::Statement& statement) {
   std::string charset = statement.charset;
   std::string collation = statement.collation;
   if (!charset.empty()) {
-    if (charset_not_converted(charset)) {
+    if (const auto* known = default_column_collation(charset)) {
+      charset = known->charset;
+    } else if (charset_not_converted(charset)) {
       // A collation of another character set is refused first (observed:
-      // utf8mb3 with utf8mb4_bin is 1253), naming the set by its own name.
+      // utf8 with utf8mb4_bin is 1253), naming the set by its own name.
       const std::string named = sql::same_word(charset, "utf8") ? std::string("utf8mb3") : lower(charset);
       if (const auto* info = collation.empty() ? nullptr : find_collation(collation); info && info->charset != named)
         throw SqlError(1253, "42000", "COLLATION '" + collation + "' is not valid for CHARACTER SET '" + named + "'");
       throw SqlError(er_not_supported_yet, "42000", "This version of Kvasir doesn't yet support 'character set " + lower(charset) + "'");
+    } else {
+      throw SqlError(1115, "42000", "Unknown character set: '" + charset + "'");
     }
-    if (!default_collation(charset)) throw SqlError(1115, "42000", "Unknown character set: '" + charset + "'");
-    charset = default_collation(charset)->charset;
   }
   if (!collation.empty()) {
-    const auto* info = find_collation(collation);
+    const auto* info = find_column_collation(collation);
     const std::string against = charset.empty() ? _variables.text("character_set_server") : charset;
     if (!info) {
       if (charset_not_converted(std::string_view(collation).substr(0, collation.find('_'))))
@@ -4480,7 +4482,7 @@ Outcome Session::create_database(const sql::Statement& statement) {
     charset = info->charset;
     collation = info->name;
   } else if (!charset.empty()) {
-    collation = default_collation(charset)->name;
+    collation = default_column_collation(charset)->name;
   } else {
     charset = _variables.text("character_set_server");
     collation = _variables.text("collation_server");

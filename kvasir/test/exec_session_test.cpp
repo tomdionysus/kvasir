@@ -1135,6 +1135,44 @@ TEST(ExecSessionTables, Utf8mb4OutranksUtf8mb3) {
   EXPECT_EQ(shapes(o), (std::vector<Shape>{{f::var_string, ai, 40, 31, 0}}));
 }
 
+// Observed on MySQL 8.4.13, 2026-12-10.
+TEST(ExecSessionTables, Utf8mb3UnicodeCiColumns) {
+  TableBed b;
+  run(b.s,
+      "CREATE TABLE v (id INT, g VARCHAR(5) CHARACTER SET utf8mb3, b VARCHAR(5) CHARACTER SET utf8mb3 COLLATE utf8mb3_bin, "
+      "n VARCHAR(5) COLLATE utf8mb3_unicode_ci, m VARCHAR(5) CHARACTER SET utf8mb4, UNIQUE KEY (n))");
+  run(b.s, "INSERT INTO v VALUES (1, 'ß', 'ß', 'ß', 'ß')");
+  b.expect_refused("INSERT INTO v (n) VALUES ('SS')", 1062, "23000", "Duplicate entry 'SS' for key 'v.n'");
+  auto o = run(b.s, "SELECT n = m, b = n, n = 'SS', b = 'SS', n LIKE 'ss' FROM v");
+  EXPECT_EQ(row(o), (std::vector<std::string>{"1", "1", "1", "0", "0"}));
+  // COLLATE takes a utf8mb3 collation over a utf8mb3 string only.
+  o = run(b.s,
+          "SELECT g COLLATE utf8mb3_unicode_ci = 'ss', b COLLATE utf8mb3_unicode_ci = 'SS', n COLLATE utf8mb3_bin = 'SS', "
+          "n COLLATE utf8mb3_general_ci = 's' FROM v");
+  EXPECT_EQ(row(o), (std::vector<std::string>{"1", "1", "0", "1"}));
+  b.expect_refused("SELECT g = n FROM v", 1267, "HY000",
+                   "Illegal mix of collations (utf8mb3_general_ci,IMPLICIT) and (utf8mb3_unicode_ci,IMPLICIT) for operation '='");
+  b.expect_refused("SELECT m COLLATE utf8mb3_unicode_ci FROM v", 1253, "42000", "COLLATION 'utf8mb3_unicode_ci' is not valid for CHARACTER SET 'utf8mb4'");
+  b.expect_refused("SELECT n COLLATE utf8mb4_unicode_ci FROM v", 1253, "42000", "COLLATION 'utf8mb4_unicode_ci' is not valid for CHARACTER SET 'utf8mb3'");
+  b.expect_refused("CREATE TABLE w (c VARCHAR(5) CHARACTER SET utf8mb4 COLLATE utf8mb3_unicode_ci)", 1253, "42000",
+                   "COLLATION 'utf8mb3_unicode_ci' is not valid for CHARACTER SET 'utf8mb4'");
+}
+
+TEST(ExecSessionTables, Utf8mb3Databases) {
+  TableBed b;
+  run(b.s, "CREATE DATABASE kv_three CHARACTER SET utf8mb3");
+  run(b.s, "USE kv_three");
+  EXPECT_EQ(row(run(b.s, "SELECT @@character_set_database, @@collation_database")), (std::vector<std::string>{"utf8mb3", "utf8mb3_general_ci"}));
+  run(b.s, "CREATE DATABASE kv_three_uni COLLATE utf8mb3_unicode_ci");
+  run(b.s, "USE kv_three_uni");
+  EXPECT_EQ(row(run(b.s, "SELECT @@character_set_database, @@collation_database")), (std::vector<std::string>{"utf8mb3", "utf8mb3_unicode_ci"}));
+  run(b.s, "CREATE TABLE t (c VARCHAR(5))");
+  run(b.s, "INSERT INTO t VALUES ('ß')");
+  EXPECT_EQ(row(run(b.s, "SELECT c = 'SS' FROM t")), (std::vector<std::string>{"1"}));
+  b.expect_refused("CREATE DATABASE kv_three_not CHARACTER SET utf8mb3 COLLATE utf8mb4_bin", 1253, "42000",
+                   "COLLATION 'utf8mb4_bin' is not valid for CHARACTER SET 'utf8mb3'");
+}
+
 // The numeric types' columns: MySQL 8.4.13, 2026-11-16.
 TEST(ExecSessionTables, NumericColumns) {
   TableBed b;
