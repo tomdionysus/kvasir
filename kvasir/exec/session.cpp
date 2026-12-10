@@ -97,10 +97,12 @@ ResultType user_variable_type(const ResultType& t) {
     out.precision = 22;
     out.flags = c::binary | c::num;
   } else if (t.collation != protocol::collation::binary && t.field_type != f::null) {
-    // Reported as 268435440 under utf8mb4 results (observed).
-    out.field_type = f::long_blob;
+    // Reported as 268435440 under utf8mb4 results; in a set of one byte a
+    // character, as a binary string's (observed).
+    const bool single = widest_character(t.collation) == 1;
+    out.field_type = single ? f::medium_blob : f::long_blob;
     out.collation = t.collation;
-    out.length = 67108860;
+    out.length = single ? 16777215 : 67108860;
   } else {
     out.field_type = f::medium_blob;
     out.collation = protocol::collation::binary;
@@ -208,8 +210,8 @@ Session::Session(const VariableRegistry& registry, catalog::Catalog& catalog, tx
 }
 
 void Session::take_client_collation() {
-  // As SET NAMES <its character set> COLLATE <it> (observed); one whose
-  // character set no session speaks leaves the server's.
+  // As SET NAMES <its character set> COLLATE <it> (observed); one Kvasir does
+  // not know leaves the server's.
   const auto* collation = find_collation(_info.client_collation);
   if (!collation || !default_collation(collation->charset)) return;
   std::vector<Warning> ignored;
@@ -303,7 +305,7 @@ EvalSettings Session::eval_settings() const {
   e.div_precision_increment = static_cast<int>(_variables.number("div_precision_increment"));
   const auto* collation = find_collation(_variables.text("collation_connection"));
   e.result_collation = collation ? collation->id : protocol::collation::utf8mb4_0900_ai_ci;
-  e.result_max_bytes = collation && collation->charset == "binary" ? 1 : 4;
+  e.result_max_bytes = widest_character(e.result_collation);
   e.result_collation_binary = collation && collation->name.size() > 4 && collation->name.compare(collation->name.size() - 4, 4, "_bin") == 0;
   // The statement's time, and the session's zone: SYSTEM is the node's,
   // UTC (as system_time_zone says), else a +hh:mm offset.
@@ -327,10 +329,6 @@ ResultSet Session::select_with_text(const sql::Select& query) {
 
 TextOperand Session::item_text(const Evaluator& evaluator, const sql::Expr& item, const ResultType& type) const {
   if (!_wants_text) return {};
-  // A literal whose introducer names a character set no session speaks is
-  // still the session's here.
-  if (item.kind == sql::ExprKind::string && !item.charset.empty() && type.collation != protocol::collation::binary)
-    return {{type.collation, coercible_coercibility}, item.value, charset_holds("ascii", item.value)};
   return evaluator.text_operand(item);
 }
 
@@ -488,6 +486,7 @@ std::vector<ResultType> Session::infer_parameters(const sql::Statement& s) const
 Prepared Session::prepare(sql::Statement statement) {
   _previous = std::move(_warnings);
   _warnings.clear();
+  const auto literals = std::exchange(_literals, {}).all();
   try {
     if (_prepared.size() >= max_prepared_statements)
       throw SqlError(1461, "42000",
@@ -517,14 +516,16 @@ Prepared Session::prepare(sql::Statement statement) {
         }
       } restore{*this};
       auto outcome = select(statement.select);
-      for (auto& column : outcome.result->columns) column.type = reported(column.type, results);
+      send_columns(*outcome.result);
       p.columns = std::move(outcome.result->columns);
     }
-    _warnings.clear();
+    // Only what reading the text warned of; the rest comes as it runs.
+    _warnings = literals;
     p.id = _next_prepared++;
     _prepared.emplace(p.id, PreparedStatement{std::move(statement), std::move(params)});
     return p;
   } catch (const SqlError& e) {
+    _warnings.insert(_warnings.begin(), literals.begin(), literals.end());
     _warnings.push_back({"Error", e.code(), e.what()});
     throw;
   }
@@ -539,6 +540,8 @@ const std::vector<ResultType>& Session::parameter_types(uint32_t id, const std::
 std::vector<Parameter> Session::bind(uint32_t id, const std::vector<protocol::BoundValue>& values) const {
   const auto& prepared = parameter_types(id, "mysqld_stmt_execute");
   const auto e = eval_settings();
+  const auto client = _variables.text("character_set_client");
+  const auto connection = _variables.text("character_set_connection");
   std::vector<Parameter> out;
   for (size_t i = 0; i < values.size() && i < prepared.size(); ++i) {
     const auto& v = values[i];
@@ -573,7 +576,7 @@ std::vector<Parameter> Session::bind(uint32_t id, const std::vector<protocol::Bo
         p.value = parsed ? Value{*parsed} : Value{bytes};
       } else {
         p.type = string_parameter(e);
-        p.value = bytes;
+        p.value = from_client(client, connection, from_charset(client, bytes));
       }
     }
     out.push_back(std::move(p));
@@ -644,12 +647,79 @@ uint16_t Session::status_flags() const {
   return flags;
 }
 
-sql::ParserOptions Session::parser_options() const {
+sql::Statement Session::parse(std::string_view sent, bool placeholders) {
+  const auto client = _variables.text("character_set_client");
+  const auto text = from_charset(client, sent);
+  try {
+    auto options = parser_options();
+    options.placeholders = placeholders;
+    auto statements = sql::parse(text, options);
+    // Without CLIENT_MULTI_STATEMENTS, which Kvasir does not offer, a second
+    // statement is a syntax error where it begins.
+    if (statements.size() > 1) {
+      const auto at = statements[1].offset;
+      throw sql::SyntaxError(text, at, 1 + static_cast<uint32_t>(std::count(text.begin(), text.begin() + static_cast<std::ptrdiff_t>(at), '\n')));
+    }
+    if (client == "utf8mb3") refuse_wide_names(text, options.lexer);
+    return std::move(statements.front());
+  } catch (const sql::SyntaxError& e) {
+    refuse_text(SqlError(sql::er_parse_error, "42000", e.what()));
+  } catch (const sql::EmptyQuery& e) {
+    refuse_text(SqlError(sql::er_empty_query, "42000", e.what()));
+  } catch (const SqlError& e) {
+    refuse_text(e);
+  }
+}
+
+void Session::refuse_text(const SqlError& e) {
+  _literals = {};
+  record_error(e.code(), e.what());
+  throw SqlError(e);
+}
+
+std::string Session::for_client(std::string_view text) const {
+  const auto results = results_collation();
+  const auto* info = results ? find_collation(*results) : nullptr;
+  if (!info || info->charset == "binary") return std::string(text);
+  // Kvasir's own text is of no one set: whatever the results' lacks is '?'.
+  return own_bytes(info->charset, converted("", info->charset, text));
+}
+
+void Session::send_columns(ResultSet& result) const {
+  const auto results = results_collation();
+  const auto* info = results ? find_collation(*results) : nullptr;
+  for (size_t i = 0; i < result.columns.size(); ++i) {
+    auto& column = result.columns[i];
+    const auto* own = is_string_type(column.type) && column.type.collation != protocol::collation::binary ? find_collation(column.type.collation) : nullptr;
+    // Each value in the results' set; in its own where that is NULL.
+    if (own) {
+      const auto& to = info ? info->charset : own->charset;
+      if (own->charset != to || widest_character(own->id) == 1)
+        for (auto& row : result.rows)
+          if (row[i]) row[i] = sent_bytes(own->charset, to, *row[i]);
+    }
+    // A name is held in utf8mb3.
+    if (info && info->charset != "utf8mb3")
+      for (auto* name : {&column.name, &column.schema, &column.table, &column.original_table, &column.original_name})
+        *name = sent_bytes("utf8mb3", info->charset, *name);
+    column.type = reported(column.type, results);
+  }
+}
+
+std::string Session::item_name(const sql::SelectItem& item) const {
+  return column_name(item, _variables.text("character_set_client"), _variables.text("character_set_connection"));
+}
+
+sql::ParserOptions Session::parser_options() {
+  _literals = {};
   const auto modes = _variables.text("sql_mode");
   sql::ParserOptions o;
   o.lexer.ansi_quotes = has_mode(modes, "ANSI_QUOTES");
   o.lexer.no_backslash_escapes = has_mode(modes, "NO_BACKSLASH_ESCAPES");
   o.pipes_as_concat = has_mode(modes, "PIPES_AS_CONCAT");
+  const auto client = _variables.text("character_set_client");
+  o.lexer.client = client == "latin1" ? sql::ClientSet::latin1 : client == "ascii" ? sql::ClientSet::ascii : sql::ClientSet::utf8;
+  o.literal = [this, client, connection = _variables.text("character_set_connection")](sql::Expr& e) { read_literal(e, client, connection, _literals); };
   return o;
 }
 
@@ -772,6 +842,7 @@ Outcome Session::execute(const sql::Statement& statement) {
   _waiting.reset();
   _previous = std::move(_warnings);
   _warnings.clear();
+  const auto literals = std::exchange(_literals, {}).all();
   // NOW() and its kin read the statement's start, fixed for its length.
   _statement_us = static_cast<int64_t>(_clock.unix_us());
   try {
@@ -780,13 +851,14 @@ Outcome Session::execute(const sql::Statement& statement) {
       _row_count = -1;
       _found_rows = outcome.result->rows.size();
       // Each column as the client is told it: in character_set_results.
-      const auto results = results_collation();
-      for (auto& column : outcome.result->columns) column.type = reported(column.type, results);
+      send_columns(*outcome.result);
     } else {
       _row_count = static_cast<int64_t>(outcome.affected_rows);
     }
+    _warnings.insert(_warnings.begin(), literals.begin(), literals.end());
     return outcome;
   } catch (const SqlError& e) {
+    _warnings.insert(_warnings.begin(), literals.begin(), literals.end());
     _warnings.insert(_warnings.end(), e.before().begin(), e.before().end());
     _warnings.push_back({"Error", e.code(), e.what()});
     throw;
@@ -2014,11 +2086,11 @@ Outcome Session::select_from_table(const sql::Select& select) {
       // A column keeps the name it was written with, without its qualifier;
       // a view's, the view's own (observed).
       const auto i = *columns.index(item.expr->path);
-      result.columns.push_back(columns.column(i, item.has_alias ? alias_name(item.alias) : _view ? table->columns[i].name : item.expr->path.back()));
+      result.columns.push_back(columns.column(i, item.has_alias ? item_name(item) : _view ? table->columns[i].name : item.expr->path.back()));
       outputs.push_back({i, item.expr.get(), type});
     } else {
       if (_view && through_temporary_table(select) && mentions_column(*item.expr)) type = as_view_field(type);
-      result.columns.push_back({column_name(item), type, item_text(evaluator, *item.expr, type)});
+      result.columns.push_back({item_name(item), type, item_text(evaluator, *item.expr, type)});
       outputs.push_back({std::nullopt, item.expr.get(), type});
     }
   }
@@ -2869,10 +2941,10 @@ Outcome Session::select_joined(const sql::Select& select) {
     }
     auto type = evaluator.type(*item.expr);
     if (item.expr->kind == sql::ExprKind::column) {
-      add_column(*columns.place(item.expr->path), item.has_alias ? alias_name(item.alias) : item.expr->path.back(), item.expr.get());
+      add_column(*columns.place(item.expr->path), item.has_alias ? item_name(item) : item.expr->path.back(), item.expr.get());
     } else {
       if (temporary && mentions_column(*item.expr)) type = as_field(type);
-      result.columns.push_back({column_name(item), type, item_text(evaluator, *item.expr, type)});
+      result.columns.push_back({item_name(item), type, item_text(evaluator, *item.expr, type)});
       outputs.push_back({std::nullopt, item.expr.get(), type});
     }
   }
@@ -3080,8 +3152,8 @@ Outcome Session::select_groups(const sql::Select& select, const catalog::Table* 
     }
     std::optional<size_t> column;
     if (item.expr->kind == sql::ExprKind::column && columns) column = columns->index(item.expr->path);
-    const auto column_named = [&] { return item.has_alias ? alias_name(item.alias) : _view ? columns->name_of(*column) : item.expr->path.back(); };
-    outputs.push_back({column, item.expr.get(), column ? column_named() : column_name(item), {}});
+    const auto column_named = [&] { return item.has_alias ? item_name(item) : _view ? columns->name_of(*column) : item.expr->path.back(); };
+    outputs.push_back({column, item.expr.get(), column ? column_named() : item_name(item), {}});
   }
 
   // GROUP BY: a table's column before an alias; a position.
@@ -4393,7 +4465,7 @@ Outcome Session::select(const sql::Select& select) {
   for (const auto& item : select.items) {
     if (item.star) throw SqlError(er_no_tables_used, "HY000", "No tables used");
     const auto type = evaluator.type(*item.expr);
-    result.columns.push_back({column_name(item), type, item_text(evaluator, *item.expr, type)});
+    result.columns.push_back({item_name(item), type, item_text(evaluator, *item.expr, type)});
   }
   for (const auto& order : select.order) {
     // An item's alias names that item (observed: SELECT 3 a ORDER BY a).
@@ -4460,8 +4532,9 @@ void Session::set(const std::vector<sql::Assignment>& assignments) {
   }
   _warnings = evaluator.warnings();
 
-  const auto set_charset = [&](const std::string& charset, const std::string& collation_name) {
+  const auto set_charset = [&](const std::string& charset, const std::string& written) {
     const auto* collation = default_collation(charset);
+    const auto collation_name = without_utf8_alias(written);
     if (!collation_name.empty()) {
       collation = find_collation(collation_name);
       // One of a character set MySQL has, though Kvasir does not convert to
@@ -4487,11 +4560,11 @@ void Session::set(const std::vector<sql::Assignment>& assignments) {
         if (sql::same_word(a.name, "character_set_results")) _results_collation.clear();
         if (sql::same_word(a.name, "character_set_connection") && !p.use_default) {
           if (const auto* d = default_collation(_variables.text("character_set_connection")))
-            _variables.set("", "collation_connection", d->name, false, _warnings);
+            _variables.assign("collation_connection", d->name);
         }
         if (sql::same_word(a.name, "collation_connection")) {
           if (const auto* col = find_collation(_variables.text("collation_connection")))
-            _variables.set("", "character_set_connection", col->charset, false, _warnings);
+            _variables.assign("character_set_connection", col->charset);
         }
         if (sql::same_word(a.name, "character_set_database") || sql::same_word(a.name, "collation_database")) {
           // DEFAULT is the current database's pair; a character set brings
@@ -4510,21 +4583,31 @@ void Session::set(const std::vector<sql::Assignment>& assignments) {
       }
       case Target::names: {
         const std::string charset = a.use_default ? _variables.text("character_set_server") : a.charset;
+        const auto known = lower(without_utf8_alias(charset));
+        // The collation is refused before anything changes (observed). An
+        // unknown set is refused by the variable itself.
+        const auto* collation = default_collation(known) ? set_charset(known, a.collation) : nullptr;
+        // One warning for the name, and one for a COLLATE that earns it.
         _variables.set("", "character_set_client", charset, false, _warnings);
-        const auto* collation = set_charset(lower(charset), a.collation);
-        _variables.set("", "character_set_connection", charset, false, _warnings);
-        _variables.set("", "character_set_results", charset, false, _warnings);
-        _variables.set("", "collation_connection", collation->name, false, _warnings);
+        if (!collation) return;
+        _variables.assign("character_set_connection", collation->charset);
+        _variables.assign("character_set_results", collation->charset);
+        if (a.collation.empty())
+          _variables.assign("collation_connection", collation->name);
+        else
+          _variables.set("", "collation_connection", collation->name, false, _warnings);
         _results_collation = collation->name;
         break;
       }
       case Target::character_set: {
         const std::string charset = a.use_default ? _variables.text("character_set_server") : a.charset;
-        _variables.set("", "character_set_client", charset, false, _warnings);
-        _variables.set("", "character_set_results", charset, false, _warnings);
+        // It warns of no name, however deprecated (observed).
+        std::vector<Warning> ignored;
+        _variables.set("", "character_set_client", charset, false, ignored);
+        _variables.assign("character_set_results", _variables.text("character_set_client"));
         _results_collation.clear();
-        _variables.set("", "character_set_connection", _variables.text("character_set_server"), false, _warnings);
-        _variables.set("", "collation_connection", _variables.text("collation_server"), false, _warnings);
+        _variables.assign("character_set_connection", _variables.text("character_set_server"));
+        _variables.assign("collation_connection", _variables.text("collation_server"));
         break;
       }
     }

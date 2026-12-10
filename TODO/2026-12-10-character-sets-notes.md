@@ -600,6 +600,29 @@ To write, in this order:
 - A set MySQL knows and Kvasir does not convert is 1235 as an introducer; an
   unknown introducer is 1054 "Unknown column '_foo' in 'field list'".
 
+### Step (b), second part written (2026-12-10; not yet compiled, built or tested)
+
+- `sql/parser`: `ParserOptions::literal`; `_set x'..'`, `_set 0x..` and
+  `_set b'..'`; CAST(... AS NCHAR), its set `national`.
+- `exec/literal.h/.cpp` (new): `read_literal`, `LiteralWarnings` (deprecations
+  apart from 1300s), `introduced` (1235, 1054), `named_set` (1235, 1115),
+  `from_client`. `shown_bytes` and `invalid_bytes` are in `charset`.
+- `exec/expression`: a literal's type by its introducer; `column_name(item,
+  client, connection)` and `held_name`. `exec/cast.cpp`: every set, the bytes of
+  a binary operand read in it. LENGTH and INSTR use `own_bytes`.
+- `exec/session`: `parse(sent, placeholders)` reads one statement's bytes and
+  records every refusal as a `SqlError` (decided: commands.cpp and the
+  differential test then need no parser, no line counting and no catch of their
+  own); `for_client(text)` for messages and info; `send_columns` for names and
+  values; SET NAMES, SET CHARACTER SET, `bind`, `user_variable_type`.
+- Still to write: `Session::refuse_wide_names` (1300 for a utf8mb3 client's name
+  past the BMP: lex the text again, only when it has a byte from F0 up);
+  `server/commands.cpp` onto `parse` and `for_client`, COM_INIT_DB's name through
+  `from_charset`; the differential test's `answer()` onto `parse`; the fuzz
+  targets; `store.cpp`'s and `escaped_bytes`' use of `to_charset` looked at
+  again; the tests whose expectation changes and the new ones. Then the first
+  compile.
+
 ### Step (b), by file (read 2026-12-10, before any of it was written)
 
 - `server/commands.cpp`: `query`, `prepare` and COM_INIT_DB hand over the

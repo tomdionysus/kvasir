@@ -33,12 +33,14 @@ it. What landed, and how, is in `TODO/COMPLETED.md`; this file is the plan.
      Observed and designed, by file, under "Step (b)" in
      `TODO/2026-12-10-character-sets-notes.md`. The differential statements
      are recorded (database `kv_sl`), so the branch is red until the code is
-     in. Written, not yet compiled: ascii's stand-ins and the lexer's client
-     set, with their tests; the conversions between sets (`charset.cpp`) and
-     the variables, no tests yet. Decided: a literal is converted once, as it
-     is parsed, by a function the session gives the parser. Next: the
-     session, the literals, the casts, the commands and the fuzz targets, each with its tests ("written so far" in the notes has
-     the order); docs; the red run over `develop`'s code; its own gate.
+     in. Written, not yet compiled: the
+     conversions, the lexer, the parser, the literals, the casts, names, and
+     most of the session. Decided: a literal is converted once, as it is
+     parsed, by a function the session gives the parser; a statement's bytes
+     are read by one method, `Session::parse`. Next ("second part written" in
+     the notes has what is left): the commands, the differential test and the
+     fuzz targets, the unit tests, the first compile;
+     docs; the red run over `develop`'s code; its own gate.
   2. The status flags of a reply (found 2026-12-10 by capturing the
      reference server's packets; not built): MySQL sets 0x0020, no index
      used, on a statement that scans a whole table (SELECT, UPDATE and
