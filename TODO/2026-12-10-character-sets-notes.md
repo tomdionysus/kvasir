@@ -477,14 +477,23 @@ storing one is 1366; `to_charset` gives its byte to ascii and `?` to any other.
   a bare name's letters, and makes a stand-in in a quoted name `?`.
 - Their tests: `exec_charset_test.cpp` (three new; the ascii line of
   WhatASetLacksIsAQuestionMark is replaced by them), `sql_lexer_test.cpp` (two).
+- `charset.cpp` and `.h`, no tests yet: `from_charset` leaves utf8mb3's bytes
+  whole, as MySQL gives a four-byte character back; `own_bytes` (its inverse),
+  `converted` (held in one set, as another holds it, saying whether anything
+  was lost), `sent_bytes` (the bytes that go out), `invalid_at` (for 1300).
+- `variables.cpp`, half done, so the tree does not compile: one table of 14
+  collations; latin1, utf8mb3 and ascii out of `other_charsets`, `utf8` kept
+  there, since DDL's `CHARACTER SET utf8` stays refused; `without_utf8_alias`
+  and `charset_warning` (3719, 1287), used by the charset and collation
+  variables, with 3778 for a utf8mb3 collation.
 
 To write, in this order:
 
-- `variables.cpp`: one table of collations, `find_column_collation` and
-  `default_column_collation` gone (ddl.cpp, expression.cpp and session.cpp use
-  them); latin1, utf8mb3 and ascii out of `other_charsets`, `utf8` kept there,
-  since DDL's `CHARACTER SET utf8` stays refused. Only SET, and introducers,
-  read `utf8` and `utf8_...` as utf8mb3's, with the warnings.
+- `variables.h`: declare `without_utf8_alias` and `charset_warning`, drop
+  `find_column_collation` and `default_column_collation`, and turn their users
+  (ddl.cpp, expression.cpp, session.cpp) to `find_collation` and
+  `default_collation`. Only SET, introducers, CAST and CONVERT read `utf8` as
+  utf8mb3.
 - `session`: `parser_options()` sets `lexer.client`; one method reads a
   statement's bytes, one writes a message's; `execute` and `prepare` convert
   names and values (before `reported()` drops the column's own collation);
@@ -493,6 +502,22 @@ To write, in this order:
 - A utf8mb3 value goes to utf8mb3 results unconverted, as MySQL sends it whole.
 - Then the literals, the casts, the commands, and the fuzz targets
   (`lexer_fuzz.cpp`, `parser_fuzz.cpp`: `client` from the first byte).
+
+### Step (b), which warning when (observed 2026-12-10)
+
+- SET NAMES utf8 COLLATE utf8mb3_unicode_ci: 3719, then 3778. SET NAMES
+  utf8mb3 COLLATE utf8mb3_bin: 1287, then 3778.
+- SET character_set_client or character_set_results = utf8mb3: 1287.
+- SET collation_connection = utf8_bin: 3778 only, naming `utf8mb3_bin`.
+- SET CHARACTER SET utf8mb3: none.
+- `N'a'` and CAST(... AS NCHAR): 3720, "NATIONAL/NCHAR/NVARCHAR implies the
+  character set UTF8MB3, which will be replaced by UTF8MB4 in a future release.
+  Please consider using CHAR(x) CHARACTER SET UTF8MB4 in order to be
+  unambiguous." `_utf8'a'` and CONVERT(... USING utf8): 3719.
+  CAST(... AS CHAR CHARACTER SET utf8mb3): 1287.
+- An introducer takes `x'..'` and `b'..'` too: `_latin1 x'E9'` is é, named as
+  written, NOT NULL; `_binary x'61'` is a VAR_STRING of length 1, BINARY.
+- `N'ab' 'cd'` is one string, named `ab`, as without the N.
 
 ### Step (b), by file (read 2026-12-10, before any of it was written)
 
