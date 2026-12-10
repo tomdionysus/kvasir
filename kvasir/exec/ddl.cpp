@@ -63,7 +63,7 @@ bool integer_name(const std::string& name) { return name == "TINYINT" || name ==
 
 // A character set as CREATE TABLE names it: its default collation.
 const CollationInfo& named_charset(const std::string& name) {
-  if (const auto* found = default_column_collation(name)) return *found;
+  if (const auto* found = default_collation(name)) return *found;
   if (charset_not_converted(name)) not_yet("character set " + lower(name));
   refuse(1115, "42000", "Unknown character set: '" + name + "'");
 }
@@ -73,10 +73,10 @@ const CollationInfo& resolve(const std::string& charset, bool binary_attribute, 
   const CollationInfo* chosen = charset.empty() ? nullptr : &named_charset(charset);
   if (binary_attribute) {
     const auto& base = chosen ? *chosen : fallback;
-    if (base.charset != "binary") chosen = find_column_collation(base.charset + "_bin");
+    if (base.charset != "binary") chosen = find_collation(base.charset + "_bin");
   }
   if (!collation.empty()) {
-    const auto* named = find_column_collation(collation);
+    const auto* named = find_collation(collation);
     const std::string against = chosen ? chosen->charset : fallback.charset;
     if (!named) {
       if (charset_not_converted(std::string_view(collation).substr(0, collation.find('_'))))
@@ -443,8 +443,8 @@ catalog::Table define_table(const sql::CreateTable& spec, const TableContext& co
   table.auto_increment = spec.auto_increment.value_or(1);
 
   // The table's character set and collation, over the database's.
-  const auto* database_collation = find_column_collation(context.collation);
-  if (!database_collation) database_collation = default_column_collation(context.charset);
+  const auto* database_collation = find_collation(context.collation);
+  if (!database_collation) database_collation = default_collation(context.charset);
   const auto& table_collation = resolve(spec.charset, false, spec.collation, *database_collation);
   table.charset = table_collation.charset;
   table.collation = table_collation.name;
@@ -509,7 +509,7 @@ void check_table_name(const std::string& name) { check_name(name, 1103, "table")
 
 uint16_t column_collation_id(const catalog::Column& column) {
   if (catalog::is_text(column.type.kind)) {
-    const auto* info = find_column_collation(column.type.collation);
+    const auto* info = find_collation(column.type.collation);
     return info ? info->id : 0;
   }
   return catalog::is_binary(column.type.kind) ? protocol::collation::binary : 0;

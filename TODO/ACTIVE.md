@@ -34,9 +34,9 @@ it. What landed, and how, is in `TODO/COMPLETED.md`; this file is the plan.
      `TODO/2026-12-10-character-sets-notes.md`. The differential statements
      are recorded (database `kv_sl`), so the branch is red until the code is
      in. Written, not yet compiled: ascii's stand-ins and the lexer's client
-     set, with their tests; the conversions between sets (`charset.cpp`, no
-     tests yet). Half done in the working tree: the variables, whose header
-     and users still name the old functions. Next: finish them, then the
+     set, with their tests; the conversions between sets (`charset.cpp`) and
+     the variables, no tests yet. Decided: a literal is converted once, as it
+     is parsed, by a function the session gives the parser. Next: the
      session, the literals, the casts, the commands and the fuzz targets, each with its tests ("written so far" in the notes has
      the order); docs; the red run over `develop`'s code; its own gate.
   2. The status flags of a reply (found 2026-12-10 by capturing the

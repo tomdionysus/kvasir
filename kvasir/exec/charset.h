@@ -31,9 +31,19 @@ std::optional<uint8_t> ascii_byte(char32_t c);
 // The string's bytes in the set; a character it lacks is a question mark, as
 // a stand-in is in every set but ascii, which has its byte back.
 std::string to_charset(std::string_view charset, std::string_view utf8);
-// The set's bytes as Kvasir holds them: ascii's past 7F as stand-ins, and what
-// is no character of utf8mb3 as question marks.
+// The set's bytes as Kvasir holds them: ascii's past 7F as stand-ins. A
+// character past the BMP stays whole in utf8mb3, as MySQL gives it back.
 std::string from_charset(std::string_view charset, std::string_view bytes);
+// The bytes of a string held in the set, the inverse of from_charset.
+std::string own_bytes(std::string_view charset, std::string_view held);
+// A string held in one set, as another holds it: a question mark for a
+// character `to` lacks (then `lost`), and for each byte that is no character
+// of `from`'s.
+std::string converted(std::string_view from, std::string_view to, std::string_view held, bool* lost = nullptr);
+// The bytes in which a string held in `from` goes out in `to`.
+std::string sent_bytes(std::string_view from, std::string_view to, std::string_view held);
+// Where the set's bytes first hold no character of it, or their end.
+size_t invalid_at(std::string_view charset, std::string_view bytes);
 // Where the first character the set lacks begins, or the string's end. Bytes
 // that are not UTF-8, and stand-ins, are in no set but binary.
 size_t charset_end(std::string_view charset, std::string_view utf8);
