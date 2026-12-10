@@ -23,31 +23,13 @@ it. What landed, and how, is in `TODO/COMPLETED.md`; this file is the plan.
 
 ## Resume here (2026-12-10)
 
-- **In progress: step 4, SQL character sets.** utf8mb4_unicode_ci (id 224)
-  is done and merged (COMPLETED.md). Step 1 waits on Dannan 0.15.0, not
-  tagged yet; it goes first when it lands. Next, in order:
-  1. utf8mb3_unicode_ci (id 192): written on `feature/utf8mb3-unicode-ci`
-     and merged with `develop` on `feature/utf8mb3-merge` (checked out in
-     the worktree `build/wt-develop`, on the forge), `session.expected`
-     recorded again: 2166 statements, the earlier answers unchanged.
-     **Neither compiled nor tested**; clang-formatted. Next: see the 3 new
-     tests fail without the change (the branch's tree with `develop`'s
-     `kvasir/exec` over it, laid out in `build/red-utf8mb3`), then the
-     release gate (456 tests, 2166 statements expected); then `develop`
-     forward to it, push to the forge and origin, watch hosted CI, and
-     delete both branches by the rule in "How work is done" (the main
-     checkout and the worktree hold them, so move those to `develop` first).
-     Queued for two cores; a
-     start on node-b was given up to a priority session as it began to
-     compile. node-b has libmariadb-dev now, so it can run the tests, but its
-     tree holds the red sources: sync the whole tree before a gate there.
-     It is utf8mb4_unicode_ci's collation under utf8mb3; with it, COLLATE
-     takes utf8mb3's collations and a database can be utf8mb3.
-     Found with it, not built: MySQL refuses a utf8mb3 string beside a
-     literal past the BMP (1267); a known difference in
-     `docs/mysql-compatibility.md`.
-     Then latin1 and ascii, as `TODO/2026-12-10-character-sets-notes.md`
-     has them (MySQL's behaviour probed, but for two points; nothing written).
+- **In progress: step 4, SQL character sets.** utf8mb4_unicode_ci and
+  utf8mb3_unicode_ci are done (COMPLETED.md). Step 1 waits on Dannan 0.15.0,
+  not tagged yet; it goes first when it lands. Next, in order:
+  1. latin1 and ascii, as `TODO/2026-12-10-character-sets-notes.md` has them
+     (MySQL's behaviour probed, but for two points; nothing written). The
+     same change does the 1267 rule for a literal a column's set cannot
+     hold, which also closes utf8mb3's known difference past the BMP.
   2. The status flags of a reply (found 2026-12-10 by capturing the
      reference server's packets; not built): MySQL sets 0x0020, no index
      used, on a statement that scans a whole table (SELECT, UPDATE and
@@ -66,7 +48,7 @@ it. What landed, and how, is in `TODO/COMPLETED.md`; this file is the plan.
   2026-12-07 links libdannan-dev 0.14.1 from the apt repository and drives
   its client tests with Debian's MariaDB client (step 1, done;
   COMPLETED.md), which found and fixed the OK packet's info encoding. Last
-  gate: release **453 tests, 2140 of 2140** differential statements on
+  gate: release **456 tests, 2166 of 2166** differential statements on
   node-a (2026-12-10); ASan and TSan last at 449 tests, before step 4.
 - **Waits on Dannan**: 0.15.0 on apt, which brings P0 crypto (step 3); it
   goes ahead of everything else the day it lands.

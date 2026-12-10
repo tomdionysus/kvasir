@@ -2,6 +2,19 @@
 
 The record, newest first. Each entry says what landed, with its gate counts.
 
+## 2026-12-10: utf8mb3_unicode_ci, and databases in utf8mb3
+
+Gate: release on node-a, 456 tests, 2166 of 2166 differential statements.
+
+- utf8mb3_unicode_ci (id 192) is utf8mb4_unicode_ci's collation under
+  utf8mb3. COLLATE takes utf8mb3's collations, and CREATE DATABASE takes
+  utf8mb3, by the same lookup as a column.
+- Seen failing first, the branch's tests over `develop`'s `kvasir/exec`: the
+  three new tests, the extended ExecCasing.EachCollationsMapping, and the
+  differential at 2141 of 2166.
+- Not built: MySQL refuses a utf8mb3 string beside a literal past the BMP
+  (1267); in `docs/mysql-compatibility.md`'s known differences.
+
 ## 2026-12-10: the forge compared with GitHub, merged branches removed
 
 The maintainer's order, relayed: every commit on GitHub is on the forge, and
