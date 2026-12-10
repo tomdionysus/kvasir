@@ -39,10 +39,15 @@ it. What landed, and how, is in `TODO/COMPLETED.md`; this file is the plan.
         (database kv_l1 in `session.sql`, uncommitted with the rest; the
         latin1 block ends by restoring `SET NAMES ... utf8mb4_unicode_ci`,
         which the statements after it were recorded under).
-        All the code is written, none of it compiled. Next: a compile
-        check, with what to look at under "Where the code stands" at the
-        end of the notes; then two cores for the red run and the gate, with
-        `docs/mysql-compatibility.md` and LLMS.yaml in the same commit.
+        All of it compiles. First run (node-b, 2026-12-10): 460 of 464
+        tests, 2289 of 2294 statements. The misses are dealt with in the
+        tree, not yet rerun: LOCATE's window is in the searched string's
+        set's bytes; three statements used syntax Kvasir lacks and were
+        rewritten and recorded again; tests that named latin1 as refused
+        now name latin2. Next: rebuild and run; clang-format (node-c); the
+        red run, with develop's `kvasir/exec` laid over the tree; the gate;
+        one commit with the docs, README and LLMS.yaml, already edited;
+        merge to develop and push.
      b. Sessions that speak them: SET NAMES, the handshake, introducers.
   2. The status flags of a reply (found 2026-12-10 by capturing the
      reference server's packets; not built): MySQL sets 0x0020, no index
@@ -57,6 +62,9 @@ it. What landed, and how, is in `TODO/COMPLETED.md`; this file is the plan.
      again, so nested COALESCE doubles at every level, up to the parser's
      depth of 200. Any client can send it. To prove with a timed test, then
      to fix by remembering each expression's type for the statement.
+  4. Syntax found missing 2026-12-10, to plan: the BINARY operator
+     (`BINARY c`, which clients do send), SHOW CREATE TABLE and SHOW CREATE
+     DATABASE (mysqldump needs both), and ALTER DATABASE.
 - **Where the work is**: the main checkout, on `feature/latin1-ascii`.
   `build/wt-develop` is a spare worktree, detached at 98674ed, holding only
   a copy of the new test; remove it when that test is committed.
