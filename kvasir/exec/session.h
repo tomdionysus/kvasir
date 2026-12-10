@@ -113,15 +113,13 @@ struct SessionInfo {
   uint32_t connection_id = 0;
   // The collation the client asked for in its handshake; 0 for none.
   uint16_t client_collation = 0;
-  // The wall clock NOW() and its kin read (Dannan's); none for the system's.
-  // Tests hand in a stepped one.
-  const dannan::contract::WallClock* clock = nullptr;
 };
 
 class Session : private VariableSource {
  public:
-  // `catalog` and `rows` are the node's, and outlive the session.
-  Session(const VariableRegistry& registry, catalog::Catalog& catalog, txn::Store& rows, SessionInfo info);
+  // `registry`, `catalog`, `rows` and `clock` are the node's, and outlive the
+  // session. `clock` is the wall clock NOW() and its kin read.
+  Session(const VariableRegistry& registry, catalog::Catalog& catalog, txn::Store& rows, const dannan::contract::WallClock& clock, SessionInfo info);
   // A session that ends rolls back its transaction, freeing its locks.
   ~Session();
   Session(Session&&) = default;
@@ -243,7 +241,6 @@ class Session : private VariableSource {
   // The statement's start, microseconds since the Unix epoch, from the
   // session's wall clock.
   int64_t _statement_us = 0;
-  const dannan::contract::WallClock& wall_clock() const;
   // The statement's time as a DATETIME or TIMESTAMP column holds it: in the
   // session's zone, cut to the column's fraction digits.
   std::string clock_text(const catalog::Column& column) const;
@@ -308,6 +305,7 @@ class Session : private VariableSource {
   const VariableRegistry& _registry;
   catalog::Catalog& _catalog;
   txn::Store& _rows;
+  const dannan::contract::WallClock& _clock;
   // The transaction under way, if any: an explicit one, or a statement's.
   std::unique_ptr<txn::Transaction> _transaction;
   // LAST_INSERT_ID(): the first value the last INSERT that made one made.

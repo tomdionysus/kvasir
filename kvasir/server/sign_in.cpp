@@ -11,7 +11,6 @@
 #include <stdexcept>
 #include <utility>
 
-#include "dannan/identity/crypto.h"
 #include "kvasir/protocol/caching_sha2.h"
 
 namespace kvasir::server {
@@ -98,21 +97,23 @@ std::string principal_key(const std::string& user) { return "principal:" + user;
 std::string source_key(const std::string& host) { return "source:" + host; }
 }  // namespace
 
-std::array<uint8_t, protocol::nonce_size> make_nonce() {
+std::array<uint8_t, protocol::nonce_size> make_nonce(Entropy& entropy) {
   std::array<uint8_t, protocol::nonce_size> nonce{};
-  const auto drawn = dannan::identity::random_bytes(nonce.size());
-  std::copy(drawn.begin(), drawn.end(), nonce.begin());
+  entropy.fill(nonce);
   // MySQL's: 1 to 127, never '$' (observed); Connector/J reads it as ASCII.
   // Drawn again rather than shifted, so each of the 126 values is as likely.
   const auto allowed = [](uint8_t b) { return b != 0 && b != '$'; };
   for (auto& byte : nonce) {
     byte &= 0x7f;
-    while (!allowed(byte)) byte = static_cast<uint8_t>(dannan::identity::random_bytes(1)[0] & 0x7f);
+    while (!allowed(byte)) {
+      entropy.fill({&byte, 1});
+      byte &= 0x7f;
+    }
   }
   return nonce;
 }
 
-SignIn::SignIn(SignInSettings settings, VerifierCache& verifiers, const SignInBackoff* backoff)
+SignIn::SignIn(SignInSettings settings, VerifierCache& verifiers, const SignInBackoff& backoff)
     : _settings(std::move(settings)), _verifiers(verifiers), _backoff(backoff), _server_capabilities(offered(_settings.tls_available)) {}
 
 void SignIn::send(Bytes& out, const Bytes& payload) { protocol::frame(payload, _sequence, out); }
@@ -231,7 +232,7 @@ SignInStep SignIn::checked(bool matches) {
 }
 
 SignInStep SignIn::accept(Bytes out) {
-  if (_backoff) _backoff->principals.succeeded(principal_key(_user));
+  _backoff.principals.succeeded(principal_key(_user));
   protocol::Ok ok;
   ok.status = protocol::status::autocommit;
   send(out, protocol::encode(ok));
@@ -242,16 +243,15 @@ SignInStep SignIn::accept(Bytes out) {
 }
 
 bool SignIn::waiting() const {
-  if (!_backoff) return false;
-  const auto now = _backoff->time.now();
-  return _backoff->principals.wait(principal_key(_user), now) || _backoff->sources.wait(source_key(_settings.peer_host), now);
+  const auto now = _backoff.time.now();
+  return _backoff.principals.wait(principal_key(_user), now) || _backoff.sources.wait(source_key(_settings.peer_host), now);
 }
 
 SignInStep SignIn::deny(bool failure) {
-  if (failure && _backoff) {
-    const auto now = _backoff->time.now();
-    _backoff->principals.failed(principal_key(_user), now);
-    _backoff->sources.failed(source_key(_settings.peer_host), now);
+  if (failure) {
+    const auto now = _backoff.time.now();
+    _backoff.principals.failed(principal_key(_user), now);
+    _backoff.sources.failed(source_key(_settings.peer_host), now);
   }
   return refuse(er_access_denied, "28000",
                 "Access denied for user '" + _user + "'@'" + _settings.peer_host + "' (using password: " + (_password_given ? "YES" : "NO") + ")");

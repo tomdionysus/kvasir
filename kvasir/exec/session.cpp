@@ -194,8 +194,8 @@ uint64_t Session::limit_of(const sql::Expr& e) const {
   return negative ? 0 - n : n;
 }
 
-Session::Session(const VariableRegistry& registry, catalog::Catalog& catalog, txn::Store& rows, SessionInfo info)
-    : _registry(registry), _catalog(catalog), _rows(rows), _info(std::move(info)), _variables(registry) {
+Session::Session(const VariableRegistry& registry, catalog::Catalog& catalog, txn::Store& rows, const dannan::contract::WallClock& clock, SessionInfo info)
+    : _registry(registry), _catalog(catalog), _rows(rows), _clock(clock), _info(std::move(info)), _variables(registry) {
   take_client_collation();
 }
 
@@ -301,8 +301,7 @@ EvalSettings Session::eval_settings() const {
   // UTC (as system_time_zone says), else a +hh:mm offset.
   e.statement_us = _statement_us;
   e.zone_seconds = zone_seconds();
-  const auto* clock = &wall_clock();
-  e.clock_us = [clock] { return static_cast<int64_t>(clock->unix_us()); };
+  e.clock_us = [clock = &_clock] { return static_cast<int64_t>(clock->unix_us()); };
   e.queries = &_queries;
   e.outer = _outer;
   return e;
@@ -338,8 +337,6 @@ std::vector<ResultType> Session::Queries::query_types(const sql::Select& query, 
   for (const auto& column : out.result->columns) types.push_back(column.type);
   return types;
 }
-
-const dannan::contract::WallClock& Session::wall_clock() const { return _info.clock ? *_info.clock : dannan::contract::system_wall_clock(); }
 
 int32_t Session::zone_seconds() const {
   // SYSTEM is the node's zone, UTC (as system_time_zone says); else the
@@ -739,7 +736,7 @@ Outcome Session::execute(const sql::Statement& statement) {
   _previous = std::move(_warnings);
   _warnings.clear();
   // NOW() and its kin read the statement's start, fixed for its length.
-  _statement_us = static_cast<int64_t>(wall_clock().unix_us());
+  _statement_us = static_cast<int64_t>(_clock.unix_us());
   try {
     auto outcome = run(statement);
     if (outcome.result) {

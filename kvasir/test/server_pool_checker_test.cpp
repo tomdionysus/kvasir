@@ -24,6 +24,7 @@ struct Bed {
   // Cheap costs: the check's place, not its strength, is under test.
   const dannan::identity::Argon2Costs cheap{8, 1, 1};
   Accounts accounts{{"alice:" + make_credential(bytes("open sesame"), cheap)}};
+  dannan::contract::SteadyTimeSource time;
   dannan::sched::ClassGates gates;
   dannan::sched::WorkerPool pool{dannan::sched::WorkerPoolConfig{2, "kvasir-test", {0, 0, 0, 0}, {16, 16, 16, 16}, {0, 0, 0, 0}, {}}, gates};
   boost::asio::io_context io;
@@ -54,7 +55,7 @@ struct Bed {
 
 TEST(ServerPoolChecker, ChecksOnTheWorkersAndAnswersOnTheExecutor) {
   Bed bed;
-  PoolPasswordChecker checker(bed.accounts, bed.pool, dannan::contract::steady_time_source());
+  PoolPasswordChecker checker(bed.accounts, bed.pool, bed.time);
   const auto right = bed.check(checker, "alice", "open sesame");
   EXPECT_EQ(right.first, true);
   EXPECT_TRUE(right.second);
@@ -64,7 +65,7 @@ TEST(ServerPoolChecker, ChecksOnTheWorkersAndAnswersOnTheExecutor) {
 
 TEST(ServerPoolChecker, AStoppedPoolAnswersNo) {
   Bed bed;
-  PoolPasswordChecker checker(bed.accounts, bed.pool, dannan::contract::steady_time_source());
+  PoolPasswordChecker checker(bed.accounts, bed.pool, bed.time);
   bed.stop();
   const auto answer = bed.check(checker, "alice", "open sesame");
   EXPECT_EQ(answer.first, false);

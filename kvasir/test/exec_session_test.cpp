@@ -16,6 +16,7 @@
 #include <string>
 #include <vector>
 
+#include "dannan/contract/time_source.h"
 #include "kvasir/catalog/catalog.h"
 #include "kvasir/exec/session.h"
 #include "kvasir/protocol/types.h"
@@ -44,7 +45,15 @@ txn::Store& node_store() {
   return s;
 }
 
-Session make(catalog::Catalog& c = node_catalog(), txn::Store& rows = node_store()) { return Session(registry(), c, rows, SessionInfo{"root", "10.0.0.1", 7}); }
+// The real clock, for the tests that need no particular time.
+const dannan::contract::WallClock& wall() {
+  static const dannan::contract::SystemWallClock c;
+  return c;
+}
+
+Session make(catalog::Catalog& c = node_catalog(), txn::Store& rows = node_store()) {
+  return Session(registry(), c, rows, wall(), SessionInfo{"root", "10.0.0.1", 7});
+}
 
 // Runs every statement in `sql`; the last one's outcome.
 Outcome run(Session& s, const std::string& sql) {
@@ -322,7 +331,7 @@ TEST(ExecSession, TheDatabaseCharacterSet) {
 // (MySQL takes it: a known difference).
 TEST(ExecSession, TheHandshakesCollation) {
   using V = std::vector<std::string>;
-  const auto with = [](uint16_t collation) { return Session(registry(), node_catalog(), node_store(), SessionInfo{"root", "10.0.0.1", 7, collation}); };
+  const auto with = [](uint16_t collation) { return Session(registry(), node_catalog(), node_store(), wall(), SessionInfo{"root", "10.0.0.1", 7, collation}); };
   const std::string sql = "SELECT @@character_set_client, @@character_set_connection, @@character_set_results, @@collation_connection, 'a'";
   auto s = with(45);
   auto o = run(s, sql);
@@ -402,7 +411,7 @@ struct PreparedBed {
   catalog::Catalog node;
   txn::Store rows;
   Session s;
-  explicit PreparedBed(uint16_t collation = 255) : s(registry(), node, rows, SessionInfo{"root", "10.0.0.1", 7, collation}) {
+  explicit PreparedBed(uint16_t collation = 255) : s(registry(), node, rows, wall(), SessionInfo{"root", "10.0.0.1", 7, collation}) {
     for (const char* sql :
          {"CREATE DATABASE kv_prep", "USE kv_prep", "CREATE TABLE t (a INT PRIMARY KEY, b VARCHAR(10))", "INSERT INTO t VALUES (1, 'x'), (2, 'y')"})
       run(s, sql);
@@ -731,7 +740,7 @@ TEST(ExecSession, TheClock) {
   } clock;
   clock.ms = 1709210096789;  // 2024-02-29 12:34:56.789 UTC
   clock.micro = 123;         // and 123 microseconds (Dannan 0.12.0's unix_us)
-  Session s(registry(), node_catalog(), node_store(), SessionInfo{"root", "localhost", 1, 0, &clock});
+  Session s(registry(), node_catalog(), node_store(), clock, SessionInfo{"root", "localhost", 1});
   EXPECT_EQ(row(run(s, "SELECT NOW(), NOW(3), CURDATE(), CURTIME(), UTC_TIMESTAMP(6), CURRENT_TIMESTAMP, SYSDATE(1), CURTIME(2)")),
             (std::vector<std::string>{"2024-02-29 12:34:56", "2024-02-29 12:34:56.789", "2024-02-29", "12:34:56", "2024-02-29 12:34:56.789123",
                                       "2024-02-29 12:34:56", "2024-02-29 12:34:56.7", "12:34:56.78"}));
@@ -760,7 +769,7 @@ TEST(ExecSession, Intervals) {
     uint64_t unix_ms() const noexcept override { return ms; }
   } clock;
   clock.ms = 1709210096789;  // 2024-02-29 12:34:56.789 UTC
-  Session s(registry(), node_catalog(), node_store(), SessionInfo{"root", "localhost", 1, 0, &clock});
+  Session s(registry(), node_catalog(), node_store(), clock, SessionInfo{"root", "localhost", 1});
   EXPECT_EQ(row(run(s,
                     "SELECT TIME '10:00:00' + INTERVAL 1 DAY, ADDDATE(TIME '10:00:00', 1), TIMESTAMPDIFF(HOUR, TIME '10:00:00', '2024-02-29 12:00'), "
                     "EXTRACT(DAY FROM TIME '30:00:00'), EXTRACT(DAY_HOUR FROM TIME '30:00:00')")),
@@ -811,7 +820,7 @@ TEST(ExecSession, ClockDefaults) {
   clock.ms = 1709210096789;  // 2024-02-29 12:34:56.789 UTC
   catalog::Catalog node;
   txn::Store rows;
-  Session s(registry(), node, rows, SessionInfo{"root", "localhost", 1, 0, &clock});
+  Session s(registry(), node, rows, clock, SessionInfo{"root", "localhost", 1});
   run(s, "CREATE DATABASE c; USE c");
   run(s,
       "CREATE TABLE t (id INT PRIMARY KEY, a DATETIME DEFAULT CURRENT_TIMESTAMP, b TIMESTAMP(3) NOT NULL DEFAULT NOW(3) ON UPDATE "

@@ -24,10 +24,13 @@
 
 #include <gtest/gtest.h>
 
+#include <algorithm>
+#include <array>
 #include <chrono>
 #include <cstdint>
 #include <memory>
 #include <set>
+#include <stdexcept>
 #include <string>
 #include <string_view>
 #include <vector>
@@ -38,6 +41,7 @@
 #include "kvasir/protocol/messages.h"
 #include "kvasir/protocol/packet.h"
 #include "kvasir/server/sign_in.h"
+#include "kvasir/server/system_entropy.h"
 
 namespace kvasir::server {
 namespace {
@@ -120,10 +124,36 @@ ErrFields err(const Packet& p) {
 
 bool is_ok(const Packet& p) { return !p.payload.empty() && p.payload[0] == 0x00; }
 
+// A back-off of its own for each test: two free failures per principal and
+// three per source.
+struct Guard {
+  dannan::test::SteppedTime time;
+  dannan::listen::Backoff principals{{2, std::chrono::seconds(1), std::chrono::minutes(15), std::chrono::hours(1)}};
+  dannan::listen::Backoff sources{{3, std::chrono::seconds(1), std::chrono::minutes(15), std::chrono::hours(1)}};
+  SignInBackoff backoff{principals, sources, time};
+};
+
+// Entropy that gives out the bytes it was told to, in order, and no others.
+class ScriptedEntropy : public Entropy {
+ public:
+  explicit ScriptedEntropy(std::vector<uint8_t> script) : _script(std::move(script)) {}
+  void fill(std::span<uint8_t> out) override {
+    if (out.size() > _script.size() - _given) throw std::out_of_range("past the script");
+    std::copy_n(_script.begin() + static_cast<std::ptrdiff_t>(_given), out.size(), out.begin());
+    _given += out.size();
+  }
+  size_t left() const { return _script.size() - _given; }
+
+ private:
+  const std::vector<uint8_t> _script;
+  size_t _given = 0;
+};
+
 // A client through the greeting and TLS, about to send its response.
 struct Bed {
+  Guard guard;
   VerifierCache cache;
-  SignIn sign_in{settings(), cache};
+  SignIn sign_in{settings(), cache, guard.backoff};
   Bed() {
     sign_in.greeting();
     const auto asked = sign_in.received(packet(1, ssl_request()));
@@ -136,8 +166,9 @@ struct Bed {
 };
 
 TEST(ServerSignIn, TheGreetingOffersCachingSha2AndTls) {
+  Guard guard;
   VerifierCache cache;
-  SignIn sign_in(settings(), cache);
+  SignIn sign_in(settings(), cache, guard.backoff);
   const auto step = sign_in.greeting();
   const auto sent = packets(step.out);
   ASSERT_EQ(sent.size(), 1u);
@@ -164,17 +195,19 @@ TEST(ServerSignIn, TheGreetingOffersCachingSha2AndTls) {
 }
 
 TEST(ServerSignIn, WithoutCertificatesTlsIsNotOffered) {
+  Guard guard;
   VerifierCache cache;
   auto s = settings();
   s.tls_available = false;
-  SignIn sign_in(s, cache);
+  SignIn sign_in(s, cache, guard.backoff);
   sign_in.greeting();
   EXPECT_FALSE(sign_in.server_capabilities() & capability::ssl);
 }
 
 TEST(ServerSignIn, APlaintextClientIsRefusedAndNothingIsChecked) {
+  Guard guard;
   VerifierCache cache;
-  SignIn sign_in(settings(), cache);
+  SignIn sign_in(settings(), cache, guard.backoff);
   sign_in.greeting();
   const auto step = sign_in.received(packet(1, handshake_response("root", scramble_for("secret"), std::string(sha2::plugin_name), client_flags)));
   EXPECT_TRUE(step.close);
@@ -192,10 +225,11 @@ TEST(ServerSignIn, APlaintextClientIsRefusedAndNothingIsChecked) {
 }
 
 TEST(ServerSignIn, WithoutCertificatesEveryClientIsRefused) {
+  Guard guard;
   VerifierCache cache;
   auto s = settings();
   s.tls_available = false;
-  SignIn sign_in(s, cache);
+  SignIn sign_in(s, cache, guard.backoff);
   sign_in.greeting();
   const auto step = sign_in.received(packet(1, handshake_response("root", scramble_for("secret"), std::string(sha2::plugin_name), client_flags)));
   EXPECT_TRUE(step.close);
@@ -354,8 +388,9 @@ TEST(ServerSignIn, APacketOutOfSequenceIsRefused) {
 }
 
 TEST(ServerSignIn, AClientWithoutProtocol41IsABadHandshake) {
+  Guard guard;
   VerifierCache cache;
-  SignIn sign_in(settings(), cache);
+  SignIn sign_in(settings(), cache, guard.backoff);
   sign_in.greeting();
   const auto step = sign_in.received(packet(1, ssl_request(capability::ssl)));
   EXPECT_TRUE(step.close);
@@ -394,9 +429,10 @@ TEST(ServerSignIn, AnAnswerToNoQuestionClosesTheConnection) {
 }
 
 TEST(ServerSignIn, NoncesHaveNoNul) {
+  SystemEntropy entropy;
   std::set<std::vector<uint8_t>> seen;
   for (int i = 0; i < 200; ++i) {
-    const auto nonce = make_nonce();
+    const auto nonce = make_nonce(entropy);
     for (const auto byte : nonce) ASSERT_NE(byte, 0);
     seen.emplace(nonce.begin(), nonce.end());
   }
@@ -408,9 +444,10 @@ TEST(ServerSignIn, NoncesHaveNoNul) {
 // Connector/J reads the nonce as ASCII text, so a byte past 127 became '?'
 // and every Connector/J sign-in to Kvasir was refused.
 TEST(ServerSignIn, NoncesAreMySqlsAscii) {
+  SystemEntropy entropy;
   std::set<uint8_t> seen;
   for (int i = 0; i < 300; ++i)
-    for (const auto byte : make_nonce()) {
+    for (const auto byte : make_nonce(entropy)) {
       ASSERT_GE(byte, 1);
       ASSERT_LE(byte, 127);
       ASSERT_NE(byte, '$');
@@ -419,21 +456,32 @@ TEST(ServerSignIn, NoncesAreMySqlsAscii) {
   EXPECT_EQ(seen.size(), 126u);
 }
 
+// The same rule on chosen bytes: the high bit is dropped, and a byte that is
+// then 0 or '$' is drawn again, alone, until it is neither.
+TEST(ServerSignIn, ANonceRedrawsWhatMySqlNeverSends) {
+  std::vector<uint8_t> script = {0x00, '$', 0x80, 0xc1};
+  for (uint8_t b = 5; b <= protocol::nonce_size; ++b) script.push_back(b);
+  // For the first: 0, then '$' with the high bit, then 'B' with it.
+  // The next two redraw once each, as 'C' and 'D'.
+  script.insert(script.end(), {0x00, 0xa4, 0xc2, 'C', 'D'});
+  ScriptedEntropy entropy(script);
+  std::array<uint8_t, protocol::nonce_size> expected{'B', 'C', 'D', 'A'};
+  for (size_t i = 4; i < expected.size(); ++i) expected[i] = static_cast<uint8_t>(i + 1);
+  EXPECT_EQ(make_nonce(entropy), expected);
+  EXPECT_EQ(entropy.left(), 0u);
+}
+
 // The design: back-off per principal and per source before any hashing,
 // with Dannan's Backoff (a growing wait, never a lock); a waiting client is
 // answered as a wrong password is, at once.
-struct GuardedBed {
-  dannan::test::SteppedTime time;
-  dannan::listen::Backoff principals{{2, std::chrono::seconds(1), std::chrono::minutes(15), std::chrono::hours(1)}};
-  dannan::listen::Backoff sources{{3, std::chrono::seconds(1), std::chrono::minutes(15), std::chrono::hours(1)}};
-  SignInBackoff backoff{principals, sources, time};
+struct GuardedBed : Guard {
   VerifierCache cache;
 
   // A new connection's sign-in, through the greeting and TLS.
   std::unique_ptr<SignIn> connect(const std::string& host = "10.0.0.1") {
     auto s = settings();
     s.peer_host = host;
-    auto sign_in = std::make_unique<SignIn>(s, cache, &backoff);
+    auto sign_in = std::make_unique<SignIn>(s, cache, backoff);
     sign_in->greeting();
     sign_in->received(packet(1, ssl_request()));
     sign_in->tls_up();

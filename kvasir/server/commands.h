@@ -69,8 +69,8 @@ class CommandPhase {
  public:
   // `capabilities` are those both sides agreed at sign-in. `statistics`, the
   // node's, outlives the phase; the sign-in that made it counts as a
-  // question. Without it COM_STATISTICS answers with no counts.
-  CommandPhase(exec::Session& session, uint32_t capabilities, NodeStatistics* statistics = nullptr);
+  // question.
+  CommandPhase(exec::Session& session, uint32_t capabilities, NodeStatistics& statistics);
   ~CommandPhase();
   CommandPhase(const CommandPhase&) = delete;
   CommandPhase& operator=(const CommandPhase&) = delete;
@@ -128,7 +128,7 @@ class CommandPhase {
 
   exec::Session& _session;
   const uint32_t _capabilities;
-  NodeStatistics* const _statistics;
+  NodeStatistics& _statistics;
   bool _running = false;
   std::map<uint32_t, Statement> _statements;
   uint8_t _sequence = 0;

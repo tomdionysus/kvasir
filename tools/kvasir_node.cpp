@@ -28,10 +28,12 @@
 #include <vector>
 
 #include "dannan/config/config.h"
+#include "dannan/contract/time_source.h"
 #include "dannan/status/log.h"
 #include "kvasir/server/accounts.h"
 #include "kvasir/server/node.h"
 #include "kvasir/server/node_settings.h"
+#include "kvasir/server/system_entropy.h"
 #include "kvasir/version.h"
 
 namespace {
@@ -57,13 +59,24 @@ int hash_password() {
   return 0;
 }
 
+// The composition root: what the node takes from the process is made here, and
+// outlives it.
 int serve(const kvasir::server::NodeSettings& settings, const dannan::status::ScopedLogger& log) {
-  kvasir::server::Node node(settings);
+  const dannan::contract::SteadyTimeSource time;
+  const dannan::contract::SystemWallClock clock;
+  kvasir::server::SystemEntropy entropy;
+  kvasir::server::Node node(settings, time, clock, entropy);
   boost::asio::signal_set signals(node.io(), SIGINT, SIGTERM);
   signals.async_wait([&node](const boost::system::error_code&, int) { node.stop(); });
   log.info(std::string(kvasir::version) + " serving MySQL on " + settings.host + ":" + std::to_string(node.port()) + " (" + std::to_string(node.accounts()) +
            " accounts, ack_level " + settings.ack_level + ")");
-  node.run(std::max(2u, std::thread::hardware_concurrency()));
+  // This thread serves too. Plain threads, joined by hand: should one throw,
+  // the process ends rather than going on with fewer.
+  std::vector<std::thread> others;
+  const unsigned threads = std::max(2u, std::thread::hardware_concurrency());
+  for (unsigned i = 1; i < threads; ++i) others.emplace_back([&node] { node.run(); });
+  node.run();
+  for (auto& other : others) other.join();
   log.info("stopped");
   return 0;
 }

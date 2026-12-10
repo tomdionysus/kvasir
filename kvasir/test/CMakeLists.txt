@@ -18,6 +18,7 @@ add_executable(kvasir_tests
   exec_temporal_test.cpp
   exec_variables_test.cpp
   fuzz_smoke_test.cpp
+  ioc_check_test.cpp
   protocol_caching_sha2_test.cpp
   protocol_codec_test.cpp
   protocol_messages_test.cpp
@@ -49,4 +50,5 @@ target_link_libraries(kvasir_tests PRIVATE kvasir dannan::testing GTest::gtest_m
 target_link_libraries(kvasir_tests PRIVATE PkgConfig::kvasir_mariadb)
 # Dannan's fixtures write only inside Kvasir's build tree.
 target_compile_definitions(kvasir_tests PRIVATE DANNAN_TEST_TEMP_ROOT="${PROJECT_BINARY_DIR}/test-tmp"
-                                                  KVASIR_DIFFERENTIAL_DIR="${CMAKE_CURRENT_SOURCE_DIR}/differential")
+                                                  KVASIR_DIFFERENTIAL_DIR="${CMAKE_CURRENT_SOURCE_DIR}/differential"
+                                                  KVASIR_SOURCE_DIR="${PROJECT_SOURCE_DIR}")
