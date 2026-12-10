@@ -1,6 +1,6 @@
 # Character sets after utf8mb3: what MySQL 8.4.13 does (observed 2026-12-10)
 
-Not built. MySQL has 41 character sets. The order proposed here: latin1 and
+latin1 and ascii are being built (the plan says how far). MySQL has 41 character sets. The order proposed here: latin1 and
 ascii first, with their default and `_bin` collations, as older schemas and
 tools use them most; the rest by demand, each refused (1235) until then.
 
@@ -135,8 +135,10 @@ are HY000. A literal that fits keeps the column's collation.
   ('中', 1)` is 1267, and UNION names 'UNION'.
 - The functions answering 3854 convert every argument that way, a column
   included: LOCATE(u, l COLLATE latin1_bin) is 1, for 1267 in a comparison.
-- A subquery has the coercibility of what it selects (a literal's COERCIBLE, a
-  column's IMPLICIT). CAST AS CHAR is IMPLICIT; HEX(u) is ASCII and compares
+- A subquery has the coercibility of what it selects (a literal's COERCIBLE,
+  with a FROM too, a column's IMPLICIT). CAST AS CHAR and AS BINARY are
+  IMPLICIT, of NULL or a number as well; DATE_FORMAT, DAYNAME, FORMAT and
+  GET_FORMAT are COERCIBLE; VERSION() and @@version are SYSCONST; HEX(u) is ASCII and compares
   under any set.
 - A bound parameter: 3988 (HY000), "Conversion from collation
   utf8mb4_0900_ai_ci into latin1_swedish_ci impossible for parameter".
