@@ -396,6 +396,11 @@ This plan names them by Lugh's reconciled item numbers from now on.
   MySQL sign-in), is in no Lugh plan: to ask. Item 2, principal events,
   is unscheduled, after P8.1. @lugh/admin-ui is
   the dashboard's shell.
+- **Recovering a node that lost its state** (Dannan, 2026-12-10): use
+  `Agreement::recover()` from 0.15.0 only. In 0.14.x it can miss a register
+  or let a forgotten promise be counted. It waits 11 s before it reads, so
+  its deadline must be longer. Kvasir calls it nowhere yet; it belongs to
+  step 2b.
 - **Atomic commit, answered to Dannan 2026-12-10** (its corrected design, in
   `../dannan/build/wt-atomic/TODO/`): confirmed, and Dannan took all of
   these into the design for 0.15.0 the same day (nothing built there yet).
