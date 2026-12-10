@@ -206,7 +206,9 @@ latin1 bytes instead, each of them would need to know the set.
 ## Step (a), by file (read 2026-12-10, under `kvasir/`)
 
 Written, not yet built or committed: utf8.h, charset, collation, casing,
-variables and their unit tests (the first four items). The rest is to do.
+variables and their unit tests (the first four items), and most of
+`expression.{h,cpp}`. The rest is to do; "Where the evaluator stands", at the
+end, says what is left of it.
 `catalog/table.cpp`, `exec/ddl.cpp` and `create_database` need no change.
 
 - New `exec/utf8.h`: one decoder (over Dannan's `encoding::utf8_length`) and
@@ -258,8 +260,7 @@ expressions to hand; `set_part` has only types, and needs the select items'
 expressions. Three operands make 1270 and four or more 1271, which today's code
 does not do (1270 for any number past two).
 
-Found reading the rest of the code (2026-12-10; all of it is now read, and none
-of the evaluator is changed yet):
+Found reading the rest of the code (2026-12-10):
 
 - `expression.cpp` `is_bin` lists the _bin collations by id (46, 309, 83) and
   must gain 47 and 65, or their columns lose the BINARY flag.
@@ -282,3 +283,29 @@ of the evaluator is changed yet):
 - Kvasir has no HEX, COLLATION or COERCIBILITY, so the differential statements
   show bytes by LENGTH and by comparing. SHOW CREATE TABLE goes in the session
   tests, as the recorder keeps only its first line.
+
+### Where the evaluator stands (2026-12-10, written but never compiled)
+
+In `expression.{h,cpp}`:
+
+- `TextOperand` (derivation, a constant's text, whether it is ASCII only) is
+  what choosing a collation asks of a string. `text_operand(expr)` gives it,
+  `ascii_only` walks an expression's leaves, and `aggregate_collations` takes a
+  function giving the operand at a place, asked only when the chosen set is
+  narrower than that string's. `aggregate_texts` is the same over expressions,
+  for `functions.cpp`; `aggregated_collation` over operands, for `set_part`.
+- `under(value, expr, type, collation)` and `under(value, charset, collation)`
+  are called in ANY and ALL, a plain comparison, IN, BETWEEN, LIKE, CASE and
+  NULLIF.
+- `derivation`: CAST is IMPLICIT, the date and format functions COERCIBLE, a
+  subquery what it selects.
+
+Left to do:
+
+- The three row comparisons (`rows_equal` and the two in `row_value`).
+- `flow_value` and `converted`: the set's bytes where the result is binary.
+- `QuerySource::query_operands` is declared and called but not implemented:
+  `Session::Queries` (`session.{h,cpp}`) must give it, and so must any test's
+  own QuerySource. It needs each result column's operand, kept beside its type
+  where a SELECT fills its columns; `set_part` reads the same.
+- `functions.cpp` still calls `aggregate_collations` with two arguments.
