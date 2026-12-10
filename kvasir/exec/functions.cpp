@@ -268,7 +268,7 @@ std::optional<Evaluator::Merged> Evaluator::string_function(const Expr& e) const
       const bool blob = a.field_type == f::blob || a.field_type == f::tiny_blob || a.field_type == f::medium_blob || a.field_type == f::long_blob;
       total = uint64_t{a.length} * (blob ? widest_character(a.collation) : 1) * 2;
     } else {
-      total = is_temporal(a) ? uint64_t{a.length} * 2 : 16;
+      total = is_temporal_type(a) ? uint64_t{a.length} * 2 : 16;
     }
   } else if (is_trim(name) || name == "REVERSE" || is_case(name)) {
     total = longest(types[0]);
