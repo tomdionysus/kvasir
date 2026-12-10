@@ -49,8 +49,16 @@ it. What landed, and how, is in `TODO/COMPLETED.md`; this file is the plan.
      measured): `merged` asks each argument's type and then its derivation,
      and for IFNULL, COALESCE, NULLIF, IF and CASE each types the argument
      again, so nested COALESCE doubles at every level, up to the parser's
-     depth of 200. Any client can send it. To prove with a timed test, then
-     to fix by remembering each expression's type for the statement.
+     depth of 200. Any client can send it. The string functions look to
+     double the same way (`text_derivation` types an argument, then derives
+     it, and each goes through `string_function` again), so nested CONCAT
+     needs the test too. To prove with a timed test, then to fix in
+     `Evaluator::type` and `derivation` both, not `flow_type` alone: each
+     evaluator remembers, by expression, what it has typed. To check first:
+     that no evaluator outlives its expressions or has its column types
+     changed under it, and what the scratch evaluators of constants
+     (`functions.cpp`, `constant_integer` and `constant_text`) cost, since
+     each starts with nothing remembered.
   4. Syntax found missing 2026-12-10, to plan: the BINARY operator
      (`BINARY c`, which clients do send), SHOW CREATE TABLE and SHOW CREATE
      DATABASE (mysqldump needs both), and ALTER DATABASE.
