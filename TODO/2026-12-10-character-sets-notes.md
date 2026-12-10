@@ -142,6 +142,28 @@ are HY000. A literal that fits keeps the column's collation.
   utf8mb4_0900_ai_ci into latin1_swedish_ci impossible for parameter".
 - Bytes that are not their text's: `x'E9' = u` is 3854, "Cannot convert string
   '\xE9' from binary to utf8mb4".
+- An operation that gives a string (concat, concat_ws, if, ifnull, coalesce,
+  case's results, UNION) refuses an operand that is not a constant unless it
+  is ASCII: CONCAT(l, IF(n=1, 'é', 'a')) is 1267, with 'e' it is joined. A
+  comparison (=, like, between, strcmp, nullif, case's operand, IN) converts it
+  row by row instead. UPPER('é') in a UNION is a constant.
+- The 3854 functions convert to their first string's set (LOCATE, POSITION and
+  INSTR to the searched string's), never to the wider: REPLACE(l, 'x', u),
+  REPLACE(l, u, 'x'), LPAD(l, 5, u), TRIM(u FROM l), LOCATE(u, l) with u = '中'
+  are 3854, though `l = u` compares; LOCATE(l, u) is 0.
+
+## Stores and casts (observed)
+
+- Into BLOB and VARBINARY, a latin1 value gives its byte; from VARBINARY into
+  latin1 its bytes are read as latin1 (x'E9' stored as E9), into ascii and
+  utf8mb4 1366 when they are not its own ('\xE9x\xE9').
+- A character the set lacks: 1366 "Incorrect string value: '\xC3\xA9' for
+  column 'k' at row 1"; under INSERT IGNORE a question mark, the rest kept
+  ('é中a' in latin1 is E93F61, the warning from the bad character on:
+  '\xE4\xB8\xADa'), where utf8mb3 and utf8mb4 stop there.
+- A latin1 TINYTEXT holds 255 of 'é', and 256 are 1406.
+- CAST(l AS BINARY) is the bytes, BINARY(2) two of them; CAST(l AS CHAR) is
+  utf8mb4 (LENGTH 5 for 'éxé').
 
 ## Where the bytes show (observed, l = 'é' in latin1)
 
