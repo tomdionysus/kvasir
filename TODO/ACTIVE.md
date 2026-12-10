@@ -31,14 +31,15 @@ it. What landed, and how, is in `TODO/COMPLETED.md`; this file is the plan.
      probed). Two steps, each with its own gate:
      a. Columns and databases in either set, with the refusals (1267, 1270,
         1271, 3854) of a literal a column's set cannot hold, which also
-        closes utf8mb3's known difference past the BMP. Started:
-        `kvasir/test/exec_charset_test.cpp` holds the unit tests of
-        `kvasir/exec/charset.h` (`to_charset`, `from_charset`,
-        `charset_holds`), the four collations and the case mapping; it is
-        not committed, nor in the test build's list, and the code is not
-        written. What changes is listed under "Step (a), by file" in the
-        notes. Then differential statements, the code, the red run and the
-        gate.
+        closes utf8mb3's known difference past the BMP. Written in the
+        main checkout, not built and not committed: the pure units
+        (`exec/utf8.h`, `exec/charset.{h,cpp}`, the four collations, the
+        latin1 case mapping) and `test/exec_charset_test.cpp`. Next, as
+        listed under "Step (a), by file" in the notes: `expression.cpp`
+        (which set wins, whether an operand fits, text beside binary),
+        `functions.cpp`, `cast.cpp`, `store.cpp`; with differential
+        statements recorded first, then two cores for the red run and the
+        gate, `docs/mysql-compatibility.md` and LLMS.yaml.
      b. Sessions that speak them: SET NAMES, the handshake, introducers.
   2. The status flags of a reply (found 2026-12-10 by capturing the
      reference server's packets; not built): MySQL sets 0x0020, no index
@@ -192,6 +193,12 @@ The maintainer's, on the date given; relayed ones say who relayed them.
   interface entry per contract, a conformance note of a sentence, and the
   detail in the document it points to; a missing document is planned, not
   written out there. The size limit is 1 MB.
+  The format is at 0.7.0 (relayed 2026-12-10): at this file's next ordinary
+  update, at the latest before the next tag, add `project.manifest`,
+  `manifest` on dependencies and stack projects that have a file,
+  `provided_by` on interfaces used from them, `identifier` on standards and
+  `project.checked_against` (the specification, section 5.6; the seven points
+  end the coordinator's order file).
   **No tag, patch releases included, until LLMS.yaml is updated and
   rationalised** (the maintainer, 2026-12-10, relayed: "Before any release,
   LLMS.yaml MUST be updated and rationalised. This goes in standing orders

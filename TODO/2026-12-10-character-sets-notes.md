@@ -114,12 +114,31 @@ are HY000. A literal that fits keeps the column's collation.
   RPAD answers 3854 too; ELT, LEAST, MAKE_SET, EXPORT_SET and every
   comparison (`<=>` `<>` `<`) answer the illegal mix. NOT IN is ' IN ' and
   NOT LIKE 'like'.
+- What 3854 shows of the string: its first six bytes, then `...` if there are
+  more; a byte that is not printable ASCII as `\xE4`, a newline as `\x0A`
+  (`'a\xE4\xB8\xADbc...'`). REPLACE refuses its third argument as well.
+- What counts as a literal that may fit, beside a latin1 column: a constant
+  expression, by its value. CONCAT('é'), CONCAT(1, 'é') and (SELECT 'é')
+  compare; CONCAT('中'), and (SELECT '中'), are 1267, shown as COERCIBLE.
+  VERSION() compares.
+- A column or user variable is never tried by its value. At the same
+  coercibility the wider set wins and the narrower is converted: `l = u`, `l =
+  @v` with @v = '中' (false, no refusal), `l IN (u, 'a')`. Under `l COLLATE
+  latin1_bin` a utf8mb4 column, CONCAT('', u) and @v are 1267 (EXPLICIT and
+  IMPLICIT), whatever they hold, but an ascii column compares, its set being
+  within latin1.
 
 ## Where the bytes show (observed, l = 'é' in latin1)
 
 LENGTH 1, BIT_LENGTH 8, ASCII and ORD 233, HEX E9, MD5, SHA1, CRC32 and
 TO_BASE64 of the byte E9, CAST AS BINARY E9, CONCAT with x'01' E901, and `l =
 x'E9'` true where `l = BINARY 'é'` (two utf8mb4 bytes) is false.
+
+Beside a VARBINARY column b = x'E9': `l = b`, `l = BINARY l`, `b LIKE l` and `l
+LIKE x'E9'` are true, LOCATE(x'E9', l) and LOCATE(l, b) are 1, and CONCAT(l, b)
+and CONCAT(b, l) are E9E9; `l = BINARY u` and `u = BINARY l` are false, each
+text giving its own set's bytes. A result converted to utf8mb4 has that set's
+bytes: LENGTH(REPLACE('é', l, l)) is 2, LENGTH(TRIM(l FROM 'éa')) 1.
 
 ## Design
 
@@ -138,11 +157,18 @@ latin1 bytes instead, each of them would need to know the set.
 - Collations: one table of 256 weights each, over the set's byte, PAD SPACE.
 - The refusals above go in the one place that chooses a collation, which has
   to know whether a literal fits.
+- An operand "fits" the chosen set when its set is within it, or when it is a
+  constant expression whose value the set holds. Nothing else does: it is the
+  illegal mix.
 - Two steps, each with its own gate: columns and databases in latin1 and
   ascii first, with the refusals; then sessions that speak them (SET NAMES,
   the handshake's ids 8 and 11, introducers).
 
 ## Step (a), by file (read 2026-12-10, under `kvasir/`)
+
+Written, not yet built or committed: utf8.h, charset, collation, casing,
+variables and their unit tests (the first four items). The rest is to do.
+`catalog/table.cpp`, `exec/ddl.cpp` and `create_database` need no change.
 
 - New `exec/utf8.h`: one decoder (over Dannan's `encoding::utf8_length`) and
   encoder, in place of the copies in `casing.cpp` and `collation.cpp`; then
