@@ -353,3 +353,39 @@ The client here sends UTF-8 bytes whatever it names, so 'é' is C3 A9.
   no valid UTF-8 text holds, made only by `charset.cpp` from ascii bytes, kept
   by ascii, and `?` to any other set. To prove first: that no path lets one
   into a utf8mb4 column, and that a client cannot send one.
+
+utf8mb3 sessions belong to the same step (decided 2026-12-10): no session
+speaks it yet either, SET NAMES utf8 and handshake id 33 are what older clients
+send, and it is the same change. Observed: SET NAMES utf8 gives client,
+connection and results utf8mb3, collation utf8mb3_general_ci, warning 3719
+("'utf8' is currently an alias for the character set UTF8MB3, ..."); lengths of
+three bytes a character. Still to probe: a character past the BMP in a literal
+and in a result, from a utf8mb3 client and with a utf8mb3 connection; `_utf8mb4`
+there; SET collation_connection = latin1_bin; names past ASCII in a latin1
+session (CREATE TABLE, a column, information_schema, an error's message).
+
+### Step (b), by file (read 2026-12-10, nothing written)
+
+- `server/commands.cpp`: `query`, `prepare` and COM_INIT_DB hand over the
+  client's bytes as they came: the place to read them in character_set_client.
+  A waiting statement is kept as text and run again, so keep the bytes sent.
+  `definitions`, `respond`, `ok`'s info and `error` send names, values and
+  messages as they are: character_set_results there, once for all.
+- `exec/session.cpp`: `take_client_collation` and `set` (SET NAMES, CHARACTER
+  SET, the variables) go by `default_collation` and `find_collation(name)`,
+  which know only the sets sessions speak; `execute` and `prepare` report types
+  by `results_collation()`; `bind` takes a string parameter's bytes as they are
+  (they are in character_set_client); `eval_settings` gives
+  `result_max_bytes` as 4 or 1 (by `widest_character` instead).
+- `exec/variables.cpp`: latin1, ascii and utf8mb3 move from
+  `column_collations` to `collations`, and out of `other_charsets`.
+- `exec/expression.cpp`: a string literal's collation by its introducer
+  (`derivation`, about line 545: only binary and utf8mb4 today) and its value
+  in the connection's set, with the warning 1300; `text_charset` beside it.
+- `exec/cast.cpp` about line 387: CAST ... CHARACTER SET and CONVERT USING take
+  utf8mb4 only; the three sets are wanted there too.
+- `sql/parser.cpp` `strings` and the introducer (about 1721 and 1779): the
+  charset is kept on the node; the bytes as sent are made again from it.
+- With character_set_results NULL each column goes in its own set's bytes, so
+  what converts a row needs each column's own collation, which `reported()`
+  replaces: convert before it, or keep both.

@@ -27,10 +27,12 @@ it. What landed, and how, is in `TODO/COMPLETED.md`; this file is the plan.
   utf8mb3_unicode_ci and columns and databases in latin1 and ascii are done
   (COMPLETED.md). Step 1 waits on Dannan 0.15.0, not tagged yet; it goes
   first when it lands. Next, in order:
-  1. Sessions that speak latin1 and ascii: SET NAMES, the handshake (ids 8
-     and 11), introducers, as designed in
-     `TODO/2026-12-10-character-sets-notes.md`, on a new feature branch, with
-     its own gate.
+  1. Sessions that speak latin1, ascii and utf8mb3 (branch
+     `feature/session-charsets`, nothing written): SET NAMES, the handshake
+     (ids 8, 11 and 33), introducers, replies in character_set_results.
+     Observed and designed, by file, under "Step (b)" in
+     `TODO/2026-12-10-character-sets-notes.md`; finish the probes it lists,
+     then tests first. Own gate.
   2. The status flags of a reply (found 2026-12-10 by capturing the
      reference server's packets; not built): MySQL sets 0x0020, no index
      used, on a statement that scans a whole table (SELECT, UPDATE and
@@ -47,7 +49,9 @@ it. What landed, and how, is in `TODO/COMPLETED.md`; this file is the plan.
   4. Syntax found missing 2026-12-10, to plan: the BINARY operator
      (`BINARY c`, which clients do send), SHOW CREATE TABLE and SHOW CREATE
      DATABASE (mysqldump needs both), and ALTER DATABASE.
-- **Where the work is**: `develop`; no feature branch is open.
+- **Where the work is**: `feature/session-charsets`, off `develop`. No claim
+  is held. The hosted CI of 2788d57 on `develop`, run 48657220782, was
+  still running when this was written: read its result, fix what fails.
 - Probing a collation: a literal with an introducer (`_utf8mb4 0x...`) has
   the character set's default collation, not the connection's; state COLLATE
   on every operand. This misled the first LOCATE probes.
