@@ -622,8 +622,7 @@ To write, in this order:
 - Tests: `exec_literal_test.cpp` (new), and in the charset, expression,
   variables, session, parser and commands tests; five expectations changed, as
   the sets they called refused are spoken now.
-- Still to do: the first compile; what the differential test then shows; LLMS.yaml's
-  limitation on latin1 and ascii sessions, taking up format 0.7.0 with it.
+- Still to do: the first compile; what the differential test then shows.
 
 ### Step (b), by file (read 2026-12-10, before any of it was written)
 
