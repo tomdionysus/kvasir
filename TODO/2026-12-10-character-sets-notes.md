@@ -257,3 +257,28 @@ gives a string or compares. `text_derivation`'s callers in `functions.cpp`
 expressions to hand; `set_part` has only types, and needs the select items'
 expressions. Three operands make 1270 and four or more 1271, which today's code
 does not do (1270 for any number past two).
+
+Found reading the rest of the code (2026-12-10; all of it is now read, and none
+of the evaluator is changed yet):
+
+- `expression.cpp` `is_bin` lists the _bin collations by id (46, 309, 83) and
+  must gain 47 and 65, or their columns lose the BINARY flag.
+- `derivation` gives every subquery IMPLICIT and any other call SYSCONST. A
+  subquery takes what it selects, CAST ... AS CHAR is IMPLICIT, and the date
+  and format functions COERCIBLE.
+- The places that compare, for `under`: in `expression.cpp` ANY and ALL, a
+  plain comparison, IN (a query and a list), BETWEEN, LIKE, CASE, NULLIF and
+  the three row comparisons, whose sides may be a subquery's columns; STRCMP
+  and LOCATE in `functions.cpp` compare for themselves.
+- LOCATE catches an illegal mix and compares bytes; 3854 must pass through it.
+- `store` has three callers. `ddl.cpp` `set_default` already refuses anything
+  but a stored value with `invalid_default`, and the one in `session.cpp` for
+  integer keys does not change.
+- No change of their own: `joined_type.cpp`, `format.cpp` (both by
+  `widest_character`) and `information_schema.cpp` (by
+  `max_bytes_per_character`).
+- `expression.h`'s opening comment says 1270 for IN and BETWEEN: bring it up to
+  date with 1270, 1271 and 3854.
+- Kvasir has no HEX, COLLATION or COERCIBILITY, so the differential statements
+  show bytes by LENGTH and by comparing. SHOW CREATE TABLE goes in the session
+  tests, as the recorder keeps only its first line.
