@@ -76,6 +76,9 @@ tests do not check which is chosen. Certificates and sign-in are not changed by 
   temporal types not yet typed as MySQL types them. Not yet: CONVERT_TZ,
   PERIOD_ADD, PERIOD_DIFF, GET_FORMAT, TIMESTAMP(expr, time), lc_time_names
   other than en_US.
+- GROUP BY on an index's leading columns with an ORDER BY the index cannot
+  serve (an aggregate, say): the columns keep the BINARY flag, which MySQL
+  drops.
 - Joins (kept by the fixed-plan ruling): where MySQL's optimizer reads
   another table first, key flags of a sorted join may differ; a one-row
   table MySQL reads as a constant may differ; with no ORDER BY the row
