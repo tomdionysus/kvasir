@@ -389,6 +389,50 @@ Decided from these (2026-12-10), each as the least that answers as MySQL does:
 - utf8mb3 needs no stand-ins: a character past the BMP stays UTF-8, which gives
   MySQL's LENGTH, HEX and reply. ascii does, as designed above.
 
+### Seen while recording the statements (2026-12-10)
+
+Deprecation: SET NAMES utf8mb3, and character_set_connection = utf8mb3, warn
+1287 "'utf8mb3' is deprecated and will be removed in a future release. Please
+use utf8mb4 instead"; the name utf8 warns 3719 instead, in SET
+character_set_client too; a utf8mb3 collation by collation_connection warns
+3778 "'utf8mb3_bin' is a collation of the deprecated character set UTF8MB3.
+Please consider using UTF8MB4 with an appropriate collation instead." Kvasir
+has none of the three yet. utf8_bin and utf8_general_ci are taken as utf8mb3_bin and utf8mb3_general_ci. latin1 and
+ascii warn nothing. COLLATE of another set 1253, an unknown one 1273. A 1253
+names the collation as utf8mb3_bin even where utf8_bin was written.
+
+Lengths: a system variable is 21845 under latin1 and ascii, 65535 under
+utf8mb3, 87380 under utf8mb4; a user variable MEDIUM_BLOB 16777215 in a one-byte set;
+SHOW WARNINGS' Message 512 and 1536. `HEX(_utf8mb4'中')` is 8 under latin1. Under latin1
+`HEX(COLUMN_NAME)` of information_schema is 384, decimals 0, through a temporary
+table (ORDER BY).
+
+ascii, a client's literal with bytes past 7F ('é' sent as C3 A9):
+
+- Warning 1300 "Invalid ascii character string: 'C3A9'" once per mention. CONVERT
+  to ascii gives it twice, to binary, latin1 or utf8mb4 once.
+- The value comes back as sent, also through `@a`, CONVERT to ascii and to
+  binary; CONVERT to latin1 or utf8mb4 gives 3F3F.
+- `@a` set so, read after SET NAMES utf8mb4: HEX still C3A9, sent as `??`, and
+  CONCAT(@a, 'x') is `??x` with no warning; with `_utf8mb4'中'` it is 1267.
+- CHAR_LENGTH 2, INSTR('aéb','b') 4, REVERSE by byte: a byte is a character.
+- Column names: each such byte is `?` (`HEX('??')`, an alias, `a??`), but a
+  literal alone loses the ones it begins with: 'éa' is named `a`, 'é' has an
+  empty name.
+- INSERT of 'é' from an ascii connection into a utf8mb4, latin1 or ascii column is
+  1366 "Incorrect string value: '\xC3\xA9' for column 'c' at row 1", so no
+  stand-in reaches a column that way. Beside a utf8mb4 column, 1267.
+- ascii client, utf8mb4 connection: 3F3F, "Cannot convert string '\xC3\xA9' from
+  ascii to utf8mb4".
+
+utf8mb4 client, latin1 connection: 'é' is E9; '中' is `?`, in its column's name
+too. An alias past the BMP from a utf8mb3 client is 1300. SET CHARACTER SET
+latin1 leaves the connection utf8mb4.
+
+A syntax error quotes the rest as sent, so `near '<A9>'` holds a raw byte. The
+two statements that do so are for a unit test, not the recorded file, which stays
+UTF-8 (decided 2026-12-10).
+
 ### Step (b), by file (read 2026-12-10, nothing written)
 
 - `server/commands.cpp`: `query`, `prepare` and COM_INIT_DB hand over the
