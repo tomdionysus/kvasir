@@ -26,6 +26,8 @@ Gate: release on node-b, 464 tests, 2296 of 2296 differential statements.
 - Branch deleted, merged: `feature/latin1-ascii`,
   a9f0f01c6362345af889a4b42788164df36318d0 (forge and local; it was never on
   GitHub).
+- Hosted CI of the merge, 2788d57 (run 48657220782): all nine jobs passed, fuzz
+  last.
 
 ## 2026-12-10: utf8mb3_unicode_ci, and databases in utf8mb3
 
