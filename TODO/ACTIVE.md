@@ -38,7 +38,8 @@ it. What landed, and how, is in `TODO/COMPLETED.md`; this file is the plan.
         is done, and the differential statements are written and recorded
         (database kv_l1 in `session.sql`, uncommitted with the rest; the
         latin1 block ends by restoring `SET NAMES ... utf8mb4_unicode_ci`,
-        which the statements after it were recorded under). Next, as listed
+        which the statements after it were recorded under). All the code to
+        change has been read, none of it changed. Next, as listed
         under "Step (a), by file" in the notes: `expression.cpp`,
         `functions.cpp`, `cast.cpp`, `store.cpp`, `session.cpp`; then two
         cores for the red run and the gate, with
