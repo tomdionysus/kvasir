@@ -103,6 +103,8 @@ tests do not check which is chosen. Certificates and sign-in are not changed by 
 - An engine other than InnoDB is unknown. Column names compare
   case-insensitively in ASCII only. utf8mb3_bin columns cannot yet be
   compared in expressions.
+- A reply's status flags are autocommit and in-transaction only; MySQL also
+  flags a statement that used no index and a dropped database.
 - COM_STATISTICS: slow queries, opens and table counts are 0.
 - SHOW DATABASES lists no mysql, performance_schema or sys.
 - An alias holding a character past the BMP is accepted (MySQL: 3854); a
