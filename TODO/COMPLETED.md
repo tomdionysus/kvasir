@@ -23,6 +23,9 @@ Gate: release on node-b, 464 tests, 2296 of 2296 differential statements.
   `exec_charset_test.cpp` need the new units to compile at all.
 - Three tests that named latin1 as a set not built name latin2 now.
 - Not built: a session speaking latin1 or ascii (next).
+- Branch deleted, merged: `feature/latin1-ascii`,
+  a9f0f01c6362345af889a4b42788164df36318d0 (forge and local; it was never on
+  GitHub).
 
 ## 2026-12-10: utf8mb3_unicode_ci, and databases in utf8mb3
 
