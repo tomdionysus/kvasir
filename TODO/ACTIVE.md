@@ -26,10 +26,18 @@ it. What landed, and how, is in `TODO/COMPLETED.md`; this file is the plan.
 - **In progress: step 4, SQL character sets.** utf8mb4_unicode_ci and
   utf8mb3_unicode_ci are done (COMPLETED.md). Step 1 waits on Dannan 0.15.0,
   not tagged yet; it goes first when it lands. Next, in order:
-  1. latin1 and ascii, as `TODO/2026-12-10-character-sets-notes.md` has them
-     (MySQL's behaviour probed, but for two points; nothing written). The
-     same change does the 1267 rule for a literal a column's set cannot
-     hold, which also closes utf8mb3's known difference past the BMP.
+  1. latin1 and ascii, on `feature/latin1-ascii`, designed in
+     `TODO/2026-12-10-character-sets-notes.md` (MySQL's behaviour fully
+     probed). Two steps, each with its own gate:
+     a. Columns and databases in either set, with the refusals (1267, 1270,
+        1271, 3854) of a literal a column's set cannot hold, which also
+        closes utf8mb3's known difference past the BMP. Started:
+        `kvasir/test/exec_charset_test.cpp` holds the unit tests of
+        `kvasir/exec/charset.h` (`to_charset`, `from_charset`,
+        `charset_holds`), the four collations and the case mapping; it is
+        not in the test build's list and the code is not written. Then
+        differential statements, the code, the red run and the gate.
+     b. Sessions that speak them: SET NAMES, the handshake, introducers.
   2. The status flags of a reply (found 2026-12-10 by capturing the
      reference server's packets; not built): MySQL sets 0x0020, no index
      used, on a statement that scans a whole table (SELECT, UPDATE and
@@ -146,8 +154,8 @@ The maintainer's, on the date given; relayed ones say who relayed them.
   request, tag or feature branch trigger. A failure's cause is found and
   fixed; disabling the workflow is only a stopgap. develop on GitHub builds
   against published packages, so a repin goes there once the version is on
-  apt. It is never a gate. Both workflows are on; develop's run for e47f396
-  passed all nine jobs. Not settled: the coordinator's order keeps fuzzing
+  apt. It is never a gate. Both workflows are on; develop's run for bdd83c0
+  (2026-12-10) passed all nine jobs. Not settled: the coordinator's order keeps fuzzing
   and the full matrix to the Pis, and Kvasir's CI has both, kept at the
   maintainer's word of 2026-12-07.
 - **The stack is named the Tir stack** (the maintainer, relayed by Dannan,

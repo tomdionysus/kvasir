@@ -73,6 +73,23 @@ describes them as "cp1252 West European" and "US ASCII", MAXLEN 1.
 
 - A result's character the set lacks goes out as `?` (latin1 and ascii).
   `SET NAMES ascii` makes literals ascii_general_ci.
+- A handshake naming latin1 or ascii sets client, connection and results to
+  it: latin1_swedish_ci and results' id 8, or ascii_general_ci and id 11,
+  with lengths of one byte a character. The bytes sent are taken as that
+  set's: C3 A9 is two characters (HEX C3A9, LENGTH 2), under ascii too.
+  Under ascii, a column name's other bytes show as `?`.
+
+## Every latin1 byte (observed over 00 to FF, 2026-12-10)
+
+- Characters: Windows-1252's, and 81, 8D, 8F, 90 and 9D are the control
+  characters of the same number. So U+0080 has no place in latin1.
+- latin1_swedish_ci's weights are the byte, but for: a to z as A to Z; C0 to
+  DE as `AAAA\[\CEEEEIIIIDNOOOO]`, D7, D8, `UUUYY`, DE; E0 to FE as C0 to DE,
+  with F7 itself. DF and FF weigh as themselves, and so do 80 to BF (8A and
+  9A, S and s with a caron, differ).
+- UPPER and LOWER pair only a to z, and E0 to FE (not F7) with C0 to DE. 8A
+  with 9A, 8C with 9C, 8E with 9E and FF with 9F are not paired, though
+  Unicode pairs them: latin1 needs a mapping of its own.
 
 ## A literal the column's set cannot hold (probed 2026-12-10)
 
