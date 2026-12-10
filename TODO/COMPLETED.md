@@ -2,6 +2,24 @@
 
 The record, newest first. Each entry says what landed, with its gate counts.
 
+## 2026-12-10: the forge compared with GitHub, merged branches removed
+
+The maintainer's order, relayed: every commit on GitHub is on the forge, and
+completely merged branches go from both. Compared: `main`, `develop` and the
+tag 0.1.0, the same on both; nothing was missing on the forge.
+
+- Deleted, its tip an ancestor of `develop` on both servers:
+  `feature/character-sets`, a8a92d4d405b1ffafa04b4aa9a949cdf4d13b201 (forge
+  and local; it was never on GitHub).
+- Kept: `feature/utf8mb3-unicode-ci` (b8dd582) and `feature/utf8mb3-merge`,
+  unmerged and in worktrees; `feature/ioc` (d6c9f76, local only), which
+  went to `develop` as 387fe2d and so is no ancestor of it;
+  `dependabot/github_actions/actions/cache-6` (f8450ce, forge only), the
+  unmerged commit of closed pull request 3.
+- GitHub's refs/pull/1 and /2 hold commits found nowhere else: one
+  dependabot commit each, over eight of 2026-11-15 from before the history
+  was rewritten. Not put on the forge.
+
 ## 2026-12-10: the flags of grouped columns
 
 - The rule, observed: GROUP BY names the index's leading columns in its
