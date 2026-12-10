@@ -1,0 +1,109 @@
+# Compatibility with MySQL 8.4
+
+What of MySQL 8.4 a Kvasir node covers, what it does not, and where its answers
+are known to differ. The specification is the MySQL 8.4 Reference Manual and the
+MySQL client/server protocol. Coverage is checked by the tests and by the
+differential gate in `kvasir/test/differential/`, which replays statements and
+compares every column's type, length, flags, value and error with the recorded
+answers of a MySQL 8.4.13 server.
+
+A statement that is not covered is refused, either as not supported (1235) or as
+a syntax error (1064).
+
+## SQL covered
+
+- **Queries.** SELECT with inner and outer joins, derived tables, subqueries,
+  grouping, and UNION, INTERSECT and EXCEPT.
+- **Changes.** INSERT, with IGNORE, ON DUPLICATE KEY UPDATE and SELECT; REPLACE;
+  UPDATE and DELETE over one table or several.
+- **Definitions.** Creating and dropping databases and tables, with primary,
+  unique and secondary keys.
+- **Transactions.** READ COMMITTED, REPEATABLE READ and SERIALIZABLE, row locks,
+  locking reads, the lock wait timeout and deadlock detection. READ UNCOMMITTED
+  is served as READ COMMITTED.
+- **Prepared statements.**
+- **Types.** The integer, decimal, floating-point, character, binary, text, blob
+  and temporal types.
+- **Functions.** The aggregate, flow control, string and date functions, and the
+  basic arithmetic ones.
+- **Character sets.** utf8mb4, utf8mb3 and binary.
+- **Collations.** utf8mb4_0900_ai_ci and utf8mb4_0900_as_cs, from Unicode's UCA
+  9.0.0 table with every character weighed; the general_ci collations; and the
+  binary ones. Language tailorings are not built.
+- **information_schema.** SCHEMATA, TABLES and COLUMNS.
+
+## SQL not covered
+
+- ALTER TABLE, CREATE INDEX, TRUNCATE TABLE and temporary tables.
+- Foreign keys, CHECK constraints, generated columns and partitioning.
+- Common table expressions, window functions, GROUP_CONCAT, the JSON aggregates,
+  WITH ROLLUP and regular expressions.
+- Views, stored programs and triggers.
+- Savepoints, UPDATE IGNORE and EXPLAIN.
+- Users, roles and grants. Accounts come from the node's settings.
+- Full-text and spatial indexes.
+- The BIT, ENUM, SET, JSON, VECTOR and spatial types.
+- Every other character set, and time zones other than UTC and numeric offsets.
+
+## Protocol
+
+Protocol version 10, for clients of the 4.1 protocol.
+
+- **Covered.** The TLS upgrade, sign-in with caching_sha2_password, text queries,
+  prepared statements with binary rows and long data, choosing a database, ping,
+  statistics and connection reset.
+- **Not covered.** Cursors, several statements in one query, changing user on an
+  open connection, compression, replication, the X Protocol and Unix sockets.
+
+Sign-in happens only over TLS 1.2 or later. The exchange that sends a password
+under an RSA key is refused, and so are certificates, key exchange and signatures
+that use RSA. Stored credentials are Argon2id hashes, not MySQL's format.
+
+A node names no key exchange groups of its own, so OpenSSL's defaults apply. With
+Debian 13's OpenSSL 3.5, TLS 1.3 clients that support it can agree the
+post-quantum hybrid X25519MLKEM768; others use a classical exchange. Kvasir's
+tests do not check which is chosen. Certificates and sign-in are not changed by it.
+
+## Known differences
+
+- Subqueries: MySQL's optimizer changes some result columns' flags by its
+  plan (a semijoin's outer key flags; an outer column read by a correlated
+  aggregate loses NOT_NULL); the gate selects columns without key flags
+  there.
+- Temporal: time_zone SYSTEM is UTC; named zones are 1298; a TIME cast to
+  DATE or DATETIME is refused; COALESCE, IF, CASE and GREATEST over mixed
+  temporal types not yet typed as MySQL types them. Not yet: CONVERT_TZ,
+  PERIOD_ADD, PERIOD_DIFF, GET_FORMAT, TIMESTAMP(expr, time), lc_time_names
+  other than en_US.
+- Joins (kept by the fixed-plan ruling): where MySQL's optimizer reads
+  another table first, key flags of a sorted join may differ; a one-row
+  table MySQL reads as a constant may differ; with no ORDER BY the row
+  order is the plan's.
+- Not yet checked on the reference server: FLOAT operands of the flow
+  control functions; LPAD or RPAD with a NULL length.
+- A handshake asking for latin1 or utf8mb3 leaves utf8mb4; character set
+  and collation variables refuse what Kvasir does not convert (1235) and
+  collation ids (1232).
+- REPEAT of a utf8mb3 system variable past 16 MB is a LONG_BLOB (MySQL: a
+  MEDIUM_BLOB).
+- A constant string read as an integer ('2x') warns once; MySQL twice.
+- A FLOAT inside CONCAT turns to exponent notation later than MySQL's.
+- Arithmetic on a bare NULL literal is DOUBLE 23/31; MySQL's lengths are
+  smaller.
+- A statement that waited for a lock releases and retakes its earlier
+  locks; MySQL keeps them.
+- Locking reads lock the rows WHERE keeps; only a single-column integer
+  primary key's bounds narrow a range lock. A prepared INSERT ... SELECT is
+  refused (1235).
+- GROUP_CONCAT, the JSON aggregates and WITH ROLLUP are refused (1235).
+- An engine other than InnoDB is unknown. Column names compare
+  case-insensitively in ASCII only. utf8mb3_bin columns cannot yet be
+  compared in expressions.
+- COM_STATISTICS: slow queries, opens and table counts are 0.
+- SHOW DATABASES lists no mysql, performance_schema or sys.
+- An alias holding a character past the BMP is accepted (MySQL: 3854); a
+  name holding one becomes `?` in MySQL with warnings 1300 and 3854.
+- An intermediate DECIMAL past 65 digits: MySQL keeps it, Kvasir 1690.
+- information_schema: only SCHEMATA, TABLES and COLUMNS; TABLES lists none
+  of its own views.
+- Cursors (COM_STMT_FETCH) are refused.

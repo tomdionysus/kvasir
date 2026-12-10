@@ -65,10 +65,6 @@ project:
         There are no SQL accounts, roles or privileges.
       - The only time zone besides numeric offsets is UTC. Named zones are refused.
       - The only character sets are utf8mb4, utf8mb3 and binary.
-    assumptions:
-      - >-
-        As designed, not yet built: each range of rows has replicas in several
-        failure domains, and a majority of them answers.
 
 stack:
   name: The Dannan stack
@@ -105,8 +101,7 @@ integration:
     entry_point: README.md
     documentation:
       - README.md
-      - path: TODO/ACTIVE.md
-        title: Plan, with the known differences from MySQL 8.4
+      - docs/mysql-compatibility.md
     examples:
       - path: kvasir/test/differential/session.sql
         title: Statements a node answers as MySQL 8.4 does
@@ -134,7 +129,7 @@ integration:
       Build a package that installs the node, its settings, a manual page and a
       systemd unit that is left disabled.
     use_when: You want a node run by systemd. The package is not published, so you build it yourself.
-    interfaces: [kvasir-node command line, Node settings, systemd unit]
+    interfaces: [kvasir-node command line, Node settings]
     entry_point: docs/packaging.md
     documentation: docs/packaging.md
     requirements:
@@ -155,9 +150,9 @@ interfaces:
       - url: https://dev.mysql.com/doc/dev/mysql-server/latest/PAGE_PROTOCOL.html
         title: MySQL Client/Server Protocol
         authority: normative
-      - path: kvasir/protocol/
-        title: Kvasir's codec
-        authority: reference
+      - path: docs/mysql-compatibility.md
+        title: The commands Kvasir covers
+        authority: normative
     standards:
       - MySQL client/server protocol
       - caching_sha2_password
@@ -168,27 +163,16 @@ interfaces:
     kind: api
     direction: provides
     role: server
-    description: The statements, types, functions, collations, variables, errors and result metadata a client sees.
+    description: The statements, types, functions, metadata views, errors and result metadata a client sees.
     versions: ["8.4"]
     specification:
       - url: https://dev.mysql.com/doc/refman/8.4/en/
         title: MySQL 8.4 Reference Manual
         authority: normative
-      - path: kvasir/test/differential/session.sql
-        title: The statements of the differential gate
-        authority: reference
+      - path: docs/mysql-compatibility.md
+        title: What Kvasir covers of it
+        authority: normative
     standards: [MySQL 8.4 SQL, Unicode Collation Algorithm, Unicode Character Database, UTF-8]
-  - name: Information schema
-    kind: api
-    direction: provides
-    role: server
-    description: >-
-      The views drivers and tools read to list databases, tables and columns.
-      Only SCHEMATA, TABLES and COLUMNS exist.
-    specification:
-      path: kvasir/exec/information_schema.h
-      authority: reference
-    standards: [MySQL 8.4 SQL]
   - name: kvasir-node command line
     kind: command-line
     direction: provides
@@ -196,7 +180,7 @@ interfaces:
     specification:
       path: docs/man/kvasir-node.1
       authority: normative
-    standards: [Argon2, PHC string format]
+    standards: [Argon2]
   - name: Node settings
     kind: configuration
     direction: provides
@@ -210,19 +194,6 @@ interfaces:
       - path: debian/config.yaml
         title: The settings file the package installs
         authority: reference
-    standards: [YAML, PEM, PHC string format]
-  - name: Node log
-    kind: file-format
-    direction: provides
-    description: Lines on standard error, as text or as one JSON object a line.
-    specification:
-      path: docs/man/kvasir-node.1
-      authority: informative
-  - name: systemd unit
-    kind: configuration
-    direction: provides
-    description: Runs the node as its own user with a read-only file system. Part of the Debian package.
-    specification: debian/kvasir.service
   - name: Dannan library
     kind: api
     direction: consumes
@@ -243,37 +214,23 @@ standards:
     relationship: compatible-with
     conformance: >-
       Partial, checked statement by statement against a MySQL 8.4.13 server.
-      Covered: SELECT with joins, derived tables, subqueries, grouping and set
-      operations; INSERT, with IGNORE, ON DUPLICATE KEY UPDATE and SELECT;
-      REPLACE; UPDATE and DELETE over one table or several; creating and
-      dropping databases and tables with primary, unique and secondary keys;
-      transactions, row locks, deadlock detection and locking reads; prepared
-      statements; the integer, decimal, floating-point, character, binary, text,
-      blob and temporal types; the aggregate, flow control, string and date
-      functions, and basic arithmetic ones. READ UNCOMMITTED is served as READ
-      COMMITTED. Not covered: ALTER TABLE, CREATE INDEX, TRUNCATE TABLE,
-      temporary tables, foreign keys, CHECK constraints, generated columns,
-      common table expressions, window functions, views, stored programs,
-      triggers, savepoints, UPDATE IGNORE, EXPLAIN, users and grants, partitioning, full-text
-      and spatial indexes, the BIT, ENUM, SET, JSON, VECTOR and spatial types,
-      GROUP_CONCAT, WITH ROLLUP, regular expressions, and character sets other
-      than utf8mb4, utf8mb3 and binary. A statement that is not covered is
-      refused, either as not supported (1235) or as a syntax error (1064).
+      The largest gaps are ALTER TABLE, foreign keys, common table
+      expressions, window functions and the JSON type. What is not covered is
+      refused.
     references:
-      path: TODO/ACTIVE.md
-      title: Known differences from MySQL 8.4
+      path: docs/mysql-compatibility.md
+      title: What is covered, what is not, and the known differences
   - name: MySQL client/server protocol
     title: MySQL Client/Server Protocol
     publisher: Oracle
     url: https://dev.mysql.com/doc/dev/mysql-server/latest/PAGE_PROTOCOL.html
     relationship: compatible-with
     conformance: >-
-      Protocol version 10, for clients of the 4.1 protocol. Covered: the TLS
-      upgrade, sign-in, text queries, prepared statements with binary rows and
-      long data, choosing a database, ping, statistics and connection reset.
-      Not covered: cursors, several statements in one query, changing user on
-      an open connection, compression, replication, the X Protocol and Unix
-      sockets.
+      Protocol version 10. Text queries and prepared statements work; cursors,
+      several statements in one query and compression do not.
+    references:
+      path: docs/mysql-compatibility.md
+      title: The commands covered
   - name: caching_sha2_password
     title: Caching SHA-2 Pluggable Authentication
     publisher: Oracle
@@ -289,6 +246,10 @@ standards:
     identifier: RFC 8446
     url: https://www.rfc-editor.org/rfc/rfc8446
     relationship: uses
+    conformance: >-
+      Kvasir leaves key exchange groups to OpenSSL. Debian 13's version
+      offers the post-quantum hybrid X25519MLKEM768 beside classical ones;
+      Kvasir's tests do not check it.
   - name: TLS 1.2
     title: The Transport Layer Security (TLS) Protocol Version 1.2
     publisher: IETF
@@ -303,13 +264,6 @@ standards:
     url: https://www.rfc-editor.org/rfc/rfc5280
     relationship: uses
     conformance: For the node's certificate. Client certificates are not used to sign in.
-  - name: PEM
-    title: Textual Encodings of PKIX, PKCS, and CMS Structures
-    publisher: IETF
-    identifier: RFC 7468
-    url: https://www.rfc-editor.org/rfc/rfc7468
-    relationship: uses
-    description: The form of the certificate chain and key a node is given.
   - name: Unicode Collation Algorithm
     title: "Unicode Technical Standard #10: Unicode Collation Algorithm"
     publisher: Unicode Consortium
@@ -317,20 +271,14 @@ standards:
     version: "9.0.0"
     url: https://www.unicode.org/reports/tr10/tr10-34.html
     relationship: implements
-    conformance: >-
-      As MySQL's 0900 collations apply it: utf8mb4_0900_ai_ci and
-      utf8mb4_0900_as_cs, with every character weighed. Language tailorings
-      are not built.
+    conformance: The default weights, as two of MySQL's 0900 collations apply them. Language tailorings are not built.
   - name: Unicode Character Database
     title: "Unicode Standard Annex #44: Unicode Character Database"
     publisher: Unicode Consortium
     identifier: "UAX #44"
     url: https://www.unicode.org/reports/tr44/
     relationship: uses
-    conformance: >-
-      Version 9.0.0 gives UPPER and LOWER under the 0900 collations. Version
-      3.0.0 gives them under the others, and the weights of the general_ci
-      collations.
+    description: Versions 9.0.0 and 3.0.0 give case mappings, and 3.0.0 the weights of the general_ci collations.
   - name: UTF-8
     title: UTF-8, a transformation format of ISO 10646
     publisher: IETF
@@ -344,30 +292,7 @@ standards:
     identifier: RFC 9106
     url: https://www.rfc-editor.org/rfc/rfc9106
     relationship: uses
-    description: Accounts' credentials are Argon2id hashes.
-  - name: PHC string format
-    publisher: Password Hashing Competition
-    url: https://github.com/P-H-C/phc-string-format/blob/master/phc-sf-spec.md
-    relationship: conforms-to
-    description: The form a credential is written in.
-  - name: YAML
-    title: YAML Ain't Markup Language
-    publisher: YAML Language Development Team
-    url: https://yaml.org/spec/1.2.2/
-    relationship: uses
-    description: The language of the settings and secrets files.
-  - name: Debian Policy
-    title: Debian Policy Manual
-    publisher: Debian
-    version: "4.7.0"
-    url: https://www.debian.org/doc/debian-policy/
-    relationship: conforms-to
-    conformance: As far as lintian checks it.
-  - name: Semantic Versioning
-    publisher: Semantic Versioning project
-    url: https://semver.org/
-    relationship: uses
-    description: The form of release numbers and tags.
+    description: Accounts' credentials are Argon2id hashes, in the PHC string format.
 
 distribution:
   packages: []
@@ -452,7 +377,7 @@ components:
   - name: Execution
     description: Expressions, functions, collations, sessions and statements.
     path: kvasir/exec/
-    interfaces: [SQL, Information schema]
+    interfaces: [SQL]
   - name: Transactions
     description: Row versions, locks and the commit protocol.
     path: kvasir/txn/
@@ -461,15 +386,6 @@ components:
     description: The node, its settings, connections, sign-in, back-off and command phase.
     path: kvasir/server/
     interfaces: [MySQL listener]
-  - name: Unicode data
-    description: Unicode's own tables, compiled into the collations and case mappings at build time.
-    path: kvasir/data/unicode/
-    documentation: kvasir/data/unicode/README.md
-  - name: Debian packaging
-    description: The package's settings, systemd unit, system user and install scripts.
-    path: debian/
-    interfaces: [Node settings, systemd unit]
-    documentation: docs/packaging.md
   - name: Tools
     description: The kvasir-node program, the table generators and the build steps.
     path: tools/
@@ -489,9 +405,6 @@ documentation:
     kind: specification
     authority: normative
     description: The names and promises of the commit acknowledgement levels, shared with Dagda and Mimir.
-  - title: Commit protocol
-    path: TODO/2026-11-20-commit-protocol.md
-    kind: design
   - title: Principles and laws
     path: docs/principles-and-laws.md
     kind: architecture
@@ -500,7 +413,12 @@ documentation:
   - title: Plan
     path: TODO/ACTIVE.md
     kind: reference
-    description: What is built, what is next, the decisions taken and the known differences from MySQL.
+    description: What is built, what is next and the decisions taken.
+  - title: Compatibility with MySQL 8.4
+    path: docs/mysql-compatibility.md
+    kind: reference
+    authority: normative
+    description: The SQL and protocol covered, what is not, and the known differences.
   - title: Manual page
     path: docs/man/kvasir-node.1
     kind: reference
@@ -511,18 +429,6 @@ documentation:
     path: kvasir/data/unicode/README.md
     kind: reference
     description: Where each table came from, its checksum and what it is used for.
-  - title: Record of finished work
-    path: TODO/COMPLETED.md
-    kind: changelog
-    authority: informative
-  - title: Licence
-    path: LICENSE
-    kind: reference
-    authority: normative
-  - title: Licence of the Unicode data
-    path: kvasir/data/unicode/LICENSE
-    kind: reference
-    authority: normative
   - title: Contributing
     path: CONTRIBUTING.md
     kind: contributing
@@ -535,14 +441,6 @@ verification:
     path: kvasir/test/differential/
     kind: conformance-suite
     description: Statements replayed and compared, column by column, with the recorded answers of a MySQL 8.4 server.
-  - title: Case mapping vectors
-    path: kvasir/test/differential/casing.tsv
-    kind: test-vectors
-    description: The upper and lower case a MySQL 8.4 server gives.
-  - title: Real client tests
-    path: kvasir/test/server_mysql_client_test.cpp
-    kind: tests
-    description: A node driven over TLS through MariaDB Connector/C.
   - title: Commit protocol simulation
     path: kvasir/test/txn_commit_sim_test.cpp
     kind: tests
@@ -553,10 +451,6 @@ verification:
     path: kvasir/fuzz/
     kind: tests
     description: The packet, lexer, parser and execution targets.
-  - title: Dependency injection check
-    path: kvasir/test/ioc_check_test.cpp
-    kind: tests
-    description: Fails if code outside the composition root and the adapters names a clock, socket, thread or the environment.
   - title: Continuous integration
     path: .github/workflows/ci.yml
     kind: tests

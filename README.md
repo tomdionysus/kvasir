@@ -113,8 +113,8 @@ MySQL's do, field for field.
 Not yet built, and refused, as not supported (1235) or as a syntax error (1064):
 ALTER TABLE, TRUNCATE TABLE, foreign keys and CHECK constraints, common table
 expressions, window functions, savepoints, views, stored programs, users and grants,
-and the BIT, ENUM, SET, JSON and spatial types. `TODO/ACTIVE.md` lists the known
-differences.
+and the BIT, ENUM, SET, JSON and spatial types. `docs/mysql-compatibility.md` has the
+full coverage and the known differences.
 
 ## Where it is going
 

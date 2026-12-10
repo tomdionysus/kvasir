@@ -148,6 +148,10 @@ The maintainer's, on the date given; relayed ones say who relayed them.
   changes with it. Schema improvements found here are suggested to the
   LLMS.yaml session, with an example and who would use it; until reviewed,
   a field of Kvasir's own begins with `x-`.
+  It refers and does not contain (the maintainer, 2026-12-10, relayed): one
+  interface entry per contract, a conformance note of a sentence, and the
+  detail in the document it points to; a missing document is planned, not
+  written out there. A size limit is to come from that session.
 - **Questions to the maintainer** through the question tool only, with a
   recommendation first.
 - **No dates or estimates.** Root causes, never masked; no brute-force
@@ -253,49 +257,8 @@ The maintainer's, on the date given; relayed ones say who relayed them.
 
 ## Known differences from MySQL 8.4
 
-Each to be closed, or kept by a decision.
-
-- Subqueries: MySQL's optimizer changes some result columns' flags by its
-  plan (a semijoin's outer key flags; an outer column read by a correlated
-  aggregate loses NOT_NULL); the gate selects columns without key flags
-  there.
-- Temporal: time_zone SYSTEM is UTC; named zones are 1298; a TIME cast to
-  DATE or DATETIME is refused; COALESCE, IF, CASE and GREATEST over mixed
-  temporal types not yet typed as MySQL types them. Not yet: CONVERT_TZ,
-  PERIOD_ADD, PERIOD_DIFF, GET_FORMAT, TIMESTAMP(expr, time), lc_time_names
-  other than en_US.
-- Joins (kept by the fixed-plan ruling): where MySQL's optimizer reads
-  another table first, key flags of a sorted join may differ; a one-row
-  table MySQL reads as a constant may differ; with no ORDER BY the row
-  order is the plan's.
-- Not yet checked on the reference server: FLOAT operands of the flow
-  control functions; LPAD or RPAD with a NULL length.
-- A handshake asking for latin1 or utf8mb3 leaves utf8mb4; character set
-  and collation variables refuse what Kvasir does not convert (1235) and
-  collation ids (1232).
-- REPEAT of a utf8mb3 system variable past 16 MB is a LONG_BLOB (MySQL: a
-  MEDIUM_BLOB).
-- A constant string read as an integer ('2x') warns once; MySQL twice.
-- A FLOAT inside CONCAT turns to exponent notation later than MySQL's.
-- Arithmetic on a bare NULL literal is DOUBLE 23/31; MySQL's lengths are
-  smaller.
-- A statement that waited for a lock releases and retakes its earlier
-  locks; MySQL keeps them.
-- Locking reads lock the rows WHERE keeps; only a single-column integer
-  primary key's bounds narrow a range lock. A prepared INSERT ... SELECT is
-  refused (1235).
-- GROUP_CONCAT, the JSON aggregates and WITH ROLLUP are refused (1235).
-- An engine other than InnoDB is unknown. Column names compare
-  case-insensitively in ASCII only. utf8mb3_bin columns cannot yet be
-  compared in expressions.
-- COM_STATISTICS: slow queries, opens and table counts are 0.
-- SHOW DATABASES lists no mysql, performance_schema or sys.
-- An alias holding a character past the BMP is accepted (MySQL: 3854); a
-  name holding one becomes `?` in MySQL with warnings 1300 and 3854.
-- An intermediate DECIMAL past 65 digits: MySQL keeps it, Kvasir 1690.
-- information_schema: only SCHEMATA, TABLES and COLUMNS; TABLES lists none
-  of its own views.
-- Cursors (COM_STMT_FETCH) are refused.
+Listed in `docs/mysql-compatibility.md`, which changes in the same commit as
+what it describes. Each is to be closed, or kept by a decision.
 
 ## How work is done
 
