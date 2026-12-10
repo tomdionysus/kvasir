@@ -34,12 +34,11 @@ it. What landed, and how, is in `TODO/COMPLETED.md`; this file is the plan.
      `TODO/2026-12-10-character-sets-notes.md`. The differential statements
      are recorded (database `kv_sl`), so the branch is red until the code is
      in. Written, not yet compiled: the
-     conversions, the lexer, the parser, the literals, the casts, names, and
-     most of the session. Decided: a literal is converted once, as it is
+     conversions, the lexer, the parser, the literals, the casts, names, the
+     session, the commands, the differential test and the fuzz targets. Decided: a literal is converted once, as it is
      parsed, by a function the session gives the parser; a statement's bytes
      are read by one method, `Session::parse`. Next ("second part written" in
-     the notes has what is left): the commands, the differential test and the
-     fuzz targets, the unit tests, the first compile;
+     the notes has what is left): the unit tests, the first compile;
      docs; the red run over `develop`'s code; its own gate.
   2. The status flags of a reply (found 2026-12-10 by capturing the
      reference server's packets; not built): MySQL sets 0x0020, no index

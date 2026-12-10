@@ -8,7 +8,7 @@
 // The SQL lexer over arbitrary text, under each sql_mode it reads: every token
 // lies within the text and after the one before it, no token is longer than
 // the text, and the only refusal is a SyntaxError pointing into the text. The
-// first byte picks the modes. Registered with Dannan's fuzz harness.
+// first byte picks the modes and the client's character set. Registered with Dannan's fuzz harness.
 
 #include <cstddef>
 #include <cstdint>
@@ -27,6 +27,9 @@ void run(std::span<const uint8_t> data) {
   kvasir::sql::LexerOptions options;
   options.ansi_quotes = (data[0] & 1) != 0;
   options.no_backslash_escapes = (data[0] & 2) != 0;
+  // The client's character set: one in four each of latin1 and ascii.
+  const auto set = (data[0] >> 3) & 3;
+  options.client = set == 1 ? kvasir::sql::ClientSet::latin1 : set == 2 ? kvasir::sql::ClientSet::ascii : kvasir::sql::ClientSet::utf8;
   const std::string_view text(reinterpret_cast<const char*>(data.data() + 1), data.size() - 1);
   kvasir::sql::Lexer lexer(text, options);
   size_t end = 0;
@@ -56,6 +59,8 @@ const dannan::fuzz::Registration registration("lexer", run, [] {
       seed(0, "SELECT 'a\\'b', `c d`, 1.5e3, 0x1F, b'101', X'4A', @v, @@session.sql_mode -- note\n/* c */ ;"),
       seed(1, "SELECT \"quoted\", N'n', _utf8mb4'u' COLLATE utf8mb4_bin"),
       seed(2, "SELECT 'no\\escape', /*+ SET_VAR(ack_level='ephemeral') */ 1"),
+      seed(8, "SELECT '\xc3\xa9' AS \xc3\xa9, _latin1 x'E9'"),
+      seed(16, "SELECT '\xed\xb3\x83\xed\xb2\xa9', _ascii'a'"),
   };
 });
 

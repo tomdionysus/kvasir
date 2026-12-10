@@ -671,6 +671,18 @@ sql::Statement Session::parse(std::string_view sent, bool placeholders) {
   }
 }
 
+void Session::refuse_wide_names(std::string_view text, const sql::LexerOptions& options) const {
+  // Only a byte from F0 up begins a character past the BMP.
+  if (std::none_of(text.begin(), text.end(), [](char ch) { return static_cast<uint8_t>(ch) >= 0xf0; })) return;
+  sql::Lexer lexer(text, options);
+  for (auto token = lexer.next(); token.kind != sql::TokenKind::end; token = lexer.next()) {
+    if (token.kind != sql::TokenKind::word && token.kind != sql::TokenKind::quoted_identifier) continue;
+    if (!charset_holds("utf8mb3", token.value)) throw SqlError(1300, "HY000", "Invalid utf8mb3 character string: '" + shown_bytes(token.value) + "'");
+  }
+}
+
+std::string Session::from_client_bytes(std::string_view sent) const { return from_charset(_variables.text("character_set_client"), sent); }
+
 void Session::refuse_text(const SqlError& e) {
   _literals = {};
   record_error(e.code(), e.what());
