@@ -358,6 +358,12 @@ what it describes. Each is to be closed, or kept by a decision.
   and the Read tool.
 - Commit when a step's gate passes; no Claude attribution; push `develop`;
   check hosted CI.
+- With every merge (the maintainer, 2026-12-10, relayed): whatever is on
+  GitHub is on the forge too, never forced; then a branch whose tip is an
+  ancestor of `develop` or `main` on both servers is deleted from both and
+  here, by name, its name and tip recorded in COMPLETED.md first. Branches
+  with an unmerged commit, a worktree or an open pull request stay, and a
+  squash-merged one stays until the maintainer answers.
 - Before every tag, LLMS.yaml is updated and rationalised (Decisions).
 
 ## With the other sessions
