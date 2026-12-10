@@ -95,6 +95,8 @@ tests do not check which is chosen. Certificates and sign-in are not changed by 
 - REPEAT of a utf8mb3 system variable past 16 MB is a LONG_BLOB (MySQL: a
   MEDIUM_BLOB).
 - A constant string read as an integer ('2x') warns once; MySQL twice.
+- HEX of a computed DOUBLE past a BIGINT's range, `HEX(-1e30)` say, is the
+  nearest BIGINT's; MySQL refuses it (1690).
 - A FLOAT inside CONCAT turns to exponent notation later than MySQL's.
 - Arithmetic on a bare NULL literal is DOUBLE 23/31; MySQL's lengths are
   smaller.
