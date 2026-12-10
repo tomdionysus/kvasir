@@ -467,7 +467,7 @@ as one character, for `charset.cpp`, `collation.cpp`, `casing.cpp` and `like.cpp
 `charset_holds` and `charset_end` refuse a stand-in for every set, ascii too, so
 storing one is 1366; `to_charset` gives its byte to ascii and `?` to any other.
 
-### Step (b), written so far (2026-12-10; not yet compiled, built or tested)
+### Step (b), first part as written (2026-12-10; since built and merged)
 
 - Stand-ins: `exec/utf8.h` (`is_stand_in`, `stand_in_base`, `decode_held`),
   `charset.cpp` both ways, and `collation.cpp` (ascii weighs one as its byte),
@@ -600,7 +600,7 @@ To write, in this order:
 - A set MySQL knows and Kvasir does not convert is 1235 as an introducer; an
   unknown introducer is 1054 "Unknown column '_foo' in 'field list'".
 
-### Step (b), second part written (2026-12-10; not yet compiled, built or tested)
+### Step (b), second part as written (2026-12-10; since built and merged)
 
 - `sql/parser`: `ParserOptions::literal`; `_set x'..'`, `_set 0x..` and
   `_set b'..'`; CAST(... AS NCHAR), its set `national`.

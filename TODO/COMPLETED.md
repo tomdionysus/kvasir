@@ -2,6 +2,31 @@
 
 The record, newest first. Each entry says what landed, with its gate counts.
 
+## 2026-12-10: sessions that speak latin1, ascii and utf8mb3
+
+Gate: release on node-c, 485 tests, 2454 of 2454 differential statements.
+
+- SET NAMES, the character set variables, the handshake (ids 8, 11 and 33)
+  and introducers take latin1, ascii and utf8mb3; a reply goes out in
+  character_set_results, or each column in its own set when that is NULL.
+- A literal is converted once, as it is parsed, by a function the session
+  gives the parser; one method, `Session::parse`, reads a statement's bytes.
+- A byte past 7F from an ascii client is held as a stand-in (`exec/utf8.h`)
+  and given back as it was sent.
+- A constant holding what is no character of its own set is refused beside
+  another set's string: 1267, 1270, 3854, or 3988 for a parameter.
+- HEX, the only function that shows which bytes a value has. One recorded
+  difference: a computed DOUBLE past a BIGINT's range (MySQL: 1690).
+- SHOW WARNINGS' strings are never flagged BINARY.
+- Seen failing first, `develop`'s code under the new statements and wire
+  tests: 2329 of the 2454 statements, and ServerCommands.ALatin1ClientsBytes,
+  AWaitingStatementKeepsItsCharacterSet and ABoundStringInLatin1. The other
+  new unit tests need the new code to compile, and were not run over it.
+- Two expectations were wrong and were corrected to the reference server's
+  answers: a bare (c) sign, byte A9, from a latin1 client is 1064, not 1054;
+  and a HEX case in the evaluator's tests, which convert no literals.
+  ExecSession.Casts names latin2 as the set not built, where it named latin1.
+
 ## 2026-12-10: columns and databases in latin1 and ascii
 
 Gate: release on node-b, 464 tests, 2296 of 2296 differential statements.
@@ -22,7 +47,7 @@ Gate: release on node-b, 464 tests, 2296 of 2296 differential statements.
   expects CHAR(1) ASCII to be taken; the eight tests of
   `exec_charset_test.cpp` need the new units to compile at all.
 - Three tests that named latin1 as a set not built name latin2 now.
-- Not built: a session speaking latin1 or ascii (next).
+- Not built then: a session speaking latin1 or ascii (done since, above).
 - Branch deleted, merged: `feature/latin1-ascii`,
   a9f0f01c6362345af889a4b42788164df36318d0 (forge and local; it was never on
   GitHub).

@@ -23,34 +23,18 @@ it. What landed, and how, is in `TODO/COMPLETED.md`; this file is the plan.
 
 ## Resume here (2026-12-10)
 
-- **In progress: step 4, SQL character sets.** utf8mb4_unicode_ci,
-  utf8mb3_unicode_ci and columns and databases in latin1 and ascii are done
-  (COMPLETED.md). Step 1 waits on Dannan 0.15.0, not tagged yet; it goes
-  first when it lands. Next, in order:
-  1. Sessions that speak latin1, ascii and utf8mb3 (branch
-     `feature/session-charsets`, begun): SET NAMES, the handshake
-     (ids 8, 11 and 33), introducers, replies in character_set_results.
-     Observed and designed, by file, under "Step (b)" in
-     `TODO/2026-12-10-character-sets-notes.md`. Built: 485 tests and all
-     2454 differential statements pass (release, node-c, 2026-12-10), HEX, the
-     1267 for a constant its own set cannot convert and SHOW WARNINGS' flags
-     among them.
-     Decided: a literal is converted once, as it is parsed, by a function the
-     session gives the parser; a statement's bytes are read by one method,
-     `Session::parse`; HEX was built rather than the statements rewritten,
-     since it is the only function that shows what bytes a value has. Next: the
-     red run (`develop`'s code under the new recorded statements and wire
-     tests, `build/red-charsets`, log `build/red-tests.log`), the gate on
-     node-c (sync the branch back first), the merge, the pushes, the
-     branch's removal.
-  2. The status flags of a reply (found 2026-12-10 by capturing the
+- **Step 4, SQL character sets, is done** for utf8mb4, utf8mb3, latin1,
+  ascii and binary, in tables and sessions (COMPLETED.md); others by demand.
+  Step 1 waits on Dannan 0.15.0, not tagged yet; it goes first when it lands.
+  Next, in order:
+  1. The status flags of a reply (found 2026-12-10 by capturing the
      reference server's packets; not built): MySQL sets 0x0020, no index
      used, on a statement that scans a whole table (SELECT, UPDATE and
      DELETE; not one that scans a secondary index, nor COUNT(*), nor a range
      or a lookup), and 0x0100 on DROP DATABASE (seen with
      no database chosen). Kvasir sends only autocommit and in-transaction.
      Clients show the first in slow-query reports; nothing depends on it.
-  3. Typing is exponential in nesting (found by reading, 2026-12-10, not yet
+  2. Typing is exponential in nesting (found by reading, 2026-12-10, not yet
      measured): `merged` asks each argument's type and then its derivation,
      and for IFNULL, COALESCE, NULLIF, IF and CASE each types the argument
      again, so nested COALESCE doubles at every level, up to the parser's
@@ -64,11 +48,11 @@ it. What landed, and how, is in `TODO/COMPLETED.md`; this file is the plan.
      changed under it, and what the scratch evaluators of constants
      (`functions.cpp`, `constant_integer` and `constant_text`) cost, since
      each starts with nothing remembered.
-  4. Syntax found missing 2026-12-10, to plan: the BINARY operator
+  3. Syntax found missing 2026-12-10, to plan: the BINARY operator
      (`BINARY c`, which clients do send), SHOW CREATE TABLE and SHOW CREATE
      DATABASE (mysqldump needs both), and ALTER DATABASE.
-- **Where the work is**: `feature/session-charsets`, off `develop`. No claim
-  is held. The hosted CI of 2788d57 on `develop` passed whole.
+- **Where the work is**: `develop`; no feature branch is open and no claim is
+  held.
 - Probing a collation: a literal with an introducer (`_utf8mb4 0x...`) has
   the character set's default collation, not the connection's; state COLLATE
   on every operand. This misled the first LOCATE probes.
@@ -80,8 +64,8 @@ it. What landed, and how, is in `TODO/COMPLETED.md`; this file is the plan.
   2026-12-07 links libdannan-dev 0.14.1 from the apt repository and drives
   its client tests with Debian's MariaDB client (step 1, done;
   COMPLETED.md), which found and fixed the OK packet's info encoding. Last
-  gate: release **464 tests, 2296 of 2296** differential statements on
-  node-b (2026-12-10); ASan and TSan last at 449 tests, before step 4.
+  gate: release **485 tests, 2454 of 2454** differential statements on
+  node-c (2026-12-10); ASan and TSan last at 449 tests, before step 4.
 - **Waits on Dannan**: 0.15.0 on apt, which brings P0 crypto (step 3); it
   goes ahead of everything else the day it lands.
 - **Lugh** 0.8.0 is tagged (2026-12-10, a repin; arm64 only so far) and
