@@ -1009,7 +1009,7 @@ TEST(ExecSession, Databases) {
   expect_refused("CREATE DATABASE " + long_name, 1059, "42000", "Identifier name '" + long_name + "' is too long");
   expect_refused("CREATE DATABASE information_schema", 1044, "42000", "Access denied for user 'root'@'10.0.0.1' to database 'information_schema'");
   // Kvasir's own refusal: a character set it does not yet convert.
-  expect_refused("CREATE DATABASE kv_probe3 DEFAULT CHARSET = latin1", 1235, "42000", "This version of Kvasir doesn't yet support 'character set latin1'");
+  expect_refused("CREATE DATABASE kv_probe3 DEFAULT CHARSET = latin2", 1235, "42000", "This version of Kvasir doesn't yet support 'character set latin2'");
 
   // Another session of the node sees them.
   run(other, "USE kv_probe");
@@ -1447,8 +1447,8 @@ TEST(ExecSessionTables, DefinitionsMySqlRefuses) {
   // Kvasir's own refusals: what it does not yet carry out.
   b.expect_refused("CREATE TABLE u18 LIKE t1", 1235, "42000", "This version of Kvasir doesn't yet support 'CREATE TABLE ... LIKE'");
   b.expect_refused("CREATE TABLE u24 (f BIT)", 1235, "42000", "This version of Kvasir doesn't yet support 'the BIT type'");
-  b.expect_refused("CREATE TABLE u36 (a INT) CHARSET latin1", 1235, "42000", "This version of Kvasir doesn't yet support 'character set latin1'");
-  b.expect_refused("CREATE TABLE u37 (a VARCHAR(3) CHARACTER SET latin1)", 1235, "42000", "This version of Kvasir doesn't yet support 'character set latin1'");
+  b.expect_refused("CREATE TABLE u36 (a INT) CHARSET latin2", 1235, "42000", "This version of Kvasir doesn't yet support 'character set latin2'");
+  b.expect_refused("CREATE TABLE u37 (a VARCHAR(3) CHARACTER SET latin2)", 1235, "42000", "This version of Kvasir doesn't yet support 'character set latin2'");
 }
 
 // An engine other than InnoDB: with NO_ENGINE_SUBSTITUTION (the default) it
@@ -3066,11 +3066,11 @@ TEST(ExecSessionDdl, OptionsNotBuiltAreRefused) {
 }
 
 // ASCII is CHARACTER SET latin1 and UNICODE is ucs2 (the manual's "String
-// Data Type Syntax"; MySQL creates both), character sets a column cannot yet
-// hold.
+// Data Type Syntax"; MySQL creates both). A column cannot yet hold ucs2.
 TEST(ExecSessionDdl, CharacterSetsNotBuiltAreRefused) {
   TableBed b;
-  b.expect_refused("CREATE TABLE c1 (a CHAR(1) ASCII)", 1235, "42000", "This version of Kvasir doesn't yet support 'character set latin1'");
+  EXPECT_EQ(refusal(b.s, "CREATE TABLE c1 (a CHAR(1) ASCII)").code, 0);
+  EXPECT_EQ(refusal(b.s, "INSERT INTO c1 VALUES ('é')").code, 0);
   b.expect_refused("CREATE TABLE c2 (a CHAR(1) UNICODE)", 1235, "42000", "This version of Kvasir doesn't yet support 'character set ucs2'");
 }
 

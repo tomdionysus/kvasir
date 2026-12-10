@@ -9,6 +9,7 @@
 
 #include <cstdint>
 #include <string>
+#include <string_view>
 
 #include "kvasir/catalog/table.h"
 #include "kvasir/exec/value.h"
@@ -41,14 +42,16 @@ struct Stored {
   // its limit, a number with more after it its leading number (rounded as
   // a string rounds), anything else not a number 0, text too long cut to the
   // column, text not of the column's character set cut before its first bad
-  // byte.
+  // character, or in latin1 and ascii with a question mark for each.
   std::string lenient;
 };
 
 // `from` is the type of the expression `value` came from (a hex literal is a
-// number in a numeric column, bytes in a string one). A TIMESTAMP is given
-// in a zone `zone_seconds` east of UTC and stored in UTC.
-Stored store(const catalog::ColumnType& type, const Value& value, const ResultType& from, int32_t zone_seconds = 0);
+// number in a numeric column, bytes in a string one), and `charset` the
+// character set its text is in: in a binary column it is that set's bytes,
+// and bytes ("binary") in a text column are read as the column's set. A
+// TIMESTAMP is given in a zone `zone_seconds` east of UTC and stored in UTC.
+Stored store(const catalog::ColumnType& type, const Value& value, const ResultType& from, std::string_view charset, int32_t zone_seconds = 0);
 
 // What a NOT NULL column without a default takes when a statement that
 // ignores errors gives it NULL or nothing: 0 in the type's form, '' for

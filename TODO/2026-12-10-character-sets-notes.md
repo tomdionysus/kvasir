@@ -1,8 +1,9 @@
 # Character sets after utf8mb3: what MySQL 8.4.13 does (observed 2026-12-10)
 
-Not built. MySQL has 41 character sets. The order proposed here: latin1 and
-ascii first, with their default and `_bin` collations, as older schemas and
-tools use them most; the rest by demand, each refused (1235) until then.
+MySQL has 41 character sets. latin1 and ascii come first, with their default
+and `_bin` collations, as older schemas and tools use them most: columns and
+databases in them are built, sessions speaking them are next. The rest by
+demand, each refused (1235) until then.
 
 ## Bytes
 
@@ -73,23 +74,282 @@ describes them as "cp1252 West European" and "US ASCII", MAXLEN 1.
 
 - A result's character the set lacks goes out as `?` (latin1 and ascii).
   `SET NAMES ascii` makes literals ascii_general_ci.
+- A handshake naming latin1 or ascii sets client, connection and results to
+  it: latin1_swedish_ci and results' id 8, or ascii_general_ci and id 11,
+  with lengths of one byte a character. The bytes sent are taken as that
+  set's: C3 A9 is two characters (HEX C3A9, LENGTH 2), under ascii too.
+  Under ascii, a column name's other bytes show as `?`.
+
+## Every latin1 byte (observed over 00 to FF, 2026-12-10)
+
+- Characters: Windows-1252's, and 81, 8D, 8F, 90 and 9D are the control
+  characters of the same number. So U+0080 has no place in latin1.
+- latin1_swedish_ci's weights are the byte, but for: a to z as A to Z; C0 to
+  DE as `AAAA\[\CEEEEIIIIDNOOOO]`, D7, D8, `UUUYY`, DE; E0 to FE as C0 to DE,
+  with F7 itself. DF and FF weigh as themselves, and so do 80 to BF (8A and
+  9A, S and s with a caron, differ).
+- UPPER and LOWER pair only a to z, and E0 to FE (not F7) with C0 to DE. 8A
+  with 9A, 8C with 9C, 8E with 9E and FF with 9F are not paired, though
+  Unicode pairs them: latin1 needs a mapping of its own.
 
 ## A literal the column's set cannot hold (probed 2026-12-10)
 
 The same for latin1, ascii and utf8mb3 columns, with a utf8mb4 literal. All
 are HY000. A literal that fits keeps the column's collation.
 
-- Two strings, 1267: "Illegal mix of collations (latin1_swedish_ci,IMPLICIT)
-  and (utf8mb4_0900_ai_ci,COERCIBLE) for operation '='". Seen for `=`,
-  `like`, `concat`, `coalesce` and `if`, the operation named so.
-- Three strings, 1270: "Illegal mix of collations (latin1_swedish_ci,IMPLICIT),
-  (utf8mb4_0900_ai_ci,COERCIBLE), (utf8mb4_0900_ai_ci,COERCIBLE) for operation
-  'between'", and ' IN ' with its spaces. The literal that would fit is
-  listed as well. Four or more not probed.
-- LOCATE and REPLACE, 3854: "Cannot convert string '\xE4\xB8\xAD' from
-  utf8mb4 to latin1".
+- Which refusal depends on the function, then on how many strings it has:
+  - **Illegal mix**, the operation named as MySQL names it: `=` `like` `concat`
+    `coalesce` `if` `case` `ifnull` `nullif` `greatest` `strcmp`
+    `find_in_set` `concat_ws` `between` ` IN ` (with its spaces), and REGEXP
+    as `regexp_like`.
+    - Two strings, 1267: "Illegal mix of collations
+      (latin1_swedish_ci,IMPLICIT) and (utf8mb4_0900_ai_ci,COERCIBLE) for
+      operation '='".
+    - Three, 1270: the three in the arguments' order, with commas and no
+      "and". A literal that would fit is listed as well.
+    - Four or more, 1271: "Illegal mix of collations for operation 'concat'".
+  - **Cannot convert**, 3854, however many: LOCATE, POSITION, INSTR, REPLACE,
+    FIELD, TRIM, LPAD, INSERT, SUBSTRING_INDEX. "Cannot convert string
+    '\xE4\xB8\xAD' from utf8mb4 to latin1".
 
-## To probe before code
+  RPAD answers 3854 too; ELT, LEAST, MAKE_SET, EXPORT_SET and every
+  comparison (`<=>` `<>` `<`) answer the illegal mix. NOT IN is ' IN ' and
+  NOT LIKE 'like'.
+- What 3854 shows of the string: its first six bytes, then `...` if there are
+  more; a byte that is not printable ASCII as `\xE4`, a newline as `\x0A`
+  (`'a\xE4\xB8\xADbc...'`). REPLACE refuses its third argument as well.
+- What counts as a literal that may fit, beside a latin1 column: a constant
+  expression, by its value. CONCAT('é'), CONCAT(1, 'é') and (SELECT 'é')
+  compare; CONCAT('中'), and (SELECT '中'), are 1267, shown as COERCIBLE.
+  VERSION() compares.
+- A column or user variable is never tried by its value. At the same
+  coercibility the wider set wins and the narrower is converted: `l = u`, `l =
+  @v` with @v = '中' (false, no refusal), `l IN (u, 'a')`. Under `l COLLATE
+  latin1_bin` a utf8mb4 column, CONCAT('', u) and @v are 1267 (EXPLICIT and
+  IMPLICIT), whatever they hold, but an ascii column compares, its set being
+  within latin1.
+- An operand that is not a constant is converted as its value comes, row by
+  row, and answers 3854 when the set lacks it, in a comparison too: `l =
+  IF(LENGTH(l)=1, '中', 'a')`, `l = MAX('中')`, `l = (SELECT '中' FROM t LIMIT
+  1)` and a row's IN, `(l, 1) IN (('中', 1), ('a', 1))`. The same with 'é'
+  compare. So only a constant gives the illegal mix by its value; `(l, 1) =
+  ('中', 1)` is 1267, and UNION names 'UNION'.
+- The functions answering 3854 convert every argument that way, a column
+  included: LOCATE(u, l COLLATE latin1_bin) is 1, for 1267 in a comparison.
+- A subquery has the coercibility of what it selects (a literal's COERCIBLE,
+  with a FROM too, a column's IMPLICIT). CAST AS CHAR and AS BINARY are
+  IMPLICIT, of NULL or a number as well; DATE_FORMAT, DAYNAME, FORMAT and
+  GET_FORMAT are COERCIBLE; VERSION() and @@version are SYSCONST; HEX(u) is ASCII and compares
+  under any set.
+- A bound parameter: 3988 (HY000), "Conversion from collation
+  utf8mb4_0900_ai_ci into latin1_swedish_ci impossible for parameter".
+- Bytes that are not their text's: `x'E9' = u` is 3854, "Cannot convert string
+  '\xE9' from binary to utf8mb4".
+- An operation that gives a string (concat, concat_ws, if, ifnull, coalesce,
+  case's results, UNION) refuses an operand that is not a constant unless it
+  is ASCII: CONCAT(l, IF(n=1, 'é', 'a')) is 1267, with 'e' it is joined. A
+  comparison (=, like, between, strcmp, nullif, case's operand, IN) converts it
+  row by row instead. UPPER('é') in a UNION is a constant.
+- The 3854 functions convert to their first string's set (LOCATE, POSITION and
+  INSTR to the searched string's), never to the wider: REPLACE(l, 'x', u),
+  REPLACE(l, u, 'x'), LPAD(l, 5, u), TRIM(u FROM l), LOCATE(u, l) with u = '中'
+  are 3854, though `l = u` compares; LOCATE(l, u) is 0.
 
-A connection whose handshake asks for id 8 or 11; an illegal mix of four or
-more strings; which other functions answer 3854.
+## Stores and casts (observed)
+
+- Into BLOB and VARBINARY, a latin1 value gives its byte; from VARBINARY into
+  latin1 its bytes are read as latin1 (x'E9' stored as E9), into ascii and
+  utf8mb4 1366 when they are not its own ('\xE9x\xE9').
+- A character the set lacks: 1366 "Incorrect string value: '\xC3\xA9' for
+  column 'k' at row 1"; under INSERT IGNORE a question mark, the rest kept
+  ('é中a' in latin1 is E93F61, the warning from the bad character on:
+  '\xE4\xB8\xADa'), where utf8mb3 and utf8mb4 stop there.
+- A latin1 TINYTEXT holds 255 of 'é', and 256 are 1406.
+- CAST(l AS BINARY) is the bytes, BINARY(2) two of them; CAST(l AS CHAR) is
+  utf8mb4 (LENGTH 5 for 'éxé').
+
+## Where the bytes show (observed, l = 'é' in latin1)
+
+LENGTH 1, BIT_LENGTH 8, ASCII and ORD 233, HEX E9, MD5, SHA1, CRC32 and
+TO_BASE64 of the byte E9, CAST AS BINARY E9, CONCAT with x'01' E901, and `l =
+x'E9'` true where `l = BINARY 'é'` (two utf8mb4 bytes) is false.
+
+Beside a VARBINARY column b = x'E9': `l = b`, `l = BINARY l`, `b LIKE l` and `l
+LIKE x'E9'` are true, LOCATE(x'E9', l) and LOCATE(l, b) are 1, and CONCAT(l, b)
+and CONCAT(b, l) are E9E9; `l = BINARY u` and `u = BINARY l` are false, each
+text giving its own set's bytes. A result converted to utf8mb4 has that set's
+bytes: LENGTH(REPLACE('é', l, l)) is 2, LENGTH(TRIM(l FROM 'éa')) 1.
+
+## Design
+
+Every string Kvasir holds stays UTF-8, whatever its character set, and is
+converted only where its bytes show. MySQL's latin1 gives each of its 256
+bytes a character of its own, and ascii its 128, so nothing is lost either
+way, and every function, LIKE and comparison works as it does now. Held as
+latin1 bytes instead, each of them would need to know the set.
+
+- One pure unit, `kvasir/exec/charset.{h,cpp}`: whether a set holds a
+  character, UTF-8 to the set's bytes (`?` or a refusal for what it lacks),
+  and the bytes to UTF-8.
+- The set's bytes are made where a string becomes binary (a cast, a binary
+  operand beside it, a BLOB column), in LENGTH and OCTET_LENGTH, and in what
+  is sent to a client whose results are in the set.
+- Collations: one table of 256 weights each, over the set's byte, PAD SPACE.
+- The refusals above go in the one place that chooses a collation, which has
+  to know whether a literal fits.
+- Choosing a collation refuses a constant the chosen set lacks, and a wider
+  column under an explicit collation (the illegal mix). Everything else is
+  converted where values are compared, which is where 3854 comes from.
+- Two steps, each with its own gate: columns and databases in latin1 and
+  ascii first, with the refusals; then sessions that speak them (SET NAMES,
+  the handshake's ids 8 and 11, introducers).
+
+## Step (a), by file (read 2026-12-10, under `kvasir/`)
+
+What it was to change, built as the last section says. `catalog/table.cpp`, `exec/ddl.cpp` and `create_database` need no change.
+
+- New `exec/utf8.h`: one decoder (over Dannan's `encoding::utf8_length`) and
+  encoder, in place of the copies in `casing.cpp` and `collation.cpp`; then
+  `exec/charset.{h,cpp}` on it.
+- `exec/collation.cpp`: one `Padded` class of one-byte weights; ids 8, 47, 11
+  and 65 in `collation_by_id`. ascii_general_ci weighs a to z as A to Z; both
+  _bin collations weigh the byte (observed over every byte).
+- `exec/casing.{h,cpp}`: `Casing::latin1`, for ids 8 and 47.
+- `exec/variables.cpp`: the two sets join utf8mb3 in the collations only
+  columns hold. They stay in `other_charsets`, which is what refuses SET
+  NAMES until step (b).
+- `catalog/table.cpp` `max_bytes_per_character` and `expression.cpp`
+  `widest_character`: 1 for both.
+- `exec/store.cpp` `store_string`: `charset_holds` for the utf8mb3 special
+  case (1366 for what the set lacks); lengths in bytes (TEXT) are the set's.
+- `exec/expression.cpp`: `superset` (utf8mb4, then utf8mb3, latin1, ascii).
+  `aggregate_collations` takes the operands' expressions beside their
+  derivations and, once a collation is chosen, refuses (1267, 1270, 1271 for
+  four or more) an operand of a wider set that is a column or other IMPLICIT
+  one, a constant whose value the set lacks, and, where the result is a string,
+  one that is neither constant nor ASCII. Constants are found by `foldable`
+  (`functions.cpp`), with a subquery of a constant and no FROM added.
+- A new `Evaluator::under(value, operand, collation)`, called at each
+  `compare_values` (11 places) and LIKE, gives an operand as the chosen
+  collation compares it: text beside binary as its set's bytes, binary beside
+  latin1 or ascii text read in that set, text the set lacks 3854. It needs the
+  operand's own set (`charset_of`, from `derivation`).
+- `exec/functions.cpp`: LENGTH and OCTET_LENGTH of the set's bytes; the 3854
+  functions convert each argument to their first (or searched) string's set;
+  CONCAT with a binary string joins the set's bytes; STRCMP as a comparison.
+- `exec/cast.cpp` CAST AS BINARY, and `flow_value` where the result is binary:
+  the set's bytes.
+- `exec/store.cpp` and its callers (`session.cpp` `stored_text`, `ddl.cpp`
+  305): `store` must be told the value's own set, for text into a BLOB and
+  binary into latin1; a character latin1 or ascii lacks becomes `?` under
+  IGNORE, and 1366 shows the text from that character on (`escaped_bytes` now
+  starts at the first byte past ASCII).
+- `exec/session.cpp` `set_part` and what fills a result's columns: a column's
+  own collation and coercibility, not the collation it is sent in, for UNION,
+  derived tables and INSERT ... SELECT.
+
+How `aggregate_collations` is to change (decided 2026-12-10): it is given, for
+each string, its derivation, its expression and type, and whether the operation
+gives a string or compares. `text_derivation`'s callers in `functions.cpp`
+(STRCMP, CONCAT, CONCAT_WS) and `flow_type`'s in `expression.cpp` have the
+expressions to hand; `set_part` has only types, and needs the select items'
+expressions. Three operands make 1270 and four or more 1271, which today's code
+does not do (1270 for any number past two).
+
+Found reading the rest of the code (2026-12-10):
+
+- `expression.cpp` `is_bin` lists the _bin collations by id (46, 309, 83) and
+  must gain 47 and 65, or their columns lose the BINARY flag.
+- `derivation` gives every subquery IMPLICIT and any other call SYSCONST. A
+  subquery takes what it selects, CAST ... AS CHAR is IMPLICIT, and the date
+  and format functions COERCIBLE.
+- The places that compare, for `under`: in `expression.cpp` ANY and ALL, a
+  plain comparison, IN (a query and a list), BETWEEN, LIKE, CASE, NULLIF and
+  the three row comparisons, whose sides may be a subquery's columns; STRCMP
+  and LOCATE in `functions.cpp` compare for themselves.
+- LOCATE catches an illegal mix and compares bytes; 3854 must pass through it.
+- `store` has three callers. `ddl.cpp` `set_default` already refuses anything
+  but a stored value with `invalid_default`, and the one in `session.cpp` for
+  integer keys does not change.
+- No change of their own: `joined_type.cpp`, `format.cpp` (both by
+  `widest_character`) and `information_schema.cpp` (by
+  `max_bytes_per_character`).
+- `expression.h`'s opening comment says 1270 for IN and BETWEEN: bring it up to
+  date with 1270, 1271 and 3854.
+- Kvasir has no HEX, COLLATION or COERCIBILITY, so the differential statements
+  show bytes by LENGTH and by comparing. Nor has it SHOW CREATE TABLE: what
+  a column and a table hold is shown by information_schema.
+
+### How step (a) is written (done 2026-12-10, COMPLETED.md)
+
+- `TextOperand` (derivation, a constant's text, whether it is ASCII only,
+  whether it is a parameter, for 3988) is what choosing a collation asks of a
+  string. `text_operand(expr)` gives it, and `aggregate_collations` takes a
+  function giving the operand at a place, asked only when the chosen set is
+  narrower than that string's. `aggregate_texts` is the same over expressions,
+  for `functions.cpp`; `aggregated_collation` over operands, for `select_set`.
+- `under(value, expr, type, collation)` and the public `under(value, charset,
+  collation)` are called wherever strings are compared, the row comparisons by
+  way of `compare_elements` (IN over rows converts even a constant by its
+  value), and in `flow_value`, whose result is in the merged collation.
+- `text_charset(expr)` is the set a value is in as a column stores it or a cast
+  reads it; `store` and `stored_text` take that set, `escaped_bytes` both sets.
+  `charset_end` (charset.h) is where the first character a set lacks begins.
+- `Column::text` (session.h) is the column's `TextOperand`: filled by
+  `TableColumns::column` for a table's, by `item_text` for an expression,
+  and by `select_set` for a joined column. `select_set` converts each part's
+  strings to the joined collation; INSERT ... SELECT stores by
+  `operand_charset`. `derived_view` needs no change: a column's `type` is in
+  its own collation already (`reported()` alone gives the client's).
+- `_wants_text` (session.h) says whether a SELECT fills its expression
+  columns' `text`. `select_with_text` sets it, for a set operation's parts and
+  INSERT ... SELECT's source; `nested_select` clears it unless
+  `query_operands` asks; both restore it when they throw. `item_text` gives
+  nothing without it.
+- LOCATE's window is as long as the needle in the searched string's set's
+  bytes, so in latin1 and ascii it counts characters: POSITION('e' IN 'éxé')
+  in a latin1 column is 1.
+
+## Step (b): sessions that speak latin1 and ascii (probed 2026-12-10)
+
+The client here sends UTF-8 bytes whatever it names, so 'é' is C3 A9.
+
+- The statement's bytes are read in character_set_client, then each literal is
+  converted to character_set_connection: under latin1 'é' is two characters
+  (LENGTH 2, HEX C3A9), and with a utf8mb4 connection HEX C383C2A9.
+- An introducer takes the bytes as sent, whatever the client's set:
+  `_utf8mb4'é'` and `_binary'é'` are C3A9, `_latin1'é'` two characters from a
+  utf8mb4 client. Bytes that are not the named set's: `_utf8mb4 x'E9'` is 1300,
+  "Invalid utf8mb4 character string: 'E9'"; `_ascii'é'` is taken. N'é' alone is
+  read in the client's set first.
+- A literal the connection's set lacks becomes `?` with warning 1300, "Cannot
+  convert string '\xE4\xB8\xAD' from utf8mb4 to latin1", once per literal.
+- ascii keeps bytes past 7F: HEX('é') is C3A9, LENGTH 2, equal to itself,
+  UPPER leaves them, CONCAT joins them, and a client in ascii gets them back as
+  they were. Converted to utf8mb4 each is `?`: by CONVERT or CAST with warning
+  1300 "Invalid ascii character string: 'C3A9'", by the connection's set with
+  "Cannot convert string '\xC3\xA9' from ascii to utf8mb4". Beside a utf8mb4
+  value that is not a literal it is an illegal mix, 1267.
+- Expressions with no string of their own (CONCAT(1), CAST(1 AS CHAR),
+  DATE_FORMAT) are in the connection's collation; USER() stays
+  utf8mb3_general_ci.
+- Results: values and names go out in character_set_results, `?` for what it
+  lacks, lengths of one byte a character, collation id 8 or 11. With it NULL
+  each column goes in its own set's bytes and under its own collation. Messages
+  are converted too (1292 shows the text as sent).
+- `SET NAMES latin1 COLLATE latin1_bin` compares by byte; COLLATE of another
+  set is 1253. SET CHARACTER SET latin1 sets client and results, and the
+  connection to the database's set. character_set_client = ucs2 is 1231.
+
+### Design
+
+- A statement's text becomes UTF-8 as it arrives, from the client's set, before
+  the lexer, and everything goes out through one conversion in `reported()`'s
+  place. The functions in between do not change.
+- An introducer's literal, and a binary one, needs the bytes as sent: made
+  again from the UTF-8 by `charset.h`'s conversion, which is exact for latin1.
+- ascii's bytes past 7F have no character, so they need a stand-in that the
+  conversion back recognises. Proposed: the code points U+DC80 to U+DCFF, which
+  no valid UTF-8 text holds, made only by `charset.cpp` from ascii bytes, kept
+  by ascii, and `?` to any other set. To prove first: that no path lets one
+  into a utf8mb4 column, and that a client cannot send one.

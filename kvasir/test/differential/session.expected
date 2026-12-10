@@ -10519,6 +10519,618 @@ row 11
 end
 statement DROP DATABASE kv_uni
 end
+statement SET NAMES utf8mb4
+end
+statement CREATE DATABASE kv_l1 CHARACTER SET latin1
+end
+statement USE kv_l1
+end
+statement SELECT SCHEMA_NAME, DEFAULT_CHARACTER_SET_NAME, DEFAULT_COLLATION_NAME FROM information_schema.SCHEMATA WHERE SCHEMA_NAME = 'kv_l1'
+column SCHEMA_NAME|VAR_STRING|255|256|0|NOT_NULL BINARY NO_DEFAULT_VALUE PART_KEY
+column DEFAULT_CHARACTER_SET_NAME|VAR_STRING|255|256|0|NOT_NULL UNIQUE_KEY NO_DEFAULT_VALUE PART_KEY
+column DEFAULT_COLLATION_NAME|VAR_STRING|255|256|0|NOT_NULL UNIQUE_KEY NO_DEFAULT_VALUE PART_KEY
+row kv_l1	latin1	latin1_swedish_ci
+end
+statement SELECT @@character_set_database, @@collation_database
+column @@character_set_database|VAR_STRING|255|87380|31|
+column @@collation_database|VAR_STRING|255|87380|31|
+row latin1	latin1_swedish_ci
+end
+statement CREATE TABLE t (id INT PRIMARY KEY, c VARCHAR(10), d VARCHAR(10) COLLATE latin1_bin, a VARCHAR(10) CHARACTER SET ascii, k CHAR(5) CHARACTER SET ascii COLLATE ascii_bin, u VARCHAR(10) CHARACTER SET utf8mb4, b VARBINARY(10), x TEXT, KEY (c))
+end
+statement SELECT COLUMN_NAME, CHARACTER_SET_NAME, COLLATION_NAME, CHARACTER_MAXIMUM_LENGTH, CHARACTER_OCTET_LENGTH, COLUMN_TYPE FROM information_schema.COLUMNS WHERE TABLE_SCHEMA = 'kv_l1' ORDER BY ORDINAL_POSITION
+column COLUMN_NAME|VAR_STRING|255|256|0|
+column CHARACTER_SET_NAME|VAR_STRING|255|256|0|
+column COLLATION_NAME|VAR_STRING|255|256|0|
+column CHARACTER_MAXIMUM_LENGTH|LONGLONG|63|21|0|NUM
+column CHARACTER_OCTET_LENGTH|LONGLONG|63|21|0|NUM
+column COLUMN_TYPE|BLOB|255|67108860|0|NOT_NULL BLOB BINARY NO_DEFAULT_VALUE
+row id	\N	\N	\N	\N	int
+row c	latin1	latin1_swedish_ci	10	10	varchar(10)
+row d	latin1	latin1_bin	10	10	varchar(10)
+row a	ascii	ascii_general_ci	10	10	varchar(10)
+row k	ascii	ascii_bin	5	5	char(5)
+row u	utf8mb4	utf8mb4_0900_ai_ci	10	40	varchar(10)
+row b	\N	\N	10	10	varbinary(10)
+row x	latin1	latin1_swedish_ci	65535	65535	text
+end
+statement INSERT INTO t VALUES (1, 'éxé', 'éxé', 'exe', 'exe', 'éxé', x'E978E9', 'é'), (2, 'EXE', 'EXE', 'EXE', 'EXE', 'EXE', 'EXE', 'E'), (3, 'ä', 'ä', 'a', 'a', '中', x'E4', 'ä'), (4, '€', '€', 'a b', 'ab ', '€', x'80', '€'), (5, 'ß', 'ß', 'ss', 'ss', 'ss', 'ss', 'ß'), (6, 'z', 'z', 'z', 'z', 'z', 'z', 'z'), (7, NULL, NULL, NULL, NULL, NULL, NULL, NULL)
+end
+statement SELECT id, c, d, a, k, u, x FROM t ORDER BY id
+column id|LONG|63|11|0|NOT_NULL PRI_KEY NO_DEFAULT_VALUE NUM PART_KEY
+column c|VAR_STRING|255|40|0|MULTIPLE_KEY PART_KEY
+column d|VAR_STRING|255|40|0|BINARY
+column a|VAR_STRING|255|40|0|
+column k|STRING|255|20|0|BINARY
+column u|VAR_STRING|255|40|0|
+column x|BLOB|255|262140|0|BLOB
+row 1	éxé	éxé	exe	exe	éxé	é
+row 2	EXE	EXE	EXE	EXE	EXE	E
+row 3	ä	ä	a	a	中	ä
+row 4	€	€	a b	ab	€	€
+row 5	ß	ß	ss	ss	ss	ß
+row 6	z	z	z	z	z	z
+row 7	\N	\N	\N	\N	\N	\N
+end
+statement SELECT id, c FROM t ORDER BY c, id
+column id|LONG|63|11|0|NOT_NULL PRI_KEY NO_DEFAULT_VALUE NUM PART_KEY
+column c|VAR_STRING|255|40|0|MULTIPLE_KEY PART_KEY
+row 7	\N
+row 1	éxé
+row 2	EXE
+row 6	z
+row 3	ä
+row 4	€
+row 5	ß
+end
+statement SELECT id, d FROM t ORDER BY d, id
+column id|LONG|63|11|0|NOT_NULL PRI_KEY NO_DEFAULT_VALUE NUM PART_KEY
+column d|VAR_STRING|255|40|0|BINARY
+row 7	\N
+row 2	EXE
+row 6	z
+row 4	€
+row 5	ß
+row 3	ä
+row 1	éxé
+end
+statement SELECT id, a, k FROM t ORDER BY a, id
+column id|LONG|63|11|0|NOT_NULL PRI_KEY NO_DEFAULT_VALUE NUM PART_KEY
+column a|VAR_STRING|255|40|0|
+column k|STRING|255|20|0|BINARY
+row 7	\N	\N
+row 3	a	a
+row 4	a b	ab
+row 1	exe	exe
+row 2	EXE	EXE
+row 5	ss	ss
+row 6	z	z
+end
+statement SELECT id FROM t ORDER BY k, id
+column id|LONG|63|11|0|NOT_NULL PRI_KEY NO_DEFAULT_VALUE NUM PART_KEY
+row 7
+row 2
+row 3
+row 4
+row 1
+row 5
+row 6
+end
+statement SELECT id FROM t WHERE c = 'exe' ORDER BY id
+column id|LONG|63|11|0|NOT_NULL PRI_KEY NO_DEFAULT_VALUE NUM PART_KEY
+row 1
+row 2
+end
+statement SELECT id FROM t WHERE d = 'exe' ORDER BY id
+column id|LONG|63|11|0|NOT_NULL PRI_KEY NO_DEFAULT_VALUE NUM PART_KEY
+end
+statement SELECT id FROM t WHERE a = 'ExE ' ORDER BY id
+column id|LONG|63|11|0|NOT_NULL PRI_KEY NO_DEFAULT_VALUE NUM PART_KEY
+row 1
+row 2
+end
+statement SELECT id FROM t WHERE k = 'EXE  ' ORDER BY id
+column id|LONG|63|11|0|NOT_NULL PRI_KEY NO_DEFAULT_VALUE NUM PART_KEY
+row 2
+end
+statement SELECT id FROM t WHERE c LIKE 'e%' ORDER BY id
+column id|LONG|63|11|0|NOT_NULL PRI_KEY NO_DEFAULT_VALUE NUM PART_KEY
+row 1
+row 2
+end
+statement SELECT id FROM t WHERE c LIKE 'É_e' ORDER BY id
+column id|LONG|63|11|0|NOT_NULL PRI_KEY NO_DEFAULT_VALUE NUM PART_KEY
+row 1
+row 2
+end
+statement SELECT id FROM t WHERE d LIKE 'é%' ORDER BY id
+column id|LONG|63|11|0|NOT_NULL PRI_KEY NO_DEFAULT_VALUE NUM PART_KEY
+row 1
+end
+statement SELECT id FROM t WHERE c IN ('Z', 'SS', 'Ä') ORDER BY id
+column id|LONG|63|11|0|NOT_NULL PRI_KEY NO_DEFAULT_VALUE NUM PART_KEY
+row 3
+row 6
+end
+statement SELECT id FROM t WHERE c BETWEEN 'e' AND 'f' ORDER BY id
+column id|LONG|63|11|0|NOT_NULL PRI_KEY NO_DEFAULT_VALUE NUM PART_KEY
+row 1
+row 2
+end
+statement SELECT MIN(id), COUNT(*) FROM t GROUP BY c ORDER BY MIN(id)
+column MIN(id)|LONG|63|11|0|NO_DEFAULT_VALUE NUM
+column COUNT(*)|LONGLONG|63|21|0|NOT_NULL NUM
+row 1	2
+row 3	1
+row 4	1
+row 5	1
+row 6	1
+row 7	1
+end
+statement SELECT COUNT(DISTINCT c), COUNT(DISTINCT d), COUNT(DISTINCT a), MIN(c), MAX(c) FROM t
+column COUNT(DISTINCT c)|LONGLONG|63|21|0|NOT_NULL BINARY NUM
+column COUNT(DISTINCT d)|LONGLONG|63|21|0|NOT_NULL BINARY NUM
+column COUNT(DISTINCT a)|LONGLONG|63|21|0|NOT_NULL BINARY NUM
+column MIN(c)|VAR_STRING|255|40|31|
+column MAX(c)|VAR_STRING|255|40|31|
+row 5	6	5	éxé	ß
+end
+statement SELECT id, LENGTH(c), LENGTH(d), LENGTH(a), LENGTH(u), LENGTH(x), CHAR_LENGTH(c), OCTET_LENGTH(x) FROM t ORDER BY id
+column id|LONG|63|11|0|NOT_NULL PRI_KEY NO_DEFAULT_VALUE NUM PART_KEY
+column LENGTH(c)|LONGLONG|63|10|0|BINARY NUM
+column LENGTH(d)|LONGLONG|63|10|0|BINARY NUM
+column LENGTH(a)|LONGLONG|63|10|0|BINARY NUM
+column LENGTH(u)|LONGLONG|63|10|0|BINARY NUM
+column LENGTH(x)|LONGLONG|63|10|0|BINARY NUM
+column CHAR_LENGTH(c)|LONGLONG|63|10|0|BINARY NUM
+column OCTET_LENGTH(x)|LONGLONG|63|10|0|BINARY NUM
+row 1	3	3	3	5	1	3	1
+row 2	3	3	3	3	1	3	1
+row 3	1	1	1	3	1	1	1
+row 4	1	1	3	3	1	1	1
+row 5	1	1	2	2	1	1	1
+row 6	1	1	1	1	1	1	1
+row 7	\N	\N	\N	\N	\N	\N	\N
+end
+statement SELECT id, UPPER(c), LOWER(d), UPPER(a), CONCAT(c, 'x'), CONCAT(c, 1), CONCAT(a, d), CONCAT(c, u) FROM t ORDER BY id
+column id|LONG|63|11|0|NOT_NULL PRI_KEY NO_DEFAULT_VALUE NUM PART_KEY
+column UPPER(c)|VAR_STRING|255|40|31|
+column LOWER(d)|VAR_STRING|255|40|31|BINARY
+column UPPER(a)|VAR_STRING|255|40|31|
+column CONCAT(c, 'x')|VAR_STRING|255|44|31|
+column CONCAT(c, 1)|VAR_STRING|255|48|31|
+column CONCAT(a, d)|VAR_STRING|255|80|31|BINARY
+column CONCAT(c, u)|VAR_STRING|255|80|31|
+row 1	ÉXÉ	éxé	EXE	éxéx	éxé1	exeéxé	éxééxé
+row 2	EXE	exe	EXE	EXEx	EXE1	EXEEXE	EXEEXE
+row 3	Ä	ä	A	äx	ä1	aä	ä中
+row 4	€	€	A B	€x	€1	a b€	€€
+row 5	ß	ß	SS	ßx	ß1	ssß	ßss
+row 6	Z	z	Z	zx	z1	zz	zz
+row 7	\N	\N	\N	\N	\N	\N	\N
+end
+statement SELECT LENGTH(CONCAT(c, 'é')), LENGTH(CONCAT(c, u)), LENGTH(UPPER(c)), LENGTH(LEFT(c, 1)), LENGTH(IFNULL(c, 'e')), LENGTH(REPLACE(c, 'x', 'y')), LENGTH(CAST(c AS CHAR)), LENGTH(CAST(c AS BINARY)) FROM t WHERE id = 1
+column LENGTH(CONCAT(c, 'é'))|LONGLONG|63|10|0|BINARY NUM
+column LENGTH(CONCAT(c, u))|LONGLONG|63|10|0|BINARY NUM
+column LENGTH(UPPER(c))|LONGLONG|63|10|0|BINARY NUM
+column LENGTH(LEFT(c, 1))|LONGLONG|63|10|0|BINARY NUM
+column LENGTH(IFNULL(c, 'e'))|LONGLONG|63|10|0|NOT_NULL BINARY NUM
+column LENGTH(REPLACE(c, 'x', 'y'))|LONGLONG|63|10|0|BINARY NUM
+column LENGTH(CAST(c AS CHAR))|LONGLONG|63|10|0|BINARY NUM
+column LENGTH(CAST(c AS BINARY))|LONGLONG|63|10|0|BINARY NUM
+row 4	10	3	1	3	3	5	3
+end
+statement SELECT id, c = u, c = a, d = c, c = k, a = u, u = c FROM t ORDER BY id
+column id|LONG|63|11|0|NOT_NULL PRI_KEY NO_DEFAULT_VALUE NUM PART_KEY
+column c = u|LONGLONG|63|1|0|BINARY NUM
+column c = a|LONGLONG|63|1|0|BINARY NUM
+column d = c|LONGLONG|63|1|0|BINARY NUM
+column c = k|LONGLONG|63|1|0|BINARY NUM
+column a = u|LONGLONG|63|1|0|BINARY NUM
+column u = c|LONGLONG|63|1|0|BINARY NUM
+row 1	1	1	1	1	1	1
+row 2	1	1	1	1	1	1
+row 3	0	0	1	0	0	0
+row 4	1	0	1	0	0	1
+row 5	1	0	1	0	1	1
+row 6	1	1	1	1	1	1
+row 7	\N	\N	\N	\N	\N	\N
+end
+statement SELECT id, c = b, b = c, u = CAST(c AS BINARY), c = CAST(c AS BINARY), b LIKE c FROM t WHERE id <> 3 ORDER BY id
+column id|LONG|63|11|0|NOT_NULL PRI_KEY NO_DEFAULT_VALUE NUM PART_KEY
+column c = b|LONGLONG|63|1|0|BINARY NUM
+column b = c|LONGLONG|63|1|0|BINARY NUM
+column u = CAST(c AS BINARY)|LONGLONG|63|1|0|BINARY NUM
+column c = CAST(c AS BINARY)|LONGLONG|63|1|0|BINARY NUM
+column b LIKE c|LONGLONG|63|1|0|BINARY NUM
+row 1	1	1	0	1	1
+row 2	1	1	1	1	1
+row 4	1	1	0	1	1
+row 5	0	0	0	1	0
+row 6	1	1	1	1	1
+row 7	\N	\N	\N	\N	\N
+end
+statement SELECT c = x'E978E9', c = CAST('éxé' AS BINARY), c LIKE x'E978E9', LENGTH(CONCAT(c, b)), LENGTH(CONCAT(b, u)), CONCAT(c, b) = x'E978E9E978E9' FROM t WHERE id = 1
+column c = x'E978E9'|LONGLONG|63|1|0|BINARY NUM
+column c = CAST('éxé' AS BINARY)|LONGLONG|63|1|0|BINARY NUM
+column c LIKE x'E978E9'|LONGLONG|63|1|0|BINARY NUM
+column LENGTH(CONCAT(c, b))|LONGLONG|63|10|0|BINARY NUM
+column LENGTH(CONCAT(b, u))|LONGLONG|63|10|0|BINARY NUM
+column CONCAT(c, b) = x'E978E9E978E9'|LONGLONG|63|1|0|BINARY NUM
+row 1	0	1	6	8	1
+end
+statement SELECT u = x'E9' FROM t WHERE id = 1
+error 3854|HY000|Cannot convert string '\xE9' from binary to utf8mb4
+end
+statement SELECT STRCMP(c, 'exe'), STRCMP(c, u), NULLIF(c, 'EXE'), CASE c WHEN 'EXE' THEN 1 ELSE 2 END, IF(id = 1, c, 'ä') FROM t WHERE id = 1
+column STRCMP(c, 'exe')|LONGLONG|63|2|0|BINARY NUM
+column STRCMP(c, u)|LONGLONG|63|2|0|BINARY NUM
+column NULLIF(c, 'EXE')|VAR_STRING|255|40|31|
+column CASE c WHEN 'EXE' THEN 1 ELSE 2 END|LONGLONG|63|2|0|NOT_NULL BINARY NUM
+column IF(id = 1, c, 'ä')|VAR_STRING|255|40|31|
+row 0	0	\N	1	éxé
+end
+statement SELECT LOCATE('É', c, 2), INSTR(c, 'X'), POSITION('e' IN c), LOCATE(c, u), LOCATE(x'E9', c), LOCATE(c, b) FROM t WHERE id = 1
+column LOCATE('É', c, 2)|LONGLONG|63|11|0|BINARY NUM
+column INSTR(c, 'X')|LONGLONG|63|11|0|BINARY NUM
+column POSITION('e' IN c)|LONGLONG|63|11|0|BINARY NUM
+column LOCATE(c, u)|LONGLONG|63|11|0|BINARY NUM
+column LOCATE(x'E9', c)|LONGLONG|63|11|0|BINARY NUM
+column LOCATE(c, b)|LONGLONG|63|11|0|BINARY NUM
+row 3	2	1	1	1	1
+end
+statement SELECT LPAD(c, 5, 'ä'), RPAD(c, 5, 'ä'), LENGTH(LPAD(c, 5, 'ä')), TRIM('é' FROM c), REVERSE(c), REPEAT(c, 2), SUBSTRING(c, 2), RIGHT(c, 1) FROM t WHERE id = 1
+column LPAD(c, 5, 'ä')|VAR_STRING|255|20|31|
+column RPAD(c, 5, 'ä')|VAR_STRING|255|20|31|
+column LENGTH(LPAD(c, 5, 'ä'))|LONGLONG|63|10|0|BINARY NUM
+column TRIM('é' FROM c)|VAR_STRING|255|40|31|
+column REVERSE(c)|VAR_STRING|255|40|31|
+column REPEAT(c, 2)|VAR_STRING|255|80|31|
+column SUBSTRING(c, 2)|VAR_STRING|255|36|31|
+column RIGHT(c, 1)|VAR_STRING|255|4|31|
+row ääéxé	éxéää	5	x	éxé	éxééxé	xé	é
+end
+statement SELECT LENGTH(REPLACE('é', c, c)), LENGTH(TRIM(c FROM 'äa')), LENGTH(REPLACE(u, u, c)) FROM t WHERE id = 3
+column LENGTH(REPLACE('é', c, c))|LONGLONG|63|10|0|BINARY NUM
+column LENGTH(TRIM(c FROM 'äa'))|LONGLONG|63|10|0|BINARY NUM
+column LENGTH(REPLACE(u, u, c))|LONGLONG|63|10|0|BINARY NUM
+row 2	1	2
+end
+statement SELECT c = '中' FROM t
+error 1267|HY000|Illegal mix of collations (latin1_swedish_ci,IMPLICIT) and (utf8mb4_0900_ai_ci,COERCIBLE) for operation '='
+end
+statement SELECT a = 'é' FROM t
+error 1267|HY000|Illegal mix of collations (ascii_general_ci,IMPLICIT) and (utf8mb4_0900_ai_ci,COERCIBLE) for operation '='
+end
+statement SELECT c < '中' FROM t
+error 1267|HY000|Illegal mix of collations (latin1_swedish_ci,IMPLICIT) and (utf8mb4_0900_ai_ci,COERCIBLE) for operation '<'
+end
+statement SELECT c LIKE 'é中' FROM t
+error 1267|HY000|Illegal mix of collations (latin1_swedish_ci,IMPLICIT) and (utf8mb4_0900_ai_ci,COERCIBLE) for operation 'like'
+end
+statement SELECT c IN ('a', '中') FROM t
+error 1270|HY000|Illegal mix of collations (latin1_swedish_ci,IMPLICIT), (utf8mb4_0900_ai_ci,COERCIBLE), (utf8mb4_0900_ai_ci,COERCIBLE) for operation ' IN '
+end
+statement SELECT c IN ('a', '中', 'b') FROM t
+error 1271|HY000|Illegal mix of collations for operation ' IN '
+end
+statement SELECT c BETWEEN 'a' AND '中' FROM t
+error 1270|HY000|Illegal mix of collations (latin1_swedish_ci,IMPLICIT), (utf8mb4_0900_ai_ci,COERCIBLE), (utf8mb4_0900_ai_ci,COERCIBLE) for operation 'between'
+end
+statement SELECT CONCAT(c, '中') FROM t
+error 1267|HY000|Illegal mix of collations (latin1_swedish_ci,IMPLICIT) and (utf8mb4_0900_ai_ci,COERCIBLE) for operation 'concat'
+end
+statement SELECT CONCAT(c, 'a', '中') FROM t
+error 1270|HY000|Illegal mix of collations (latin1_swedish_ci,IMPLICIT), (utf8mb4_0900_ai_ci,COERCIBLE), (utf8mb4_0900_ai_ci,COERCIBLE) for operation 'concat'
+end
+statement SELECT CONCAT(c, 'a', 'b', '中') FROM t
+error 1271|HY000|Illegal mix of collations for operation 'concat'
+end
+statement SELECT CONCAT_WS('中', c, 'a') FROM t
+error 1270|HY000|Illegal mix of collations (utf8mb4_0900_ai_ci,COERCIBLE), (latin1_swedish_ci,IMPLICIT), (utf8mb4_0900_ai_ci,COERCIBLE) for operation 'concat_ws'
+end
+statement SELECT IFNULL(c, '中') FROM t
+error 1267|HY000|Illegal mix of collations (latin1_swedish_ci,IMPLICIT) and (utf8mb4_0900_ai_ci,COERCIBLE) for operation 'ifnull'
+end
+statement SELECT COALESCE(c, '中') FROM t
+error 1267|HY000|Illegal mix of collations (latin1_swedish_ci,IMPLICIT) and (utf8mb4_0900_ai_ci,COERCIBLE) for operation 'coalesce'
+end
+statement SELECT IF(id = 1, c, '中') FROM t
+error 1267|HY000|Illegal mix of collations (latin1_swedish_ci,IMPLICIT) and (utf8mb4_0900_ai_ci,COERCIBLE) for operation 'if'
+end
+statement SELECT NULLIF(c, '中') FROM t
+error 1267|HY000|Illegal mix of collations (latin1_swedish_ci,IMPLICIT) and (utf8mb4_0900_ai_ci,COERCIBLE) for operation 'nullif'
+end
+statement SELECT CASE WHEN id = 1 THEN c ELSE '中' END FROM t
+error 1267|HY000|Illegal mix of collations (latin1_swedish_ci,IMPLICIT) and (utf8mb4_0900_ai_ci,COERCIBLE) for operation 'case'
+end
+statement SELECT CASE c WHEN '中' THEN 1 END FROM t
+error 1267|HY000|Illegal mix of collations (latin1_swedish_ci,IMPLICIT) and (utf8mb4_0900_ai_ci,COERCIBLE) for operation 'case'
+end
+statement SELECT CASE c WHEN 'a' THEN 1 WHEN 'b' THEN 2 WHEN '中' THEN 3 END FROM t
+error 1271|HY000|Illegal mix of collations for operation 'case'
+end
+statement SELECT STRCMP(c, '中') FROM t
+error 1267|HY000|Illegal mix of collations (latin1_swedish_ci,IMPLICIT) and (utf8mb4_0900_ai_ci,COERCIBLE) for operation 'strcmp'
+end
+statement SELECT c = CONCAT('中') FROM t
+error 1267|HY000|Illegal mix of collations (latin1_swedish_ci,IMPLICIT) and (utf8mb4_0900_ai_ci,COERCIBLE) for operation '='
+end
+statement SELECT c = CONCAT('é') FROM t WHERE id = 1
+column c = CONCAT('é')|LONGLONG|63|1|0|BINARY NUM
+row 0
+end
+statement SELECT c = (SELECT '中') FROM t
+error 1267|HY000|Illegal mix of collations (latin1_swedish_ci,IMPLICIT) and (utf8mb4_0900_ai_ci,COERCIBLE) for operation '='
+end
+statement SELECT c = (SELECT 'EXE') FROM t WHERE id = 1
+column c = (SELECT 'EXE')|LONGLONG|63|1|0|BINARY NUM
+row 1
+end
+statement SELECT (c, 1) = ('中', 1) FROM t
+error 1267|HY000|Illegal mix of collations (latin1_swedish_ci,IMPLICIT) and (utf8mb4_0900_ai_ci,COERCIBLE) for operation '='
+end
+statement SELECT c COLLATE latin1_bin = u FROM t
+error 1267|HY000|Illegal mix of collations (latin1_bin,EXPLICIT) and (utf8mb4_0900_ai_ci,IMPLICIT) for operation '='
+end
+statement SELECT c COLLATE latin1_bin = a FROM t WHERE id = 2
+column c COLLATE latin1_bin = a|LONGLONG|63|1|0|BINARY NUM
+row 1
+end
+statement SELECT c COLLATE latin1_bin = 'EXE' FROM t WHERE id = 2
+column c COLLATE latin1_bin = 'EXE'|LONGLONG|63|1|0|BINARY NUM
+row 1
+end
+statement SELECT c COLLATE utf8mb4_bin FROM t
+error 1253|42000|COLLATION 'utf8mb4_bin' is not valid for CHARACTER SET 'latin1'
+end
+statement SELECT a COLLATE latin1_bin FROM t
+error 1253|42000|COLLATION 'latin1_bin' is not valid for CHARACTER SET 'ascii'
+end
+statement SELECT u COLLATE latin1_swedish_ci FROM t
+error 1253|42000|COLLATION 'latin1_swedish_ci' is not valid for CHARACTER SET 'utf8mb4'
+end
+statement SELECT id, c COLLATE latin1_bin = 'éxé', a COLLATE ascii_bin = 'exe', k COLLATE ascii_general_ci = 'exe' FROM t ORDER BY id
+column id|LONG|63|11|0|NOT_NULL PRI_KEY NO_DEFAULT_VALUE NUM PART_KEY
+column c COLLATE latin1_bin = 'éxé'|LONGLONG|63|1|0|BINARY NUM
+column a COLLATE ascii_bin = 'exe'|LONGLONG|63|1|0|BINARY NUM
+column k COLLATE ascii_general_ci = 'exe'|LONGLONG|63|1|0|BINARY NUM
+row 1	1	1	1
+row 2	0	0	1
+row 3	0	0	0
+row 4	0	0	0
+row 5	0	0	0
+row 6	0	0	0
+row 7	\N	\N	\N
+end
+statement SELECT CONCAT(c, IF(id = 1, 'é', 'a')) FROM t
+error 1267|HY000|Illegal mix of collations (latin1_swedish_ci,IMPLICIT) and (utf8mb4_0900_ai_ci,COERCIBLE) for operation 'concat'
+end
+statement SELECT CONCAT(c, IF(id = 1, 'e', 'a')) FROM t WHERE id = 1
+column CONCAT(c, IF(id = 1, 'e', 'a'))|VAR_STRING|255|44|31|
+row éxée
+end
+statement SELECT IFNULL(c, IF(id = 1, 'é', 'a')) FROM t
+error 1267|HY000|Illegal mix of collations (latin1_swedish_ci,IMPLICIT) and (utf8mb4_0900_ai_ci,COERCIBLE) for operation 'ifnull'
+end
+statement SELECT c = IF(id = 1, 'éxé', 'a') FROM t WHERE id = 1
+column c = IF(id = 1, 'éxé', 'a')|LONGLONG|63|1|0|BINARY NUM
+row 1
+end
+statement SELECT c = IF(id = 1, '中', 'a') FROM t WHERE id = 1
+error 3854|HY000|Cannot convert string '\xE4\xB8\xAD' from utf8mb4 to latin1
+end
+statement SELECT c LIKE IF(id = 1, '中', 'a') FROM t WHERE id = 1
+error 3854|HY000|Cannot convert string '\xE4\xB8\xAD' from utf8mb4 to latin1
+end
+statement SELECT STRCMP(c, IF(id = 1, '中', 'a')) FROM t WHERE id = 1
+error 3854|HY000|Cannot convert string '\xE4\xB8\xAD' from utf8mb4 to latin1
+end
+statement SELECT c IN (IF(id = 1, '中', 'a'), 'b') FROM t WHERE id = 1
+error 3854|HY000|Cannot convert string '\xE4\xB8\xAD' from utf8mb4 to latin1
+end
+statement SELECT c = IF(id = 1, '中bcdefghi', 'a') FROM t WHERE id = 1
+error 3854|HY000|Cannot convert string '\xE4\xB8\xADbcd...' from utf8mb4 to latin1
+end
+statement SELECT LOCATE('中', c) FROM t
+error 3854|HY000|Cannot convert string '\xE4\xB8\xAD' from utf8mb4 to latin1
+end
+statement SELECT LOCATE(u, c) FROM t WHERE id = 3
+error 3854|HY000|Cannot convert string '\xE4\xB8\xAD' from utf8mb4 to latin1
+end
+statement SELECT INSTR(c, '中') FROM t
+error 3854|HY000|Cannot convert string '\xE4\xB8\xAD' from utf8mb4 to latin1
+end
+statement SELECT REPLACE(c, 'a', '中') FROM t
+error 3854|HY000|Cannot convert string '\xE4\xB8\xAD' from utf8mb4 to latin1
+end
+statement SELECT REPLACE(c, u, 'a') FROM t WHERE id = 3
+error 3854|HY000|Cannot convert string '\xE4\xB8\xAD' from utf8mb4 to latin1
+end
+statement SELECT LPAD(c, 5, '中') FROM t
+error 3854|HY000|Cannot convert string '\xE4\xB8\xAD' from utf8mb4 to latin1
+end
+statement SELECT RPAD(c, 5, u) FROM t WHERE id = 3
+error 3854|HY000|Cannot convert string '\xE4\xB8\xAD' from utf8mb4 to latin1
+end
+statement SELECT TRIM('中' FROM c) FROM t
+error 3854|HY000|Cannot convert string '\xE4\xB8\xAD' from utf8mb4 to latin1
+end
+statement SELECT c FROM t WHERE id = 1 UNION SELECT 'é'
+column c|VAR_STRING|255|40|0|
+row éxé
+row é
+end
+statement SELECT c FROM t WHERE id = 1 UNION SELECT '中'
+error 1267|HY000|Illegal mix of collations (latin1_swedish_ci,IMPLICIT) and (utf8mb4_0900_ai_ci,COERCIBLE) for operation 'UNION'
+end
+statement SELECT c FROM t WHERE id = 3 UNION SELECT u FROM t WHERE id = 3
+column c|VAR_STRING|255|40|0|
+row ä
+row 中
+end
+statement SELECT LENGTH(q.c) FROM (SELECT c FROM t WHERE id = 1 UNION ALL SELECT a FROM t WHERE id = 1) q
+column LENGTH(q.c)|LONGLONG|63|10|0|BINARY NUM
+row 3
+row 3
+end
+statement SELECT LENGTH(q.c) FROM (SELECT c FROM t WHERE id = 1 UNION ALL SELECT u FROM t WHERE id = 1) q
+column LENGTH(q.c)|LONGLONG|63|10|0|BINARY NUM
+row 5
+row 5
+end
+statement SELECT LENGTH(q.c), q.c = 'EXE' FROM (SELECT c FROM t WHERE id = 1) q
+column LENGTH(q.c)|LONGLONG|63|10|0|BINARY NUM
+column q.c = 'EXE'|LONGLONG|63|1|0|BINARY NUM
+row 3	1
+end
+statement INSERT INTO t (id, c) VALUES (10, '中')
+error 1366|HY000|Incorrect string value: '\xE4\xB8\xAD' for column 'c' at row 1
+end
+statement INSERT INTO t (id, c) VALUES (10, 'aé中b')
+error 1366|HY000|Incorrect string value: '\xE4\xB8\xADb' for column 'c' at row 1
+end
+statement INSERT INTO t (id, a) VALUES (10, 'aéb')
+error 1366|HY000|Incorrect string value: '\xC3\xA9b' for column 'a' at row 1
+end
+statement INSERT INTO t (id, a) VALUES (10, x'E9')
+error 1366|HY000|Incorrect string value: '\xE9' for column 'a' at row 1
+end
+statement INSERT INTO t (id, c) VALUES (10, 'abcdefghijk')
+error 1406|22001|Data too long for column 'c' at row 1
+end
+statement INSERT INTO t (id, c, d, u) VALUES (10, x'E9', x'80', 'a')
+end
+statement SELECT c, d, LENGTH(c) FROM t WHERE id = 10
+column c|VAR_STRING|255|40|0|MULTIPLE_KEY PART_KEY
+column d|VAR_STRING|255|40|0|BINARY
+column LENGTH(c)|LONGLONG|63|10|0|BINARY NUM
+row é	€	1
+end
+statement INSERT INTO t (id, u) VALUES (11, x'E978E9')
+error 1366|HY000|Incorrect string value: '\xE9x\xE9' for column 'u' at row 1
+end
+statement INSERT IGNORE INTO t (id, c, a) VALUES (11, 'é中a', 'aéb')
+end
+statement SHOW WARNINGS
+column Level|VAR_STRING|255|28|31|NOT_NULL
+column Code|LONG|63|5|0|NOT_NULL UNSIGNED BINARY NUM
+column Message|VAR_STRING|255|2048|31|NOT_NULL
+row Warning	1366	Incorrect string value: '\xE4\xB8\xADa' for column 'c' at row 1
+row Warning	1366	Incorrect string value: '\xC3\xA9b' for column 'a' at row 1
+end
+statement SELECT c, a, LENGTH(c) FROM t WHERE id = 11
+column c|VAR_STRING|255|40|0|MULTIPLE_KEY PART_KEY
+column a|VAR_STRING|255|40|0|
+column LENGTH(c)|LONGLONG|63|10|0|BINARY NUM
+row é?a	a?b	3
+end
+statement UPDATE t SET c = '中' WHERE id = 11
+error 1366|HY000|Incorrect string value: '\xE4\xB8\xAD' for column 'c' at row 1
+end
+statement UPDATE t SET b = c, u = c, x = c WHERE id = 1
+end
+statement SELECT LENGTH(b), b = x'E978E9', u, LENGTH(u), x, LENGTH(x) FROM t WHERE id = 1
+column LENGTH(b)|LONGLONG|63|10|0|BINARY NUM
+column b = x'E978E9'|LONGLONG|63|1|0|BINARY NUM
+column u|VAR_STRING|255|40|0|
+column LENGTH(u)|LONGLONG|63|10|0|BINARY NUM
+column x|BLOB|255|262140|0|BLOB
+column LENGTH(x)|LONGLONG|63|10|0|BINARY NUM
+row 3	1	éxé	5	éxé	3
+end
+statement UPDATE t SET c = b, d = u WHERE id = 1
+end
+statement SELECT c, d FROM t WHERE id = 1
+column c|VAR_STRING|255|40|0|MULTIPLE_KEY PART_KEY
+column d|VAR_STRING|255|40|0|BINARY
+row éxé	éxé
+end
+statement UPDATE t SET c = u WHERE id = 3
+error 1366|HY000|Incorrect string value: '\xE4\xB8\xAD' for column 'c' at row 1
+end
+statement CREATE TABLE s (c VARCHAR(5) CHARACTER SET latin1 DEFAULT 'é', t TINYTEXT, UNIQUE KEY (c))
+end
+statement INSERT INTO s (t) VALUES (REPEAT('é', 255))
+end
+statement SELECT c, LENGTH(t), CHAR_LENGTH(t) FROM s
+column c|VAR_STRING|255|20|0|UNIQUE_KEY PART_KEY
+column LENGTH(t)|LONGLONG|63|10|0|BINARY NUM
+column CHAR_LENGTH(t)|LONGLONG|63|10|0|BINARY NUM
+row é	255	255
+end
+statement INSERT INTO s VALUES ('b', REPEAT('é', 256))
+error 1406|22001|Data too long for column 't' at row 1
+end
+statement INSERT INTO s VALUES ('E ', 'a')
+error 1062|23000|Duplicate entry 'E ' for key 's.c'
+end
+statement INSERT INTO s VALUES ('ß', 'a'), ('ss', 'b')
+end
+statement SELECT c FROM s ORDER BY c
+column c|VAR_STRING|255|20|0|UNIQUE_KEY PART_KEY
+row é
+row ss
+row ß
+end
+statement CREATE TABLE f (c VARCHAR(5) CHARACTER SET latin1 DEFAULT '中')
+error 1067|42000|Invalid default value for 'c'
+end
+statement CREATE TABLE f (c VARCHAR(5) CHARACTER SET latin1 COLLATE ascii_bin)
+error 1253|42000|COLLATION 'ascii_bin' is not valid for CHARACTER SET 'latin1'
+end
+statement CREATE TABLE j (c VARCHAR(10) CHARACTER SET utf8mb4 PRIMARY KEY)
+end
+statement INSERT INTO j VALUES ('éxé'), ('中')
+end
+statement SELECT t.id, j.c FROM t JOIN j ON t.c = j.c ORDER BY t.id
+column id|LONG|63|11|0|NOT_NULL PRI_KEY NO_DEFAULT_VALUE NUM PART_KEY
+column c|VAR_STRING|255|40|0|NOT_NULL PRI_KEY NO_DEFAULT_VALUE PART_KEY
+row 1	éxé
+row 2	éxé
+end
+statement INSERT INTO j SELECT c FROM t WHERE id = 4
+end
+statement SELECT c, LENGTH(c) FROM j ORDER BY c
+column c|VAR_STRING|255|40|0|NOT_NULL PRI_KEY NO_DEFAULT_VALUE PART_KEY
+column LENGTH(c)|LONGLONG|63|10|0|NOT_NULL BINARY NUM
+row €	3
+row éxé	5
+row 中	3
+end
+statement CREATE TABLE g (a CHAR(3) ASCII, b VARCHAR(3), c TEXT COLLATE latin1_bin) DEFAULT CHARSET = ascii
+end
+statement SELECT COLUMN_NAME, CHARACTER_SET_NAME, COLLATION_NAME, CHARACTER_OCTET_LENGTH, COLUMN_TYPE FROM information_schema.COLUMNS WHERE TABLE_SCHEMA = 'kv_l1' AND TABLE_NAME = 'g' ORDER BY ORDINAL_POSITION
+column COLUMN_NAME|VAR_STRING|255|256|0|
+column CHARACTER_SET_NAME|VAR_STRING|255|256|0|
+column COLLATION_NAME|VAR_STRING|255|256|0|
+column CHARACTER_OCTET_LENGTH|LONGLONG|63|21|0|NUM
+column COLUMN_TYPE|BLOB|255|67108860|0|NOT_NULL BLOB BINARY NO_DEFAULT_VALUE
+row a	latin1	latin1_swedish_ci	3	char(3)
+row b	ascii	ascii_general_ci	3	varchar(3)
+row c	latin1	latin1_bin	65535	text
+end
+statement SELECT TABLE_COLLATION FROM information_schema.TABLES WHERE TABLE_SCHEMA = 'kv_l1' AND TABLE_NAME = 'g'
+column TABLE_COLLATION|VAR_STRING|255|256|0|UNIQUE_KEY NO_DEFAULT_VALUE PART_KEY
+row ascii_general_ci
+end
+statement CREATE TABLE n (c VARCHAR(5) CHARACTER SET utf8mb3)
+end
+statement INSERT INTO n VALUES ('a')
+end
+statement SELECT c = '😀' FROM n
+error 1267|HY000|Illegal mix of collations (utf8mb3_general_ci,IMPLICIT) and (utf8mb4_0900_ai_ci,COERCIBLE) for operation '='
+end
+statement SELECT CONCAT(c, '😀') FROM n
+error 1267|HY000|Illegal mix of collations (utf8mb3_general_ci,IMPLICIT) and (utf8mb4_0900_ai_ci,COERCIBLE) for operation 'concat'
+end
+statement SELECT LOCATE('😀', c) FROM n
+error 3854|HY000|Cannot convert string '\xF0\x9F\x98\x80' from utf8mb4 to utf8mb3
+end
+statement DROP DATABASE kv_l1
+end
+statement SET NAMES utf8mb4 COLLATE utf8mb4_unicode_ci
+end
 statement CREATE DATABASE kv_indexed
 end
 statement CREATE TABLE kv_indexed.ix (id INT PRIMARY KEY, c INT, d INT, e INT, KEY (c, d))

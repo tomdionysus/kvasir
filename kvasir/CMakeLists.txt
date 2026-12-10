@@ -65,6 +65,7 @@ add_library(kvasir STATIC
   exec/aggregate.cpp
   exec/cast.cpp
   exec/casing.cpp
+  exec/charset.cpp
   exec/collation.cpp
   exec/date_functions.cpp
   exec/interval.cpp
