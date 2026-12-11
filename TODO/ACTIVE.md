@@ -52,10 +52,10 @@ it. What landed, and how, is in `TODO/COMPLETED.md`; this file is the plan.
      it is written and passes a release build's suite: 551 tests, 3667 of 3667
      statements. Every new test was seen failing first: the six session tests
      and 3652 of 3653 without the code, and (z)'s test and 3664 of 3667
-     without its fix. Left, in order: clang-format; split into four commits,
-     z, a, b and c (`build/split.py`); push to the forge; gate, release and
-     clang (551 tests, 3667 statements); record; merge. A gate syncs the
-     worktree's branch, so switch branches only after `synced`.
+     without its fix. Split into four commits, z, a, b and c, and on the forge
+     at c49ebcc. Its gate is running on node-c, release and clang (551 tests,
+     3667 statements expected; `build/gate.log`). Left, in order: the gate, the
+     record, the merge, the pushes and the branch's deletion.
      z. ROW_COUNT() is -1 after any failed statement; Kvasir kept the count of
         the statement before. FOUND_ROWS() stays (`build/rowcount.out`). In
         0.1.0 too.
