@@ -37,11 +37,15 @@ it. What landed, and how, is in `TODO/COMPLETED.md`; this file is the plan.
      - BINARY, SHOW CREATE and the flags passed the gate, release and clang:
        489 tests, 2556 of 2556 statements.
      - In progress: ALTER DATABASE, the options CREATE DATABASE shares, and
-       CHAR SET wherever CHARACTER SET is taken. Tests and code are written,
-       in the working tree, not yet built or committed. The statements were
-       seen red first (2572 of 2642); 13 kv_charset ones came after. Next:
-       build and test on a Pi (`build/pi-build.sh`, under a claim),
-       clang-format, commit, then the gate.
+       CHAR SET wherever CHARACTER SET is taken. Built on node-c
+       (2026-12-11), in the working tree, not yet committed: 490 unit tests
+       pass, 2652 of 2655 statements as MySQL. The three left:
+       SET CHARACTER SET must set the connection's set and collation from
+       the database's (`@@character_set_database`, `@@collation_database`),
+       not the server's; `SET CHAR latin1` is 1064 near 'latin1', not near
+       'CHAR latin1'; and one statement used CHARSET(), a function Kvasir
+       does not have, so it is to be asked another way. Next: those, build
+       and test again under a claim, clang-format, commit, then the gate.
      - Then PREPARE, EXECUTE and DEALLOCATE PREPARE as SQL (the protocol's
        prepared statements work; `Session::prepare`, `bind` and `execute`).
        Probed, in the notes; nothing written yet.
