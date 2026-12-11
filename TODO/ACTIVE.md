@@ -30,13 +30,7 @@ it. What landed, and how, is in `TODO/COMPLETED.md`; this file is the plan.
   Step 1 waits on Dannan 0.15.0, not tagged yet; it goes first when it lands.
   The syntax gaps (BINARY, SHOW CREATE, ALTER DATABASE, PREPARE as SQL) and
   INSERT ... SELECT with parameters are done and merged (COMPLETED.md). Next, in order:
-  1. On `feature/upsert-source-columns`, written and waiting for the gate
-     (release and clang), then merged to `develop`, pushed to GitHub and the
-     forge, and the branch deleted on both after the branches order's check:
-     a FLOAT whole from query to query (8960405); a crash fixed, a locking
-     read over a join with a derived table (5fb75cc; on `develop` until this
-     merges, not in 0.1.0); and ON DUPLICATE KEY UPDATE reading the source's
-     columns.
+  1. (The upsert over a SELECT's columns: done, COMPLETED.md.)
   2. On `feature/set-transaction`: SET [SESSION | GLOBAL] TRANSACTION, not read
      (1064) though JDBC drivers and mysqldump send it at connection.
      MySQL's answers (`build/set-transaction.out`): isolation and access mode
@@ -77,12 +71,16 @@ it. What landed, and how, is in `TODO/COMPLETED.md`; this file is the plan.
        for information_schema first), in a SELECT from a table FOR UPDATE, and
        in DDL after its implicit commit. The status flag for a read-only
        transaction (0x2000) with it.
-     - To check: `SET @x = (SELECT ... FROM t)` and `SELECT (SELECT ...)`
-       seem to leave their transaction open after the statement, as a
-       subquery never ends one; a later SELECT would then read an old
-       snapshot. Prove it with a test before anything else; not seen yet.
-     - To probe: FOR UPDATE on information_schema in a READ ONLY transaction;
-       whether DDL refused by 1792 has committed what came before.
+     - A defect on `develop`, read in the code and to be proved by a test: a
+       subquery in a statement with no table of its own (`SELECT (SELECT ...
+       FROM t)`, `SET @x = (SELECT ...)`) leaves its transaction open, and the
+       next statement reads the old snapshot. The end of every statement is
+       to end it; its own commit.
+     - Probed (`build/set-transaction6.out`): DDL refused by 1792 has already
+       committed what came before. FOR UPDATE on information_schema is 1142
+       in any transaction; Kvasir does not refuse it, left for later.
+     - The work is in the worktree `build/wt-upsert`, where
+       `feature/set-transaction` is checked out.
      Never probe SET PERSIST or SET GLOBAL on the reference server: one did
      change it (put back 2026-12-11).
   3. A ZEROFILL number read as text (CONCAT, LIKE, CAST AS CHAR ...) keeps
@@ -108,7 +106,7 @@ it. What landed, and how, is in `TODO/COMPLETED.md`; this file is the plan.
   2026-12-07 links libdannan-dev 0.14.1 from the apt repository and drives
   its client tests with Debian's MariaDB client (step 1, done;
   COMPLETED.md), which found and fixed the OK packet's info encoding. Last
-  gate: release and clang, **517 tests, 3152 of 3152** differential
+  gate: release and clang, **523 tests, 3258 of 3258** differential
   statements each (2026-12-11); ASan and TSan last at 449 tests, before step 4.
 - **Waits on Dannan**: 0.15.0 on apt, which brings P0 crypto (step 3); it
   goes ahead of everything else the day it lands.
