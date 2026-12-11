@@ -348,7 +348,14 @@ it. What landed, and how, is in `TODO/COMPLETED.md`; this file is the plan.
 7. **The cluster** at `decided` and `replicated`: ranges on Dannan's replica
    sets, moves by `transfer()`, the range map in slot registers; readiness,
    the node-program helper and keyed limits adopted here.
-8. Backup and restore to a point in time; `persisted` and held commits;
+8. Backup and restore to a point in time: a restore of the whole cluster, or
+   one under a new author, never one node put back beside live peers. A node
+   restored from an older copy can lose acknowledged writes, its own and its
+   peers' (Dagda ran every case, relayed 2026-12-11); the cure before its
+   first start is an empty file `author-chain-broken` in each space's
+   directory under `heads/`. Design it on Dagda 0.8.6, whose guard and sign
+   tell the host its node was restored, and not before. Then
+   `persisted` and held commits;
    range splits and merges; distributed query pieces; the Lugh plugin (on
    lugh-dev 0.8.0, and Lugh's dependants items 3 and 2, see below); a
    change feed; the Status/Admin dashboard, a Tir Admin
