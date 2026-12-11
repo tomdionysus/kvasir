@@ -39,8 +39,11 @@ whole output are in the ignored `build/capture/show-create.*` and
   clause when that is the character set's default, and COLLATE alone when it
   is not (table utf8mb4_bin: `varchar(3) COLLATE utf8mb4_bin`). One whose
   collation differs from the table's has both.
-- AUTO_INCREMENT is the next value, after two rows 3; it is absent from a
-  table with no such column. An empty table's answer was not probed.
+- AUTO_INCREMENT is the next value, after two rows 3. It is absent while that
+  is 1 (a new table, or one made with AUTO_INCREMENT=1), and from a table with
+  no such column even when the option was given. A table made with
+  AUTO_INCREMENT=10 states 10 while empty. Deleting the rows leaves it, and so
+  does a rollback: the values an undone INSERT took are not given again.
 - The table's COLLATE is stated as for databases.
 - None of that name: 1146. A view (information_schema's) answers other
   columns: `View`, `Create View`, `character_set_client`,

@@ -28,11 +28,19 @@ it. What landed, and how, is in `TODO/COMPLETED.md`; this file is the plan.
   ascii and binary, in tables and sessions (COMPLETED.md); others by demand.
   Step 1 waits on Dannan 0.15.0, not tagged yet; it goes first when it lands.
   Next, in order:
-  1. In progress, `feature/syntax-gaps`: the BINARY operator (`BINARY c`,
-     which clients do send), then SHOW CREATE DATABASE and SHOW CREATE TABLE
-     (mysqldump needs both), ALTER DATABASE, then PREPARE, EXECUTE and
-     DEALLOCATE PREPARE as SQL (the protocol's prepared statements work).
-     MySQL's answers are in `TODO/2026-12-11-syntax-gaps-notes.md`.
+  1. In progress, `feature/syntax-gaps` (local until its first
+     part is green). MySQL's answers are in
+     `TODO/2026-12-11-syntax-gaps-notes.md`; each part is tested first.
+     - The BINARY operator (`BINARY c`, which clients do send): written, its
+       tests seen failing without it (3 tests, 2461 of 2479 statements).
+       Left: the green run (488 tests, 2479 of 2479 expected), formatting,
+       the commit, and the gate of release and clang.
+     - SHOW CREATE DATABASE and SHOW CREATE TABLE, which mysqldump needs.
+       Every fact is in `catalog::Table`; the type's text is `column_type()`
+       in `exec/information_schema.cpp`, to be shared, not written again.
+     - ALTER DATABASE, which needs an operation of its own in the catalog.
+     - PREPARE, EXECUTE and DEALLOCATE PREPARE as SQL (the protocol's
+       prepared statements work).
   Decided 2026-12-11: status flag 0x0020, no index used, is not sent until
   Kvasir reads through indexes. MySQL's answer tells which index its
   optimiser chose, so giving it would report what MySQL would have done.
@@ -62,8 +70,7 @@ it. What landed, and how, is in `TODO/COMPLETED.md`; this file is the plan.
 ## Next, in order
 
 1. **Dannan 0.15.0** when it is on apt: step 3 below (P0 crypto). Dagda:
-   Kvasir does not link it yet; Dagda 0.8.2 (the stack's repin target; 0.8.1 was never packaged) joins when it is on apt if it
-   does by then.
+   Kvasir does not link it yet; step 5 says which version, and when.
 2. (IoC: done 2026-12-10, COMPLETED.md.)
 3. **P0 crypto**: a test that an RSA certificate on the MySQL listener is
    refused at start (Dannan's `Certificates` does it from 0.12.3, so step 1
