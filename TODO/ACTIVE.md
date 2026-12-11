@@ -28,11 +28,30 @@ it. What landed, and how, is in `TODO/COMPLETED.md`; this file is the plan.
 - **No push to the forge** until the coordinator says so (its nodes are being
   measured, since 13:18Z on 2026-12-11). Commits stay local; GitHub still waits
   for a passed gate. Then bring the forge level: every branch, never forced.
-- **Running (14:00Z, 2026-12-11)**: the release job of the collation branch,
-  with the mends of 73603cd and the simulator's schedules, none of them built
-  before, on a build machine (`build/gate-merge.out`, `build/merge-release.log`;
-  release the claim when it ends). Next: mend what it shows, then step e.
-
+- **The release run of 14:00Z, 2026-12-11** (a build machine; the mends of
+  73603cd and the schedules; `build/merge-release.log`): 574 tests pass and 3
+  fail, 4872 of 4877 statements. No claim is held. To mend, then run again:
+  1. `AProposerOvertakenBetweenItsPromisesAndItsAcceptsIsRefused` fails in its
+     own set-up ("node 0's accepts were not lost"): no fault of the protocol is
+     shown. Suspected, not proved: at the pinned Dannan 0.14.1 a strict read
+     that sent accepts leaves node 0 a reservation, so its commit goes in one
+     round and the block comes too late. In the sibling's newer tree a read
+     reserves nothing (agreement.cpp, `committed()`, `read_only()`); the pinned
+     sources are in `build/dannan-0141/` to settle it. The schedule must then
+     force two rounds whatever the read did.
+  2. **The runs with a rule taken out accept any failure**, so that schedule's
+     passed for the wrong reason. Each must name the failure its rule's absence
+     causes, and `Schedule` must give all its failures, not the first alone.
+  3. Statements, MySQL's answer then Kvasir's: `SUM(b) DIV 2` and
+     `(c + 1) DIV 3` have length 22, not 71 and 67 (a BIGINT of 21 digits at
+     the most); a derived table's SUM has length 67, not 74 (65 digits, as in
+     any temporary table); a literal of 81 decimals `/ 3` has 67, not 32;
+     ROUND(x, 90) of 81 decimals keeps the carry's digit (33 and 17, not 32 and
+     16). `GROUP BY ... WITH ROLLUP` is not supported (1235): that statement
+     goes, the code does not change.
+  4. `ExecSessionTables.DoublesOfFixedDecimals` (exec_session_test.cpp:4424):
+     `d / 3 = p / 3` is 1 here and the test says 0. Ask the reference server
+     before altering either.
 - **Step 4, SQL character sets, is done** for utf8mb4, utf8mb3, latin1,
   ascii and binary, in tables and sessions (COMPLETED.md); others by demand.
   Step 1 waits on Dannan 0.15.0, not tagged yet; it goes first when it lands.
@@ -639,7 +658,9 @@ No loop over seeds, no repeated run, no soak. A race or fault is found by
 reading and forced by a test, red without the mend and green with it; where it
 cannot be forced, the missing seam is the work. `txn_commit_sim_test.cpp`'s
 four tests of 40 seeds are now eight schedules, written down and run once, and
-each is run once more with its rule taken out, where it must fail. The four
+each is run once more with its rule taken out, where it must fail. It must
+fail for that rule's reason, named in the test (2026-12-11, Kvasir's own): one
+passed only because its set-up had failed. The four
 names stay; twelve tests in all (the coordinator agreed, 2026-12-11).
 
 ### Timed fuzzing is once a release (2026-12-11, the coordinator's reading)
