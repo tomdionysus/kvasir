@@ -13927,7 +13927,7 @@ column d + ?|NEWDECIMAL|63|68|30|BINARY NUM
 row 1	\N
 row 2	\N
 end
-statement PREPARE p FROM 'SELECT i FROM t WHERE d = ?'
+statement PREPARE p FROM 'SELECT i FROM t WHERE i = 1 AND d = ?'
 end
 statement EXECUTE p USING @t
 column i|LONG|63|11|0|NOT_NULL PRI_KEY NO_DEFAULT_VALUE NUM PART_KEY
@@ -14049,10 +14049,10 @@ statement EXECUTE p USING @five
 column i|LONG|63|11|0|NOT_NULL PRI_KEY NO_DEFAULT_VALUE NUM PART_KEY
 row 1
 end
-statement PREPARE p FROM 'SELECT i FROM t WHERE i IN (SELECT i FROM t WHERE d > ?) ORDER BY i'
+statement PREPARE p FROM 'SELECT i + 0 FROM t WHERE i IN (SELECT i FROM t WHERE d > ?) ORDER BY i'
 end
 statement EXECUTE p USING @t
-column i|LONG|63|11|0|NOT_NULL NO_DEFAULT_VALUE NUM
+column i + 0|LONGLONG|63|12|0|NOT_NULL NUM
 row 2
 end
 statement PREPARE p FROM 'SELECT i FROM t WHERE ? = (SELECT MIN(d) FROM t) ORDER BY i'
@@ -14141,4 +14141,87 @@ statement DEALLOCATE PREPARE p
 error 1243|HY000|Unknown prepared statement handler (p) given to DEALLOCATE PREPARE
 end
 statement DROP DATABASE kv_param
+end
+statement CREATE DATABASE kv_flow;
+end
+statement USE kv_flow;
+end
+statement CREATE TABLE n (i INT, d DECIMAL(10,2), r DOUBLE, s VARCHAR(5), dt DATE, dm DATETIME(3), ts TIMESTAMP NULL, tm TIME(1), y YEAR);
+end
+statement INSERT INTO n VALUES (7, 1.5, 1.5, 'x', '2026-01-02', '2026-01-02 03:04:05.5', '2026-01-02 03:04:05', '03:04:05.5', 2026);
+end
+statement SELECT IFNULL(dt, dt) a, IFNULL(dt, dm) b, IFNULL(dm, dt) c, IFNULL(dm, ts) d, IFNULL(ts, ts) e, IFNULL(tm, tm) f FROM n;
+column a|DATE|255|40|0|
+column b|DATETIME|255|92|3|
+column c|DATETIME|255|92|3|
+column d|DATETIME|255|92|3|
+column e|TIMESTAMP|255|76|0|
+column f|TIME|255|48|1|
+row 2026-01-02	2026-01-02 00:00:00.000	2026-01-02 03:04:05.500	2026-01-02 03:04:05.500	2026-01-02 03:04:05	03:04:05.5
+end
+statement SELECT IFNULL(dt, ts) a, IFNULL(ts, dt) b, IFNULL(dt, NULL) c, IFNULL(dt, i) d, IFNULL(dt, d) e, IFNULL(dm, r) f, IFNULL(dt, s) g FROM n;
+column a|DATETIME|255|76|0|
+column b|DATETIME|255|76|0|
+column c|DATE|255|40|0|
+column d|VAR_STRING|255|44|31|
+column e|VAR_STRING|255|48|31|
+column f|VAR_STRING|255|92|31|
+column g|VAR_STRING|255|40|31|
+row 2026-01-02 00:00:00	2026-01-02 03:04:05	2026-01-02	2026-01-02	2026-01-02	2026-01-02 03:04:05.500	2026-01-02
+end
+statement SELECT IFNULL(tm, i) a, IF(0, dt, dm) b, CASE WHEN 0 THEN dt ELSE dm END c, COALESCE(NULL, dt, dm) d, IFNULL(i, dt) e FROM n;
+column a|VAR_STRING|255|48|31|
+column b|DATETIME|255|92|3|
+column c|DATETIME|255|92|3|
+column d|DATETIME|255|92|3|
+column e|VAR_STRING|255|44|31|
+row 03:04:05.5	2026-01-02 03:04:05.500	2026-01-02 03:04:05.500	2026-01-02 00:00:00.000	7
+end
+statement SELECT IFNULL(dt, dt) + 0 a, CASE i WHEN 7 THEN dt END b, IF(1, tm, NULL) c FROM n;
+column a|LONGLONG|63|10|0|BINARY NUM
+column b|DATE|255|40|0|
+column c|TIME|255|48|1|
+row 20260102	2026-01-02	03:04:05.5
+end
+statement INSERT INTO n (i, d, r) VALUES (1, 9, 9), (3, 1, 2);
+end
+statement SET @t = '1.5';
+end
+statement PREPARE p FROM 'SELECT i, ? IN (i, d) a, ? IN (d, i) b, ? IN (i, r) c, ? NOT IN (i, d) e, ? BETWEEN i AND d f, ? BETWEEN d AND i g FROM n ORDER BY i';
+end
+statement EXECUTE p USING @t, @t, @t, @t, @t, @t;
+column i|LONG|63|11|0|NUM
+column a|LONGLONG|63|1|0|BINARY NUM
+column b|LONGLONG|63|1|0|BINARY NUM
+column c|LONGLONG|63|1|0|BINARY NUM
+column e|LONGLONG|63|1|0|BINARY NUM
+column f|LONGLONG|63|1|0|BINARY NUM
+column g|LONGLONG|63|1|0|BINARY NUM
+row 1	0	0	0	1	1	0
+row 3	0	0	0	1	0	1
+row 7	1	1	1	0	0	1
+end
+statement PREPARE p FROM 'SELECT i, CASE ? WHEN i THEN 1 WHEN d THEN 2 END a, i = ? b, d IN (i, ?) c FROM n ORDER BY i';
+end
+statement EXECUTE p USING @t, @t, @t;
+column i|LONG|63|11|0|NUM
+column a|LONGLONG|63|2|0|BINARY NUM
+column b|LONGLONG|63|1|0|BINARY NUM
+column c|LONGLONG|63|1|0|BINARY NUM
+row 1	\N	0	0
+row 3	\N	0	0
+row 7	2	0	1
+end
+statement PREPARE p FROM 'SELECT i, ? BETWEEN i AND 1.2 a, ? BETWEEN i AND r b, ? BETWEEN 1.2 AND i c FROM n ORDER BY i';
+end
+statement EXECUTE p USING @t, @t, @t;
+column i|LONG|63|11|0|NUM
+column a|LONGLONG|63|1|0|BINARY NUM
+column b|LONGLONG|63|1|0|BINARY NUM
+column c|LONGLONG|63|1|0|BINARY NUM
+row 1	0	1	0
+row 3	0	0	1
+row 7	0	0	1
+end
+statement DROP DATABASE kv_flow;
 end

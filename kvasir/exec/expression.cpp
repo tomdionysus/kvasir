@@ -517,6 +517,40 @@ std::pair<Value, ResultType> Evaluator::stored(const Expr& e) {
   return {text, t};
 }
 
+Value Evaluator::read_parameter(const Expr& e, const ResultType& as) {
+  const auto& value = parameter(e).value;
+  const auto& text = std::get<std::string>(value);
+  if (is_temporal_type(as)) return temporal_value(value, stored(e).second, temporal_kind_of(as), as.decimals);
+  const auto incorrect = [&](const char* type) {
+    _warnings.push_back({"Warning", er_truncated_wrong_value, std::string("Truncated incorrect ") + type + " value: '" + text + "'"});
+  };
+  if (as.field_type == f::double_) return real(value, stored(e).second);
+  if (as.field_type == f::newdecimal) {
+    const auto n = leading(text, true);
+    if (n.rest) incorrect("DECIMAL");
+    return read_decimal(n);
+  }
+  const auto n = leading_integer(text);
+  if (n.rest || n.over) incorrect("INTEGER");
+  return as.is_unsigned() ? Value{n.bits} : Value{static_cast<int64_t>(n.bits)};
+}
+
+std::optional<Evaluator::Typed> Evaluator::reread(const Expr& e, const std::vector<ResultType>& beside) {
+  if (e.kind != ExprKind::placeholder || !parameter(e).unread() || is_temporal_type(parameter(e).type)) return std::nullopt;
+  if (domain_of(parameter(e).type) != Domain::integer) return std::nullopt;
+  std::optional<ResultType> as;
+  for (const auto& t : beside) {
+    if (is_temporal_type(t) || t.field_type == f::null || domain_of(t) == Domain::integer) continue;
+    if (domain_of(t) == Domain::real) {
+      as = double_parameter();
+    } else if (!as) {
+      as = decimal_parameter();
+    }
+  }
+  if (!as) return std::nullopt;
+  return Typed{read_parameter(e, *as), *as};
+}
+
 const Parameter& Evaluator::parameter(const Expr& e) const {
   const size_t i = std::stoul(e.value);
   if (!_settings.parameters || i >= _settings.parameters->size()) not_yet("placeholders");
@@ -1191,7 +1225,9 @@ Value Evaluator::value(const Expr& e) {
       if (is_null(a)) return {};
       bool saw_null = false;
       for (size_t i = 1; i < e.args.size(); ++i) {
-        const auto r = compare_values(a, ta, under(value(*e.args[i]), *e.args[i], operands[i].type, collation), operands[i].type, collation);
+        const auto own = reread(*e.args[0], {operands[i].type});
+        const auto r = compare_values(own ? own->value : a, own ? own->type : ta, under(value(*e.args[i]), *e.args[i], operands[i].type, collation),
+                                      operands[i].type, collation);
         if (!r) {
           saw_null = true;
         } else if (*r == 0) {
@@ -1202,10 +1238,13 @@ Value Evaluator::value(const Expr& e) {
       return int64_t{e.negated ? 1 : 0};
     }
     case ExprKind::between: {
-      const auto ta = type(*e.args[0]);
+      auto ta = type(*e.args[0]);
       const auto tl = type(*e.args[1]), th = type(*e.args[2]);
       const auto collation = string_collation({{e.args[0].get(), ta}, {e.args[1].get(), tl}, {e.args[2].get(), th}}, "between");
-      const auto a = under(value(*e.args[0]), *e.args[0], ta, collation);
+      // Both ends are compared as one type (observed).
+      const auto own = reread(*e.args[0], {tl, th});
+      const auto a = own ? own->value : under(value(*e.args[0]), *e.args[0], ta, collation);
+      if (own) ta = own->type;
       const auto low = compare_values(a, ta, under(value(*e.args[1]), *e.args[1], tl, collation), tl, collation);
       const auto high = compare_values(a, ta, under(value(*e.args[2]), *e.args[2], th, collation), th, collation);
       // a >= low AND a <= high, with NULL as unknown.
@@ -1276,25 +1315,7 @@ Value Evaluator::value(const Expr& e) {
       return _settings.variables->system_value(e.scope, e.value);
     case ExprKind::placeholder: {
       const auto& p = parameter(e);
-      if (!p.unread()) return p.value;
-      const auto& text = std::get<std::string>(p.value);
-      if (is_temporal_type(p.type)) {
-        const auto field = p.type.field_type;
-        const auto kind = field == f::date ? temporal::Kind::date : field == f::time ? temporal::Kind::time : temporal::Kind::datetime;
-        return temporal_value(p.value, stored(e).second, kind, p.type.decimals);
-      }
-      const auto incorrect = [&](const char* type) {
-        _warnings.push_back({"Warning", er_truncated_wrong_value, std::string("Truncated incorrect ") + type + " value: '" + text + "'"});
-      };
-      if (p.type.field_type == f::double_) return real(p.value, stored(e).second);
-      if (p.type.field_type == f::newdecimal) {
-        const auto n = leading(text, true);
-        if (n.rest) incorrect("DECIMAL");
-        return read_decimal(n);
-      }
-      const auto n = leading_integer(text);
-      if (n.rest || n.over) incorrect("INTEGER");
-      return p.type.is_unsigned() ? Value{n.bits} : Value{static_cast<int64_t>(n.bits)};
+      return p.unread() ? read_parameter(e, p.type) : p.value;
     }
     case ExprKind::column:
       type(e);
@@ -1322,7 +1343,7 @@ Evaluator::Merged Evaluator::merged(const std::vector<Operand>& operands, const 
   std::vector<ResultType> types;
   std::vector<Derivation> strings;
   std::vector<const Expr*> exprs;
-  bool any_real = false, any_decimal = false;
+  bool any_real = false, any_decimal = false, any_temporal = false, all_temporal = true;
   for (const auto& o : operands) {
     if (o.type.field_type == f::null) continue;
     types.push_back(o.expr->kind == ExprKind::column ? column_as_expression(o.type) : o.type);
@@ -1331,6 +1352,8 @@ Evaluator::Merged Evaluator::merged(const std::vector<Operand>& operands, const 
       strings.push_back(derivation(*o.expr, o.type));
       exprs.push_back(o.expr);
     }
+    any_temporal = any_temporal || is_temporal_type(a);
+    all_temporal = all_temporal && is_temporal_type(a);
     any_real = any_real || a.field_type == f::double_ || a.field_type == f::float_;
     any_decimal = any_decimal || a.field_type == f::newdecimal;
   }
@@ -1340,10 +1363,22 @@ Evaluator::Merged Evaluator::merged(const std::vector<Operand>& operands, const 
     t.flags = c::binary | c::num;
     return out;
   }
+  if (all_temporal) {
+    // Dates and times alone make the type a set operation's column takes.
+    const auto joined = joined_type(types, _settings.result_collation);
+    t = temporal_result_type(temporal_kind_of(joined), joined.decimals, false);
+    t.field_type = joined.field_type;
+    return out;
+  }
+  // One beside a number makes a string, in the connection's character set.
+  if (any_temporal) {
+    if (strings.empty()) strings.push_back({_settings.result_collation, coercible_coercibility});
+    exprs.resize(strings.size());
+  }
   if (!strings.empty()) {
     // A string as long as the longest operand's text: in characters, or in
     // bytes for a binary string. A DOUBLE's text is 22 long (observed).
-    out.derivation = aggregate_collations(strings, operation, true, [&](size_t i) { return text_operand(*exprs[i]); });
+    out.derivation = aggregate_collations(strings, operation, true, [&](size_t i) { return exprs[i] ? text_operand(*exprs[i]) : std::nullopt; });
     const bool binary = out.derivation.first == binary_collation;
     bool blob = false, all_char = true;
     uint64_t longest = 0;
@@ -1506,6 +1541,8 @@ Value Evaluator::converted(const Value& v, const ResultType& from, const ResultT
   }
   if (to.field_type == f::double_) return real(v, from);
   if (to.field_type == f::newdecimal) return as_decimal(v);
+  if (is_temporal_type(to) && is_temporal_type(from) && (temporal_kind_of(to) != temporal_kind_of(from) || to.decimals != from.decimals))
+    return temporal_value(v, from, temporal_kind_of(to), to.decimals);
   return v;
 }
 
@@ -1533,7 +1570,8 @@ Value Evaluator::flow_value(const Expr& e) {
       bool hit = false;
       if (e.operand) {
         const auto when_type = type(when);
-        const auto order = compare_values(subject, subject_type, under(value(when), when, when_type, collation), when_type, collation);
+        const auto own = reread(*e.operand, {when_type});
+        const auto order = compare_values(own ? own->value : subject, own ? own->type : subject_type, under(value(when), when, when_type, collation), when_type, collation);
         hit = order && *order == 0;
       } else {
         const auto b = truth(value(when), type(when));

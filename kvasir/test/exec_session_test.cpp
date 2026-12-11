@@ -800,6 +800,19 @@ TEST(ExecSessionPrepared, AnUnsignedParameterIsNotALimit) {
   EXPECT_EQ(values(run(b.s, "EXECUTE k USING @a, @b, @n")), (std::vector<std::optional<std::string>>{"1", "6.500000000000000000000000000000"}));
 }
 
+// Compared with a DECIMAL or a DOUBLE, an integer's parameter is read from its
+// text as one: '1.5' is in (7, 1.50).
+TEST(ExecSessionPrepared, AParameterIsReadAsItIsCompared) {
+  NeighbourBed b;
+  run(b.s, "UPDATE n SET i = 7");
+  run(b.s, "SET @t = '1.5'");
+  for (const std::string condition : {"? IN (i, d)", "? IN (i, r)", "? BETWEEN 1.2 AND i", "CASE ? WHEN i THEN 0 WHEN d THEN 1 END"}) {
+    SCOPED_TRACE(condition);
+    run(b.s, "PREPARE k FROM 'SELECT i FROM n WHERE " + condition + "'");
+    EXPECT_EQ(values(run(b.s, "EXECUTE k USING @t")), (std::vector<std::optional<std::string>>{"7"}));
+  }
+}
+
 // A whole date with a time makes a DATE's parameter a DATETIME, and has every
 // type taken again, the DECIMAL's beside it too; a date alone, or a text that
 // is no whole date, does not.

@@ -36,15 +36,12 @@ it. What landed, and how, is in `TODO/COMPLETED.md`; this file is the plan.
      `TODO/2026-12-11-parameter-types-notes.md`. The seven tests in
      `exec_session_test.cpp` were seen to fail without the code. The code is
      built (release, with a DATE's parameter given a time): 508 tests pass and
-     2989 of 2992 statements answer as MySQL does. Left, each probed:
-     - IFNULL, COALESCE, IF and CASE over dates answer LONGLONG
-       (`Evaluator::merged`, an older defect, its own commit), which fails
-       `ADatesParameterGivenATimeIsADatetime`;
-     - `d = ?` given '1.5x' warns for each row; MySQL reads the constant once;
-     - `? IN (i, d)`, typed as an integer by `i`, must be read again from its
-       text as a DECIMAL beside `d`: 1.5 there, not 1, so a row can differ;
-     - the `kv_param` statement `i IN (SELECT i ...)` differs in key flags
-       only, a difference already documented: select `i + 0`, record again.
+     2989 of 2992 statements answer as MySQL does. What differed is written
+     and recorded (3009 statements), not yet built: a parameter is read again
+     from its text as the type it is compared as in IN, BETWEEN and CASE
+     (`Evaluator::reread`); IFNULL, COALESCE, IF and CASE over dates give a
+     date's type (`Evaluator::merged`, an older defect that answered
+     LONGLONG). Next: build, run the suite, put right what fails.
      Then clang-format, the gate, the merge. The docs and README are done.
      After it, INSERT ... SELECT with parameters (refused at the prepare,
      1235) has what it lacked.

@@ -252,6 +252,17 @@ class Evaluator {
   // The value a column is to store, and the type it is stored from: an unread
   // parameter's text is a string's.
   std::pair<Value, ResultType> stored(const sql::Expr& expr);
+  // An unread parameter's text as a value of type `as`.
+  Value read_parameter(const sql::Expr& expr, const ResultType& as);
+  // A value with the type it is of.
+  struct Typed {
+    Value value;
+    ResultType type;
+  };
+  // An unread integer parameter compared with a DECIMAL or a DOUBLE: its text
+  // read again as that (observed: '1.5' IN (1, 1.5) is 1); none when its own
+  // value serves.
+  std::optional<Typed> reread(const sql::Expr& expr, const std::vector<ResultType>& beside);
 
   // A value read as a DOUBLE: a string by its longest numeric prefix, with
   // warning 1292 when anything but trailing space is left.
