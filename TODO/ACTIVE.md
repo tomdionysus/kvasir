@@ -30,13 +30,7 @@ it. What landed, and how, is in `TODO/COMPLETED.md`; this file is the plan.
   Step 1 waits on Dannan 0.15.0, not tagged yet; it goes first when it lands.
   The syntax gaps (BINARY, SHOW CREATE, ALTER DATABASE, PREPARE as SQL) and
   INSERT ... SELECT with parameters are done and merged (COMPLETED.md). Next, in order:
-  1. On `feature/upsert-source-columns`, written and waiting for the gate
-     (release and clang), then merged to `develop`, pushed to GitHub and the
-     forge, and the branch deleted on both after the branches order's check:
-     a FLOAT whole from query to query (8960405); a crash fixed, a locking
-     read over a join with a derived table (5fb75cc; on `develop` until this
-     merges, not in 0.1.0); and ON DUPLICATE KEY UPDATE reading the source's
-     columns.
+  1. (The upsert over a SELECT's columns: done, COMPLETED.md.)
   2. A ZEROFILL number read as text (CONCAT, LIKE, CAST AS CHAR ...) keeps
      its zeros in MySQL, and CONCAT counts a FLOAT as 12 characters, not 22.
      Kvasir's FLOAT does neither; INT, DECIMAL and DOUBLE are to be checked.
@@ -62,7 +56,7 @@ it. What landed, and how, is in `TODO/COMPLETED.md`; this file is the plan.
   2026-12-07 links libdannan-dev 0.14.1 from the apt repository and drives
   its client tests with Debian's MariaDB client (step 1, done;
   COMPLETED.md), which found and fixed the OK packet's info encoding. Last
-  gate: release and clang, **517 tests, 3152 of 3152** differential
+  gate: release and clang, **523 tests, 3258 of 3258** differential
   statements each (2026-12-11); ASan and TSan last at 449 tests, before step 4.
 - **Waits on Dannan**: 0.15.0 on apt, which brings P0 crypto (step 3); it
   goes ahead of everything else the day it lands.

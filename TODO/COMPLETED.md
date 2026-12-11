@@ -2,6 +2,23 @@
 
 The record, newest first. Each entry says what landed, with its gate counts.
 
+## 2026-12-11: an upsert reads its SELECT's columns, and a crash fixed
+
+Gate: release and clang on a build machine at 788ea56, each 523 tests and 3258
+of 3258 differential statements.
+
+- ON DUPLICATE KEY UPDATE reads the columns of INSERT's SELECT, by name or
+  qualified, beside the table's own (788ea56).
+- A crash fixed: a locking read over a join with a derived table looked for
+  the derived table's rows in the store and ended the node. It locks none of
+  them (5fb75cc). On `develop` until this merge; not in 0.1.0.
+- A FLOAT passes whole from one query to another (a derived table, a set
+  operation, INSERT ... SELECT) and is shortened only as text for a client
+  (8960405).
+- Each was seen failing first.
+- Branch deleted, merged: `feature/upsert-source-columns`, its tip the commit
+  that adds this entry (forge and local; it was never on GitHub).
+
 ## 2026-12-11: INSERT ... SELECT with parameters
 
 Gate: release and clang on a build machine at 64ec33e, each 517 tests and 3152
