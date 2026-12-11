@@ -92,8 +92,10 @@ class Store {
   // Takes the snapshot now, if it has none (the first read of a REPEATABLE
   // READ transaction, every statement of a READ COMMITTED one).
   void take_snapshot(Transaction& t, bool fresh);
-  // Makes its writes visible, as one commit, and frees its locks.
-  void commit(Transaction& t);
+  // Makes its writes visible, as one commit, and frees its locks. False, and
+  // everything it wrote dropped as rollback() does, when a table it wrote or
+  // held locks in was dropped since: no part of it is kept without the rest.
+  [[nodiscard]] bool commit(Transaction& t);
   // Drops its writes and frees its locks.
   void rollback(Transaction& t);
   // Marks the start of a statement: what it adds can be undone alone.
@@ -178,7 +180,14 @@ class Store {
   // The hidden row id of a table with no primary key.
   uint64_t next_row_id(uint64_t table);
 
-  // A table is gone: its rows, versions and counters with it.
+  // A table is made: snapshots taken before now cannot read it.
+  void create_table(uint64_t table);
+  // Whether `t` may read the table: false when its snapshot is older than the
+  // table. A transaction with no snapshot may.
+  bool readable(const Transaction& t, uint64_t table) const;
+  // A table is gone: its rows, versions and counters with it. A transaction
+  // holding a lock in it can no longer commit. Its id is never used again,
+  // and the caller runs no statement on it meanwhile.
   void drop_table(uint64_t table);
 
   // Old versions are folded away: a row keeps only the newest version the
@@ -199,6 +208,8 @@ class Store {
     std::map<std::string, std::vector<Version>> by_key;
     // Committed unique names, to the key of the row that holds each.
     std::map<std::string, std::string> unique;
+    // The commit sequence it was made at.
+    uint64_t created = 0;
     uint64_t next_auto = 0;
     uint64_t next_row_id = 1;
   };
@@ -249,7 +260,8 @@ class Store {
   // statement's undo.
   void write(Transaction& t, uint64_t table, const std::string& key, Transaction::Pending pending) DANNAN_REQUIRES(_mutex);
   void release(Transaction& t) DANNAN_REQUIRES(_mutex);
-  void commit_locked(Transaction& t) DANNAN_REQUIRES(_mutex);
+  // False when `t` is refused, its writes not made visible.
+  bool commit_locked(Transaction& t) DANNAN_REQUIRES(_mutex);
   // The wakes of those waiting for `holder`, taken out to be called once the
   // lock is let go.
   std::vector<std::function<void()>> waking(uint64_t holder) DANNAN_REQUIRES(_mutex);
@@ -263,6 +275,8 @@ class Store {
   std::vector<RangeLock> _ranges DANNAN_GUARDED_BY(_mutex);
   uint64_t _next_range DANNAN_GUARDED_BY(_mutex) = 1;
   uint64_t _last_commit DANNAN_GUARDED_BY(_mutex) = 0;
+  // Transactions that held a lock in a table dropped since.
+  std::set<uint64_t> _refused DANNAN_GUARDED_BY(_mutex);
   // Live snapshots, by transaction id.
   std::map<uint64_t, uint64_t> _snapshots DANNAN_GUARDED_BY(_mutex);
   // Rows with versions a live snapshot still needed when last folded.

@@ -288,6 +288,8 @@ class Session : private VariableSource {
   // transactions are READ ONLY.
   void begin_definition();
   void rollback();
+  // 1412 when the table is newer than the snapshot `t` reads at.
+  void refuse_newer(const txn::Transaction& t, const catalog::Table& table) const;
   // A statement that reads takes its snapshot as the isolation level says.
   void begin_reading(txn::Transaction& t);
   // INSERT ... SELECT's source is being read: inside the INSERT's statement,

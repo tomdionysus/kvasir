@@ -48,9 +48,9 @@ it. What landed, and how, is in `TODO/COMPLETED.md`; this file is the plan.
      earlier ones: part of a transaction. The design's DDL ruling says the
      commit is refused. MySQL's answers: `build/ddl-probe.out` in the worktree
      (two sessions, `build/ddl-probe.txt`).
-     - Tests written, not yet run: `ExecSessionTables.ACommitIsRefusedWhenIts
-       TableIsGone` and `.ASnapshotOlderThanATableCannotReadIt`. See them fail
-       on the unchanged code once the gate ends, then write the code.
+     - Written 2026-12-11, its tests seen failing first; 537 unit tests and
+       3417 of 3417 on a build machine. Next: both gates (`build/gate.log` in
+       the worktree), the merge, the record.
      - `Store::drop_table(id)` marks every other transaction holding a lock or
        range on the table (`_locks` from `lock_name(id, "")`, and `_ranges`);
        every write holds one. `Store::commit` of a marked one rolls it back
