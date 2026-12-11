@@ -515,6 +515,26 @@ TEST(SqlParser, Transactions) {
   EXPECT_FALSE(one("START TRANSACTION READ ONLY").consistent_snapshot);
 }
 
+TEST(SqlParser, Savepoints) {
+  EXPECT_EQ(one("SAVEPOINT a").kind, Kind::savepoint);
+  EXPECT_EQ(one("SAVEPOINT `A b`").savepoint_name, "A b");
+  EXPECT_EQ(one("savepoint savepoint").savepoint_name, "savepoint");
+  for (const char* text : {"ROLLBACK TO a", "ROLLBACK WORK TO a", "ROLLBACK TO SAVEPOINT a", "rollback work to savepoint a"}) {
+    EXPECT_EQ(one(text).kind, Kind::rollback_to) << text;
+    EXPECT_EQ(one(text).savepoint_name, "a") << text;
+  }
+  EXPECT_EQ(one("RELEASE SAVEPOINT a").kind, Kind::release_savepoint);
+  EXPECT_EQ(one("RELEASE SAVEPOINT a").savepoint_name, "a");
+  EXPECT_EQ(error_at("SAVEPOINT"), 9u);
+  EXPECT_EQ(error_at("SAVEPOINT release"), 10u);
+  EXPECT_EQ(error_at("SAVEPOINT 'a'"), 10u);
+  EXPECT_EQ(error_at("SAVEPOINT a.b"), 11u);
+  EXPECT_EQ(error_at("RELEASE a"), 8u);
+  EXPECT_EQ(error_at("ROLLBACK TO"), 11u);
+  EXPECT_EQ(error_at("ROLLBACK TO savepoint"), 21u);
+  EXPECT_EQ(error_at("ROLLBACK TO a AND CHAIN"), 14u);
+}
+
 // Each characteristic once, in either order; with no scope, the next
 // transaction's alone (the manual, "SET TRANSACTION Statement"; the places
 // refused observed).

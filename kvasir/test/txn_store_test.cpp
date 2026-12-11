@@ -102,6 +102,48 @@ TEST(TxnStore, AFailedStatementUndoesOnlyItself) {
   EXPECT_EQ(s.insert(other, 1, "a", {}, row("a"), nullptr), Store::Inserted::locked);
 }
 
+// Rolling back to a savepoint undoes the writes after it, over the same keys
+// too, and keeps their locks; a failed statement after it, or after the
+// savepoints are forgotten, undoes itself alone.
+TEST(TxnStore, RollingBackToASavepoint) {
+  Store s;
+  auto t = s.begin();
+  s.begin_statement(t);
+  s.insert(t, 1, "a", {"u:a"}, row("a"), nullptr);
+  const auto first = s.savepoint(t);
+  s.begin_statement(t);
+  s.update(t, 1, "a", "a", {"u:b"}, row("b"), nullptr);
+  const auto second = s.savepoint(t);
+  s.begin_statement(t);
+  s.remove(t, 1, "a");
+  s.insert(t, 1, "c", {}, row("c"), nullptr);
+  s.begin_statement(t);
+  s.insert(t, 1, "d", {}, row("d"), nullptr);
+  s.undo_statement(t);
+  EXPECT_EQ(values(s, t, 1), (std::vector<std::string>{"c"}));
+  s.rollback_to(t, second);
+  EXPECT_EQ(values(s, t, 1), (std::vector<std::string>{"b"}));
+  s.rollback_to(t, first);
+  s.rollback_to(t, first);
+  EXPECT_EQ(values(s, t, 1), (std::vector<std::string>{"a"}));
+  // A statement undone with nothing begun since frees no lock kept.
+  s.undo_statement(t);
+  auto other = s.begin();
+  EXPECT_EQ(s.insert(other, 1, "c", {}, row("x"), nullptr), Store::Inserted::locked);
+  EXPECT_EQ(s.insert(other, 1, "d", {}, row("x"), nullptr), Store::Inserted::inserted);
+  s.rollback(other);
+  s.begin_statement(t);
+  s.insert(t, 1, "e", {}, row("e"), nullptr);
+  s.forget_savepoints(t);
+  s.begin_statement(t);
+  s.insert(t, 1, "f", {}, row("f"), nullptr);
+  s.undo_statement(t);
+  EXPECT_EQ(values(s, t, 1), (std::vector<std::string>{"a", "e"}));
+  ASSERT_TRUE(s.commit(t));
+  auto reader = s.begin();
+  EXPECT_EQ(values(s, reader, 1), (std::vector<std::string>{"a", "e"}));
+}
+
 // A table dropped under a transaction that wrote it, or locked a row or a
 // range of it, refuses that transaction's commit whole; one that only read it
 // commits, as does the next.
