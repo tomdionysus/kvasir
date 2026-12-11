@@ -1378,7 +1378,7 @@ Evaluator::Merged Evaluator::merged(const std::vector<Operand>& operands, const 
   if (!strings.empty()) {
     // A string as long as the longest operand's text: in characters, or in
     // bytes for a binary string. A DOUBLE's text is 22 long (observed).
-    out.derivation = aggregate_collations(strings, operation, true, [&](size_t i) { return exprs[i] ? text_operand(*exprs[i]) : std::nullopt; });
+    out.derivation = aggregate_collations(strings, operation, true, [&](size_t i) { return exprs[i] ? text_operand(*exprs[i]) : TextOperand{}; });
     const bool binary = out.derivation.first == binary_collation;
     bool blob = false, all_char = true;
     uint64_t longest = 0;
