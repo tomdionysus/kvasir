@@ -61,7 +61,8 @@ Decimal exact_of(const Value& v) {
 
 }  // namespace
 
-AggregateSpec::AggregateSpec(const sql::Expr& call, std::vector<ResultType> args, std::vector<uint16_t> collations, bool column, const EvalSettings& settings)
+AggregateSpec::AggregateSpec(const sql::Expr& call, std::vector<ResultType> args, std::vector<uint16_t> collations, bool column, bool grouped,
+                             const EvalSettings& settings)
     : _call(&call), _kind(kind_of(call.value)), _args(std::move(args)), _collations(std::move(collations)), _increment(settings.div_precision_increment) {
   // DISTINCT is only parsed where MySQL's grammar has it.
   if (_kind != Kind::count && _args.size() != 1) not_yet(call.value + " of more than one value");
@@ -88,6 +89,10 @@ AggregateSpec::AggregateSpec(const sql::Expr& call, std::vector<ResultType> args
     case Kind::max:
       // Of a table's column, reported as an expression over it would be.
       _type = column ? column_as_expression(*a) : *a;
+      // Only a group's, of a column, is read as text as the column is
+      // (observed): with ZEROFILL's zeros, and a FLOAT in six digits.
+      if (!column || !grouped) _type.zero_fill = 0;
+      if (!grouped) _type.whole_float = _type.field_type == f::float_;
       _type.flags = static_cast<uint16_t>(_type.flags & ~c::not_null);
       // A date or time is held as text (observed).
       if (is_temporal_type(_type) && !_type.told_as) _type.told_as = _type.field_type;

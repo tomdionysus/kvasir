@@ -4029,6 +4029,36 @@ TEST(ExecSessionDdl, CharacterSetsNotBuiltAreRefused) {
   b.expect_refused("CREATE TABLE c2 (a CHAR(1) UNICODE)", 1235, "42000", "This version of Kvasir doesn't yet support 'character set ucs2'");
 }
 
+// A number read as text is the column's as shown, with ZEROFILL's zeros (the
+// manual's "Numeric Type Attributes"; MySQL 8.4 observed): through a derived
+// table, the branch IF takes, and a copy to a TEXT; not through arithmetic, a
+// scalar subquery, nor MAX but under GROUP BY.
+TEST(ExecSession, ZerofillReadAsText) {
+  TableBed b;
+  EXPECT_EQ(refusal(b.s, "CREATE TABLE zt (k INT, i INT(6) ZEROFILL, p FLOAT, v VARCHAR(9), t TEXT)").code, 0);
+  EXPECT_EQ(refusal(b.s, "INSERT INTO zt (k, i, p) VALUES (1, 42, 0.1)").code, 0);
+  EXPECT_EQ(row(run(b.s, "SELECT CONCAT(i), CAST(i AS CHAR), i LIKE '000042', CONCAT(i + 0), HEX(i), CONCAT(IF(1, i, 1.5)) FROM zt")),
+            (std::vector<std::string>{"000042", "000042", "1", "42", "2A", "000042"}));
+  EXPECT_EQ(row(run(b.s, "SELECT CONCAT(x.i), CONCAT((SELECT i FROM zt)) FROM (SELECT i FROM zt) AS x")), (std::vector<std::string>{"000042", "42"}));
+  EXPECT_EQ(row(run(b.s, "SELECT CONCAT(MAX(i)), CONCAT(MAX(p)) FROM zt")), (std::vector<std::string>{"42", "0.10000000149011612"}));
+  EXPECT_EQ(row(run(b.s, "SELECT CONCAT(MAX(i)), CONCAT(MAX(p)) FROM zt GROUP BY k")), (std::vector<std::string>{"000042", "0.1"}));
+  EXPECT_EQ(refusal(b.s, "UPDATE zt SET v = i, t = i").code, 0);
+  EXPECT_EQ(row(run(b.s, "SELECT v, t FROM zt")), (std::vector<std::string>{"42", "000042"}));
+}
+
+// NULLIF, IF and CASE nested deeply, read as text, are answered at once: no
+// level evaluates its argument's nest twice over.
+TEST(ExecSession, FlowControlReadAsTextNestsDeeply) {
+  for (const std::string shape : {"NULLIF(", "IF(1, ", "CASE WHEN 1 THEN "}) {
+    std::string sql = "SELECT CONCAT(";
+    for (int i = 0; i < 40; ++i) sql += shape;
+    sql += "7";
+    for (int i = 0; i < 40; ++i) sql += shape == "CASE WHEN 1 THEN " ? " END" : ", 1)";
+    auto s = make();
+    EXPECT_EQ(row(run(s, sql + ")")), std::vector<std::string>{"7"}) << shape;
+  }
+}
+
 // A statement is untrusted input: subqueries 24 deep are answered at once,
 // where a level that typed or ran its own more than once would double the
 // work each time and never finish.

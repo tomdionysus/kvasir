@@ -250,9 +250,9 @@ std::optional<Evaluator::Merged> Evaluator::string_function_typed(const Expr& e)
       const bool blob = t.field_type == f::blob || t.field_type == f::tiny_blob || t.field_type == f::medium_blob || t.field_type == f::long_blob;
       return binary || blob || t.collation == binary_collation ? t.length : t.length / widest_character(t.collation);
     }
-    if ((t.field_type == f::double_ || t.field_type == f::float_) && t.decimals == protocol::not_fixed_decimals) return double_text_length;
+    if (t.field_type == f::double_ && t.decimals == protocol::not_fixed_decimals) return double_text_length;
     // A derived table's date has its length in the connection's bytes.
-    return t.length / widest_character(t.collation);
+    return expression_length(t) / widest_character(t.collation);
   };
   const auto constant = [&](size_t i) { return constant_integer(*e.args[i]); };
   // Past max_allowed_packet a length is as long as anything can be.
@@ -404,11 +404,12 @@ Value Evaluator::hex_value(const Expr& x) {
 Value Evaluator::string_function_value(const Expr& e) {
   const auto& name = e.value;
   // An argument's text, or nothing for NULL.
-  const auto text = [&](const Expr& a) -> std::optional<std::string> { return to_text(given(a), type(a)); };
+  const auto text = [&](const Expr& a) -> std::optional<std::string> { return text_of(a); };
   // The same as another collation's character set holds it, or 3854.
   const auto text_under = [&](const Expr& a, uint16_t collation) -> std::optional<std::string> {
     const auto t = type(a);
-    return to_text(under(given(a), a, t, collation), t);
+    // A number's text is ASCII, the same in every set.
+    return is_number_type(t) ? text_of(a) : to_text(under(given(a), a, t, collation), t);
   };
   if (is_length(name)) {
     const auto t = type(*e.args[0]);
@@ -702,7 +703,7 @@ std::optional<ResultType> Evaluator::number_function(const Expr& e) const {
   if (name == "ABS") {
     if (integer) {
       auto t = integer_type(a.precision, a.is_unsigned(), not_null);
-      t.length = a.length;
+      t.length = expression_length(a);
       return t;
     }
     if (decimal) return decimal_type(a.precision, a.decimals, not_null);

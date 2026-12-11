@@ -250,6 +250,10 @@ class Evaluator {
   // The value as a use as text reads it: a parameter's text whole where its
   // numeric type could not take it, with no warning; else value()'s.
   Value given(const sql::Expr& expr);
+  // Its text as a use as text reads it, or nothing for NULL: of IF, CASE and
+  // NULLIF giving a number, the text of the argument taken (observed:
+  // CONCAT(IF(1, 1, 1.5)) is 1, and a ZEROFILL column's keeps its zeros).
+  std::optional<std::string> text_of(const sql::Expr& expr);
   // The value a select item shows: a DECIMAL parameter's text as given.
   Value shown(const sql::Expr& expr);
   // The value a column is to store, and the type it is stored from: an unread
@@ -358,6 +362,12 @@ class Evaluator {
   // The collation a CASE's operand compares with its WHEN values under:
   // theirs aggregated when all are strings, else nothing (as numbers).
   std::optional<uint16_t> case_collation(const sql::Expr& e) const;
+  // The argument IF, CASE or NULLIF takes, or none for NULL. Only what is
+  // needed is evaluated.
+  const sql::Expr* chosen(const sql::Expr& e);
+  // NULLIF's first argument, or NULL when the two are equal. Evaluated once:
+  // MySQL's twice would double the work at each level of a nest.
+  Value nullif_value(const sql::Expr& e);
   Value flow_value(const sql::Expr& e);
   // A placeholder's bound parameter.
   const Parameter& parameter(const sql::Expr& e) const;
@@ -492,6 +502,8 @@ ResultType decimal_type(int precision, int decimals, bool not_null);
 ResultType double_type(uint32_t length, bool not_null);
 // Whether a type is a string's (any character set, binary included).
 bool is_string_type(const ResultType& t);
+// Whether it is a number's: no string's, date's or time's, nor NULL.
+bool is_number_type(const ResultType& t);
 // Whether a collation is a character set's _bin one, whose string results
 // MySQL flags BINARY.
 bool is_bin_collation(uint16_t collation);
@@ -503,8 +515,12 @@ inline constexpr int explicit_coercibility = 0, implicit_coercibility = 2, sysco
 // A table column's type as an expression over it reports it (MIN, MAX,
 // NULLIF, IFNULL): an integer as long as its type's digits, a TEXT's length
 // counted in characters once more, and no key, ZEROFILL, BLOB or NOT NULL
-// flags.
+// flags; ZEROFILL's width is kept for what reads its text.
 ResultType column_as_expression(const ResultType& column);
+// A type's length where an expression reads it (its text, ABS, a scalar
+// subquery): an integer column shown narrower than its type's digits,
+// INT(6) ZEROFILL say, counts those digits (observed).
+uint32_t expression_length(const ResultType& t);
 // A date or time held as text as a client is told it, under the connection's
 // collation (observed: IFNULL over DATEs is a DATE of 40 under utf8mb4,
 // without BINARY; NULLIF a VAR_STRING); any other type as it is.

@@ -157,6 +157,7 @@ int written_digits(std::string_view text) {
 }  // namespace
 
 bool is_string_type(const ResultType& t) { return is_string(t); }
+bool is_number_type(const ResultType& t) { return !is_string(t) && !is_temporal_type(t) && t.field_type != f::null; }
 bool is_bin_collation(uint16_t collation) { return is_bin(collation); }
 
 namespace {
@@ -257,9 +258,15 @@ ResultType column_as_expression(const ResultType& column) {
   }
   // At least the column's own length (observed: information_schema's
   // CHARACTER_OCTET_LENGTH, a BIGINT of length 21, stays 21 in a CASE).
+  if (column.flags & c::zerofill) t.zero_fill = column.length;
   if (is_integer(column)) t.length = std::max(column.length, static_cast<uint32_t>(integer_digits(column) + (unsigned_ ? 0 : 1)));
   t.flags = static_cast<uint16_t>(c::binary | (is_temporal_type(column) ? 0 : c::num) | (unsigned_ ? c::unsigned_ : 0));
   return t;
+}
+
+uint32_t expression_length(const ResultType& t) {
+  // Only a column's own type has a number without the BINARY flag.
+  return is_integer(t) && !(t.flags & c::binary) ? column_as_expression(t).length : t.length;
 }
 
 bool ResultType::nullable() const noexcept { return (flags & c::not_null) == 0; }
@@ -286,6 +293,14 @@ std::optional<std::string> to_text(const Value& value, const ResultType& type) {
     std::optional<std::string> operator()(const std::string& v) const { return v; }
   };
   return std::visit(Visitor{type}, value);
+}
+
+std::optional<std::string> read_text(const Value& value, const ResultType& type) {
+  const auto* real = std::get_if<double>(&value);
+  auto text = real && type.whole_float && type.decimals == any_decimals ? format_double(*real) : to_text(value, type);
+  const uint32_t width = type.flags & c::zerofill ? type.length : type.zero_fill;
+  if (text && !std::holds_alternative<std::string>(value) && text->size() < width) text->insert(0, width - text->size(), '0');
+  return text;
 }
 
 Evaluator::Evaluator(EvalSettings settings) : Evaluator(std::move(settings), std::make_shared<KnownByExpr>()) {}
@@ -469,7 +484,7 @@ ResultType Evaluator::typed(const Expr& e) const {
       ResultType t;
       t.field_type = f::var_string;
       t.collation = collation;
-      t.length = is_string(operand) ? operand.length : operand.length * _settings.result_max_bytes;
+      t.length = is_string(operand) ? operand.length : expression_length(operand) * _settings.result_max_bytes;
       t.decimals = any_decimals;
       t.flags = static_cast<uint16_t>(is_bin(collation) ? c::binary : 0);
       return t;
@@ -528,6 +543,14 @@ bool Parameter::unread() const noexcept { return string && std::holds_alternativ
 Value Evaluator::given(const Expr& e) {
   if (e.kind == ExprKind::placeholder && parameter(e).unread()) return parameter(e).value;
   return value(e);
+}
+
+std::optional<std::string> Evaluator::text_of(const Expr& e) {
+  const auto t = type(e);
+  const bool takes_one = e.kind == ExprKind::case_when || (e.kind == ExprKind::call && (e.value == "IF" || e.value == "NULLIF"));
+  if (!takes_one || !is_number_type(t)) return read_text(given(e), t);
+  const auto* taken = chosen(e);
+  return taken ? text_of(*taken) : std::nullopt;
 }
 
 Value Evaluator::shown(const Expr& e) { return e.kind == ExprKind::placeholder && parameter(e).type.field_type == f::newdecimal ? given(e) : value(e); }
@@ -1298,8 +1321,13 @@ Value Evaluator::value(const Expr& e) {
         if (!text || characters(*text) > 1) throw SqlError(er_wrong_arguments, "HY000", "Incorrect arguments to ESCAPE");
         escape = *text;
       }
-      const auto a = given(*e.args[0]);
-      const auto b = given(*e.args[1]);
+      const auto operand = [&](const Expr& x, const ResultType& t) -> Value {
+        if (!is_number_type(t)) return given(x);
+        const auto text = text_of(x);
+        return text ? Value(*text) : Value{};
+      };
+      const auto a = operand(*e.args[0], ta);
+      const auto b = operand(*e.args[1], tb);
       if (is_null(a) || is_null(b)) return {};
       // Two strings match under the pair's collation; a number by its text,
       // under the other side's.
@@ -1307,15 +1335,21 @@ Value Evaluator::value(const Expr& e) {
       if (!collation) collation = is_string(ta) ? ta.collation : is_string(tb) ? tb.collation : _settings.result_collation;
       const auto* c = collation_by_id(*collation);
       if (!c) not_yet("LIKE under this collation");
-      const bool matches = c->like(*to_text(under(a, *e.args[0], ta, collation), ta), *to_text(under(b, *e.args[1], tb, collation), tb), escape);
+      // A number's text is ASCII, the same in every set.
+      const auto held = [&](const Value& v, const Expr& x, const ResultType& t) { return *to_text(is_number_type(t) ? v : under(v, x, t, collation), t); };
+      const bool matches = c->like(held(a, *e.args[0], ta), held(b, *e.args[1], tb), escape);
       return int64_t{matches != e.negated ? 1 : 0};
     }
     case ExprKind::collate: {
       type(e);
-      const auto t = type(*e.args[0]);
-      const auto v = value(*e.args[0]);
-      if (is_null(v) || std::holds_alternative<std::string>(v)) return v;
-      return *to_text(v, t);
+      if (!is_number_type(type(*e.args[0])) || e.args[0]->kind == ExprKind::placeholder) {
+        const auto v = value(*e.args[0]);
+        if (is_null(v) || std::holds_alternative<std::string>(v)) return v;
+        return *to_text(v, type(*e.args[0]));
+      }
+      const auto text = text_of(*e.args[0]);
+      if (!text) return {};
+      return *text;
     }
     case ExprKind::case_when:
       return flow_value(e);
@@ -1408,7 +1442,8 @@ Evaluator::Merged Evaluator::merged(const std::vector<Operand>& operands, const 
   }
   if (!strings.empty()) {
     // A string as long as the longest operand's text: in characters, or in
-    // bytes for a binary string. A DOUBLE's text is 22 long (observed).
+    // bytes for a binary string. A DOUBLE's text is 22 long, a FLOAT's its
+    // type's length (observed).
     out.derivation = aggregate_collations(strings, operation, true, [&](size_t i) { return exprs[i] ? text_operand(*exprs[i]) : TextOperand{}; });
     const bool binary = out.derivation.first == binary_collation;
     bool blob = false, all_char = !any_temporal;
@@ -1428,7 +1463,7 @@ Evaluator::Merged Evaluator::merged(const std::vector<Operand>& operands, const 
         all_char = all_char && a.field_type == f::string;
         // A BLOB's length is as it is; another string's, in characters.
         if (!binary && !is_blob(a.field_type) && a.collation != binary_collation) n = a.length / widest_character(a.collation);
-      } else if ((a.field_type == f::double_ || a.field_type == f::float_) && a.decimals == any_decimals) {
+      } else if (a.field_type == f::double_ && a.decimals == any_decimals) {
         n = 22;
       }
       longest = std::max(longest, n);
@@ -1442,6 +1477,23 @@ Evaluator::Merged Evaluator::merged(const std::vector<Operand>& operands, const 
   }
   if (any_real) {
     t = double_type(double_length, false);
+    // FLOATs stay a FLOAT but beside an INT, a DECIMAL or a DOUBLE, with the
+    // most decimals and room for the most digits before them (observed).
+    const bool single = std::none_of(types.begin(), types.end(), [](const ResultType& a) {
+      return a.field_type == f::double_ || a.field_type == f::newdecimal || a.field_type == f::long_;
+    });
+    if (!single) return out;
+    t.field_type = f::float_;
+    t.whole_float = true;
+    uint8_t decimals = 0;
+    uint32_t whole = 0;
+    for (const auto& a : types) {
+      decimals = std::max(decimals, a.decimals);
+      whole = std::max(whole, a.length - std::min<uint32_t>(a.length, a.decimals));
+    }
+    if (decimals == any_decimals) return out;
+    t.decimals = decimals;
+    t.length = whole + decimals;
     return out;
   }
   if (any_decimal) {
@@ -1462,13 +1514,25 @@ Evaluator::Merged Evaluator::merged(const std::vector<Operand>& operands, const 
   // wide as every signed one meets a signed one, DECIMAL past BIGINT.
   static constexpr std::array<uint8_t, 5> by_width = {f::tiny, f::short_, f::int24, f::long_, f::longlong};
   const auto width = [](uint8_t type) { return static_cast<int>(std::find(by_width.begin(), by_width.end(), type) - by_width.begin()); };
+  // A YEAR counts only for its length, unless all are (observed).
   int widest_signed = -1, widest_unsigned = -1, precision = 0;
   uint32_t length = 0;
   for (const auto& a : types) {
+    if (a.field_type == f::year) {
+      precision = std::max(precision, a.precision);
+      length = std::max(length, a.length);
+      continue;
+    }
     auto& widest = a.is_unsigned() ? widest_unsigned : widest_signed;
     widest = std::max(widest, std::min(width(a.field_type), 4));
     precision = std::max(precision, a.precision);
     length = std::max(length, a.length);
+  }
+  if (widest_signed < 0 && widest_unsigned < 0) {
+    t = integer_type(precision, true, false);
+    t.field_type = f::year;
+    t.length = length;
+    return out;
   }
   int result_width = std::max(widest_signed, widest_unsigned);
   if (widest_signed >= 0 && widest_unsigned >= widest_signed) {
@@ -1571,23 +1635,14 @@ Value Evaluator::converted(const Value& v, const ResultType& from, const ResultT
     if (std::holds_alternative<std::string>(v)) return v;
     return *to_text(v, from);
   }
-  if (to.field_type == f::double_) return real(v, from);
+  if (to.field_type == f::double_ || to.field_type == f::float_) return real(v, from);
   if (to.field_type == f::newdecimal) return as_decimal(v);
   if (is_temporal_type(to) && is_temporal_type(from) && (temporal_kind_of(to) != temporal_kind_of(from) || to.decimals != from.decimals))
     return temporal_value(v, from, temporal_kind_of(to), to.decimals);
   return v;
 }
 
-Value Evaluator::flow_value(const Expr& e) {
-  const auto to = flow_type(e).type;
-  // A string as the result's character set holds it.
-  const auto as_result = [&](Value v, const Expr& x) {
-    const auto from = type(x);
-    if (is_string(to)) v = under(std::move(v), x, from, to.collation);
-    return converted(v, from, to);
-  };
-  // Only what is needed is evaluated.
-  const auto result = [&](const Expr& x) { return as_result(value(x), x); };
+const Expr* Evaluator::chosen(const Expr& e) {
   if (e.kind == ExprKind::case_when) {
     std::optional<uint16_t> collation;
     Value subject;
@@ -1610,28 +1665,47 @@ Value Evaluator::flow_value(const Expr& e) {
         const auto b = truth(value(when), type(when));
         hit = b && *b;
       }
-      if (hit) return result(*e.args[i + 1]);
+      if (hit) return e.args[i + 1].get();
     }
-    if (e.otherwise) return result(*e.otherwise);
-    return {};
+    return e.otherwise.get();
   }
-  const auto& name = e.value;
-  if (name == "IF") {
+  if (e.value == "IF") {
     const auto b = truth(value(*e.args[0]), type(*e.args[0]));
-    return result(b && *b ? *e.args[1] : *e.args[2]);
+    return (b && *b ? e.args[1] : e.args[2]).get();
   }
-  if (name == "NULLIF") {
-    const auto ta = type(*e.args[0]), tb = type(*e.args[1]);
-    const auto a = value(*e.args[0]);
-    if (is_null(a)) return {};
-    const auto collation = string_collation({{e.args[0].get(), ta}, {e.args[1].get(), tb}}, "nullif");
-    const auto order = compare_values(under(a, *e.args[0], ta, collation), ta, under(value(*e.args[1]), *e.args[1], tb, collation), tb, collation);
-    if (order && *order == 0) return {};
-    return a;
+  return is_null(nullif_value(e)) ? nullptr : e.args[0].get();
+}
+
+Value Evaluator::nullif_value(const Expr& e) {
+  const auto ta = type(*e.args[0]), tb = type(*e.args[1]);
+  const auto a = value(*e.args[0]);
+  if (is_null(a)) return {};
+  const auto collation = string_collation({{e.args[0].get(), ta}, {e.args[1].get(), tb}}, "nullif");
+  const auto order = compare_values(under(a, *e.args[0], ta, collation), ta, under(value(*e.args[1]), *e.args[1], tb, collation), tb, collation);
+  return order && *order == 0 ? Value{} : a;
+}
+
+Value Evaluator::flow_value(const Expr& e) {
+  const auto to = flow_type(e).type;
+  // An argument as the result's type, a string as its character set holds it.
+  const auto result = [&](const Expr& x) -> Value {
+    const auto from = type(x);
+    if (is_string(to) && is_number_type(from) && x.kind != ExprKind::placeholder) {
+      const auto text = text_of(x);
+      return text ? Value(*text) : Value{};
+    }
+    auto v = value(x);
+    if (is_string(to)) v = under(std::move(v), x, from, to.collation);
+    return converted(v, from, to);
+  };
+  if (e.kind == ExprKind::case_when || e.value == "IF") {
+    const auto* taken = chosen(e);
+    return taken ? result(*taken) : Value{};
   }
+  if (e.value == "NULLIF") return nullif_value(e);
   for (const auto& a : e.args) {
-    auto v = value(*a);
-    if (!is_null(v)) return as_result(std::move(v), *a);
+    auto v = result(*a);
+    if (!is_null(v)) return v;
   }
   return {};
 }
@@ -1832,9 +1906,13 @@ ResultType Evaluator::subquery_type(const Expr& e) const {
   auto t = columns[0].type;
   // Its column as an expression (observed: a number BINARY, a string with
   // decimals 31, a table's column as well).
+  t.length = expression_length(t);
   if (t.flags & c::num) t.flags = static_cast<uint16_t>(t.flags | c::binary);
   if (is_string_type(t) && t.field_type != f::null) t.decimals = any_decimals;
-  t.flags = static_cast<uint16_t>(t.flags & ~(c::primary_key | c::unique_key | c::multiple_key | c::part_key | c::no_default_value));
+  // Read as text, with no zeros and a FLOAT whole (observed).
+  t.zero_fill = 0;
+  t.whole_float = t.field_type == f::float_;
+  t.flags = static_cast<uint16_t>(t.flags & ~(c::zerofill | c::primary_key | c::unique_key | c::multiple_key | c::part_key | c::no_default_value));
   // Only a query with no FROM, WHERE or HAVING must give a row (observed:
   // (SELECT 1) is NOT NULL, (SELECT 1 FROM DUAL WHERE FALSE) is not).
   const auto& q = *e.query;
