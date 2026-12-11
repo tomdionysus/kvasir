@@ -71,3 +71,21 @@ whole output are in the ignored `build/capture/show-create.*` and
 - No statement of that name: 1243 `Unknown prepared statement handler (p)
   given to EXECUTE`, or `given to DEALLOCATE PREPARE`, which DROP PREPARE
   also says.
+
+## GROUP_FLAG and a number cast to BINARY
+
+Probed on MySQL 8.4.13, 2026-12-11.
+
+- GROUP_FLAG (bit 32768, shown as NUM) is set on a nullable column or
+  expression that a temporary table groups by: `GROUP BY UPPER(a)`,
+  `GROUP BY CAST(a AS BINARY)`, and one table's `SELECT DISTINCT UPPER(a)`.
+  Not on an expression that is only made of grouped columns
+  (`CAST(a AS BINARY)` under `GROUP BY a`), nor on MAX, with a DISTINCT
+  aggregate, or when DISTINCT's list holds a whole key.
+- SELECT DISTINCT over a join sets it on neither columns nor expressions;
+  GROUP BY over a join does.
+- A DOUBLE or FLOAT cast to BINARY is as long as the number's own type
+  (`1e0` 3, a DOUBLE column 22, `-d` and `'1'+0` 23, a FLOAT column 12); cast
+  to CHAR it counts 22 characters (a FLOAT column 12).
+- Not followed: a DISTINCT or GROUP BY whose row WHERE fixes by its key
+  (`WHERE n = 1`) sets no GROUP_FLAG; Kvasir's DISTINCT does not look.
