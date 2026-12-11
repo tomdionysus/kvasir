@@ -164,10 +164,13 @@ it. What landed, and how, is in `TODO/COMPLETED.md`; this file is the plan.
               - The same in UPDATE, DELETE (text after the number is error
                 1292), HAVING and over an index.
               `key_range` (`exec/session.cpp`) reads integer constants only, so
-              a quoted one locks every key: wide, not wrong. Prepared string
-              parameters (`reread`) are still to be checked. Steps: statements
-              of both probes into `session.sql` and a unit test, seen failing;
-              the mend, as its own commit.
+              a quoted one locks every key: wide, not wrong. A subquery of no
+              table is constant even with WHERE or LIMIT; a HAVING alias of
+              MAX(b) is DOUBLE; a string parameter beside either column is
+              exact (`p37.out`). The statements are in `session.sql`
+              (4425); the mend is written (`Evaluator::compare_sides`,
+              `taken_beside`, `stands`) and waits for its first build. The run
+              before it, to see the defect fail, is `build/tests2.log`.
            d. The length of ROUND and TRUNCATE to a negative place of a DECIMAL
               wider than 65 digits is capped at 66 (MySQL: 83, 72, 82, 67).
            e. A DOUBLE of 0 decimals (`-x'01'`) in arithmetic, ABS and unary
