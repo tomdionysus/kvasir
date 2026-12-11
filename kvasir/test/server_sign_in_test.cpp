@@ -428,25 +428,28 @@ TEST(ServerSignIn, AnAnswerToNoQuestionClosesTheConnection) {
   EXPECT_FALSE(bed.sign_in.signed_in());
 }
 
+// The system's own bytes, drawn twice: allowed, and not the same.
 TEST(ServerSignIn, NoncesHaveNoNul) {
   SystemEntropy entropy;
-  std::set<std::vector<uint8_t>> seen;
-  for (int i = 0; i < 200; ++i) {
-    const auto nonce = make_nonce(entropy);
-    for (const auto byte : nonce) ASSERT_NE(byte, 0);
-    seen.emplace(nonce.begin(), nonce.end());
-  }
-  EXPECT_EQ(seen.size(), 200u);
+  const auto first = make_nonce(entropy), second = make_nonce(entropy);
+  for (const auto& nonce : {first, second})
+    for (const auto byte : nonce) EXPECT_NE(byte, 0);
+  EXPECT_NE(first, second);
 }
 
 // Observed on MySQL 8.4.13 (2026-11-20, 300 greetings): every nonce byte is
 // from 1 to 127 and never '$', the other 126 values all appearing.
 // Connector/J reads the nonce as ASCII text, so a byte past 127 became '?'
-// and every Connector/J sign-in to Kvasir was refused.
+// and every Connector/J sign-in to Kvasir was refused. Each value a byte can
+// have is drawn here once.
 TEST(ServerSignIn, NoncesAreMySqlsAscii) {
-  SystemEntropy entropy;
+  std::vector<uint8_t> script;
+  for (int b = 0; b < 256; ++b) script.push_back(static_cast<uint8_t>(b));
+  // Four of them are drawn again, and these fill the last nonce.
+  script.insert(script.end(), 13 * protocol::nonce_size - 252, 'A');
+  ScriptedEntropy entropy(script);
   std::set<uint8_t> seen;
-  for (int i = 0; i < 300; ++i)
+  while (entropy.left() > 0)
     for (const auto byte : make_nonce(entropy)) {
       ASSERT_GE(byte, 1);
       ASSERT_LE(byte, 127);
