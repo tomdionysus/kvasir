@@ -3205,5 +3205,42 @@ TEST(ExecSessionDdl, CharacterSetsNotBuiltAreRefused) {
   b.expect_refused("CREATE TABLE c2 (a CHAR(1) UNICODE)", 1235, "42000", "This version of Kvasir doesn't yet support 'character set ucs2'");
 }
 
+// A statement is untrusted input: subqueries 24 deep are answered at once,
+// where a level that typed or ran its own more than once would double the
+// work each time and never finish.
+TEST(ExecSession, SubqueriesNestDeeply) {
+  struct Nesting {
+    std::string before, after;
+    // What each level puts behind the innermost 'a'; or the value itself.
+    std::string adds, gives;
+  };
+  const Nesting nestings[] = {
+      {"CONCAT((SELECT ", "), 'b')", "b", ""},
+      {"(SELECT MAX(", "))", "", "a"},
+      {"(SELECT 'a' HAVING MAX(", ") = 'a')", "", "a"},
+      {"(SELECT CONCAT(MIN(", "), 'b'))", "b", ""},
+      {"(SELECT MAX(x) FROM (SELECT 'a' x) d GROUP BY ", ")", "", "a"},
+      {"(SELECT x FROM (SELECT ", " x) d)", "", "a"},
+      {"(SELECT CONCAT(", ", x) FROM (SELECT 'b' x) d)", "b", ""},
+      {"(SELECT CONCAT(", ", x, y) FROM (SELECT 'b' x) d JOIN (SELECT 'c' y) e)", "bc", ""},
+      {"(SELECT x FROM (SELECT 'a' x) d WHERE ", " = 'a')", "", "a"},
+      {"(SELECT x FROM (SELECT 'a' x) d ORDER BY ", ")", "", "a"},
+      {"(SELECT ", " UNION SELECT NULL LIMIT 1)", "", "a"},
+      // 'a' is a match (1), then 'a' beside 1 is not (0), then beside 0 is.
+      {"(('a', 1) IN (SELECT ", ", 1))", "", "0"},
+  };
+  for (const auto& shape : nestings) {
+    std::string sql = "SELECT ", value = shape.gives.empty() ? "a" : shape.gives;
+    for (int i = 0; i < 24; ++i) sql += shape.before;
+    sql += "'a'";
+    for (int i = 0; i < 24; ++i) {
+      sql += shape.after;
+      value += shape.adds;
+    }
+    auto s = make();
+    EXPECT_EQ(row(run(s, sql)), std::vector<std::string>{value}) << shape.before;
+  }
+}
+
 }  // namespace
 }  // namespace kvasir::exec
