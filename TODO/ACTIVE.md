@@ -30,26 +30,26 @@ it. What landed, and how, is in `TODO/COMPLETED.md`; this file is the plan.
   Step 1 waits on Dannan 0.15.0, not tagged yet; it goes first when it lands.
   The syntax gaps (BINARY, SHOW CREATE, ALTER DATABASE, PREPARE as SQL) and
   INSERT ... SELECT with parameters are done and merged (COMPLETED.md). Next, in order:
-  1. In progress on `feature/upsert-source-columns` (the notes' last sections,
-     `TODO/2026-12-11-parameter-types-notes.md`):
-     a. Landed on the branch, waiting for its gate: a FLOAT goes whole from
-        query to query (519 tests, 3180 of 3180 statements; before the fix,
-        two unit tests and 14 statements failed).
-     b. ON DUPLICATE KEY UPDATE reading the source's columns: not written but
-        for its statements, `build/upsert-block.txt`, to be appended to
-        `session.sql`. Order of errors: the source's own (1136 too), then the
-        assignments'.
-     c. Then a ZEROFILL number read as text (CONCAT, LIKE, CAST AS CHAR ...)
-        keeps its zeros in MySQL, and CONCAT counts a FLOAT as 12 characters,
-        not 22. Kvasir's FLOAT does neither; INT, DECIMAL and DOUBLE are to be
-        checked. MySQL's answers: `build/zerofill-text.out`.
-  2. TRUNCATE TABLE, which the parser refuses (1064). Probed 2026-12-11
+  1. On `feature/upsert-source-columns`, written and waiting for the gate
+     (release and clang), then merged to `develop`, pushed to GitHub and the
+     forge, and the branch deleted on both after the branches order's check:
+     a FLOAT whole from query to query (8960405); a crash fixed, a locking
+     read over a join with a derived table (5fb75cc; on `develop` until this
+     merges, not in 0.1.0); and ON DUPLICATE KEY UPDATE reading the source's
+     columns.
+  2. A ZEROFILL number read as text (CONCAT, LIKE, CAST AS CHAR ...) keeps
+     its zeros in MySQL, and CONCAT counts a FLOAT as 12 characters, not 22.
+     Kvasir's FLOAT does neither; INT, DECIMAL and DOUBLE are to be checked.
+     MySQL's answers: `build/zerofill-text.out`.
+  3. TRUNCATE TABLE, which the parser refuses (1064). Probed 2026-12-11
      (`build/truncate.out`): `TRUNCATE [TABLE] t`, one table, no IF EXISTS;
      `truncate` stays a name. It commits first as DDL does, affects 0 rows,
      and sets AUTO_INCREMENT back to 1, whatever CREATE gave. 1146 for no such
      table, database or a view; 1044 for information_schema; 1792 in a READ
      ONLY transaction, or with one set for the session.
-  3. CREATE TABLE refuses `CHARSET utf8` (1235), which SET and CREATE DATABASE
+  4. SET [SESSION | GLOBAL] TRANSACTION ISOLATION LEVEL is not read (1064), though
+     drivers and dumps send it; not yet probed. Found 2026-12-11.
+  5. CREATE TABLE refuses `CHARSET utf8` (1235), which SET and CREATE DATABASE
      take as utf8mb3; older dumps use it.
 - Probing a collation: a literal with an introducer (`_utf8mb4 0x...`) has
   the character set's default collation, not the connection's; state COLLATE
@@ -158,6 +158,10 @@ The maintainer's, on the date given; relayed ones say who relayed them.
   and FROM-less sources have no names in scope. Why: each row keeps its own
   values through WHERE, DISTINCT, ORDER BY and LIMIT, and nothing is added to
   the SELECT's columns for those to step around.
+- **An upsert reads its own source row, where MySQL may not** (2026-12-11):
+  `(SELECT a FROM s ORDER BY a) ORDER BY a DESC LIMIT 2` gives MySQL's id 2 the
+  value of row 3 (`build/upsert-paren.out`). Kvasir gives row 2's. Why: what
+  MySQL reads there is whatever row its sort left behind, not a rule.
 - **A result holds a FLOAT whole** (2026-12-11), and only `execute` shortens it
   for text. Why: everything a result feeds (INSERT, a derived table, a
   subquery, a set operation, a binary row) reads the float itself.
