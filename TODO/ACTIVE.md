@@ -31,17 +31,24 @@ it. What landed, and how, is in `TODO/COMPLETED.md`; this file is the plan.
   1. In progress, `feature/syntax-gaps` (local until its first
      part is green). MySQL's answers are in
      `TODO/2026-12-11-syntax-gaps-notes.md`; each part is tested first.
-     - The BINARY operator: committed locally, 487 tests of 488 and 2477 of
-       2479 statements. Left: the length of `BINARY -'1'` (23, Kvasir says
-       22) and the NUM flag MySQL gives a grouped `BINARY a`; then
+     - The BINARY operator: committed locally (434f1e4). Its last two
+       differences are fixed in the working tree, not built yet: a number
+       cast to BINARY is as long as the number (`BINARY -'1'` is 23), and
+       GROUP_FLAG (the NUM flag) goes on a nullable expression that a
+       temporary table groups by, not only on a column; a DISTINCT over a
+       join sets it on nothing (Kvasir set it on columns). Fourteen
+       statements in database kv_group check both. Left: the build, then
        formatting and the gate of release and clang.
      - SHOW CREATE DATABASE and SHOW CREATE TABLE, which mysqldump needs: the
        54 statements are recorded in `session.sql`, the code is not written.
        Every fact is in `catalog::Table` but the AUTO_INCREMENT counter,
-       which needs a read in `txn::Store` that does not move it. The type's
-       text is `column_type()` in `exec/information_schema.cpp`, to be
-       shared, not written again. The recorder and the test now keep a
-       value's further lines (`more` lines); before, they were lost.
+       which needs a const read in `txn::Store` (`next_auto`) that does not
+       move it. The type's text is `column_type()` in
+       `exec/information_schema.cpp`, to be shared, not written again. A
+       copy of the tree with the tests and without the code is
+       `build/red-tree`, to be synced to a Pi for the failing run. The
+       recorder and the test now keep a value's further lines (`more`
+       lines); before, they were lost.
      - ALTER DATABASE, which needs an operation of its own in the catalog.
      - PREPARE, EXECUTE and DEALLOCATE PREPARE as SQL (the protocol's
        prepared statements work).

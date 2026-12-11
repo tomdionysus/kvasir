@@ -5,7 +5,8 @@ The record, newest first. Each entry says what landed, with its gate counts.
 ## 2026-12-11: a dropped database is flagged
 
 Gate: release and clang on node-c, each 488 tests and 2454 of 2454
-differential statements.
+differential statements. Hosted CI of `develop` at fedf408 (run 48686121027):
+all nine jobs passed.
 
 - The reply of every DROP DATABASE that succeeds has
   SERVER_STATUS_DB_DROPPED (0x0100), even when IF EXISTS finds none, and no
