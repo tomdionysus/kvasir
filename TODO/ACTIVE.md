@@ -55,8 +55,6 @@ it. What landed, and how, is in `TODO/COMPLETED.md`; this file is the plan.
   COMPLETED.md), which found and fixed the OK packet's info encoding. Last
   gate: release and clang, **502 tests, 2922 of 2922** differential
   statements each (2026-12-11); ASan and TSan last at 449 tests, before step 4.
-- Hosted CI of `develop` at e347d64 was still to be checked when this was
-  written; its result goes in COMPLETED.md's first entry.
 - **Waits on Dannan**: 0.15.0 on apt, which brings P0 crypto (step 3); it
   goes ahead of everything else the day it lands.
 - **Lugh** 0.8.0 is on apt for arm64 and amd64, with lugh-dev and
@@ -293,6 +291,10 @@ The maintainer's, on the date given; relayed ones say who relayed them.
 - A string a numeric parameter cannot hold whole stays
   text in the parameter and is read as a number where it is used, as MySQL
   does: converting it at EXECUTE would lose the text INSERT and CONCAT need.
+- A parameter before IN, ANY or ALL of a subquery takes the subquery's column's
+  type wherever it stands. MySQL does so only where its optimiser makes a join
+  of the subquery (a term of WHERE or ON, one plain query), and gives a string
+  elsewhere: the type would tell of a plan Kvasir does not make.
 - Status flag 0x0020, no index used, is not sent until
   Kvasir reads through indexes. MySQL's answer tells which index its
   optimiser chose, so giving it would report what MySQL would have done.

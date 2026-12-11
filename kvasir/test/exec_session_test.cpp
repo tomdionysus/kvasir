@@ -739,6 +739,34 @@ TEST(ExecSessionPrepared, AParametersOwnPlaceTypesIt) {
                            {datetime_param, datetime_param, datetime_param, decimal_param}}});
 }
 
+TEST(ExecSessionPrepared, AFunctionsParameters) {
+  NeighbourBed b;
+  expect_parameters(b.s, {{"SELECT REVERSE(?), TRIM(? FROM ?), CONCAT_WS(?, ?), STRCMP(?, ?), STRCMP(d, ?) FROM n",
+                           {string_param, string_param, string_param, string_param, string_param, string_param, string_param, decimal_param}},
+                          {"SELECT RPAD(?, ?, ?), RIGHT(?, ?)", {string_param, longlong_param, string_param, string_param, longlong_param}},
+                          {"SELECT HOUR(?), LAST_DAY(?), TO_DAYS(?), WEEK(?, ?), YEARWEEK(?, ?)",
+                           {datetime_param, datetime_param, datetime_param, datetime_param, longlong_param, datetime_param, longlong_param}},
+                          {"SELECT FROM_DAYS(?), FROM_UNIXTIME(?, ?), MAKEDATE(?, ?)", {longlong_param, decimal_param, string_param, longlong_param, longlong_param}},
+                          {"SELECT MAKETIME(?, ?, ?), SEC_TO_TIME(?), TIME_TO_SEC(?)", {longlong_param, longlong_param, decimal_param, decimal_param, time_param}},
+                          {"SELECT TIMEDIFF(?, dm), TIMEDIFF(tm, ?), TIMEDIFF(?, ?) FROM n", {datetime_param, time_param, string_param, string_param}},
+                          {"SELECT ADDTIME(?, ?), SUBTIME(dm, ?), STR_TO_DATE(?, ?), TIME_FORMAT(?, ?) FROM n",
+                           {time_param, time_param, time_param, string_param, string_param, datetime_param, string_param}},
+                          {"SELECT DATE_ADD(?, INTERVAL ? HOUR), DATE_ADD(?, INTERVAL ? MONTH), DATE_ADD(?, INTERVAL ? DAY_HOUR), DATE_ADD(?, INTERVAL ? SECOND)",
+                           {datetime_param, longlong_param, date_param, longlong_param, datetime_param, string_param, datetime_param, decimal_param}},
+                          {"SELECT EXTRACT(YEAR FROM ?), DATE(?), TIME(?)", {datetime_param, date_param, datetime_param}},
+                          {"SELECT CEILING(?) = i, SIGN(?) = d, ROUND(?) = i FROM n", {longlong_param, double_param, decimal_param}},
+                          {"SELECT STD(?), VAR_POP(?), BIT_OR(?) FROM n", {decimal_param, decimal_param, {f::var_string, binary_set, 511, 31, bin_flag}}},
+                          {"SELECT CAST(? AS DOUBLE), CAST(? AS UNSIGNED), CONVERT(? USING latin1)",
+                           {double_param, longlong_param, {f::var_string, ai_ci, 262140, 31, 0}}},
+                          {"SELECT NOT (? + ?), CONCAT(? + ?, 'a'), MAX(? + ?)",
+                           {longlong_param, longlong_param, string_param, string_param, string_param, string_param}},
+                          {"SELECT ? IS TRUE, ? COLLATE utf8mb4_bin", {longlong_param, {f::var_string, ai_ci, 65532, 31, bin_flag}}},
+                          {"SELECT i ^ ?, d | ?, vb | ?, ? & ? & i FROM n", {longlong_param, decimal_param, binary_param, binary_param, binary_param}},
+                          {"SELECT 1 FROM n HAVING ?", {longlong_param}},
+                          {"SELECT 1 FROM n AS a JOIN n AS c ON ?", {longlong_param}},
+                          {"SELECT 1 FROM n WHERE -?", {longlong_param}}});
+}
+
 TEST(ExecSessionPrepared, AParameterIsTypedWhereverItStands) {
   NeighbourBed b;
   expect_parameters(b.s, {{"SELECT 1 FROM n WHERE d = ? AND dt > ?", {decimal_param, date_param}},
@@ -750,7 +778,7 @@ TEST(ExecSessionPrepared, AParameterIsTypedWhereverItStands) {
                           {"SELECT 1 FROM n ORDER BY ?", {string_param}},
                           {"SELECT (SELECT 1 FROM t WHERE n.d = ? LIMIT 1) FROM n", {decimal_param}},
                           {"SELECT EXISTS(SELECT 1 FROM n WHERE d = ?)", {decimal_param}},
-                          {"SELECT ? IN (SELECT d FROM n), ? = ANY (SELECT dt FROM n)", {decimal_param, date_param}},
+                          {"SELECT 1 FROM n WHERE ? IN (SELECT d FROM n) AND ? = ANY (SELECT dt FROM n)", {decimal_param, date_param}},
                           {"SELECT q.k = ? FROM (SELECT d + ? AS k FROM n) AS q", {decimal_param, decimal_param}},
                           {"SELECT d + ? FROM n UNION SELECT ?", {decimal_param, string_param}},
                           {"SELECT bu = ? FROM n LIMIT ?", {unsigned_param, unsigned_param}},
