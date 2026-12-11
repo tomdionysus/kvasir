@@ -82,8 +82,9 @@ tests do not check which is chosen. Certificates and sign-in are not changed by 
   aggregate loses NOT_NULL); the gate selects columns without key flags
   there.
 - Temporal: time_zone SYSTEM is UTC; named zones are 1298; a TIME cast to
-  DATE or DATETIME is refused; COALESCE, IF, CASE and GREATEST over mixed
-  temporal types not yet typed as MySQL types them. Not yet: CONVERT_TZ,
+  DATE or DATETIME is refused, and so is one COALESCE, IF or CASE chooses
+  beside a date; GREATEST and LEAST over mixed temporal types are not yet
+  typed as MySQL types them. Not yet: CONVERT_TZ,
   PERIOD_ADD, PERIOD_DIFF, GET_FORMAT, TIMESTAMP(expr, time), lc_time_names
   other than en_US.
 - Joins (kept by the fixed-plan ruling): where MySQL's optimizer reads
@@ -98,6 +99,9 @@ tests do not check which is chosen. Certificates and sign-in are not changed by 
 - REPEAT of a utf8mb3 system variable past 16 MB is a LONG_BLOB (MySQL: a
   MEDIUM_BLOB).
 - A constant string read as an integer ('2x') warns once; MySQL twice.
+- A parameter whose text is not wholly a number warns (1292) each time it is
+  read, once a row. How often MySQL warns follows its plan: once for `d = ?`
+  in WHERE, more than once a row for `i = ?`.
 - HEX of a computed DOUBLE past a BIGINT's range, `HEX(-1e30)` say, is the
   nearest BIGINT's; MySQL refuses it (1690).
 - A FLOAT inside CONCAT turns to exponent notation later than MySQL's.

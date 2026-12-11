@@ -3006,7 +3006,7 @@ EXECUTE p USING @t
 SHOW WARNINGS
 EXECUTE p USING @one
 EXECUTE p USING @none
-PREPARE p FROM 'SELECT i FROM t WHERE d = ?'
+PREPARE p FROM 'SELECT i FROM t WHERE i = 1 AND d = ?'
 EXECUTE p USING @t
 SHOW WARNINGS
 EXECUTE p USING @dec
@@ -3038,7 +3038,7 @@ PREPARE p FROM 'SELECT i FROM t WHERE tm < ? ORDER BY i'
 EXECUTE p USING @clock
 PREPARE p FROM 'SELECT i FROM t WHERE bu = ?'
 EXECUTE p USING @five
-PREPARE p FROM 'SELECT i FROM t WHERE i IN (SELECT i FROM t WHERE d > ?) ORDER BY i'
+PREPARE p FROM 'SELECT i + 0 FROM t WHERE i IN (SELECT i FROM t WHERE d > ?) ORDER BY i'
 EXECUTE p USING @t
 PREPARE p FROM 'SELECT i FROM t WHERE ? = (SELECT MIN(d) FROM t) ORDER BY i'
 EXECUTE p USING @t
@@ -3066,3 +3066,20 @@ PREPARE p FROM 'UPDATE t SET nope = ?'
 PREPARE p FROM 'DELETE FROM nope WHERE i = ?'
 DEALLOCATE PREPARE p
 DROP DATABASE kv_param
+CREATE DATABASE kv_flow;
+USE kv_flow;
+CREATE TABLE n (i INT, d DECIMAL(10,2), r DOUBLE, s VARCHAR(5), dt DATE, dm DATETIME(3), ts TIMESTAMP NULL, tm TIME(1), y YEAR);
+INSERT INTO n VALUES (7, 1.5, 1.5, 'x', '2026-01-02', '2026-01-02 03:04:05.5', '2026-01-02 03:04:05', '03:04:05.5', 2026);
+SELECT IFNULL(dt, dt) a, IFNULL(dt, dm) b, IFNULL(dm, dt) c, IFNULL(dm, ts) d, IFNULL(ts, ts) e, IFNULL(tm, tm) f FROM n;
+SELECT IFNULL(dt, ts) a, IFNULL(ts, dt) b, IFNULL(dt, NULL) c, IFNULL(dt, i) d, IFNULL(dt, d) e, IFNULL(dm, r) f, IFNULL(dt, s) g FROM n;
+SELECT IFNULL(tm, i) a, IF(0, dt, dm) b, CASE WHEN 0 THEN dt ELSE dm END c, COALESCE(NULL, dt, dm) d, IFNULL(i, dt) e FROM n;
+SELECT IFNULL(dt, dt) + 0 a, CASE i WHEN 7 THEN dt END b, IF(1, tm, NULL) c FROM n;
+INSERT INTO n (i, d, r) VALUES (1, 9, 9), (3, 1, 2);
+SET @t = '1.5';
+PREPARE p FROM 'SELECT i, ? IN (i, d) a, ? IN (d, i) b, ? IN (i, r) c, ? NOT IN (i, d) e, ? BETWEEN i AND d f, ? BETWEEN d AND i g FROM n ORDER BY i';
+EXECUTE p USING @t, @t, @t, @t, @t, @t;
+PREPARE p FROM 'SELECT i, CASE ? WHEN i THEN 1 WHEN d THEN 2 END a, i = ? b, d IN (i, ?) c FROM n ORDER BY i';
+EXECUTE p USING @t, @t, @t;
+PREPARE p FROM 'SELECT i, ? BETWEEN i AND 1.2 a, ? BETWEEN i AND r b, ? BETWEEN 1.2 AND i c FROM n ORDER BY i';
+EXECUTE p USING @t, @t, @t;
+DROP DATABASE kv_flow;
