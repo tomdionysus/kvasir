@@ -46,16 +46,43 @@ whole output are in the ignored `build/capture/show-create.*` and
   AUTO_INCREMENT=10 states 10 while empty. Deleting the rows leaves it, and so
   does a rollback: the values an undone INSERT took are not given again.
 - The table's COLLATE is stated as for databases.
-- None of that name: 1146. A view (information_schema's) answers other
+- A quoted text doubles `'` and escapes a backslash, a newline, a carriage
+  return and a NUL; a tab, 1A and `"` stand as they are. A binary column's
+  default is in hexadecimal (`0xFF000000`) when its bytes are not utf8mb3
+  text, a four-byte character included.
+- A unique key with a prefix part, no column nullable, stands after the whole
+  ones and before those with a nullable column.
+- None of that name: 1146, or 1109 for information_schema, whose name SHOW
+  CREATE DATABASE repeats in the case it was written. A view (information_schema's) answers other
   columns: `View`, `Create View`, `character_set_client`,
   `collation_connection`.
 
-## ALTER DATABASE
+## ALTER DATABASE, and the options CREATE DATABASE shares
 
-- With no name it alters the session's database, and
-  @@character_set_database follows.
-- None of that name: 3503, SQLSTATE 42Y07, `Database 'nope' doesn't exist`.
-- No option at all is a syntax error; a collation of another set is 1253.
+- `ALTER DATABASE|SCHEMA [name] option...`, one row affected. With no name it
+  alters the session's database (1046 when there is none).
+  @@character_set_database and @@collation_database follow when it is the
+  session's, named or not. It commits the transaction. Its tables keep theirs.
+- None of that name: 3503, SQLSTATE 42Y07, `Database 'nope' doesn't exist`,
+  after the options are checked. information_schema: 1044. An empty name: 1102.
+- No option at all is a syntax error (CREATE DATABASE needs none), and so is
+  DEFAULT as a set's or a collation's name.
+- Options are read left to right, in both statements. CHARACTER SET after a
+  set already chosen, by a CHARACTER SET or a COLLATE, must be the same: 1302
+  HY000 `Conflicting declarations: 'CHARACTER SET utf8mb4' and 'CHARACTER SET
+  latin1'` (the earlier first). COLLATE of another set is 1253; a second
+  COLLATE of the same set replaces the first. Kvasir's CREATE DATABASE keeps
+  only the last of each and has no 1302.
+- CHARACTER SET alone takes the set's default collation, whatever the
+  database had.
+- `[DEFAULT] ENCRYPTION [=] 'N'`, any case, in both; `'X'` is 1525 HY000
+  `Incorrect argument (should be Y or N) value: 'X'`. SHOW CREATE DATABASE
+  writes it, so without it a dump cannot be read back. Kvasir has no
+  encryption at rest: 'Y' is to be refused, 1235.
+- `READ ONLY [=] 0 | 1 | DEFAULT`, in ALTER only, and DEFAULT does not stand
+  before it (1064). 1 and then 0 is 1302. 1 is to be refused, 1235.
+- Warnings, both: 1287 for utf8mb3, 3719 for utf8, 3778 for a utf8mb3
+  collation, in the order written, before IF NOT EXISTS's note 1007.
 
 ## PREPARE, EXECUTE, DEALLOCATE PREPARE
 
