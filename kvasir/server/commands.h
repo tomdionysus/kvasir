@@ -122,7 +122,7 @@ class CommandPhase {
   CommandStep settle(CommandStep step);
   CommandStep query(std::string_view text);
   void send(protocol::Bytes& out, const protocol::Bytes& payload);
-  void ok(protocol::Bytes& out, uint64_t affected_rows = 0, uint64_t last_insert_id = 0, const std::string& info = {});
+  void ok(protocol::Bytes& out, uint64_t affected_rows = 0, uint64_t last_insert_id = 0, const std::string& info = {}, uint16_t status = 0);
   void error(protocol::Bytes& out, uint16_t code, const std::string& sqlstate, const std::string& message);
   uint16_t warning_count() const;
 

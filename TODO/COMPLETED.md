@@ -5,7 +5,8 @@ The record, newest first. Each entry says what landed, with its gate counts.
 ## 2026-12-11: a statement's expressions are typed once, however deep
 
 Gate: release on node-b and clang on node-c, each 487 tests and 2454 of 2454
-differential statements.
+differential statements. Hosted CI of `develop` at e52c4f7 (run 48683903048):
+all nine jobs passed.
 
 - Any client could tie up a node with one deeply nested statement: the
   parser allows 200 levels, and typing multiplied with each. From 4 deep to
