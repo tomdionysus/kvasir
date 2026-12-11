@@ -54,6 +54,9 @@ struct ParserOptions {
   // that names none), as it is parsed: a session reads the literal in its
   // character set there. What it throws leaves parse().
   std::function<void(Expr&)> literal;
+  // Called on each `||` read as OR, each `&&` and each `!`, which MySQL has
+  // deprecated, in the order written with those calls.
+  std::function<void(std::string_view)> synonym;
 };
 
 // Every statement in `text`, split at semicolons. Throws SyntaxError, or

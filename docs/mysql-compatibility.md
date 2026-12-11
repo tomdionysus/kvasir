@@ -24,7 +24,8 @@ a syntax error (1064).
 - **Transactions.** READ COMMITTED, REPEATABLE READ and SERIALIZABLE, row locks,
   locking reads, the lock wait timeout and deadlock detection. READ UNCOMMITTED
   is served as READ COMMITTED.
-- **Prepared statements**, through the protocol's commands.
+- **Prepared statements**, through the protocol's commands and as SQL: PREPARE,
+  EXECUTE ... USING and DEALLOCATE PREPARE.
 - **Types.** The integer, decimal, floating-point, character, binary, text, blob
   and temporal types.
 - **Functions.** The aggregate, flow control, string and date functions, and the
@@ -44,7 +45,6 @@ a syntax error (1064).
 
 - ALTER TABLE, CREATE INDEX, TRUNCATE TABLE and temporary tables.
 - A database's ENCRYPTION 'Y' and READ ONLY = 1.
-- The SQL statements PREPARE, EXECUTE and DEALLOCATE PREPARE.
 - SHOW CREATE TABLE of one of information_schema's views.
 - Foreign keys, CHECK constraints, generated columns and partitioning.
 - Common table expressions, window functions, GROUP_CONCAT, the JSON aggregates,
@@ -121,3 +121,6 @@ tests do not check which is chosen. Certificates and sign-in are not changed by 
 - information_schema: only SCHEMATA, TABLES and COLUMNS; TABLES lists none
   of its own views.
 - Cursors (COM_STMT_FETCH) are refused.
+- EXECUTE refuses a LIMIT's parameter that is not a whole number every time.
+  MySQL stops checking it once another parameter's type has changed, and then
+  takes -1 as no limit.

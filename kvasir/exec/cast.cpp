@@ -19,6 +19,7 @@
 #include "kvasir/exec/charset.h"
 #include "kvasir/exec/expression.h"
 #include "kvasir/exec/literal.h"
+#include "kvasir/exec/number_text.h"
 #include "kvasir/exec/temporal.h"
 #include "kvasir/exec/variables.h"
 #include "kvasir/protocol/types.h"
@@ -72,63 +73,6 @@ size_t utf8_prefix(const std::string& s, uint64_t n) {
     while (at < s.size() && continuation(s[at])) ++at;
   }
   return at;
-}
-
-// A string's leading number as CAST reads it: blanks, a sign, digits and
-// (for a DECIMAL) a fraction; `rest` whether anything but blanks follows.
-struct Leading {
-  bool negative = false;
-  std::string digits;
-  std::string fraction;
-  int exponent = 0;
-  bool rest = false;
-
-  // As a DECIMAL literal writes it: the exponent applied.
-  std::string decimal() const {
-    const auto all = digits + fraction;
-    const auto point = static_cast<long>(digits.size()) + exponent;
-    std::string out;
-    if (all.empty()) {
-      out = "0";
-    } else if (point <= 0) {
-      out = "0." + std::string(static_cast<size_t>(-point), '0') + all;
-    } else if (static_cast<size_t>(point) >= all.size()) {
-      out = all + std::string(static_cast<size_t>(point) - all.size(), '0');
-    } else {
-      out = all.substr(0, static_cast<size_t>(point)) + "." + all.substr(static_cast<size_t>(point));
-    }
-    return (negative ? "-" : "") + out;
-  }
-};
-
-// A number's text read as far as it goes; with `fraction`, a point, digits
-// and an exponent too (observed: '1.5e2' as DECIMAL is 150).
-Leading leading(const std::string& s, bool fraction) {
-  Leading out;
-  size_t i = 0;
-  while (i < s.size() && (s[i] == ' ' || s[i] == '\t' || s[i] == '\n')) ++i;
-  if (i < s.size() && (s[i] == '+' || s[i] == '-')) out.negative = s[i++] == '-';
-  while (i < s.size() && std::isdigit(static_cast<unsigned char>(s[i]))) out.digits.push_back(s[i++]);
-  if (fraction && i < s.size() && s[i] == '.') {
-    ++i;
-    while (i < s.size() && std::isdigit(static_cast<unsigned char>(s[i]))) out.fraction.push_back(s[i++]);
-  }
-  const bool any = !out.digits.empty() || !out.fraction.empty();
-  if (fraction && any && i < s.size() && (s[i] == 'e' || s[i] == 'E')) {
-    size_t k = i + 1;
-    const bool minus = k < s.size() && s[k] == '-';
-    if (k < s.size() && (s[k] == '+' || s[k] == '-')) ++k;
-    if (k < s.size() && std::isdigit(static_cast<unsigned char>(s[k]))) {
-      int e = 0;
-      // Past 100 digits either way the value is out of any DECIMAL's range.
-      while (k < s.size() && std::isdigit(static_cast<unsigned char>(s[k]))) e = std::min(e * 10 + (s[k++] - '0'), 200);
-      out.exponent = minus ? -e : e;
-      i = k;
-    }
-  }
-  while (i < s.size() && s[i] == ' ') ++i;
-  out.rest = i != s.size() || !any;
-  return out;
 }
 
 temporal::Kind kind_of(const ResultType& t) {
@@ -429,9 +373,10 @@ Value Evaluator::cast_value(const Expr& e) {
     return temporal::text(m, kind, t.decimals);
   }
   const auto from = type(*e.args[0]);
-  const auto v = value(*e.args[0]);
-  if (is_null(v)) return v;
   const auto& to = e.scope;
+  const bool as_text = to == "CHAR" || to == "BINARY" || to == "DATE" || to == "TIME" || to == "DATETIME";
+  const auto v = as_text ? given(*e.args[0]) : value(*e.args[0]);
+  if (is_null(v)) return v;
   const auto* text = std::get_if<std::string>(&v);
   const bool string = text && !from.number_string;
   if (to == "DATE" || to == "TIME" || to == "DATETIME") {
@@ -484,31 +429,13 @@ Value Evaluator::cast_value(const Expr& e) {
       // with warning 1292; a positive number then keeps its 64 bits as
       // SIGNED, and a negative one as UNSIGNED warns 1105 (observed:
       // '99999999999999999999' is -1, '-1' is 2^64 - 1).
-      const auto n = leading(*text, false);
-      uint64_t magnitude = 0;
-      bool over = false;
-      for (const char ch : n.digits) {
-        const auto digit = static_cast<uint64_t>(ch - '0');
-        if (magnitude > (std::numeric_limits<uint64_t>::max() - digit) / 10) {
-          over = true;
-          break;
-        }
-        magnitude = magnitude * 10 + digit;
-      }
-      constexpr uint64_t past_signed = static_cast<uint64_t>(std::numeric_limits<int64_t>::max()) + 1;
-      if (n.negative && magnitude > past_signed) over = true;
-      if (n.rest || over) _warnings.push_back({"Warning", er_truncated_wrong_value, "Truncated incorrect INTEGER value: '" + *text + "'"});
-      uint64_t bits = 0;
-      if (n.negative) {
-        bits = over ? past_signed : 0 - magnitude;
-      } else {
-        bits = over ? std::numeric_limits<uint64_t>::max() : magnitude;
-      }
+      const auto n = leading_integer(*text);
+      if (n.rest || n.over) _warnings.push_back({"Warning", er_truncated_wrong_value, "Truncated incorrect INTEGER value: '" + *text + "'"});
       if (to_unsigned) {
-        if (n.negative && magnitude != 0) _warnings.push_back({"Warning", 1105, "Cast to unsigned converted negative integer to its positive complement"});
-        return bits;
+        if (n.negative && n.bits != 0) _warnings.push_back({"Warning", 1105, "Cast to unsigned converted negative integer to its positive complement"});
+        return n.bits;
       }
-      return static_cast<int64_t>(bits);
+      return static_cast<int64_t>(n.bits);
     }
     // Wrapped, as MySQL keeps the 64 bits (observed: 2^64 - 1 is -1 as
     // SIGNED, -1 is 2^64 - 1 as UNSIGNED).

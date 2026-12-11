@@ -92,10 +92,10 @@ MySQL's do, field for field.
 - **Statements.** SELECT (DISTINCT, WHERE, GROUP BY, HAVING, ORDER BY, LIMIT) over
   inner and outer joins, derived tables and subqueries; UNION, INTERSECT and EXCEPT;
   INSERT (with IGNORE, ON DUPLICATE KEY UPDATE and SELECT) and REPLACE; UPDATE and
-  DELETE over one table or several; CREATE and DROP of databases and tables, SHOW
-  DATABASES, TABLES, WARNINGS and ERRORS,
-  `information_schema`'s tables that drivers read, SET (variables, NAMES, CHARACTER
-  SET), USE, and prepared statements.
+  DELETE over one table or several; CREATE and DROP of databases and tables, ALTER
+  DATABASE, SHOW DATABASES, TABLES, CREATE DATABASE, CREATE TABLE, WARNINGS and
+  ERRORS, `information_schema`'s tables that drivers read, SET (variables, NAMES,
+  CHARACTER SET), USE, and prepared statements, through the protocol and as SQL.
 - **Transactions.** BEGIN, START TRANSACTION, COMMIT and ROLLBACK at READ COMMITTED,
   REPEATABLE READ and SERIALIZABLE over multi-version rows, with row and range locks,
   locking reads, lock waits, the lock-wait

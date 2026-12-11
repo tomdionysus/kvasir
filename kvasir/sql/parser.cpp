@@ -170,6 +170,17 @@ class Parser {
     return true;
   }
 
+  std::string user_variable() {
+    if (symbol("@@")) {
+      // `@@x` is an `@` with another where its name should be (observed).
+      auto second = peek();
+      ++second.offset;
+      fail(second);
+    }
+    if (peek().kind != TokenKind::user_variable) fail(peek());
+    return take().value;
+  }
+
   Statement parse_statement() {
     Statement s;
     if (word("SELECT") || symbol("(")) {
@@ -262,6 +273,29 @@ class Parser {
         while (symbol(",") && (take(), true));
         if (!accept_word("RESTRICT")) accept_word("CASCADE");
       }
+    } else if (word("PREPARE")) {
+      take();
+      s.kind = Statement::Kind::prepare;
+      s.prepared_name = name();
+      expect_word("FROM");
+      if (peek().kind == TokenKind::string) {
+        s.prepared_text = take().value;
+      } else {
+        s.prepared_variable = user_variable();
+      }
+    } else if (word("EXECUTE")) {
+      take();
+      s.kind = Statement::Kind::execute;
+      s.prepared_name = name();
+      if (accept_word("USING")) {
+        do s.using_variables.push_back(user_variable());
+        while (symbol(",") && (take(), true));
+      }
+    } else if (word("DEALLOCATE") || (word("DROP") && word("PREPARE", 1))) {
+      take();
+      expect_word("PREPARE");
+      s.kind = Statement::Kind::deallocate;
+      s.prepared_name = name();
     } else if (word("DROP")) {
       take();
       if (!accept_word("DATABASE")) expect_word("SCHEMA");
@@ -1490,6 +1524,7 @@ class Parser {
         take();
         left = binary("OR", std::move(left), xor_expr());
       } else if (symbol("||")) {
+        synonym_ahead();
         take();
         if (_options.pipes_as_concat) {
           auto e = node(ExprKind::call, left->offset, "CONCAT");
@@ -1517,6 +1552,7 @@ class Parser {
   ExprPtr and_expr() {
     auto left = not_expr();
     while (word("AND") || symbol("&&")) {
+      synonym_ahead();
       take();
       left = binary("AND", std::move(left), not_expr());
     }
@@ -1745,6 +1781,7 @@ class Parser {
       return unary_expr();
     }
     if (symbol("!")) {
+      synonym_ahead();
       const auto offset = take().offset;
       return unary("NOT", offset, unary_expr());
     }
@@ -1754,6 +1791,9 @@ class Parser {
       call->args.push_back(unary_expr());
       call->scope = "BINARY";
       call->path = {std::string(_text.substr(call->offset, _last_end - call->offset))};
+      // MySQL has told of a `||` after it by now, though not of a `&&`
+      // (observed).
+      if (symbol("||")) synonym_ahead();
       seen(*call);
       return call;
     }
@@ -1788,6 +1828,15 @@ class Parser {
   // Shows the caller a literal, a cast that names a character set, or BINARY x.
   void seen(Expr& e) const {
     if (_options.literal) _options.literal(e);
+  }
+
+  // Tells the caller, once, of the next token if it is a deprecated synonym.
+  void synonym_ahead() {
+    const auto& next = peek();
+    if (!_options.synonym || next.kind != TokenKind::symbol || next.offset < _synonyms_told) return;
+    if (next.value != "&&" && next.value != "!" && (next.value != "||" || _options.pipes_as_concat)) return;
+    _synonyms_told = next.offset + 1;
+    _options.synonym(next.value);
   }
 
   ExprPtr primary() {
@@ -2205,6 +2254,7 @@ class Parser {
   const ParserOptions& _options;
   Lexer _lexer;
   std::deque<Token> _ahead;
+  size_t _synonyms_told = 0;  // where the text not yet looked at for synonyms begins
   size_t _last_end = 0;
   size_t _depth = 0;
   size_t _placeholders = 0;

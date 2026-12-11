@@ -738,6 +738,107 @@ TEST(ExecSessionPrepared, WhatIsRefused) {
   EXPECT_EQ(r.message, "Can't create more than max_prepared_stmt_count statements (current value: 16382)");
 }
 
+// PREPARE, EXECUTE and DEALLOCATE PREPARE (the manual's "Prepared
+// Statements"; observed on MySQL 8.4.13). The differential session holds the
+// values each type gives; these are what a client of one session relies on.
+TEST(ExecSessionPreparedSql, ANamedStatementRunsWithItsVariables) {
+  PreparedBed b;
+  run(b.s, "PREPARE p FROM 'SELECT b FROM t WHERE a = ?'");
+  run(b.s, "SET @a = 2");
+  EXPECT_EQ(row(run(b.s, "EXECUTE P USING @a")), (std::vector<std::string>{"y"}));
+  run(b.s, "SET @a = 1");
+  EXPECT_EQ(row(run(b.s, "EXECUTE p USING @a")), (std::vector<std::string>{"x"}));
+  run(b.s, "SET @q = 'INSERT INTO t VALUES (?, ?)', @a = 3, @b = 'z'");
+  run(b.s, "PREPARE p FROM @q");
+  EXPECT_EQ(run(b.s, "EXECUTE p USING @a, @b").affected_rows, 1u);
+  EXPECT_EQ(row(run(b.s, "SELECT b FROM t WHERE a = 3")), (std::vector<std::string>{"z"}));
+  run(b.s, "DEALLOCATE PREPARE p");
+  const auto r = refusal(b.s, "EXECUTE p USING @a, @b");
+  EXPECT_EQ(r.code, 1243);
+  EXPECT_EQ(r.sqlstate, "HY000");
+  EXPECT_EQ(r.message, "Unknown prepared statement handler (p) given to EXECUTE");
+  EXPECT_EQ(refusal(b.s, "DROP PREPARE p").message, "Unknown prepared statement handler (p) given to DEALLOCATE PREPARE");
+}
+
+TEST(ExecSessionPreparedSql, WhatIsRefused) {
+  PreparedBed b;
+  run(b.s, "PREPARE p FROM 'SELECT ?'");
+  auto r = refusal(b.s, "EXECUTE p");
+  EXPECT_EQ(r.code, 1210);
+  EXPECT_EQ(r.message, "Incorrect arguments to EXECUTE");
+  // A PREPARE that fails has dropped the one of its name.
+  EXPECT_EQ(refusal(b.s, "PREPARE p FROM 'SELEC'").code, 1064);
+  EXPECT_EQ(refusal(b.s, "EXECUTE p USING @a").code, 1243);
+  EXPECT_EQ(refusal(b.s, "PREPARE p FROM ''").code, 1065);
+  for (const char* text : {"PREPARE q FROM ''SELECT 1''", "EXECUTE q", "DEALLOCATE PREPARE q", "USE kv_prep", "BEGIN", "SHOW WARNINGS"}) {
+    r = refusal(b.s, std::string("PREPARE p FROM '") + text + "'");
+    EXPECT_EQ(r.code, 1295) << text;
+    EXPECT_EQ(r.message, "This command is not supported in the prepared statement protocol yet");
+  }
+  // A LIMIT takes an integer only.
+  run(b.s, "PREPARE p FROM 'SELECT a FROM t ORDER BY a LIMIT ?'");
+  run(b.s, "SET @one = 1, @text = '1', @less = -1, @none = NULL");
+  EXPECT_EQ(run(b.s, "EXECUTE p USING @one").result->rows.size(), 1u);
+  EXPECT_EQ(run(b.s, "EXECUTE p USING @none").result->rows.size(), 0u);
+  EXPECT_EQ(refusal(b.s, "EXECUTE p USING @text").code, 1210);
+  r = refusal(b.s, "EXECUTE p USING @less");
+  EXPECT_EQ(r.code, 1690);
+  EXPECT_EQ(r.message, "unsigned integer value is out of range in 'EXECUTE'");
+}
+
+// Observed: the synonyms are warned of as the text is read, by the PREPARE
+// and not the EXECUTE, and before a syntax error after them.
+TEST(ExecSessionPreparedSql, DeprecatedSynonymsAreWarnedOf) {
+  PreparedBed b;
+  const std::string synonym = "'|| as a synonym for OR' is deprecated and will be removed in a future release. Please use OR instead";
+  run(b.s, "SELECT 1 || 0");
+  EXPECT_EQ(row(run(b.s, "SHOW WARNINGS")), (std::vector<std::string>{"Warning", "1287", synonym}));
+  run(b.s, "PREPARE p FROM 'SELECT 1 || 0'");
+  EXPECT_EQ(row(run(b.s, "SHOW WARNINGS")), (std::vector<std::string>{"Warning", "1287", synonym}));
+  run(b.s, "EXECUTE p");
+  EXPECT_TRUE(run(b.s, "SHOW WARNINGS").result->rows.empty());
+  EXPECT_EQ(refusal(b.s, "PREPARE p FROM 'SELECT 1 || 0 FROM FROM'").code, 1064);
+  EXPECT_EQ(run(b.s, "SHOW WARNINGS").result->rows.size(), 2u);
+}
+
+TEST(ExecSessionPreparedSql, ItRunsInTheDatabaseOfItsPrepare) {
+  PreparedBed b;
+  run(b.s, "PREPARE p FROM 'SELECT COUNT(*) FROM t'");
+  run(b.s, "PREPARE bad FROM 'INSERT INTO t VALUES (1, NULL)'");
+  run(b.s, "CREATE DATABASE other");
+  run(b.s, "USE other");
+  EXPECT_EQ(row(run(b.s, "EXECUTE p")), (std::vector<std::string>{"2"}));
+  EXPECT_EQ(row(run(b.s, "SELECT DATABASE()")), (std::vector<std::string>{"other"}));
+  // A failure leaves the session's own too.
+  EXPECT_EQ(refusal(b.s, "EXECUTE bad").code, 1062);
+  EXPECT_EQ(row(run(b.s, "SELECT DATABASE()")), (std::vector<std::string>{"other"}));
+  // One that drops the session's own leaves it with none.
+  run(b.s, "PREPARE gone FROM 'DROP DATABASE other'");
+  run(b.s, "USE kv_prep");
+  run(b.s, "EXECUTE gone");
+  EXPECT_EQ(row(run(b.s, "SELECT DATABASE()")), (std::vector<std::string>{"kv_prep"}));
+  run(b.s, "PREPARE gone FROM 'DROP DATABASE kv_prep'");
+  run(b.s, "EXECUTE gone");
+  EXPECT_EQ(row(run(b.s, "SELECT DATABASE()")), (std::vector<std::string>{"NULL"}));
+}
+
+TEST(ExecSessionPreparedSql, NamesAndIdsAreCountedTogether) {
+  PreparedBed b;
+  const auto first = prepare(b.s, "SELECT 1");
+  run(b.s, "PREPARE p FROM 'SELECT 2'");
+  // Neither takes the other's place.
+  EXPECT_EQ(values(b.s.execute_prepared(first.id, {})), (std::vector<std::optional<std::string>>{"1"}));
+  EXPECT_EQ(row(run(b.s, "EXECUTE p")), (std::vector<std::string>{"2"}));
+  for (size_t i = 2; i < max_prepared_statements; ++i) prepare(b.s, "SELECT 1");
+  EXPECT_EQ(refusal(b.s, "PREPARE q FROM 'SELECT 1'").code, 1461);
+  // The same name again takes its own place.
+  run(b.s, "PREPARE p FROM 'SELECT 3'");
+  EXPECT_EQ(row(run(b.s, "EXECUTE p")), (std::vector<std::string>{"3"}));
+  // COM_RESET_CONNECTION forgets the names.
+  b.s.reset();
+  EXPECT_EQ(refusal(b.s, "EXECUTE p").code, 1243);
+}
+
 TEST(ExecSession, TransactionsShowInTheStatusFlags) {
   auto s = make();
   constexpr uint16_t in_trans = 1, autocommit = 2;

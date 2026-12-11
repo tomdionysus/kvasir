@@ -212,6 +212,18 @@ class Session : private VariableSource {
   void send_columns(ResultSet& result) const;
   std::string item_name(const sql::SelectItem& item) const;
   Outcome show_warnings(const sql::Statement& statement);
+  // One statement in `text`, held in UTF-8, as parse() reads it, its refusal
+  // not recorded.
+  sql::Statement parse_text(const std::string& text, bool placeholders);
+  // prepare() without its diagnostics: the statement kept, with the database
+  // current now.
+  Prepared add_prepared(sql::Statement statement);
+  // PREPARE, EXECUTE and DEALLOCATE PREPARE as SQL.
+  void prepare_named(const sql::Statement& statement);
+  Outcome execute_named(const sql::Statement& statement);
+  void deallocate_named(const sql::Statement& statement);
+  // A user variable's value as text in the connection's character set.
+  std::string connection_text(const Value& value, const ResultType& type) const;
 
   EvalSettings eval_settings() const;
   Outcome run(const sql::Statement& statement);
@@ -318,7 +330,7 @@ class Session : private VariableSource {
   // The table a [schema.]name names: 1046, 1049 or 1146 when there is none.
   std::optional<catalog::Table> named_table(const std::vector<std::string>& name) const;
   // A statement's parameters' types as MySQL infers them at prepare.
-  std::vector<ResultType> infer_parameters(const sql::Statement& statement) const;
+  std::vector<ResultType> infer_parameters(const sql::Statement& statement);
   // The collation results are reported in: character_set_results' default,
   // or the one SET NAMES ... COLLATE named; nothing when it is NULL.
   std::optional<uint16_t> results_collation() const;
@@ -342,13 +354,20 @@ class Session : private VariableSource {
   SessionVariables _variables;
   std::map<std::string, UserVariable> _user;
   std::optional<std::string> _database;
-  // The prepared statements, by id: each statement, and its parameters'
-  // types as prepared.
+  // The prepared statements, by id: each statement, its parameters' types as
+  // prepared and as the last EXECUTE left them, and the database current when
+  // it was prepared.
   struct PreparedStatement {
     sql::Statement statement;
     std::vector<ResultType> params;
+    std::vector<ResultType> types;
+    std::optional<std::string> database;
   };
   std::map<uint32_t, PreparedStatement> _prepared;
+  // The ids of those PREPARE named, by the name in lower case.
+  std::map<std::string, uint32_t> _named;
+  // The one of that name; throws SqlError 1243, naming `command`.
+  PreparedStatement& named(const std::string& name, const char* command);
   uint32_t _next_prepared = 1;
   // While a prepared statement runs: its parameters.
   const std::vector<Parameter>* _parameters = nullptr;
