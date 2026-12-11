@@ -15,6 +15,7 @@
 
 #include <gtest/gtest.h>
 
+#include <cstdint>
 #include <string>
 #include <utility>
 #include <vector>
@@ -88,6 +89,120 @@ void check(const std::vector<Case>& cases) {
     EXPECT_EQ(flag_names(type.flags), c.flags);
     const auto text = to_text(evaluator.value(expr), own);
     EXPECT_EQ(text.value_or("NULL"), c.value);
+  }
+}
+
+// The user variables @v, a string, and @i, an integer, counting how often
+// either's type or value is asked for.
+class CountedVariable final : public VariableSource {
+ public:
+  ResultType system_type(const std::string&, const std::string&) const override { return {}; }
+  Value system_value(const std::string&, const std::string&) const override { return {}; }
+  ResultType user_type(const std::string& name) const override {
+    ++asked;
+    if (name == "i") return integer_type(4, false, false);
+    ResultType t;
+    t.field_type = protocol::field_type::var_string;
+    t.collation = protocol::collation::utf8mb4_0900_ai_ci;
+    t.length = 40;
+    t.decimals = protocol::not_fixed_decimals;
+    return t;
+  }
+  Value user_value(const std::string& name) const override {
+    ++asked;
+    if (name == "i") return int64_t{2024};
+    return std::string("2024");
+  }
+  bool session_function(const std::string&, ResultType&, Value&) const override { return false; }
+  mutable uint64_t asked = 0;
+};
+
+// Subqueries of one item and no table, each typed and run by an evaluator of
+// its own, as the session does.
+class NestedQueries final : public QuerySource {
+ public:
+  explicit NestedQueries(const EvalSettings& settings) : _settings(settings) {}
+  std::vector<QueryColumn> query_columns(const sql::Select& query, const ColumnSource*) override {
+    const Evaluator evaluator(_settings);
+    return {{evaluator.type(*query.items.at(0).expr), evaluator.text_operand(*query.items.at(0).expr)}};
+  }
+  std::vector<std::vector<Value>> query_rows(const sql::Select& query, const ColumnSource*) override {
+    Evaluator evaluator(_settings);
+    evaluator.type(*query.items.at(0).expr);
+    return {{evaluator.value(*query.items.at(0).expr)}};
+  }
+
+ private:
+  const EvalSettings& _settings;
+};
+
+// A statement is untrusted input: what it costs to type and to evaluate grows
+// with its length, not as a power of how deeply its calls nest (the parser
+// takes 200 deep). Twice the depth may ask for the innermost operand about
+// twice as often; a call that types its argument twice at every level asks 16
+// times as often.
+TEST(ExecExpression, NestingCostsNoMoreThanItsDepth) {
+  const std::vector<std::pair<std::string, std::string>> calls = {
+      {"COALESCE(", ", 'a')"},
+      {"IFNULL(", ", 'a')"},
+      {"NULLIF(", ", 'a')"},
+      {"IF(1, ", ", 'a')"},
+      {"CASE WHEN 1 THEN ", " ELSE 'a' END"},
+      {"CASE ", " WHEN 'a' THEN 'b' ELSE 'c' END"},
+      {"CONCAT(", ", 'a')"},
+      {"CONCAT_WS('-', ", ", 'a')"},
+      {"UPPER(", ")"},
+      {"LEFT(", ", 3)"},
+      {"REPLACE(", ", 'a', 'b')"},
+      {"TRIM(", ")"},
+      {"HEX(", ")"},
+      {"CAST(", " AS CHAR)"},
+      {"CONVERT(", " USING utf8mb4)"},
+      {"ABS(", ")"},
+      {"ROUND(", ", 1)"},
+      {"DATE(", ")"},
+      {"DATE_ADD(", ", INTERVAL 1 DAY)"},
+      {"(", " + 1)"},
+      {"(", " = 'a')"},
+      {"(", " LIKE 'a')"},
+      {"(", " IN ('a', 'b'))"},
+      {"(", " BETWEEN 'a' AND 'b')"},
+      {"(", " AND 1)"},
+      {"(-", ")"},
+      {"(", " COLLATE utf8mb4_bin)"},
+      {"(SELECT ", ")"},
+      {"((SELECT ", ") = 'a')"},
+      {"((SELECT ", ") IN ('a', 'b'))"},
+      {"(((SELECT ", "), 1) = ('a', 1))"},
+      {"CONCAT((SELECT ", "), 'a')"},
+      {"COALESCE((SELECT ", "), 'a')"},
+  };
+  for (const auto& [before, after] : calls) {
+    SCOPED_TRACE(before + "..." + after);
+    const auto asked = [&, &open = before, &close = after](const char* operand, int depth, bool evaluate) {
+      std::string sql = operand;
+      for (int i = 0; i < depth; ++i) sql = open + sql + close;
+      const auto statement = select(sql);
+      const auto& expr = *statement.select.items.at(0).expr;
+      CountedVariable variable;
+      EvalSettings settings;
+      settings.variables = &variable;
+      NestedQueries queries(settings);
+      settings.queries = &queries;
+      Evaluator evaluator(settings);
+      if (evaluate)
+        evaluator.value(expr);
+      else
+        evaluator.type(expr);
+      return variable.asked;
+    };
+    for (const char* operand : {"@v", "@i"}) {
+      SCOPED_TRACE(operand);
+      const auto typed = asked(operand, 4, false), typed_twice_as_deep = asked(operand, 8, false);
+      EXPECT_LE(typed_twice_as_deep, 3 * typed) << "typing: " << typed << " at 4 deep, " << typed_twice_as_deep << " at 8";
+      const auto valued = asked(operand, 4, true), valued_twice_as_deep = asked(operand, 8, true);
+      EXPECT_LE(valued_twice_as_deep, 3 * valued) << "evaluating: " << valued << " at 4 deep, " << valued_twice_as_deep << " at 8";
+    }
   }
 }
 

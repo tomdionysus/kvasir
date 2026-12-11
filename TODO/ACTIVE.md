@@ -1,6 +1,6 @@
 # Kvasir - Active Work
 
-Last updated: 2026-12-10, written for a session starting with no memory of
+Last updated: 2026-12-11, written for a session starting with no memory of
 it. What landed, and how, is in `TODO/COMPLETED.md`; this file is the plan.
 
 ## Read, in this order
@@ -21,7 +21,7 @@ it. What landed, and how, is in `TODO/COMPLETED.md`; this file is the plan.
    `TODO/2026-11-24-set-operations-notes.md`, `TODO/2026-11-24-subquery-notes.md`,
    `TODO/2026-12-10-character-sets-notes.md`.
 
-## Resume here (2026-12-10)
+## Resume here (2026-12-11)
 
 - **Step 4, SQL character sets, is done** for utf8mb4, utf8mb3, latin1,
   ascii and binary, in tables and sessions (COMPLETED.md); others by demand.
@@ -31,28 +31,15 @@ it. What landed, and how, is in `TODO/COMPLETED.md`; this file is the plan.
      reference server's packets; not built): MySQL sets 0x0020, no index
      used, on a statement that scans a whole table (SELECT, UPDATE and
      DELETE; not one that scans a secondary index, nor COUNT(*), nor a range
-     or a lookup), and 0x0100 on DROP DATABASE (seen with
-     no database chosen). Kvasir sends only autocommit and in-transaction.
-     Clients show the first in slow-query reports; nothing depends on it.
-  2. Typing is exponential in nesting (found by reading, 2026-12-10, not yet
-     measured): `merged` asks each argument's type and then its derivation,
-     and for IFNULL, COALESCE, NULLIF, IF and CASE each types the argument
-     again, so nested COALESCE doubles at every level, up to the parser's
-     depth of 200. Any client can send it. The string functions look to
-     double the same way (`text_derivation` types an argument, then derives
-     it, and each goes through `string_function` again), so nested CONCAT
-     needs the test too. To prove with a timed test, then to fix in
-     `Evaluator::type` and `derivation` both, not `flow_type` alone: each
-     evaluator remembers, by expression, what it has typed. To check first:
-     that no evaluator outlives its expressions or has its column types
-     changed under it, and what the scratch evaluators of constants
-     (`functions.cpp`, `constant_integer` and `constant_text`) cost, since
-     each starts with nothing remembered.
-  3. Syntax found missing 2026-12-10, to plan: the BINARY operator
+     or a lookup), and 0x0100 on DROP DATABASE (seen with no database
+     chosen; to probe with one chosen). Kvasir sends only autocommit and
+     in-transaction. To settle: Kvasir uses an index's range only to lock,
+     so whether 0x0020 tells its own scan or what MySQL would have done.
+  2. Syntax found missing 2026-12-10, to plan: the BINARY operator
      (`BINARY c`, which clients do send), SHOW CREATE TABLE and SHOW CREATE
      DATABASE (mysqldump needs both), and ALTER DATABASE.
-- **Where the work is**: `develop`; no feature branch is open and no claim is
-  held.
+- **Where the work is**: `develop`. Typing no longer multiplies with
+  nesting (COMPLETED.md, 2026-12-11); its hosted CI run is to be read.
 - Probing a collation: a literal with an introducer (`_utf8mb4 0x...`) has
   the character set's default collation, not the connection's; state COLLATE
   on every operand. This misled the first LOCATE probes.
@@ -64,12 +51,12 @@ it. What landed, and how, is in `TODO/COMPLETED.md`; this file is the plan.
   2026-12-07 links libdannan-dev 0.14.1 from the apt repository and drives
   its client tests with Debian's MariaDB client (step 1, done;
   COMPLETED.md), which found and fixed the OK packet's info encoding. Last
-  gate: release **485 tests, 2454 of 2454** differential statements on
-  node-c (2026-12-10); ASan and TSan last at 449 tests, before step 4.
+  gate: release and clang, **487 tests, 2454 of 2454** differential
+  statements each (2026-12-11); ASan and TSan last at 449 tests, before step 4.
 - **Waits on Dannan**: 0.15.0 on apt, which brings P0 crypto (step 3); it
   goes ahead of everything else the day it lands.
-- **Lugh** 0.8.0 is tagged (2026-12-10, a repin; arm64 only so far) and
-  waits on the maintainer to sign it onto apt. Item 3
+- **Lugh** 0.8.0 is on apt for arm64, with lugh-dev and lugh-topics-dev
+  (the coordinator, 2026-12-11); amd64 is still to be built. Item 3
   (`ApiClient::verify_app_password`), with Kvasir's contract as given
   2026-12-07, comes after its P8.1, beside item 2.
 - **Dependency audit** (the coordinator's order, 2026-12-07, read only):
@@ -122,11 +109,8 @@ it. What landed, and how, is in `TODO/COMPLETED.md`; this file is the plan.
    space and eight. Kvasir's provisional answer to it: one space with its
    slots run at once; failing that, eight spaces over one shared log, and no
    shared log built for Kvasir before the figures.
-   Before the repin: Dagda's LLMS.yaml (read 2026-12-10, a working branch's
-   copy) lists its packages for arm64 only, while Kvasir's hosted CI and
-   package also build on amd64 and would stop building once Dagda is linked.
-   Ask Dagda for amd64 packages, or settle it with the maintainer ("arm64
-   only" is already a ruling).
+   Dagda 0.8.2 is on apt for arm64 and amd64 (the coordinator,
+   2026-12-11), so linking it no longer stops the amd64 builds.
 6. **Commits across ranges** on Dannan 0.15.0's `transact()` (its item 26,
    design at `../dannan/TODO/2026-11-29-atomic-commit.md`, confirmed
    2026-12-10). Until then such a transaction is refused (1235).
@@ -195,8 +179,8 @@ The maintainer's, on the date given; relayed ones say who relayed them.
   interface entry per contract, a conformance note of a sentence, and the
   detail in the document it points to; a missing document is planned, not
   written out there. The size limit is 1 MB.
-  The format is 0.7.0: `project.manifest` is in, and the file passes that
-  project's checker. Before the next tag: `project.checked_against`, and
+  The format is 0.8.0 (0.7.0 when last checked): `project.manifest` is in, and the file passes that
+  project's checker. Before the next tag: `project.version`, `project.checked_against`, and
   `manifest` and `provided_by` for each project that by then gives its own
   file's URL (none did on 2026-12-10).
   **No tag, patch releases included, until LLMS.yaml is updated and

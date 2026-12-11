@@ -9,9 +9,11 @@
 
 #include <cstdint>
 #include <functional>
+#include <memory>
 #include <optional>
 #include <set>
 #include <string>
+#include <unordered_map>
 #include <utility>
 #include <vector>
 
@@ -103,20 +105,36 @@ struct TextOperand {
   bool ascii = false;
   // A bound parameter, whose refusal is an error of its own (3988).
   bool parameter = false;
+  // Why none of this could be told: thrown by whatever needs it, as a
+  // column's type is wanted far more often than its text.
+  std::optional<SqlError> refused = std::nullopt;
+
+  // Itself, or the refusal thrown.
+  const TextOperand& told() const {
+    if (refused) throw *refused;
+    return *this;
+  }
 };
 
-// Where subqueries are run (the session): a query's result types, and its
+// A query's result column: its type, and itself as a string beside others
+// sees it.
+struct QueryColumn {
+  ResultType type;
+  TextOperand text;
+};
+
+// Where subqueries are run (the session): a query's result columns, and its
 // rows as values, the outer query's columns reachable behind its own
 // (`outer`, for a correlated subquery; nothing for none). Throws SqlError as
 // a statement would.
 class QuerySource {
  public:
   virtual ~QuerySource() = default;
-  virtual std::vector<ResultType> query_types(const sql::Select& query, const ColumnSource* outer) = 0;
-  // Its columns as a string beside others sees them.
-  virtual std::vector<TextOperand> query_operands(const sql::Select& query, const ColumnSource* outer) = 0;
+  virtual std::vector<QueryColumn> query_columns(const sql::Select& query, const ColumnSource* outer) = 0;
   virtual std::vector<std::vector<Value>> query_rows(const sql::Select& query, const ColumnSource* outer) = 0;
 };
+
+class Evaluator;
 
 // Where aggregates are read from: the group at hand's, each call by its
 // node in the statement.
@@ -127,6 +145,9 @@ class AggregateSource {
   // did not collect.
   virtual std::optional<ResultType> aggregate_type(const sql::Expr& call) const = 0;
   virtual Value aggregate_value(const sql::Expr& call) const = 0;
+  // What reads the rows the calls' arguments are over: an argument's
+  // collation is asked of it, which has typed the argument already.
+  virtual const Evaluator& row_evaluator() const = 0;
 };
 
 // Whether a call's name is an aggregate (the manual's "Aggregate Function
@@ -253,8 +274,26 @@ class Evaluator {
     ResultType type;
     Derivation derivation;
   };
+  // What typing has found of one expression. A call's type and its collation
+  // both ask its arguments for theirs, so without this each level of nesting
+  // would double the work. An expression's type never changes while its
+  // evaluator lives, and both live for one statement.
+  struct Known {
+    std::optional<ResultType> type;
+    std::optional<Merged> merged;
+    std::optional<Derivation> derivation;
+    // A subquery's: asked for once, as each asking types its whole query.
+    std::optional<std::vector<QueryColumn>> columns;
+  };
+  using KnownByExpr = std::unordered_map<const sql::Expr*, Known>;
+  // One that reads a constant while typing, sharing what is known.
+  Evaluator(EvalSettings settings, std::shared_ptr<KnownByExpr> known);
+  // type() worked out afresh.
+  ResultType typed(const sql::Expr& e) const;
+
   Merged merged(const std::vector<Operand>& operands, const std::string& operation) const;
   Merged flow_type(const sql::Expr& e) const;
+  Merged flow_typed(const sql::Expr& e) const;
   // The collation a CASE's operand compares with its WHEN values under:
   // theirs aggregated when all are strings, else nothing (as numbers).
   std::optional<uint16_t> case_collation(const sql::Expr& e) const;
@@ -267,6 +306,7 @@ class Evaluator {
   // The string functions (functions.cpp): a call's type and the collation
   // its result holds, or nothing for a name that is not one of them.
   std::optional<Merged> string_function(const sql::Expr& e) const;
+  std::optional<Merged> string_function_typed(const sql::Expr& e) const;
   // HEX of its argument: a string's own bytes, a number's 64 bits.
   Value hex_value(const sql::Expr& x);
   Value string_function_value(const sql::Expr& e);
@@ -321,6 +361,7 @@ class Evaluator {
   // A subquery's type (1241 for more than one column; NULL possible unless
   // it must give a row), and its rows run against this evaluator's columns.
   ResultType subquery_type(const sql::Expr& e) const;
+  const std::vector<QueryColumn>& subquery_columns(const sql::Expr& e) const;
   std::vector<std::vector<Value>> subquery_rows(const sql::Expr& e);
   // Rows (the manual's "Row Constructor Expression Optimization"): how many
   // columns an operand holds (a row's elements, a subquery's columns, else
@@ -373,6 +414,7 @@ class Evaluator {
   uint16_t explicit_collation(const sql::Expr& collate) const;
 
   EvalSettings _settings;
+  std::shared_ptr<KnownByExpr> _known;
   std::vector<Warning> _warnings;
   // The literals a comparison has read as numbers: MySQL converts a
   // constant operand once for the statement, so warns for it once.

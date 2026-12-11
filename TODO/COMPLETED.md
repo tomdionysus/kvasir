@@ -2,9 +2,34 @@
 
 The record, newest first. Each entry says what landed, with its gate counts.
 
+## 2026-12-11: a statement's expressions are typed once, however deep
+
+Gate: release on node-b and clang on node-c, each 487 tests and 2454 of 2454
+differential statements.
+
+- Any client could tie up a node with one deeply nested statement: the
+  parser allows 200 levels, and typing multiplied with each. From 4 deep to
+  8, the innermost operand was typed 30 and then 510 times (COALESCE), 213
+  and 17,493 (CONCAT), 80 and 6,560 (NULLIF).
+- An evaluator remembers, by expression, what it has typed
+  (`Evaluator::_known`), and shares it with the evaluators of constants.
+- A subquery's types and texts come from one `QuerySource::query_columns`.
+  A text that cannot be told carries its error (`TextOperand::refused`),
+  thrown only by what reads it, so asking early refuses nothing new.
+- An aggregate's argument is asked of the evaluator that reads its rows
+  (`AggregateSource::row_evaluator`), which has typed it already. Before
+  that, `(SELECT MAX(...))` took 275, 995 and 3,781 us at 5, 7 and 9 deep.
+- Seen failing first: `ExecExpression.NestingCostsNoMoreThanItsDepth`, its
+  calls on the old code and its subqueries with only the first part of the
+  fix. `ExecSession.SubqueriesNestDeeply`, twelve shapes 24 deep, was never
+  run on code without the fix; the doubling it guards against was seen by
+  timing, in the MAX shape only.
+
 ## 2026-12-10: sessions that speak latin1, ascii and utf8mb3
 
 Gate: release on node-c, 485 tests, 2454 of 2454 differential statements.
+Hosted CI of `develop` at f4ddd97, which has it and the clang fix after it
+(run 48679184382): all nine jobs passed.
 
 - SET NAMES, the character set variables, the handshake (ids 8, 11 and 33)
   and introducers take latin1, ascii and utf8mb3; a reply goes out in

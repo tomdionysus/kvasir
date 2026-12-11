@@ -143,7 +143,7 @@ std::optional<int64_t> Evaluator::integer_argument(const Expr& x) {
 
 std::optional<std::optional<int64_t>> Evaluator::constant_integer(const Expr& x) const {
   if (!is_constant(x)) return std::nullopt;
-  Evaluator scratch(_settings);
+  Evaluator scratch(_settings, _known);
   return scratch.integer_argument(x);
 }
 
@@ -163,7 +163,7 @@ bool foldable(const Expr& e) {
 
 std::optional<std::optional<std::string>> Evaluator::constant_text(const Expr& x) const {
   if (!foldable(x)) return std::nullopt;
-  Evaluator scratch(_settings);
+  Evaluator scratch(_settings, _known);
   const auto t = scratch.type(x);
   const auto v = scratch.value(x);
   if (is_null(v)) return std::optional<std::string>{};
@@ -178,6 +178,13 @@ Evaluator::Derivation Evaluator::text_derivation(const Expr& e) const {
 }
 
 std::optional<Evaluator::Merged> Evaluator::string_function(const Expr& e) const {
+  if (const auto found = _known->find(&e); found != _known->end() && found->second.merged) return found->second.merged;
+  const auto m = string_function_typed(e);
+  if (m) (*_known)[&e].merged = m;
+  return m;
+}
+
+std::optional<Evaluator::Merged> Evaluator::string_function_typed(const Expr& e) const {
   if (e.kind != sql::ExprKind::call) return std::nullopt;
   const auto& name = e.value;
   // Each function and how many arguments it takes.
