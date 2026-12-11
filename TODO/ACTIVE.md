@@ -35,18 +35,12 @@ it. What landed, and how, is in `TODO/COMPLETED.md`; this file is the plan.
        TABLE (8e41a25), GROUP_FLAG and a number's length as BINARY (7e36fb7).
      - Built, the full gate still to run: ALTER DATABASE and its options, CHAR
        SET, SET CHARACTER SET (5e92d14; node-c, 491 tests, 2670 of 2670).
-     - Written and committed, not yet built, so not yet on the forge:
-       - "Take PREPARE, EXECUTE and DEALLOCATE PREPARE as SQL". Its last build
-         (2026-12-11) passed all but the differential, 2889 of 2893; the four
-         are put right since by typing a parameter beside a joined or derived
-         table's integer column as an integer (2919 statements now).
-       - "Keep the types of the protocol's parameters, and their statement's
-         database", with 1295 for what cannot be prepared. Its two tests
-         failed before the code, as they should.
-     - Next: two cores (`claim-board wait`, log `build/wait.log`); `sh
-       build/pi-build.sh <ip> > build/run.log`, release the claim; repair;
-       clang-format the changed files on a build machine; forge; then the gate,
-       `tools/ci.sh release` and `clang`.
+     - Built, the full gate still to run: PREPARE, EXECUTE and DEALLOCATE
+       PREPARE as SQL (8de369e), and the protocol's parameters keeping their
+       types and their statement's database (a04f480). On a build machine,
+       2026-12-11, release: 502 tests, 2922 of 2922 statements.
+     - Next: the gate, `tools/ci.sh release` and `clang`, at `KVASIR_CI_JOBS=2`
+       (two cores queued, log `build/wait.log`).
      - Then merge to `develop`, push origin and the forge, record it in
        COMPLETED.md with the counts and the branch's name and tip, README's
        count of matching statements, and delete the branch from both servers.
