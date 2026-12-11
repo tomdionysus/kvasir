@@ -208,7 +208,7 @@ uint32_t widest_character(uint16_t collation) {
 }
 
 ResultType reported(const ResultType& type, std::optional<uint16_t> results) {
-  if (!results || !is_string(type) || type.collation == binary_collation) return type;
+  if (!results || type.collation == binary_collation) return type;
   ResultType t = type;
   const uint64_t to = widest_character(*results);
   const uint64_t length = is_blob(type.field_type) ? uint64_t{type.length} * to : uint64_t{type.length} / widest_character(type.collation) * to;
@@ -217,8 +217,34 @@ ResultType reported(const ResultType& type, std::optional<uint16_t> results) {
   return t;
 }
 
+ResultType told(const ResultType& type, uint16_t collation) {
+  if (!type.told_as) return type;
+  ResultType t = type;
+  t.told_as = 0;
+  t.field_type = type.told_as;
+  t.collation = collation;
+  t.length = type.length * widest_character(collation);
+  if (is_string(t)) t.decimals = any_decimals;
+  t.flags = static_cast<uint16_t>(t.flags & ~c::binary);
+  return t;
+}
+
+// Whether an expression names a column anywhere in it.
+bool mentions_column(const sql::Expr& e) {
+  // A subquery may read the outer row (a correlated one).
+  if (e.kind == sql::ExprKind::column || e.kind == sql::ExprKind::subquery) return true;
+  for (const auto& a : e.args)
+    if (a && mentions_column(*a)) return true;
+  return (e.operand && mentions_column(*e.operand)) || (e.otherwise && mentions_column(*e.otherwise));
+}
+
 ResultType column_as_expression(const ResultType& column) {
   ResultType t = column;
+  if (is_temporal_type(column)) {
+    // A derived table's is told in the connection's character set.
+    t.length /= widest_character(column.collation);
+    t.collation = binary_collation;
+  }
   const bool unsigned_ = column.is_unsigned();
   if (is_string(column)) {
     t.decimals = any_decimals;
@@ -1024,6 +1050,9 @@ Value Evaluator::value(const Expr& e) {
       const auto tb = type(*e.args[1]);
       if (logical(op)) {
         const auto x = truth(value(*e.args[0]), ta);
+        // The right is not read where the left decides, but a constant is
+        // beside a left that is not one, as MySQL folds it first (observed).
+        if (x && (op == "AND" ? !*x : op == "OR" && *x) && (mentions_column(*e.args[1]) || !mentions_column(*e.args[0]))) return int64_t{*x};
         const auto y = truth(value(*e.args[1]), tb);
         if (op == "AND") {
           if ((x && !*x) || (y && !*y)) return int64_t{0};
@@ -1368,6 +1397,7 @@ Evaluator::Merged Evaluator::merged(const std::vector<Operand>& operands, const 
     const auto joined = joined_type(types, _settings.result_collation);
     t = temporal_result_type(temporal_kind_of(joined), joined.decimals, false);
     t.field_type = joined.field_type;
+    t.told_as = joined.field_type;
     return out;
   }
   // One beside a number makes a string, in the connection's character set.
@@ -1380,7 +1410,7 @@ Evaluator::Merged Evaluator::merged(const std::vector<Operand>& operands, const 
     // bytes for a binary string. A DOUBLE's text is 22 long (observed).
     out.derivation = aggregate_collations(strings, operation, true, [&](size_t i) { return exprs[i] ? text_operand(*exprs[i]) : TextOperand{}; });
     const bool binary = out.derivation.first == binary_collation;
-    bool blob = false, all_char = true;
+    bool blob = false, all_char = !any_temporal;
     uint64_t longest = 0;
     // The largest kind of BLOB among them (observed: LONG_BLOB over a
     // LONGTEXT).
@@ -1517,6 +1547,7 @@ Evaluator::Merged Evaluator::flow_typed(const Expr& e) const {
     Merged m;
     m.type = first.expr->kind == ExprKind::column ? column_as_expression(first.type) : first.type;
     m.type.flags = static_cast<uint16_t>(m.type.flags & ~c::not_null);
+    if (is_temporal_type(first.type)) m.type.told_as = f::var_string;
     m.derivation = is_string(first.type) ? derivation(*first.expr, first.type) : Derivation{binary_collation, coercible_coercibility};
     return m;
   }
@@ -1806,6 +1837,9 @@ ResultType Evaluator::subquery_type(const Expr& e) const {
   // (SELECT 1) is NOT NULL, (SELECT 1 FROM DUAL WHERE FALSE) is not).
   const auto& q = *e.query;
   if (q.set || !q.from.empty() || q.where || q.having || q.limit) t.flags = static_cast<uint16_t>(t.flags & ~c::not_null);
+  // A date read from a table is told as text (observed); (SELECT CURDATE())
+  // is the date itself.
+  if (is_temporal_type(t) && !t.told_as && !q.from.empty()) t.told_as = t.field_type;
   return t;
 }
 

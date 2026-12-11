@@ -796,8 +796,10 @@ std::string Session::for_client(std::string_view text) const {
 void Session::send_columns(ResultSet& result) const {
   const auto results = results_collation();
   const auto* info = results ? find_collation(*results) : nullptr;
+  const auto connection = eval_settings().result_collation;
   for (size_t i = 0; i < result.columns.size(); ++i) {
     auto& column = result.columns[i];
+    column.type = told(column.type, connection);
     const auto* own = is_string_type(column.type) && column.type.collation != protocol::collation::binary ? find_collation(column.type.collation) : nullptr;
     // Each value in the results' set; in its own where that is NULL.
     if (own) {
@@ -1467,15 +1469,6 @@ bool mentions_values(const sql::Expr& e) {
   return (e.operand && mentions_values(*e.operand)) || (e.otherwise && mentions_values(*e.otherwise));
 }
 
-// Whether an expression names a column anywhere in it.
-bool mentions_column(const sql::Expr& e) {
-  // A subquery may read the outer row (a correlated one).
-  if (e.kind == sql::ExprKind::column || e.kind == sql::ExprKind::subquery) return true;
-  for (const auto& a : e.args)
-    if (a && mentions_column(*a)) return true;
-  return (e.operand && mentions_column(*e.operand)) || (e.otherwise && mentions_column(*e.otherwise));
-}
-
 // Text in `charset` a column's character set cannot hold, as error 1366
 // shows it: its own bytes from the first character the column's set lacks,
 // each past ASCII as \xHH, at most six, then "..." when more follow
@@ -1737,8 +1730,12 @@ std::string written(const sql::Expr& e) {
 constexpr uint16_t group_flag = 32768;
 
 // An expression's type as a temporary table's field reports it: a number
-// without BINARY, a string with 0 decimals.
-ResultType as_field(ResultType t) {
+// without BINARY, a string (a date's text in `collation`) with 0 decimals, a
+// date or time as itself.
+ResultType as_field(ResultType t, uint16_t collation) {
+  if (t.told_as == f::var_string) t = told(t, collation);
+  t.told_as = 0;
+  if (is_temporal_type(t)) return t;
   if (is_string_type(t))
     t.decimals = 0;
   else
@@ -2127,11 +2124,12 @@ View Session::derived_view(const sql::TableRef& from) {
     if (merged) {
       // An integer literal one longer than its digits (observed: 1 is 2).
       if (item && item->kind == sql::ExprKind::integer && integer && !type.is_unsigned()) type.length = static_cast<uint32_t>(type.precision) + 1;
-      if (is_temporal_type(type)) {
+      if (is_temporal_type(type) && !type.told_as) {
         type.collation = settings.result_collation;
         type.length *= settings.result_max_bytes;
       }
     } else if (!query.set) {
+      if (is_temporal_type(type)) type = as_field(type, settings.result_collation);
       if (integer && item && item->kind != sql::ExprKind::column && type.precision <= 9) {
         type.field_type = f::long_;
         type.length = static_cast<uint32_t>(type.precision) + (type.is_unsigned() ? 0u : 1u);
@@ -2242,7 +2240,7 @@ Outcome Session::select_from_table(const sql::Select& select) {
         if (outputs[k].column) {
           if (type.nullable()) type.flags = static_cast<uint16_t>(type.flags | group_flag);
         } else if (mentions_column(*outputs[k].expr)) {
-          type = as_field(type);
+          type = as_field(type, settings.result_collation);
           if (type.nullable()) type.flags = static_cast<uint16_t>(type.flags | group_flag);
         }
       }
@@ -3085,7 +3083,7 @@ Outcome Session::select_joined(const sql::Select& select) {
     if (item.expr->kind == sql::ExprKind::column) {
       add_column(*columns.place(item.expr->path), item.has_alias ? item_name(item) : item.expr->path.back(), item.expr.get());
     } else {
-      if (temporary && mentions_column(*item.expr)) type = as_field(type);
+      if (temporary && mentions_column(*item.expr)) type = as_field(type, settings.result_collation);
       result.columns.push_back({item_name(item), type, item_text(evaluator, *item.expr)});
       outputs.push_back({std::nullopt, item.expr.get(), type});
     }
@@ -3536,10 +3534,10 @@ Outcome Session::select_groups(const sql::Select& select, const catalog::Table* 
           type = columns->column(*argument, "").type;
           type.flags = static_cast<uint16_t>(type.flags & ~(c::not_null | c::primary_key | c::unique_key | c::multiple_key | c::part_key | c::auto_increment));
         } else if (e.value != "AVG") {
-          type = as_field(type);
+          type = as_field(type, settings.result_collation);
         }
       } else if (!contains_aggregate(e) && mentions_column(e)) {
-        type = as_field(type);
+        type = as_field(type, settings.result_collation);
         const bool a_group = std::any_of(groups_by.begin(), groups_by.end(), [&](const auto* g) { return same_expr(e, *g, columns); });
         if (flags_groups && a_group && type.nullable()) type.flags = static_cast<uint16_t>(type.flags | group_flag);
       }

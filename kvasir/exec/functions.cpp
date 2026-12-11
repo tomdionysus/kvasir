@@ -251,7 +251,8 @@ std::optional<Evaluator::Merged> Evaluator::string_function_typed(const Expr& e)
       return binary || blob || t.collation == binary_collation ? t.length : t.length / widest_character(t.collation);
     }
     if ((t.field_type == f::double_ || t.field_type == f::float_) && t.decimals == protocol::not_fixed_decimals) return double_text_length;
-    return t.length;
+    // A derived table's date has its length in the connection's bytes.
+    return t.length / widest_character(t.collation);
   };
   const auto constant = [&](size_t i) { return constant_integer(*e.args[i]); };
   // Past max_allowed_packet a length is as long as anything can be.
@@ -275,7 +276,7 @@ std::optional<Evaluator::Merged> Evaluator::string_function_typed(const Expr& e)
       const bool blob = a.field_type == f::blob || a.field_type == f::tiny_blob || a.field_type == f::medium_blob || a.field_type == f::long_blob;
       total = uint64_t{a.length} * (blob ? widest_character(a.collation) : 1) * 2;
     } else {
-      total = is_temporal_type(a) ? uint64_t{a.length} * 2 : 16;
+      total = is_temporal_type(a) ? uint64_t{a.length} / widest_character(a.collation) * 2 : 16;
     }
   } else if (is_trim(name) || name == "REVERSE" || is_case(name)) {
     total = longest(types[0]);
