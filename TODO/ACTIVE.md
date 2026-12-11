@@ -90,9 +90,10 @@ it. What landed, and how, is in `TODO/COMPLETED.md`; this file is the plan.
         `session.sql` has the statements of fn7 to fn9, recorded (4060).
         The run on a build machine: 558 of 559 tests; all of the first 3993
         statements match. One more, a derived table's NULL (`p12.out`), is
-        mended in the code; next, build and run until all match. Among them **an older defect, not in 0.1.0** (no
-        TIME there): TIME values sorted, and MIN and MAX chose, as text, so
-        a negative one or one of 100 hours and more went wrong. The rules:
+        mended in the code; next, build and run until all match.
+        - **An older defect, on `develop`, not in 0.1.0** (no TIME there):
+          TIME values sorted, and MIN and MAX chose, as text, so a negative
+          one or one of 100 hours and more went wrong.
         - **An older defect, wrong rows**: GROUP BY, DISTINCT (an aggregate's
           too), HAVING through an alias, and ORDER BY tell an expression's
           strings apart by the connection's collation, not by its own
@@ -250,6 +251,13 @@ The maintainer's, on the date given; relayed ones say who relayed them.
 
 ### Kvasir's own, not the maintainer's
 
+- **A derived table carries two facts, `one_row` and `constants`**
+  (2026-12-11): the first says no temporary table is needed, the second which
+  columns ONLY_FULL_GROUP_BY holds as fixed. MySQL answers them differently
+  (LIMIT 1 is one row but fixes nothing), so one flag cannot serve both.
+- **Collation 0 between two strings in ORDER BY means a date or a time**
+  (2026-12-11), ordered by what it says: Kvasir writes temporal text in one
+  form, and a binary string carries 63, so 0 is free to mean it.
 - **One method says what values are compared under** (2026-12-11):
   `Evaluator::compared_under` replaces the session's two helpers for grouping
   and ordering, because an expression's own collation (COLLATE above all) must
