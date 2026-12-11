@@ -546,6 +546,15 @@ class Evaluator {
 // digits, a DECIMAL, a DOUBLE of `length`.
 ResultType integer_type(int precision, bool is_unsigned, bool not_null);
 ResultType decimal_type(int precision, int decimals, bool not_null);
+// The whole part MySQL gives a DOUBLE computed with no regard to its
+// operand's.
+inline constexpr uint32_t double_whole = 17;
+// A DOUBLE of fixed decimals, or the plain one past those MySQL fixes.
+ResultType double_type_of(uint32_t whole, int decimals, bool not_null);
+// What an operand gives a DOUBLE computed from it: its decimals (those of a
+// string or a plain DOUBLE are not fixed), and the length before them.
+int real_decimals(const ResultType& t);
+uint32_t whole_length(const ResultType& t);
 ResultType double_type(uint32_t length, bool not_null);
 // Whether a type is a string's (any character set, binary included).
 bool is_string_type(const ResultType& t);

@@ -289,6 +289,26 @@ uint32_t expression_length(const ResultType& t) {
   return is_integer(t) && !(t.flags & c::binary) ? column_as_expression(t).length : t.length;
 }
 
+// Past 30 decimals it has none fixed (observed).
+ResultType double_type_of(uint32_t whole, int decimals, bool not_null) {
+  if (decimals > static_cast<int>(decimal_max_scale)) return double_type(double_length, not_null);
+  auto t = double_type(whole + static_cast<uint32_t>(decimals), not_null);
+  t.decimals = static_cast<uint8_t>(decimals);
+  return t;
+}
+
+int real_decimals(const ResultType& t) {
+  if (t.field_type == f::null || t.number_string) return 0;
+  if (is_string_type(t)) return any_decimals;
+  return is_integer(t) ? 0 : t.decimals;
+}
+
+uint32_t whole_length(const ResultType& t) {
+  if (t.field_type == f::null) return 0;
+  const auto length = expression_length(t);
+  return length - std::min(length, static_cast<uint32_t>(real_decimals(t)));
+}
+
 bool ResultType::nullable() const noexcept { return (flags & c::not_null) == 0; }
 bool ResultType::is_unsigned() const noexcept { return (flags & c::unsigned_) != 0; }
 
@@ -302,11 +322,14 @@ std::optional<std::string> to_text(const Value& value, const ResultType& type) {
       return type.own_scale || type.decimals == any_decimals ? v.to_string() : v.rounded(type.decimals).to_string();
     }
     // A FLOAT result (MIN of a FLOAT column) is shown as a FLOAT column is:
-    // six digits, or a FLOAT(M,D)'s D decimals (observed).
+    // six digits. Either kind has its decimals where they are fixed: a
+    // DOUBLE(M,D)'s, and what is computed from one (observed).
     std::optional<std::string> operator()(double v) const {
-      if (type.field_type != f::float_) return format_double(v);
-      if (type.decimals == protocol::not_fixed_decimals) return format_float_display(v);
-      char buffer[64];
+      const bool real = type.field_type == f::float_ || type.field_type == f::double_;
+      if (!real) return format_double(v);
+      if (type.decimals == any_decimals) return type.field_type == f::float_ ? format_float_display(v) : format_double(v);
+      // The largest DOUBLE's 309 digits and 30 decimals.
+      char buffer[384];
       std::snprintf(buffer, sizeof buffer, "%.*f", static_cast<int>(type.decimals), v);
       return std::string(buffer);
     }
@@ -402,13 +425,11 @@ ResultType Evaluator::typed(const Expr& e) const {
       // (observed: -DATE is 17 long, -TIME '10:00:00.25' 19 with 2).
       // So is a hex or bit literal, with none.
       if (is_temporal_type(a) || a.number_string) {
-        const int decimals = a.number_string ? 0 : a.decimals;
-        auto t = double_type(static_cast<uint32_t>(17 + decimals), not_null(a));
-        t.decimals = static_cast<uint8_t>(decimals);
-        return t;
+        return double_type_of(double_whole, real_decimals(a), not_null(a));
       }
       const auto domain = domain_of(a);
-      if (a.field_type == f::null || is_text(a) || domain == Domain::real) return double_type(double_length, not_null(a));
+      if (a.field_type == f::null || is_text(a) || domain == Domain::real)
+        return a.field_type == f::null ? double_type(double_length, not_null(a)) : double_type_of(double_whole, real_decimals(a), not_null(a));
       if (domain == Domain::decimal) return decimal_type(a.precision, a.decimals, not_null(a));
       // A constant at or past 2^63 as an unsigned word becomes DECIMAL, but for
       // the literal 9223372036854775808.
@@ -464,7 +485,13 @@ ResultType Evaluator::typed(const Expr& e) const {
         }
         return quotient(pa - sa + sb);
       }
-      if (real) return double_type(double_length, result_not_null);
+      if (real) {
+        // Room for the wider whole part, a quotient for its left's, and the
+        // most decimals (observed).
+        const int decimals = std::max(real_decimals(a), real_decimals(b));
+        if (op == "/") return double_type_of(std::min(whole_length(a), double_whole), decimals + _settings.div_precision_increment, false);
+        return double_type_of(std::max(whole_length(a), whole_length(b)), decimals, result_not_null);
+      }
       if (op == "/") {
         const int scale = std::min(sa + _settings.div_precision_increment, static_cast<int>(decimal_max_scale));
         return decimal_type(pa - sa + sb + scale, scale, false);
@@ -1704,18 +1731,16 @@ Evaluator::Merged Evaluator::merged(const std::vector<Operand>& operands, const 
     const bool single = std::none_of(types.begin(), types.end(), [](const ResultType& a) {
       return a.field_type == f::double_ || a.field_type == f::newdecimal || a.field_type == f::long_;
     });
+    int decimals = 0;
+    uint32_t whole = 0;
+    for (const auto& a : types) {
+      decimals = std::max(decimals, real_decimals(a));
+      whole = std::max(whole, whole_length(a));
+    }
+    t = double_type_of(whole, decimals, false);
     if (!single) return out;
     t.field_type = f::float_;
     t.whole_float = true;
-    uint8_t decimals = 0;
-    uint32_t whole = 0;
-    for (const auto& a : types) {
-      decimals = std::max(decimals, a.decimals);
-      whole = std::max(whole, a.length - std::min<uint32_t>(a.length, a.decimals));
-    }
-    if (decimals == any_decimals) return out;
-    t.decimals = decimals;
-    t.length = whole + decimals;
     return out;
   }
   if (any_decimal) {

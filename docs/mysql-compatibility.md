@@ -101,9 +101,6 @@ tests do not check which is chosen. Certificates and sign-in are not changed by 
   table MySQL reads as a constant may differ; with no ORDER BY the row
   order is the plan's.
 - Not yet checked on the reference server: LPAD or RPAD with a NULL length.
-- IF, CASE, IFNULL, COALESCE and MAX over a DOUBLE(M,D) lose its D decimals
-  (`IF(1, e, e)` of 1.5 in a DOUBLE(8,3) is 1.5; in MySQL 1.500), as does a
-  FLOAT(M,D) beside a DECIMAL or an INT.
 - ZEROFILL's zeros, read as text from a derived table's expression: kept for
   NULLIF and lost for IF and an ungrouped MAX. MySQL keeps them where it
   merges the derived table or the expression is a MAX, else loses them.

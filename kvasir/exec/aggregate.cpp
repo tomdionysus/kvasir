@@ -69,17 +69,19 @@ AggregateSpec::AggregateSpec(const sql::Expr& call, std::vector<ResultType> args
   const bool exact = a && a->field_type != f::null && (is_integer_type(*a) || a->field_type == f::newdecimal);
   const int scale = a && a->field_type == f::newdecimal ? a->decimals : 0;
   const int precision = a ? a->precision : 0;
+  const int decimals = a ? real_decimals(*a) : 0;
   switch (_kind) {
     case Kind::count:
       _type = integer_type(20, false, true);
       break;
     case Kind::sum:
-      _type = exact ? decimal_type(std::min(precision + 22, static_cast<int>(decimal_max_precision)), scale, false) : double_type(23, false);
+      _type = exact ? decimal_type(std::min(precision + 22, static_cast<int>(decimal_max_precision)), scale, false)
+                    : double_type_of(double_whole, decimals, false);
       break;
     case Kind::avg:
       _type = exact ? decimal_type(std::min(precision + _increment, static_cast<int>(decimal_max_precision)),
                                    std::min(scale + _increment, static_cast<int>(decimal_max_scale)), false)
-                    : double_type(23, false);
+                    : double_type_of(double_whole, decimals + _increment, false);
       break;
     case Kind::min:
     case Kind::max:

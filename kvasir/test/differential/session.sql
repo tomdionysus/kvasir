@@ -4335,6 +4335,59 @@ SELECT a FROM (SELECT 1 AS a) AS t GROUP BY 'x'
 SELECT a FROM t WHERE a = 1 GROUP BY 'x'
 SELECT a FROM t GROUP BY 99999999999999999999
 DROP DATABASE kv_gb
+# A computed DOUBLE's decimals: the widest whole part and the most decimals
+SELECT -x'01', -b'0', -x'', - -x'01', -x'0102030405'
+SELECT -x'01' + 1, 1 + -x'01', -x'01' + 1.5, -x'01' + 1e0, -x'01' - -x'02', -x'01' * 2, -x'01' / 2, -x'01' DIV 2, -x'01' % 2, -x'01' + '1', -x'01' + NULL
+SELECT ABS(-x'01'), ABS(x'01'), ROUND(-x'01'), FLOOR(-x'01'), ROUND(-x'01', 2), SQRT(-x'01'), -ABS(-x'01')
+SELECT x'01' + 1, x'01' + x'02', ABS(x'01'), x'01' * 1e0, -(x'01' + 1)
+SELECT IFNULL(-x'01', 1), IF(1, -x'01', 1.5), GREATEST(-x'01', 1), COALESCE(-x'01', 1e0), MAX(-x'01'), SUM(-x'01'), AVG(-x'01')
+SELECT - '1', -'1' + 1, ABS('1'), ABS(-'1'), -1e0, ABS(1e0), -1e0 + 1
+CREATE DATABASE kv_zd
+USE kv_zd
+CREATE TABLE d (d DOUBLE(10,2), f FLOAT(7,3), p DOUBLE, q FLOAT, i INT, n DECIMAL(5,1), t TIME(1))
+INSERT INTO d VALUES (1.25, 1.125, 1.1, 1.1, 1, 1.5, '00:00:01.5')
+SELECT d + 1, d + n, d * d, d / 2, d % 2, -d, ABS(d), d + p, d + NULL, d + t, d + '1', 1 - d FROM d
+SELECT f + 1, f + d, f / 3, -f, ABS(f), q + 1, -q, ABS(q), d DIV 2, ROUND(d, 1), FLOOR(d) FROM d
+SELECT IFNULL(d, 1), IF(1, d, n), COALESCE(d, f), GREATEST(d, 1), GREATEST(d, n, f), IFNULL(f, 1), IF(1, f, 1.5), NULLIF(d, 2), CASE WHEN 1 THEN d ELSE 1 END FROM d
+SELECT SUM(d), AVG(d), MAX(d), SUM(f), AVG(f), MAX(f), SUM(d + 1), AVG(-d), SUM(p) FROM d
+SELECT -x'01' / 1.5, 1 / -x'01', -x'01' / -x'01', -x'01' * 1.5, -x'01' * 1.25 * 1.125, -x'01' + CAST(1 AS DECIMAL(40,30)), -x'01' / CAST(1 AS DECIMAL(40,28)), -x'01' / CAST(1 AS DECIMAL(40,26)), -TIME'10:00:00.25' + 1, -TIME'10:00:00.25' / 2, -DATE'2020-01-01' * 2
+DROP DATABASE kv_zd
+CREATE DATABASE kv_zd
+USE kv_zd
+CREATE TABLE d (d DOUBLE(10,2), f FLOAT(7,3), p DOUBLE, i INT, u INT UNSIGNED, n DECIMAL(15,1), z DOUBLE(53,30), w DOUBLE(40,28), y DOUBLE(5,0))
+INSERT INTO d VALUES (1.25, 1.125, 1.1, 1, 1, 1.5, 0.5, 0.5, 3)
+SELECT 1 / d, 1.5 / d, i / d, u / d, n / d, NULL / d, d / NULL, d / d, d / n, x'01' / d, d / p FROM d
+SELECT 1 % d, n % d, d % n, i % d, NULL % d, d % f, d % p FROM d
+SELECT d + i, d + u, d + n, n * d, d - i, d + x'01', d + x'0102', d + DATE'2020-01-01', d + TRUE, d + 99999999999 FROM d
+SELECT z + 1, z / 2, w / 2, w * w, w / 2 / 2, z * d, y + 1, y / 2, y * y, d / 3 + 1, d * 1000000000000 FROM d
+SELECT d + 1 = 2.25, d / 3 = 1.25 / 3, (d / 3) * 3, d / 3, CONCAT(d / 3), CONCAT(d * d), CAST(d / 3 AS CHAR), (d * d) * 100, ROUND(d * d, 4), CAST(d * d AS DECIMAL(10,6)) FROM d
+SELECT q.x, q.x + 0, CONCAT(q.x) FROM (SELECT d * d AS x FROM d LIMIT 1) AS q
+SELECT d * d AS x FROM d UNION SELECT 1
+SELECT DISTINCT d * d FROM d ORDER BY d * d
+DROP DATABASE kv_zd
+CREATE DATABASE kv_zd
+USE kv_zd
+CREATE TABLE d (k INT, d DOUBLE(10,2), p DOUBLE)
+INSERT INTO d VALUES (1, 1.25, 1.1), (2, 1.2, 2)
+SELECT q.x * 1000 FROM (SELECT d * d AS x FROM d LIMIT 1) AS q
+SELECT q.x * 1000 FROM (SELECT d * d AS x FROM d) AS q
+SELECT q.x * 1000 FROM (SELECT d * d AS x FROM d UNION SELECT 1) AS q
+SELECT q.x * 1000e0 FROM (SELECT d * d AS x FROM d LIMIT 1) AS q
+SELECT d * d AS x FROM d ORDER BY x LIMIT 1
+SELECT SUM(d * d), SUM(d / 3), AVG(d / 3), MAX(d / 3), MIN(-d) FROM d
+SELECT IFNULL(d / 3, 0), IF(1, d / 3, 1), -(d / 3), ABS(d / 3) FROM d LIMIT 1
+SELECT d / 3, COUNT(*) FROM d GROUP BY d / 3
+SELECT (SELECT d * d FROM d LIMIT 1), (SELECT d * d FROM d LIMIT 1) * 1000
+CREATE TABLE s (v VARCHAR(40), e DECIMAL(10,5), w DOUBLE)
+INSERT INTO s SELECT d * d, d * d, d * d FROM d
+SELECT * FROM s
+SELECT STDDEV(d), VARIANCE(d), SUM(-TIME'10:00:00.25'), -TIME'10:00:00.50', SUM(1e0), AVG(NULL), SUM(NULL), SUM('1'), AVG('1') FROM d
+SET @a = (SELECT d * d FROM d LIMIT 1)
+SELECT @a, @a + 0
+SELECT d * 1e300 FROM d LIMIT 1
+SELECT FORMAT(d * d, 4), LEFT(d * d, 9), LENGTH(d * d), d * d LIKE '1.56', HEX(d * d), d * d = '1.56' FROM d LIMIT 1
+DROP DATABASE kv_zd
+
 # Text and doubles past a DECIMAL's digits, cast, divided and stored
 CREATE DATABASE kv_held
 USE kv_held

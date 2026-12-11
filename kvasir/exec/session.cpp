@@ -1029,12 +1029,13 @@ ResultType bigint_type(bool is_unsigned, bool not_null) {
   return t;
 }
 
-// Each FLOAT as text shows it: to six significant digits, or a FLOAT(M,D)'s D
-// decimals, with ZEROFILL's zeros.
-void show_floats(ResultSet& result) {
+// Each FLOAT and DOUBLE as text shows it: a FLOAT to six significant digits,
+// either to its decimals where they are fixed, with ZEROFILL's zeros.
+void show_reals(ResultSet& result) {
   for (size_t i = 0; i < result.columns.size(); ++i) {
     const auto& type = result.columns[i].type;
-    if (type.field_type != f::float_) continue;
+    const bool fixed = type.field_type == f::double_ && type.decimals != protocol::not_fixed_decimals;
+    if (type.field_type != f::float_ && !fixed) continue;
     for (auto& row : result.rows) {
       if (!row[i]) continue;
       row[i] = to_text(Value{std::strtod(row[i]->c_str(), nullptr)}, type);
@@ -1128,7 +1129,7 @@ Outcome Session::show_warnings(const sql::Statement& statement) {
 
 Outcome Session::execute(const sql::Statement& statement) {
   auto outcome = execute_whole(statement);
-  if (outcome.result) show_floats(*outcome.result);
+  if (outcome.result) show_reals(*outcome.result);
   return outcome;
 }
 
@@ -2030,10 +2031,11 @@ bool holds_a_key(const catalog::Table& table, const std::vector<size_t>& listed)
   return false;
 }
 
-// A value's text as a result holds it: a FLOAT's is the whole float, whatever
-// reads the result next, and is shortened as a client is sent it.
+// A value's text as a result holds it: a FLOAT's or DOUBLE's is the whole
+// number, whatever reads the result next, and is shortened as a client is sent
+// it.
 std::optional<std::string> held_text(const Value& v, const ResultType& type) {
-  if (const auto* d = std::get_if<double>(&v); d && type.field_type == f::float_) return format_double(*d);
+  if (const auto* d = std::get_if<double>(&v)) return format_double(*d);
   return to_text(v, type);
 }
 
@@ -4849,7 +4851,9 @@ Outcome Session::select_set(const sql::Select& query) {
     return m;
   };
   const auto as_joined = [&](const std::optional<std::string>& text, const ResultType& from, const ResultType& to) -> std::optional<std::string> {
-    if (!text || (from.field_type == to.field_type && from.decimals == to.decimals && !from.own_scale)) return text;
+    // A DOUBLE of fixed decimals is rounded to them there (observed).
+    const bool fixed = to.field_type == f::double_ && to.decimals != protocol::not_fixed_decimals;
+    if (!text || (from.field_type == to.field_type && from.decimals == to.decimals && !from.own_scale && !fixed)) return text;
     switch (to.field_type) {
       case f::tiny:
       case f::short_:
@@ -4871,8 +4875,9 @@ Outcome Session::select_set(const sql::Select& query) {
         if (const auto d = Decimal::parse(*text)) return d->rounded(to.decimals).to_string();
         return text;
       case f::float_:
-      case f::double_:
         return held_text(Value{std::strtod(text->c_str(), nullptr)}, to);
+      case f::double_:
+        return to_text(Value{std::strtod(text->c_str(), nullptr)}, to);
       case f::date:
       case f::time:
       case f::datetime:

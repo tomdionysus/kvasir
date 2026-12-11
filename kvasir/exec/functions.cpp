@@ -748,12 +748,11 @@ std::optional<ResultType> Evaluator::number_function(const Expr& e) const {
     if (decimal) return decimal_type(a.precision, a.decimals, not_null);
     // NULL and a hex literal: a DOUBLE of 17, no decimals (observed).
     if (a.field_type == f::null || a.number_string) {
-      auto t = double_type(17, not_null);
-      t.decimals = 0;
+      auto t = double_type_of(double_whole, 0, not_null);
       if (a.number_string) t.flags = static_cast<uint16_t>(t.flags | c::unsigned_);
       return t;
     }
-    return double_type(23, not_null);
+    return double_type_of(double_whole, real_decimals(a), not_null);
   }
   if (name == "FLOOR" || name == "CEILING" || name == "CEIL") {
     if (integer) return bigint(a.is_unsigned());

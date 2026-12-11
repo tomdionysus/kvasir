@@ -651,6 +651,21 @@ TEST(ExecSessionPrepared, AFloatIsShortenedOnlyAsText) {
   EXPECT_EQ(values(b.s.execute_prepared(p.id, {})), (std::vector<std::optional<std::string>>{"16777216", "16777216", "123.45999908447266"}));
 }
 
+// A DOUBLE computed from one of fixed decimals has decimals itself: text is
+// rounded to them, and the value stays whole.
+TEST(ExecSessionPrepared, AComputedDoubleIsRoundedOnlyAsText) {
+  PreparedBed b;
+  run(b.s, "CREATE TABLE db (d DOUBLE(10,2), v VARCHAR(20))");
+  run(b.s, "INSERT INTO db (d) VALUES (1.25)");
+  const std::string sql = "SELECT d * d, d / 2, -d, SUM(d * d), IF(1, d, 1) FROM db GROUP BY d";
+  EXPECT_EQ(values(run(b.s, sql)), (std::vector<std::optional<std::string>>{"1.56", "0.625000", "-1.25", "1.56", "1.25"}));
+  const auto p = prepare(b.s, sql);
+  EXPECT_EQ(values(b.s.execute_prepared(p.id, {})), (std::vector<std::optional<std::string>>{"1.5625", "0.625", "-1.25", "1.5625", "1.25"}));
+  EXPECT_EQ(values(run(b.s, "SELECT CONCAT(d * d), d * d * 1000 FROM db")), (std::vector<std::optional<std::string>>{"1.56", "1562.50"}));
+  EXPECT_EQ(values(run(b.s, "SELECT x * 1000 FROM (SELECT d * d AS x FROM db UNION SELECT d * d FROM db) q")),
+            (std::vector<std::optional<std::string>>{"1560.00"}));
+}
+
 // What a query hands another is the whole float.
 TEST(ExecSession, AFloatGoesWholeFromQueryToQuery) {
   PreparedBed b;
