@@ -88,6 +88,39 @@ SELECT as in SHOW CREATE TABLE.
 - Warnings, both: 1287 for utf8mb3, 3719 for utf8, 3778 for a utf8mb3
   collation, in the order written, before IF NOT EXISTS's note 1007.
 
+Order and detail (probed 2026-12-11, second round):
+
+- MySQL reads the options while it parses: their errors (1273, 1115, 1253,
+  1302, 1525) come before the name is looked at (1046, 1102, 1044, 3503),
+  and do not commit the open transaction. Any later error, and success, does.
+- CHARACTER SET after a COLLATE of the same set keeps that collation.
+- 1302 and 1253 name sets and collations by their own names: utf8 is
+  utf8mb3, letters in lower case. 1253's collation too (`utf8_bin` is
+  'utf8mb3_bin', its warning 3778 first).
+- Any unreserved word after DATABASE is the name: `ALTER DATABASE charset
+  latin1` and `ALTER DATABASE encryption 'N'` are 1064 at the second word.
+- CHAR SET is CHARACTER SET, in both statements. ENCRYPTION takes a string
+  in either quote, no introducer; the last of several wins. READ ONLY takes
+  an integer token of 0 or 1 (`00` too), not a string; 0 and 1 together are
+  `Conflicting declarations: 'READ ONLY=0' and 'READ ONLY=1'`, in that order
+  whichever came first; DEFAULT is 0. A comma between options is 1064.
+- Both statements run in START TRANSACTION READ ONLY, committing it.
+
+The shape chosen for Kvasir:
+
+- `sql::Statement` holds `database_options`, a list of {charset, collation,
+  encryption, read_only} and a value, in the order written, in place of
+  `charset` and `collation`; and a mark for ALTER DATABASE without a name
+  (an empty quoted name is 1102, so emptiness cannot say it).
+- One function in the session reads the list left to right for both
+  statements, warning as it goes, before `implicit_commit()`.
+- `Catalog::alter_database(Database)`: false when none of that name exists;
+  its tables unchanged. An alter with no collation in it only checks the
+  name. `follow_database()` when it is the session's own.
+- ENCRYPTION 'Y' at the end of the list and READ ONLY = 1 are 1235, after
+  the name is found.
+- A character set Kvasir does not convert is 1235 as soon as it is read.
+
 ## PREPARE, EXECUTE, DEALLOCATE PREPARE
 
 - `PREPARE p FROM 'text'` or `FROM @v`. A NULL variable is read as the text
