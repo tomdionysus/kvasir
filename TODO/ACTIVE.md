@@ -48,6 +48,14 @@ it. What landed, and how, is in `TODO/COMPLETED.md`; this file is the plan.
      values, sort keys, HAVING's aliases) and UNION's `as_joined`. ORDER BY
      alone over one table, and COUNT(DISTINCT), were seen as follows: the first
      keeps every digit, the second counts by the field's value.
+  Written, with tests and 55 more recorded statements (4937), and waiting on
+  two cores for the release run. The probes for them (`build/s4.out`,
+  `build/s5.out`) showed the same of ordinary quotients, which carry more digits
+  than they show, so these are mended too: DISTINCT, GROUP BY and UNION tell
+  them apart as shown; ORDER BY sorts by the value rounded to its type's
+  decimals; a temporary table that groups adds up a SUM or AVG at its argument's
+  decimals, row by row (one that only sorts or sifts does not); and HAVING reads
+  an AVG whole, as its field is a sum and a count. 0.1.1 has all of these.
   Not followed: a table WHERE makes one row by its key is not held
   (`SELECT DISTINCT ... WHERE id = 1` keeps 40 decimals); DISTINCT over an
   expression of aggregates under GROUP BY is held (length 57).
