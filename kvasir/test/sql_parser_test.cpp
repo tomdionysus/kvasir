@@ -146,7 +146,8 @@ TEST(SqlParser, AdjacentStringsAreJoined) {
 
 // "Character Set Introducers": one may stand before a hexadecimal or bit-value
 // literal too. The session's function sees each string whose set matters, and
-// each CAST or CONVERT that names one.
+// each CAST or CONVERT that names one, and the BINARY operator, which names
+// none and is deprecated.
 TEST(SqlParser, IntroducersAndTheLiteralFunction) {
   std::vector<std::string> seen;
   ParserOptions options;
@@ -155,6 +156,9 @@ TEST(SqlParser, IntroducersAndTheLiteralFunction) {
   ASSERT_EQ(s.select.items.size(), 8u);
   EXPECT_EQ(s.select.items[0].expr->kind, ExprKind::string);
   EXPECT_EQ(seen, (std::vector<std::string>{"latin1:AB", "latin1:A", "latin1:A", ":cd", "national:n", "national:", "ascii:"}));
+  seen.clear();
+  one("SELECT BINARY 'a', CAST('b' AS BINARY)", options);
+  EXPECT_EQ(seen, (std::vector<std::string>{":a", ":", ":b"}));
 }
 
 TEST(SqlParser, Names) {
@@ -203,7 +207,16 @@ TEST(SqlParser, Case) {
 TEST(SqlParser, CollateAndBinary) {
   EXPECT_EQ(expr("a COLLATE utf8mb4_bin"), "(COLLATE a utf8mb4_bin)");
   EXPECT_EQ(expr("a COLLATE 'utf8mb4_bin' = b"), "(= (COLLATE a utf8mb4_bin) b)");
-  EXPECT_EQ(expr("BINARY a = b"), "(= (BINARY a) b)");
+  // "BINARY expr is shorthand for CAST(expr AS BINARY)": "Cast Functions and
+  // Operators". It binds as a sign does, looser than COLLATE alone.
+  EXPECT_EQ(expr("BINARY a = b"), "(= (CAST a AS BINARY) b)");
+  EXPECT_EQ(expr("BINARY(a)"), "(CAST a AS BINARY)");
+  EXPECT_EQ(expr("BINARY (a) + 1"), "(+ (CAST a AS BINARY) 1)");
+  EXPECT_EQ(expr("BINARY -a"), "(CAST (- a) AS BINARY)");
+  EXPECT_EQ(expr("BINARY BINARY a"), "(CAST (CAST a AS BINARY) AS BINARY)");
+  EXPECT_EQ(expr("BINARY a COLLATE utf8mb4_bin"), "(CAST (COLLATE a utf8mb4_bin) AS BINARY)");
+  EXPECT_EQ(expr("a LIKE BINARY 'b' 'c'"), "(LIKE a (CAST 'bc' AS BINARY))");
+  EXPECT_NE(error_at("SELECT BINARY"), SIZE_MAX);
 }
 
 TEST(SqlParser, NestingIsBounded) {

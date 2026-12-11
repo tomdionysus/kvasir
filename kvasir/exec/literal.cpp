@@ -67,6 +67,10 @@ std::string from_client(const std::string& client, const std::string& connection
 
 void read_literal(sql::Expr& e, const std::string& client, const std::string& connection, LiteralWarnings& warnings) {
   if (e.kind != sql::ExprKind::string) {
+    if (e.charset.empty()) {
+      warnings.deprecated.push_back({"Warning", 1287, "'BINARY expr' is deprecated and will be removed in a future release. Please use CAST instead"});
+      return;
+    }
     e.charset = settled(e.charset, warnings.deprecated);
     return;
   }

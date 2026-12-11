@@ -1701,9 +1701,14 @@ class Parser {
       const auto offset = take().offset;
       return unary("NOT", offset, unary_expr());
     }
-    if (word("BINARY") && !symbol("(", 1)) {
-      const auto offset = take().offset;
-      return unary("BINARY", offset, unary_expr());
+    // BINARY x is CAST(x AS BINARY), shown to the caller as it is deprecated.
+    if (word("BINARY")) {
+      auto call = node(ExprKind::call, take().offset, "CAST");
+      call->args.push_back(unary_expr());
+      call->scope = "BINARY";
+      call->path = {std::string(_text.substr(call->offset, _last_end - call->offset))};
+      seen(*call);
+      return call;
     }
     auto e = primary();
     while (word("COLLATE")) {
@@ -1733,7 +1738,7 @@ class Parser {
     return e;
   }
 
-  // Shows the caller a literal, or a cast that names a character set.
+  // Shows the caller a literal, a cast that names a character set, or BINARY x.
   void seen(Expr& e) const {
     if (_options.literal) _options.literal(e);
   }
