@@ -73,17 +73,56 @@ A user variable never set (`@u`) is not a known type: the place's default.
 - `? IN (SELECT d ...)` and `? = ANY (SELECT d ...)` are DECIMAL; `(?, 1) IN
   (SELECT d, i ...)` a string.
 
-## Shape proposed for Kvasir, nothing written yet
+## The shape for Kvasir (decided 2026-12-11, nothing written yet)
 
-- `infer_parameters()` walks each expression top-down with an `Evaluator` over
-  the sources it already builds, so an operand's type is the one it will have
-  when it runs and no second set of rules is kept.
-- One function, `parameter_for(const ResultType&)`, is the table above; one
-  `operands(expr)` says which arguments are typed together, the fixed types
-  and the default.
-- Types not followed at first: BIT, JSON and YEAR beside a parameter, if
-  Kvasir has no such type.
+- **Settled inside `Evaluator::type()`, not by a second walk of the
+  statement.** Every expression of a described SELECT is typed through it,
+  with the right columns in scope: nested, correlated and derived queries, ON,
+  HAVING and its aliases, ORDER BY. `infer_parameters()` builds its own
+  sources instead, and would have to copy all of that. So `EvalSettings` gets
+  a table of parameter slots, set only while a statement is prepared, and
+  `type(e)` settles the parameters under `e`, from the top down, before it
+  types it. The types go where `_parameters` points (`unbound` in
+  `add_prepared()`), and are read from there when the SELECT is described.
+  A slot is settled once.
+- A public `settle(expr)` beside it: `select_groups()` types an aggregate's
+  arguments alone (`rows.type(*arg)`), so it must settle the call first, or
+  the `?` of SUM(?) is taken for a bare one.
+- EXISTS is typed without its query (`subquery_type()`), so settling has to
+  ask `query_columns()` for it.
+- Types memoised in `Evaluator::_known` must not be asked for before the
+  parameters under them are settled.
+- INSERT, UPDATE and DELETE are not described at the prepare: a scope each
+  (`TableColumns` for one table, `join_from()` for several, as at the execute)
+  for SET's and VALUES' values and WHERE. A refusal there is left to the
+  execute, as now; an unknown column in SET is still refused at the prepare.
+- **LIMIT needs a mark of its own.** `typed_parameters()` takes an unsigned
+  inferred type for a LIMIT's; beside a BIGINT UNSIGNED a parameter is
+  unsigned too. `PreparedStatement` keeps which parameters are LIMITs.
+- A string parameter is told to the client in its neighbour's collation and
+  length, and runs as `string_parameter()` (or binary), since its
+  coercibility is a literal's whichever it is.
+- A DATE's, DATETIME's and TIME's text conversion at the execute is
+  `as_temporal()`, already there.
+- Kvasir has YEAR columns, and no BIT, JSON or ENUM ones.
 - EXECUTE needs no new rule: `typed_parameters()` starts from these types.
+- INSERT ... SELECT with parameters, refused at the prepare (1235) for want of
+  this, can follow once SELECT's are settled.
+
+## Settled by a third probe (`build/param_more.py`, `.out`)
+
+- SUM and AVG give DOUBLE whatever their parent is; MAX, MIN and COUNT a
+  string. `SUM(i) > ?` is a DECIMAL, `COUNT(?) = ?` a string and an integer.
+- Pass their parent's type down: unary minus, ABS, FLOOR (`FLOOR(?) = 1.5` is
+  DECIMAL), COALESCE, IFNULL, NULLIF, IF's and CASE's results, + - * / %. Do
+  not: SQRT, POW (DOUBLE), ROUND (DECIMAL), `| ~` (binary), DIV (integer).
+- `SELECT EXISTS(SELECT 1 FROM t WHERE d = ?)` is DECIMAL; `SELECT 1 WHERE ?`
+  an integer; `HAVING i > ?` an integer; MOD(?, ?) DOUBLE.
+- `bu = ?` (BIGINT UNSIGNED) is an unsigned parameter. A signed 5 makes it
+  signed, as the known rule for the other signedness says: `bu + ?` is 22
+  long at the prepare and 21 after. 'x' there reads 0 with "INTEGER value".
+- COALESCE(NULL, ?): binary 65535, kept as such for 'ab'; after a 1 it is an
+  integer, and 'ab' then 0 with 1292.
 
 ## At the execute (probed 2026-12-11, `build/param_exec.py`)
 

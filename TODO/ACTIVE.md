@@ -34,9 +34,10 @@ it. What landed, and how, is in `TODO/COMPLETED.md`; this file is the plan.
      parameter takes the type of the first operand beside it whose type is
      known, as in MySQL; Kvasir does so for integer columns and literals only.
      MySQL's answers, whole, and the proposed shape are in
-     `TODO/2026-12-11-parameter-types-notes.md`. The probes are done.
-     Next: tests seen failing, then `Session::infer_parameters()`
-     (`exec/session.cpp`).
+     `TODO/2026-12-11-parameter-types-notes.md`. The probes are done and
+     the design decided (there, "The shape for Kvasir"): settled inside
+     `Evaluator::type()`. Next: tests seen failing, a table of them in
+     `exec_session_test.cpp` and PREPARE lines in `session.sql`, then the code.
   2. CREATE TABLE refuses `CHARSET utf8` (1235), which SET and CREATE DATABASE
      take as utf8mb3; older dumps use it.
 - Probing a collation: a literal with an introducer (`_utf8mb4 0x...`) has
