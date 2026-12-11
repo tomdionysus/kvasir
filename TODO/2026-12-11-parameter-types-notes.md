@@ -238,3 +238,18 @@ DECIMAL's parameter beside it to show when every type is taken again:
 - When another parameter has the types taken again, a text that is a date is a
   DATE, though its parameter was a DATETIME.
 - Kept DATETIME or TIME: no value of a text or number changes it.
+
+## What a comparison reads, and dates merged (probed 2026-12-11, `build/if.out`)
+
+- An integer's parameter compared with a DECIMAL or a DOUBLE in IN, BETWEEN or
+  CASE is read again from its text as that: '1.5' IN (7, 1.50) is 1. IN and
+  CASE read it for each item, BETWEEN once for both ends. Decided: read again
+  at the comparison (`Evaluator::reread`), as the type a client is told of
+  stays the integer's.
+- IFNULL, COALESCE, IF and CASE over dates alone take the type a set
+  operation's column does, so `merged()` asks `joined_type()` and the rule is
+  written once. A date beside a number or a YEAR is a string.
+- Decided: how often a parameter's text warns is left as once for each read.
+  MySQL's count follows its plan (once for `d = ?` in WHERE, five times over
+  three rows for `i = ?`); the gate's statement reads one row, where both warn
+  once, and the difference is in `docs/mysql-compatibility.md`.
