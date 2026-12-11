@@ -2,6 +2,27 @@
 
 The record, newest first. Each entry says what landed, with its gate counts.
 
+## 2026-12-11: a commit beside a dropped table refused, not kept in part
+
+Gate: release and clang on a build machine at 3c7c592, each 537 tests and 3417
+of 3417 differential statements. MySQL's answers are in `build/ddl-probe.out`
+(the worktree `build/wt-upsert`).
+
+- Atomicity fixed: a transaction that wrote a table another session then
+  dropped committed all the same, without those rows; with the table made
+  again, it kept its later rows and lost its earlier ones. The commit is now
+  refused and the transaction rolled back whole (1213, 40001), also when it
+  had only locked rows of the table. On `develop` until this merge, and in
+  0.1.0, whose commit has the same lines.
+- A snapshot older than a table cannot read it: 1412, as MySQL; it read it as
+  empty before. INSERT writes it, and READ COMMITTED reads it.
+- MySQL makes the DDL wait for the transaction instead; listed in
+  docs/mysql-compatibility.md, the choice in ACTIVE.md's Decisions.
+- Seen failing first: the two session tests. The store's two were written with
+  the code.
+- Branch deleted, merged: `feature/changed-tables`, its tip the commit that
+  adds this entry (forge and local; it was never on GitHub).
+
 ## 2026-12-11: a ZEROFILL number read as text, and FLOAT and YEAR merged
 
 Gate: release and clang on a build machine at 9739e5b, each 533 tests and 3417
