@@ -83,6 +83,23 @@ A user variable never set (`@u`) is not a known type: the place's default.
   and the default.
 - Types not followed at first: BIT, JSON and YEAR beside a parameter, if
   Kvasir has no such type.
-- To probe before writing: whether a parameter typed DECIMAL changes what
-  `d = ?` answers for a string ('1.5x'), and that EXECUTE's keeping rule
-  (`typed_parameters()`) starts from each of these types, the dates above all.
+- EXECUTE needs no new rule: `typed_parameters()` starts from these types.
+
+## At the execute (probed 2026-12-11, `build/param_exec.py`)
+
+The rule of `TODO/2026-12-11-syntax-gaps-notes.md` holds from each type:
+
+- DECIMAL beside `d`: '1.5x' reads 1.5 with 1292 "Truncated incorrect DECIMAL
+  value: '1.5x'" (`d = ?` is 1, `d + ?` 3.000... with 30 decimals); 1 stays a
+  DECIMAL; a DOUBLE value makes it a DOUBLE, kept after.
+- DOUBLE beside `r`: the same with "DOUBLE value". A string beside `s`: 1.5
+  is a DECIMAL there, and `s = 1.5` compares as DOUBLEs.
+- DATE beside `dt`: '2026-01-02' and 20260102 are the date; 'x' and 5 are NULL
+  with 1292 "Incorrect datetime value: 'x'", so IFNULL(?, dt) gives `dt`;
+  '2026-01-02 03:00:00' is not equal to the date, so its time is not lost.
+- DATETIME beside `dm`: '2026-01-02' is midnight, 1 is NULL with the same
+  1292. TIME beside `tm`: '03:04:05.5' is the time, 30405 is 03:04:05.
+- IFNULL(?, d) has the parameter's 30 decimals; IFNULL(?, i) of 'x' is 0 with
+  "Truncated incorrect INTEGER value".
+- COALESCE(NULL, d, ?): the NULL counts as a known operand, so the parameter
+  is a binary string and the column a string (250, 1048560).
