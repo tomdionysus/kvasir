@@ -99,9 +99,13 @@ it. What landed, and how, is in `TODO/COMPLETED.md`; this file is the plan.
         `HavingColumns`, `SetColumns` and both column cases of
         `Evaluator::derivation`; `select_set` keeps `derivation.second` in
         place of a fixed 2.
-     d. Probe before c: a derived literal of utf8mb4 beside a latin1 column in
-        CONCAT and `=`, ASCII and not (a literal converts; whether a derived
-        one counts as constant is not known).
+     d. Probed (`build/collation-fn4.out`): a derived literal of utf8mb4
+        beside a latin1 column is a constant only where the derived table
+        merges (a FROM, no LIMIT, grouping or set operation): CONCAT then
+        converts it. Materialised, CONCAT is 1267 even for an ASCII one, and
+        `=` converts each value as it reads it, 3854 for one that does not
+        fit. So `View` keeps a merged column's constant as well as its
+        coercibility.
      e. `docs/mysql-compatibility.md` line 58 drops them; README's statement
         count (two places); clang-format; the gate; the record.
 - Probing a collation: a literal with an introducer (`_utf8mb4 0x...`) has
