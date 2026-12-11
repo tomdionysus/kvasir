@@ -121,6 +121,9 @@ tests do not check which is chosen. Certificates and sign-in are not changed by 
   locks; MySQL keeps them.
 - Locking reads lock the rows WHERE keeps; only a single-column integer
   primary key's bounds narrow a range lock.
+- A FLOAT passed from one query to another (INSERT ... SELECT, a derived table,
+  a subquery, a set operation) arrives as it is shown, to six significant
+  digits; MySQL passes the whole float.
 - TRUNCATE TABLE is not read (1064). ON DUPLICATE KEY UPDATE cannot name the
   columns of INSERT ... SELECT's source.
 - GROUP_CONCAT, the JSON aggregates and WITH ROLLUP are refused (1235).

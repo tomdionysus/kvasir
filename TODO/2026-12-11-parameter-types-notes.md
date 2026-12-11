@@ -326,4 +326,22 @@ DECIMAL's parameter beside it to show when every type is taken again:
   `m.s`), a derived table's too, but not the SELECT's aliases (1054).
 - A name both the target and the source have is ambiguous (1052), even where
   it is the target's own: `s = s`, `n.v` when the source is also `n`.
-- From a source with DISTINCT, GROUP BY or UNION, none can be named (1054).
+- From a source with GROUP BY, an aggregate or a set operation, none can be
+  named (1054), and a name the target has is then its own. DISTINCT, and HAVING
+  with neither, allow it (an earlier note here said DISTINCT did not): under
+  DISTINCT a column not selected is the first row's met, and does not itself
+  make rows distinct (`build/upsert-source3.out`).
+- The assignment's left side is always the target's: `s = 5` where the source
+  has `s` too is taken, `w = 5` and `m.s = 5` are 1054.
+- Over a join, a bare name two of its tables have is 1052, unless USING merged
+  it; an outer join's missing side is NULL. A correlated subquery in the value
+  may read the source (`build/upsert-source2.out`).
+- The source's own errors come first (1136, 1054 in its WHERE); PREPARE gives
+  1052 and 1054.
+
+### A FLOAT between queries (probed 2026-12-11, a defect here)
+
+- MySQL keeps the whole float through INSERT ... SELECT (a column, COALESCE,
+  MAX), derived tables, scalar subqueries and UNION ALL: 16777217 in a FLOAT
+  arrives as 16777216, 0.1 in a DOUBLE as 0.10000000149011612, though both are
+  shown in six digits (`build/float-copy.out`). Here they arrive as shown.

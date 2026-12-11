@@ -30,10 +30,16 @@ it. What landed, and how, is in `TODO/COMPLETED.md`; this file is the plan.
   Step 1 waits on Dannan 0.15.0, not tagged yet; it goes first when it lands.
   The syntax gaps (BINARY, SHOW CREATE, ALTER DATABASE, PREPARE as SQL) and
   INSERT ... SELECT with parameters are done and merged (COMPLETED.md). Next, in order:
-  1. ON DUPLICATE KEY UPDATE reading the source's columns (`m.s`, `w`; 1052
-     for a name both tables have; none from a DISTINCT, grouped or UNION
-     source, 1054). Probed 2026-12-11: `build/upsert-source.out`, in the
-     parameter types notes' last section.
+  1. In progress on `feature/upsert-source-columns`, nothing written but this
+     plan and the notes ("ON DUPLICATE KEY UPDATE over a SELECT" and "A FLOAT
+     between queries", `TODO/2026-12-11-parameter-types-notes.md`):
+     a. **A defect, first, in a commit of its own**: a FLOAT goes from one
+        query to another (INSERT ... SELECT, a derived table, a subquery, a
+        set operation) by its six-digit text, so 16777216 is stored as
+        16777200 and nothing says so. Every SELECT is to hand its rows on with
+        the whole float, shortened only where a result leaves for the client
+        (`execute` and the binary protocol's `send_columns` callers).
+     b. ON DUPLICATE KEY UPDATE reading the source's columns.
   2. TRUNCATE TABLE, which the parser refuses (1064). Probed 2026-12-11
      (`build/truncate.out`): `TRUNCATE [TABLE] t`, one table, no IF EXISTS;
      `truncate` stays a name. It commits first as DDL does, affects 0 rows,
@@ -142,6 +148,11 @@ The maintainer's, on the date given; relayed ones say who relayed them.
 
 ### Kvasir's own, not the maintainer's
 
+- **The source SELECT carries what ON DUPLICATE KEY UPDATE reads**
+  (2026-12-11): the columns its values name go along as outputs of the SELECT
+  after the items, added once ORDER BY is read and left out of DISTINCT's
+  comparison. Why: each row then keeps its own through WHERE, ORDER BY and
+  LIMIT, and names resolve where the SELECT's tables are in scope.
 - **A date held as text keeps its own type** (2026-12-11): what a client is
   told of it is carried beside the type (`ResultType::told_as`) and applied
   as the columns are sent, since computing over it needs the date's own type
