@@ -1154,6 +1154,9 @@ Outcome Session::run(const sql::Statement& statement) {
     case Kind::drop_table:
       begin_definition();
       return drop_table(statement);
+    case Kind::truncate_table:
+      begin_definition();
+      return truncate_table(statement);
     case Kind::show_tables:
       return show_tables(statement);
     case Kind::show_create_database:
@@ -5632,6 +5635,18 @@ Outcome Session::drop_table(const sql::Statement& statement) {
     }
     for (const auto& m : missing) _warnings.push_back({"Note", 1051, "Unknown table '" + m.database + "." + m.name + "'"});
   }
+  return {};
+}
+
+Outcome Session::truncate_table(const sql::Statement& statement) {
+  const auto& written = statement.tables.front();
+  const catalog::TableName name{database_of(written), written.back()};
+  refuse_information_schema(name.database);
+  const auto was = _catalog.truncate_table(name);
+  // A database that is not there is not told apart (observed).
+  if (!was) throw SqlError(1146, "42S02", "Table '" + name.database + "." + name.name + "' doesn't exist");
+  _rows.drop_table(*was);
+  _rows.create_table(_catalog.table(name)->id);
   return {};
 }
 

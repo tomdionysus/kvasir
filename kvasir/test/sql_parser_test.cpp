@@ -1262,5 +1262,18 @@ TEST(SqlParser, DropAndShowTables) {
   EXPECT_EQ(error_at("SHOW FULL"), 9u);
 }
 
+TEST(SqlParser, TruncateTable) {
+  auto s = one("TRUNCATE TABLE d.t");
+  EXPECT_EQ(s.kind, Kind::truncate_table);
+  EXPECT_EQ(s.tables, (std::vector<std::vector<std::string>>{{"d", "t"}}));
+  s = one("truncate truncate");
+  EXPECT_EQ(s.kind, Kind::truncate_table);
+  EXPECT_EQ(s.tables, (std::vector<std::vector<std::string>>{{"truncate"}}));
+  EXPECT_EQ(error_at("TRUNCATE"), 8u);
+  EXPECT_EQ(error_at("TRUNCATE TABLE"), 14u);
+  EXPECT_EQ(error_at("TRUNCATE t, u"), 10u);
+  EXPECT_EQ(error_at("TRUNCATE TABLE IF EXISTS t"), 15u);
+}
+
 }  // namespace
 }  // namespace kvasir::sql

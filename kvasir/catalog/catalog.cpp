@@ -52,6 +52,16 @@ std::vector<TableName> Catalog::drop_tables(const std::vector<TableName>& names,
   return missing;
 }
 
+std::optional<uint64_t> Catalog::truncate_table(const TableName& name) {
+  dannan::contract::Lock lock(_mutex);
+  const auto it = _tables.find(name);
+  if (it == _tables.end()) return std::nullopt;
+  const auto was = it->second.id;
+  it->second.id = _next_table_id++;
+  it->second.auto_increment = 1;
+  return was;
+}
+
 std::optional<Table> Catalog::table(const TableName& name) const {
   dannan::contract::Lock lock(_mutex);
   const auto it = _tables.find(name);

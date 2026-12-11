@@ -115,6 +115,24 @@ TEST(CatalogCatalog, DropTablesIsAllOrNone) {
   EXPECT_EQ(c.drop_tables({{"nodb", "t"}}, false), (std::vector<TableName>{{"nodb", "t"}}));
 }
 
+TEST(CatalogCatalog, TruncateMakesTheTableAnew) {
+  Catalog c;
+  ASSERT_TRUE(c.create_database({"d", "utf8mb4", "utf8mb4_0900_ai_ci"}));
+  auto made = table("t");
+  made.comment = "kept";
+  made.auto_increment = 50;
+  ASSERT_EQ(c.create_table("d", made), Catalog::Created::created);
+  const auto first = c.table({"d", "t"})->id;
+  EXPECT_EQ(c.truncate_table({"d", "t"}), first);
+  const auto now = c.table({"d", "t"});
+  ASSERT_TRUE(now);
+  EXPECT_NE(now->id, first);
+  EXPECT_EQ(now->auto_increment, 1u);
+  EXPECT_EQ(now->comment, "kept");
+  EXPECT_FALSE(c.truncate_table({"d", "u"}));
+  EXPECT_FALSE(c.truncate_table({"nodb", "t"}));
+}
+
 TEST(CatalogCatalog, ADatabaseTakesItsTablesWithIt) {
   Catalog c;
   ASSERT_TRUE(c.create_database({"d", "utf8mb4", "utf8mb4_0900_ai_ci"}));
