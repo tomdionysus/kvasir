@@ -120,6 +120,10 @@ The shape chosen for Kvasir:
 - ENCRYPTION 'Y' at the end of the list and READ ONLY = 1 are 1235, after
   the name is found.
 - A character set Kvasir does not convert is 1235 as soon as it is read.
+- Not followed: MySQL gives a wrong option's error before that of a syntax
+  error further on (`ENCRYPTION 'x' READ ONLY` is 1525); Kvasir parses the
+  whole statement first, so it says 1064.
+- CHAR SET is taken wherever CHARACTER SET is: columns, tables, CAST and SET.
 
 ## PREPARE, EXECUTE, DEALLOCATE PREPARE
 
@@ -135,6 +139,28 @@ The shape chosen for Kvasir:
 - No statement of that name: 1243 `Unknown prepared statement handler (p)
   given to EXECUTE`, or `given to DEALLOCATE PREPARE`, which DROP PREPARE
   also says.
+
+Second round, 2026-12-11:
+
+- Names are compared without case (`p` is `P`) and may be quoted. The text
+  is a string literal or a user variable only; a number's variable is read
+  as its digits.
+- The text is checked as a statement is at the protocol's prepare (1054,
+  1146, 1064); one trailing `;` is allowed. A text of only a comment is 1295.
+- Also 1295: EXECUTE, DEALLOCATE PREPARE, START TRANSACTION, SHOW WARNINGS,
+  SHOW ERRORS, SHOW COUNT(*) and ALTER DATABASE (but a wrong option in it
+  is its own error, 1273). COMMIT, ROLLBACK, SET, the other SHOWs, CREATE
+  and DROP of databases and tables are accepted.
+- USING takes user variables only (`USING 1` is 1064); one never set is
+  NULL. None given where some are needed is 1210 too.
+- sql_mode is the one at PREPARE: `SELECT "t"` prepared before ANSI_QUOTES
+  is still a string. So is the database: `SELECT DATABASE()` prepared in
+  another answers with that one.
+- LIMIT ? with -1 is 1690 `unsigned integer value is out of range in
+  'EXECUTE'`; with a string 1210.
+- `SELECT ? + 1` with @d = 1.50 answers 2.5 with 30 decimals: the
+  parameter's type is the one inferred at PREPARE.
+- DROP PREPARE says DEALLOCATE PREPARE in its 1243.
 
 ## GROUP_FLAG and a number cast to BINARY
 

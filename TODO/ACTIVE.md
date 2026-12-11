@@ -36,17 +36,24 @@ it. What landed, and how, is in `TODO/COMPLETED.md`; this file is the plan.
        2556 of 2556 statements; COMPLETED.md has them when the branch merges.
      - BINARY, SHOW CREATE and the flags passed the gate, release and clang:
        489 tests, 2556 of 2556 statements.
-     - In progress: ALTER DATABASE, and the options CREATE DATABASE shares
-       (read left to right, 1302, ENCRYPTION 'N', without which what SHOW
-       CREATE DATABASE writes cannot be read back). The answers and the
-       shape are in the notes. The tests are written (the parser's, the
-       catalog's, 86 kv_alter statements recorded) and the statements seen
-       red, 2572 of 2642; the code is next.
-     - PREPARE, EXECUTE and DEALLOCATE PREPARE as SQL (the protocol's
-       prepared statements work).
+     - In progress: ALTER DATABASE, the options CREATE DATABASE shares, and
+       CHAR SET wherever CHARACTER SET is taken. Tests and code are written,
+       in the working tree, not yet built or committed. The statements were
+       seen red first (2572 of 2642); 13 kv_charset ones came after. Next:
+       build and test on a Pi (`build/pi-build.sh`, under a claim),
+       clang-format, commit, then the gate.
+     - Then PREPARE, EXECUTE and DEALLOCATE PREPARE as SQL (the protocol's
+       prepared statements work; `Session::prepare`, `bind` and `execute`).
+       Probed, in the notes; nothing written yet.
+     - Then merge to `develop` with the gate passed, and COMPLETED.md.
   Decided 2026-12-11: CREATE and ALTER DATABASE's options are checked before
   the open transaction is committed, as MySQL checks them while parsing; a
   refused statement then leaves the transaction to be rolled back.
+  Decided 2026-12-11: ENCRYPTION 'Y' and READ ONLY = 1 are refused (1235),
+  as Kvasir does neither and must not seem to; ENCRYPTION 'N' is accepted, so
+  that SHOW CREATE DATABASE's text can be run.
+  Known: CREATE TABLE refuses `CHARSET utf8` (1235), which SET and CREATE
+  DATABASE take as utf8mb3; older dumps use it. To be put right after this.
   Decided 2026-12-11: status flag 0x0020, no index used, is not sent until
   Kvasir reads through indexes. MySQL's answer tells which index its
   optimiser chose, so giving it would report what MySQL would have done.
