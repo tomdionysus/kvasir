@@ -87,7 +87,7 @@ it. What landed, and how, is in `TODO/COMPLETED.md`; this file is the plan.
      a to c. (Done: the statements, the functions, the derived column.)
      d. Mend the ten, each probed (`collation-fn7.out`). All the edits are
         written (2026-12-11), with unit tests for the two older defects, and
-        `session.sql` has the statements of fn7 to fn9, recorded (4117).
+        `session.sql` has the statements of fn7 to fn9, recorded (4148).
         The last run on a build machine: 558 of 559 tests, 4081 of 4083
         statements. The two left (`p19.out` to `p22.out`) and what the
         probes of them showed, all mended in the code (2026-12-11):
@@ -121,11 +121,13 @@ it. What landed, and how, is in `TODO/COMPLETED.md`; this file is the plan.
         - ROUND past 81 digits is NULL, no error.
         Next, in order:
         1. Read `build/tests2.log` of the run at ee46492 and mend what differs.
-        2. Add p23, p24 (not its `1e400`, 1367, unless Kvasir has it) and
-           p25's ROUND and ORDER BY lines to `session.sql`, record, and see the
-           run fail; then mend both reads, in a commit of their own.
+        2. p23 to p25 are in `session.sql` (not `1e400`, 1367). See the run
+           fail with them, then `python3 build/edit_lit.py` mends both reads
+           (written, not applied), in a commit of their own.
         3. Build and run until all match, then step e. The record's entry is
-           drafted in `build/completed-entry.md`; add these defects to it.
+           drafted in `build/completed-entry.md`, these defects in it.
+        4. After the merge: ROUND of a BIGINT near its limits to a negative
+           place multiplies past 64 bits (`exec/functions.cpp`); probe it.
         - **An older defect, on `develop`, not in 0.1.0** (no TIME there):
           TIME values sorted, and MIN and MAX chose, as text, so a negative
           one or one of 100 hours and more went wrong.
