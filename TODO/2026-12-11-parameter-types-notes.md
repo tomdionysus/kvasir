@@ -76,7 +76,7 @@ A user variable never set (`@u`) is not a known type: the place's default.
   query. `? = (SELECT d ...)` is DECIMAL everywhere. Kvasir takes the
   subquery's type everywhere (ACTIVE.md, Decisions).
 
-## The shape for Kvasir (decided 2026-12-11, nothing written yet)
+## The shape for Kvasir (decided 2026-12-11)
 
 - **Settled inside `Evaluator::type()`, not by a second walk of the
   statement.** Every expression of a described SELECT is typed through it,
@@ -111,6 +111,28 @@ A user variable never set (`@u`) is not a known type: the place's default.
 - EXECUTE needs no new rule: `typed_parameters()` starts from these types.
 - INSERT ... SELECT with parameters, refused at the prepare (1235) for want of
   this, can follow once SELECT's are settled.
+
+## The code (planned 2026-12-11)
+
+- `struct ParameterTyping` in `expression.h`: the parameters (the session's
+  `unbound`), and for each whether it is settled and the type the client is
+  told. `EvalSettings::typing` points to it, set by `eval_settings()` from a
+  session member that only `add_prepared()` fills.
+- `Evaluator::settle(e, condition)` public, in a new
+  `kvasir/exec/parameter_type.cpp`; `type()` calls it first. `condition` is for
+  a WHERE, ON or HAVING, whose bare `?` is an integer: the session calls it so
+  before it types one. `Known` gets `settled`, so each expression is settled
+  once.
+- One recursive function over (expression, parent's type if any): a
+  placeholder takes it, or a string. `group(operands, parent, default)` finds
+  the first operand that is not open and gives its type to all; else the
+  parent's; else the default. An expression is open when it is a placeholder,
+  a user variable with no value, or one that passes its parent's type down
+  with every operand open.
+- `neighbour(ResultType)`: the table above as two types, told and run. Told
+  length of a string: 65535 bytes in whole characters of its set; `reported()`
+  then gives 65532 and 262140. YEAR runs as an unsigned integer.
+- `info`'s order of types must not matter: a slot once settled stays.
 
 ## Settled by a third probe (`build/param_more.py`, `.out`)
 

@@ -30,16 +30,21 @@ it. What landed, and how, is in `TODO/COMPLETED.md`; this file is the plan.
   Step 1 waits on Dannan 0.15.0, not tagged yet; it goes first when it lands.
   The syntax gaps (BINARY, SHOW CREATE, ALTER DATABASE, PREPARE as SQL) are
   done and merged (COMPLETED.md). Next, in order:
-  1. In progress, `feature/parameter-types`, on the forge, no code yet: a
+  1. In progress, `feature/parameter-types`, on the forge, tests only: a
      parameter takes the type of the first operand beside it whose type is
      known, as in MySQL; Kvasir does so for integer columns and literals only.
      MySQL's answers, whole, and the proposed shape are in
      `TODO/2026-12-11-parameter-types-notes.md`. The probes are done and
      the design decided (there, "The shape for Kvasir"): settled inside
-     `Evaluator::type()`. The table of tests is
-     in `exec_session_test.cpp` (22bc15d), not yet built or seen failing: that
-     waits on two cores. Next: see them fail, PREPARE lines in `session.sql`,
-     then the code.
+     `Evaluator::type()`. The tests are in
+     `exec_session_test.cpp` (d146a94), each of their 121 statements checked
+     against the reference server (`build/param_verify.py` prints what
+     differs), but not yet built or seen failing: two cores are waited for.
+     Next: see them fail; the code, `kvasir/exec/parameter_type.cpp` (the
+     notes, "The code"); PREPARE lines in `session.sql` in a database of their
+     own, and `session.expected` recorded again; remove the entry in
+     `docs/mysql-compatibility.md` on a DECIMAL neighbour and add the one on
+     IN of a subquery; README's count; the gate.
   2. CREATE TABLE refuses `CHARSET utf8` (1235), which SET and CREATE DATABASE
      take as utf8mb3; older dumps use it.
 - Probing a collation: a literal with an introducer (`_utf8mb4 0x...`) has
