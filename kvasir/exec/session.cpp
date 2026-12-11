@@ -1621,7 +1621,8 @@ std::string written(const sql::Expr& e) {
   return mysql_text(e);
 }
 
-// GROUP_FLAG, NUM's bit: a nullable column a temporary table groups by.
+// GROUP_FLAG, NUM's bit: a nullable column or expression a temporary table
+// groups by.
 constexpr uint16_t group_flag = 32768;
 
 // An expression's type as a temporary table's field reports it: a number
@@ -2131,6 +2132,7 @@ Outcome Session::select_from_table(const sql::Select& select) {
           if (type.nullable()) type.flags = static_cast<uint16_t>(type.flags | group_flag);
         } else if (mentions_column(*outputs[k].expr)) {
           type = as_field(type);
+          if (type.nullable()) type.flags = static_cast<uint16_t>(type.flags | group_flag);
         }
       }
   }
@@ -2953,7 +2955,6 @@ Outcome Session::select_joined(const sql::Select& select) {
     auto column = leaves[p.leaf]->columns->column(p.column, std::move(name));
     if (leaves[p.leaf]->nullable) column.type.flags = static_cast<uint16_t>(column.type.flags & ~c::not_null);
     if (temporary) column.type = without_keys(column.type);
-    if (select.distinct && column.type.nullable()) column.type.flags = static_cast<uint16_t>(column.type.flags | group_flag);
     outputs.push_back({p, expr, column.type});
     result.columns.push_back(std::move(column));
   };
@@ -3412,6 +3413,8 @@ Outcome Session::select_groups(const sql::Select& select, const catalog::Table* 
         }
       } else if (!contains_aggregate(e) && mentions_column(e)) {
         type = as_field(type);
+        const bool a_group = std::any_of(groups_by.begin(), groups_by.end(), [&](const auto* g) { return same_expr(e, *g, columns); });
+        if (flags_groups && a_group && type.nullable()) type.flags = static_cast<uint16_t>(type.flags | group_flag);
       }
     }
     if (_view && through_temporary_table(select) && !contains_aggregate(*o.expr) && mentions_column(*o.expr)) type = as_view_field(type);
