@@ -13890,3 +13890,255 @@ error 1064|42000|You have an error in your SQL syntax; check the manual that cor
 end
 statement DEALLOCATE PREPARE k
 end
+statement CREATE DATABASE kv_param
+end
+statement USE kv_param
+end
+statement CREATE TABLE t (i INT PRIMARY KEY, bu BIGINT UNSIGNED, d DECIMAL(10,2), r DOUBLE, s VARCHAR(20), b VARBINARY(20), dt DATE, dm DATETIME, tm TIME)
+end
+statement INSERT INTO t VALUES (1, 5, 1.50, 1.5, '1.5x', '1.5x', '2026-01-02', '2026-01-02 03:04:05', '03:04:05'), (2, 7, 2.25, 2.25, 'abc', 'abc', '2026-02-03', '2026-02-03 00:00:00', '10:00:00')
+end
+statement SET @t = '1.5x', @one = 1, @five = 5, @dec = 1.5, @x = 'x', @day = '2026-01-02', @moment = '2026-01-02 03:04:05', @clock = '03:04:05.5', @none = NULL
+end
+statement PREPARE p FROM 'SELECT i, d + ? FROM t ORDER BY i'
+end
+statement EXECUTE p USING @t
+column i|LONG|63|11|0|NOT_NULL PRI_KEY NO_DEFAULT_VALUE NUM PART_KEY
+column d + ?|NEWDECIMAL|63|68|30|BINARY NUM
+row 1	3.000000000000000000000000000000
+row 2	3.750000000000000000000000000000
+end
+statement SHOW WARNINGS
+column Level|VAR_STRING|255|28|31|NOT_NULL
+column Code|LONG|63|5|0|NOT_NULL UNSIGNED BINARY NUM
+column Message|VAR_STRING|255|2048|31|NOT_NULL
+row Warning	1292	Truncated incorrect DECIMAL value: '1.5x'
+row Warning	1292	Truncated incorrect DECIMAL value: '1.5x'
+end
+statement EXECUTE p USING @one
+column i|LONG|63|11|0|NOT_NULL PRI_KEY NO_DEFAULT_VALUE NUM PART_KEY
+column d + ?|NEWDECIMAL|63|68|30|BINARY NUM
+row 1	2.500000000000000000000000000000
+row 2	3.250000000000000000000000000000
+end
+statement EXECUTE p USING @none
+column i|LONG|63|11|0|NOT_NULL PRI_KEY NO_DEFAULT_VALUE NUM PART_KEY
+column d + ?|NEWDECIMAL|63|68|30|BINARY NUM
+row 1	\N
+row 2	\N
+end
+statement PREPARE p FROM 'SELECT i FROM t WHERE d = ?'
+end
+statement EXECUTE p USING @t
+column i|LONG|63|11|0|NOT_NULL PRI_KEY NO_DEFAULT_VALUE NUM PART_KEY
+row 1
+end
+statement SHOW WARNINGS
+column Level|VAR_STRING|255|28|31|NOT_NULL
+column Code|LONG|63|5|0|NOT_NULL UNSIGNED BINARY NUM
+column Message|VAR_STRING|255|2048|31|NOT_NULL
+row Warning	1292	Truncated incorrect DECIMAL value: '1.5x'
+end
+statement EXECUTE p USING @dec
+column i|LONG|63|11|0|NOT_NULL PRI_KEY NO_DEFAULT_VALUE NUM PART_KEY
+row 1
+end
+statement PREPARE p FROM 'SELECT i, r + ? FROM t ORDER BY i'
+end
+statement EXECUTE p USING @t
+column i|LONG|63|11|0|NOT_NULL PRI_KEY NO_DEFAULT_VALUE NUM PART_KEY
+column r + ?|DOUBLE|63|23|31|BINARY NUM
+row 1	3
+row 2	3.75
+end
+statement SHOW WARNINGS
+column Level|VAR_STRING|255|28|31|NOT_NULL
+column Code|LONG|63|5|0|NOT_NULL UNSIGNED BINARY NUM
+column Message|VAR_STRING|255|2048|31|NOT_NULL
+row Warning	1292	Truncated incorrect DOUBLE value: '1.5x'
+row Warning	1292	Truncated incorrect DOUBLE value: '1.5x'
+end
+statement PREPARE p FROM 'SELECT i FROM t WHERE s = ?'
+end
+statement EXECUTE p USING @t
+column i|LONG|63|11|0|NOT_NULL PRI_KEY NO_DEFAULT_VALUE NUM PART_KEY
+row 1
+end
+statement EXECUTE p USING @dec
+column i|LONG|63|11|0|NOT_NULL PRI_KEY NO_DEFAULT_VALUE NUM PART_KEY
+row 1
+end
+statement PREPARE p FROM 'SELECT i FROM t WHERE (? + ?) = d'
+end
+statement EXECUTE p USING @one, @t
+column i|LONG|63|11|0|NOT_NULL PRI_KEY NO_DEFAULT_VALUE NUM PART_KEY
+end
+statement PREPARE p FROM 'SELECT i FROM t WHERE ? IN (i, d) ORDER BY i'
+end
+statement EXECUTE p USING @t
+column i|LONG|63|11|0|NOT_NULL PRI_KEY NO_DEFAULT_VALUE NUM PART_KEY
+row 1
+end
+statement SHOW WARNINGS
+column Level|VAR_STRING|255|28|31|NOT_NULL
+column Code|LONG|63|5|0|NOT_NULL UNSIGNED BINARY NUM
+column Message|VAR_STRING|255|2048|31|NOT_NULL
+row Warning	1292	Truncated incorrect INTEGER value: '1.5x'
+row Warning	1292	Truncated incorrect INTEGER value: '1.5x'
+row Warning	1292	Truncated incorrect DECIMAL value: '1.5x'
+end
+statement PREPARE p FROM 'SELECT i FROM t WHERE ? BETWEEN d AND i + 1 ORDER BY i'
+end
+statement EXECUTE p USING @t
+column i|LONG|63|11|0|NOT_NULL PRI_KEY NO_DEFAULT_VALUE NUM PART_KEY
+row 1
+end
+statement PREPARE p FROM 'SELECT i, COALESCE(?, d), IFNULL(?, i) FROM t ORDER BY i'
+end
+statement EXECUTE p USING @t, @one
+column i|LONG|63|11|0|NOT_NULL PRI_KEY NO_DEFAULT_VALUE NUM PART_KEY
+column COALESCE(?, d)|NEWDECIMAL|63|67|30|BINARY NUM
+column IFNULL(?, i)|LONGLONG|63|21|0|NOT_NULL BINARY NUM
+row 1	1.500000000000000000000000000000	1
+row 2	1.500000000000000000000000000000	1
+end
+statement SHOW WARNINGS
+column Level|VAR_STRING|255|28|31|NOT_NULL
+column Code|LONG|63|5|0|NOT_NULL UNSIGNED BINARY NUM
+column Message|VAR_STRING|255|2048|31|NOT_NULL
+row Warning	1292	Truncated incorrect DECIMAL value: '1.5x'
+row Warning	1292	Truncated incorrect DECIMAL value: '1.5x'
+end
+statement EXECUTE p USING @none, @none
+column i|LONG|63|11|0|NOT_NULL PRI_KEY NO_DEFAULT_VALUE NUM PART_KEY
+column COALESCE(?, d)|NEWDECIMAL|63|67|30|BINARY NUM
+column IFNULL(?, i)|LONGLONG|63|21|0|NOT_NULL BINARY NUM
+row 1	1.500000000000000000000000000000	1
+row 2	2.250000000000000000000000000000	2
+end
+statement PREPARE p FROM 'SELECT i FROM t WHERE dt = ?'
+end
+statement EXECUTE p USING @day
+column i|LONG|63|11|0|NOT_NULL PRI_KEY NO_DEFAULT_VALUE NUM PART_KEY
+row 1
+end
+statement EXECUTE p USING @moment
+column i|LONG|63|11|0|NOT_NULL PRI_KEY NO_DEFAULT_VALUE NUM PART_KEY
+end
+statement EXECUTE p USING @none
+column i|LONG|63|11|0|NOT_NULL PRI_KEY NO_DEFAULT_VALUE NUM PART_KEY
+end
+statement PREPARE p FROM 'SELECT i FROM t WHERE dm = ?'
+end
+statement EXECUTE p USING @moment
+column i|LONG|63|11|0|NOT_NULL PRI_KEY NO_DEFAULT_VALUE NUM PART_KEY
+row 1
+end
+statement EXECUTE p USING @day
+column i|LONG|63|11|0|NOT_NULL PRI_KEY NO_DEFAULT_VALUE NUM PART_KEY
+end
+statement PREPARE p FROM 'SELECT i FROM t WHERE tm < ? ORDER BY i'
+end
+statement EXECUTE p USING @clock
+column i|LONG|63|11|0|NOT_NULL PRI_KEY NO_DEFAULT_VALUE NUM PART_KEY
+row 1
+end
+statement PREPARE p FROM 'SELECT i FROM t WHERE bu = ?'
+end
+statement EXECUTE p USING @five
+column i|LONG|63|11|0|NOT_NULL PRI_KEY NO_DEFAULT_VALUE NUM PART_KEY
+row 1
+end
+statement PREPARE p FROM 'SELECT i FROM t WHERE i IN (SELECT i FROM t WHERE d > ?) ORDER BY i'
+end
+statement EXECUTE p USING @t
+column i|LONG|63|11|0|NOT_NULL NO_DEFAULT_VALUE NUM
+row 2
+end
+statement PREPARE p FROM 'SELECT i FROM t WHERE ? = (SELECT MIN(d) FROM t) ORDER BY i'
+end
+statement EXECUTE p USING @t
+column i|LONG|63|11|0|NOT_NULL PRI_KEY NO_DEFAULT_VALUE NUM PART_KEY
+row 1
+row 2
+end
+statement PREPARE p FROM 'SELECT x.i FROM t x JOIN t y ON x.i = y.i AND y.d = ?'
+end
+statement EXECUTE p USING @t
+column i|LONG|63|11|0|NOT_NULL PRI_KEY NO_DEFAULT_VALUE NUM PART_KEY
+row 1
+end
+statement PREPARE p FROM 'SELECT i, SUM(d) FROM t GROUP BY i HAVING SUM(d) > ? ORDER BY i'
+end
+statement EXECUTE p USING @t
+column i|LONG|63|11|0|NOT_NULL PRI_KEY NO_DEFAULT_VALUE NUM PART_KEY
+column SUM(d)|NEWDECIMAL|63|34|2|BINARY NUM
+row 2	2.25
+end
+statement PREPARE p FROM 'SELECT i FROM t WHERE ? ORDER BY i'
+end
+statement EXECUTE p USING @t
+column i|LONG|63|11|0|NOT_NULL PRI_KEY NO_DEFAULT_VALUE NUM PART_KEY
+row 1
+row 2
+end
+statement SHOW WARNINGS
+column Level|VAR_STRING|255|28|31|NOT_NULL
+column Code|LONG|63|5|0|NOT_NULL UNSIGNED BINARY NUM
+column Message|VAR_STRING|255|2048|31|NOT_NULL
+row Warning	1292	Truncated incorrect INTEGER value: '1.5x'
+end
+statement PREPARE p FROM 'SELECT i FROM t WHERE bu > ? ORDER BY i LIMIT ?'
+end
+statement EXECUTE p USING @one, @one
+column i|LONG|63|11|0|NOT_NULL PRI_KEY NO_DEFAULT_VALUE NUM PART_KEY
+row 1
+end
+statement PREPARE p FROM 'UPDATE t SET d = ? WHERE d = ?'
+end
+statement EXECUTE p USING @five, @dec
+end
+statement SELECT ROW_COUNT()
+column ROW_COUNT()|LONGLONG|63|21|0|NOT_NULL BINARY NUM
+row 1
+end
+statement SELECT i, d FROM t ORDER BY i
+column i|LONG|63|11|0|NOT_NULL PRI_KEY NO_DEFAULT_VALUE NUM PART_KEY
+column d|NEWDECIMAL|63|12|2|NUM
+row 1	5.00
+row 2	2.25
+end
+statement PREPARE p FROM 'INSERT INTO t (i, d, dt) VALUES (?, ? + 1, ?) ON DUPLICATE KEY UPDATE d = d + ?'
+end
+statement EXECUTE p USING @five, @one, @day, @one
+end
+statement EXECUTE p USING @five, @one, @day, @dec
+end
+statement SELECT i, d, dt FROM t ORDER BY i
+column i|LONG|63|11|0|NOT_NULL PRI_KEY NO_DEFAULT_VALUE NUM PART_KEY
+column d|NEWDECIMAL|63|12|2|NUM
+column dt|DATE|63|10|0|BINARY
+row 1	5.00	2026-01-02
+row 2	2.25	2026-02-03
+row 5	3.50	2026-01-02
+end
+statement PREPARE p FROM 'DELETE FROM t WHERE dt = ? AND i > ?'
+end
+statement EXECUTE p USING @day, @one
+end
+statement SELECT i FROM t ORDER BY i
+column i|LONG|63|11|0|NOT_NULL PRI_KEY NO_DEFAULT_VALUE NUM PART_KEY
+row 1
+row 2
+end
+statement PREPARE p FROM 'UPDATE t SET nope = ?'
+error 1054|42S22|Unknown column 'nope' in 'field list'
+end
+statement PREPARE p FROM 'DELETE FROM nope WHERE i = ?'
+error 1146|42S02|Table 'kv_param.nope' doesn't exist
+end
+statement DEALLOCATE PREPARE p
+error 1243|HY000|Unknown prepared statement handler (p) given to DEALLOCATE PREPARE
+end
+statement DROP DATABASE kv_param
+end
