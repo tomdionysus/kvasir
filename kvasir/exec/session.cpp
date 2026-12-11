@@ -74,11 +74,13 @@ bool holds(Evaluator& evaluator, const sql::Expr& condition) {
   return b && *b;
 }
 
-// The type a user variable takes from the value assigned to it (observed).
+// The type a user variable takes from the value assigned to it (observed): any
+// integer or a YEAR as a BIGINT, a FLOAT as a DOUBLE.
 ResultType user_variable_type(const ResultType& t) {
   ResultType out;
   out.decimals = protocol::not_fixed_decimals;
-  if (t.field_type == f::longlong) {
+  const bool real = t.field_type == f::double_ || t.field_type == f::float_;
+  if (is_number_type(t) && !real && t.field_type != f::newdecimal) {
     out.field_type = f::longlong;
     out.collation = protocol::collation::binary;
     out.decimals = 0;
@@ -93,7 +95,7 @@ ResultType user_variable_type(const ResultType& t) {
     out.length = 67;
     out.own_scale = true;
     out.flags = c::binary | c::num;
-  } else if (t.field_type == f::double_) {
+  } else if (real) {
     out.field_type = f::double_;
     out.collation = protocol::collation::binary;
     out.length = 23;
@@ -119,7 +121,7 @@ ResultType user_variable_type(const ResultType& t) {
 // text, in the collation of what it was to take, the connection's for a number
 // (observed).
 ResultType unassigned_type(ResultType t, uint16_t connection) {
-  if (t.field_type == f::longlong || t.field_type == f::newdecimal || t.field_type == f::double_) t.collation = connection;
+  if (is_number_type(t)) t.collation = connection;
   if (t.field_type != f::null) t.field_type = f::var_string;
   return user_variable_type(t);
 }
