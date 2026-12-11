@@ -54,10 +54,12 @@ it. What landed, and how, is in `TODO/COMPLETED.md`; this file is the plan.
      release carries the fixes. The hosted run on e9a8816 was still going when
      this was written: `build/hosted.log` in the worktree.)
   8. **In progress, branch `feature/collation-functions`** (the worktree, off
-     `develop`): COLLATION(), CHARSET() and COERCIBILITY(), now 1235. No code
-     or test is written; MySQL's answers are in `build/collation-fn.out`,
-     `collation-fn2.out` and `collation-fn3.out` (each with its `.sql`), which
-     are what the tests and `session.sql` take theirs from. The rules:
+     `develop`): COLLATION(), CHARSET() and COERCIBILITY(), now 1235. The
+     tests are written and on the forge (parser, session, 189 recorded
+     statements; README's count is 3856); no code yet. They were built to be
+     seen failing on node-c, logs `build/run2.log` and `build/tests2.log`.
+     MySQL's answers are in `build/collation-fn.out` and `collation-fn2.out`
+     to `collation-fn6.out` (each with its `.sql`). The rules:
      - The first two are VAR_STRING of 64 characters in the results' collation,
        held as utf8mb3_general_ci at coercibility 4, never NOT NULL, decimals
        31; the third BIGINT(10) NOT NULL.
@@ -77,37 +79,41 @@ it. What landed, and how, is in `TODO/COMPLETED.md`; this file is the plan.
        an integer it stays 5 and `binary`.
      **A defect found with them**: a derived table's column keeps its
      expression's coercibility (0, 3 or 4 as well as 2), materialised or not,
-     through nesting, joins, LEFT JOIN, GROUP BY, scalar subqueries and set
-     operations (the parts' aggregated one); only a MIN or MAX of a string
-     selected bare becomes 2. Kvasir reads every such column as 2, so by
-     reading the code it must refuse or choose otherwise where MySQL does not
-     (x = 'A' COLLATE ... over an explicit x is 1267 in MySQL); not yet seen
-     failing. Steps, in order:
-     a. Tests first, seen failing: session and parser tests, and the
-        statements in `session.sql`, re-recorded.
-     b. The functions: the parser's two forms beside REVERSE's and COALESCE's
-        in `call_arguments` (`sql/parser.cpp`); three names in `arities` and
-        in `string_function_typed` and `string_function_value`
-        (`exec/functions.cpp`), told by one method that looks at the kind (a
-        user variable) before `derivation()`. Not `text_derivation`: it gives
-        a number the connection's collation.
-     c. The derived column: a coercibility beside the collation in
-        `ColumnSource::Found` (`exec/expression.h`), kept per column in `View`
-        (`information_schema.h`), filled by `Session::derived_view` from a
-        select run with its text (`select_with_text`); read by
-        `TableColumns::find_column` and `column()`, `JoinedColumns`,
-        `HavingColumns`, `SetColumns` and both column cases of
-        `Evaluator::derivation`; `select_set` keeps `derivation.second` in
-        place of a fixed 2.
-     d. Probed (`build/collation-fn4.out`): a derived literal of utf8mb4
-        beside a latin1 column is a constant only where the derived table
-        merges (a FROM, no LIMIT, grouping or set operation): CONCAT then
-        converts it. Materialised, CONCAT is 1267 even for an ASCII one, and
-        `=` converts each value as it reads it, 3854 for one that does not
-        fit. So `View` keeps a merged column's constant as well as its
-        coercibility.
-     e. `docs/mysql-compatibility.md` line 58 drops them; README's statement
-        count (two places); clang-format; the gate; the record.
+     through nesting, joins, GROUP BY, subqueries and set operations (the
+     parts' aggregated one). A string aggregate selected bare becomes 2, save
+     a MIN or MAX of a plain column held in a materialised derived table's
+     field, which keeps that column's. A HAVING alias is as coercible as its
+     item. Kvasir reads all of these as 2. Steps, in order:
+     a. Into `session.sql`, then re-record and correct README's count: the
+        statements of `collation-fn5` and `collation-fn6` without
+        GROUP_CONCAT (Kvasir has none). Take `COERCIBILITY(@q := 'a')` out of
+        its statement: Kvasir has no `:=` in an expression.
+     b. The functions: COLLATION and CHARSET beside LEFT and REPEAT in the
+        parser's call arguments (one `expression()`, then `)`), COERCIBILITY
+        refusing `*`; three names in `arities`, `string_function_typed` and
+        `string_function_value` (`exec/functions.cpp`), told by one method: a
+        row 1241, a user variable its own or `binary` at 2, else
+        `text_derivation`, but a number `binary` at 5 (`text_derivation`
+        gives it the connection's collation).
+     c. The derived column: `ColumnSource::Found` gains a lazy
+        `std::function<TextOperand()> text` (empty for a table's own column:
+        implicit), and `TextOperand` a `field` flag (held in a table's field).
+        `View` keeps each derived column's TextOperand, filled by
+        `derived_view` through `select_with_text`: materialised, the constant
+        dropped, ASCII only by its character set, `field` set; merged, as it
+        is. Read by `TableColumns::find_column` and `column()`,
+        `JoinedColumns`, `HavingColumns` (its item's `text_operand`), and by
+        `derivation`, `text_operand` and `ascii_only` for a column.
+        `select_set` keeps the aggregated coercibility in place of 2.
+        `UpsertColumns` keeps what it finds after the SELECT is gone: copy
+        the operand there, never the lazy reference.
+     d. Probed (`collation-fn4.out`): a derived literal of utf8mb4 beside a
+        latin1 column is a constant only where the derived table merges (a
+        FROM, no LIMIT, grouping or set operation): CONCAT then converts it.
+        Materialised, CONCAT is 1267 even for an ASCII one, and `=` converts
+        each value as it reads it, 3854 for one that does not fit.
+     e. `docs/mysql-compatibility.md` line 58 drops them; clang-format; the
+        gate; the record.
 - Probing a collation: a literal with an introducer (`_utf8mb4 0x...`) has
   the character set's default collation, not the connection's; state COLLATE
   on every operand. This misled the first LOCATE probes.
