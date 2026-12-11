@@ -252,6 +252,34 @@ Shape chosen:
 - EXECUTE answers in the text protocol, as any statement sent as a query; a
   lock wait runs the EXECUTE again from its text, as it does any query.
 
+Where the code goes:
+
+- `sql/ast.h`: `Statement::Kind` prepare, execute, deallocate; the
+  statement's name (as written, for 1243), its text or its user variable,
+  and USING's variables.
+- `sql/parser.cpp`, `parse_statement()`: the three branches, DROP PREPARE
+  before the DROP DATABASE one. The text is one string token. An EXECUTE in
+  a prepared text must parse, as 1295 comes after the parse.
+- `exec/session.h`, `PreparedStatement`: the inferred types, the types in
+  force, the database at PREPARE. `_named`, a map from the lower-case name
+  to the id; cleared with `_prepared` in `reset()`.
+- `exec/session.cpp`: `run()` dispatches the three. `prepare()` and
+  `execute_prepared()` each move `_warnings` to `_previous` and
+  `execute()` does so too, so the work inside them is split from that step
+  for the SQL forms to share: the diagnostics must move once. PREPARE's
+  text goes through `parse(text, true)`, which converts from the client's
+  character set: a literal's text is already converted, so that step is
+  split off too. `_database` is swapped for the statement's while it runs,
+  by a guard that also restores it on a throw, and not when the statement
+  itself changed it (DROP DATABASE of the session's own).
+- `limit_of()` names `mysqld_stmt_execute` in its errors; under EXECUTE it
+  says `EXECUTE`, "unsigned integer value", and refuses any string.
+- `exec/expression.cpp`, `Evaluator::value()` at `placeholder`: a string
+  under a numeric type is read from its front with the 1292 of that type.
+  Text uses read `parameter(e).value` itself: the argument-as-text helper
+  in `functions.cpp` (about line 406), the SELECT list under DECIMAL, and
+  the columns INSERT and UPDATE write, with a string's type.
+
 ## GROUP_FLAG and a number cast to BINARY
 
 Probed on MySQL 8.4.13, 2026-12-11.
