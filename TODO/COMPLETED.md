@@ -2,6 +2,32 @@
 
 The record, newest first. Each entry says what landed, with its gate counts.
 
+## 2026-12-11: a parameter's type from what stands beside it
+
+Gate: release and clang on a build machine at 2f52bdb, each 514 tests and 3044
+of 3044 differential statements. MySQL's answers and the design are in
+`TODO/2026-12-11-parameter-types-notes.md`, the choices in ACTIVE.md's
+Decisions, what still differs in `docs/mysql-compatibility.md`.
+
+- A parameter takes the type of the first operand beside it whose type is
+  known, in functions, comparisons, INSERT, UPDATE and DELETE; it is read as
+  what it is compared with (40fd386), and a DATE's given a time is a DATETIME
+  (4796fe0).
+- A date or time an expression holds as text (IFNULL, COALESCE, IF, CASE,
+  NULLIF, a subquery, MIN and MAX) is told to the client as MySQL tells it
+  (792a01b, f952b7f).
+- AND and OR do not read their right where the left decides (792a01b).
+- ORDER BY over a derived table no longer changes its expressions' types
+  (f952b7f).
+- Seen failing first: the seven parameter type tests, and the differential
+  statements of each later fix. The three `ExecSessionTold` tests were
+  written with the code and not run without it.
+- One differential statement was changed: `SELECT i + 0 ... WHERE i IN
+  (SELECT ...)` asks COUNT(*), because MySQL's semijoin drops a number's
+  BINARY flag, which Kvasir does not follow.
+- Branch deleted, merged: `feature/parameter-types`, its tip the commit that
+  adds this entry (forge and local; it was never on GitHub).
+
 ## 2026-12-11: the syntax gaps, and PREPARE as SQL
 
 Gate: release and clang on node-b at 2843eaf, each 502 tests and 2922 of 2922

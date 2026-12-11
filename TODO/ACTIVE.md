@@ -30,22 +30,8 @@ it. What landed, and how, is in `TODO/COMPLETED.md`; this file is the plan.
   Step 1 waits on Dannan 0.15.0, not tagged yet; it goes first when it lands.
   The syntax gaps (BINARY, SHOW CREATE, ALTER DATABASE, PREPARE as SQL) are
   done and merged (COMPLETED.md). Next, in order:
-  1. In progress, `feature/parameter-types`, on the forge, not on GitHub: a
-     parameter takes the type of the first operand beside it whose type is
-     known, as in MySQL. MySQL's answers and the design are in
-     `TODO/2026-12-11-parameter-types-notes.md`. The seven tests in
-     `exec_session_test.cpp` were seen to fail without the code. Last
-     built at cc4d753: 510 tests pass, 1 fails, 3030 of 3036 statements answer
-     as MySQL does. The six that differed at 1250bdd are put right (one by
-     asking COUNT(*) instead: the semijoin's dropped BINARY flag is not
-     followed). The six left are new statements and differ only in flags and
-     decimals: NUM told of NULLIF over a date and of a subquery's MAX of a
-     DATETIME, and, over a derived table's plain date, CONCAT's decimals (31)
-     and the BINARY flag of `a + 0`. Next: put those right, add unit tests for
-     the told form and for AND and OR.
-     Then clang-format, the gate, the merge. The docs and README are done.
-     After it, INSERT ... SELECT with parameters (refused at the prepare,
-     1235) has what it lacked.
+  1. INSERT ... SELECT with parameters (refused at the prepare, 1235): the
+     parameter types it lacked are done and merged (COMPLETED.md).
   2. CREATE TABLE refuses `CHARSET utf8` (1235), which SET and CREATE DATABASE
      take as utf8mb3; older dumps use it.
 - Probing a collation: a literal with an introducer (`_utf8mb4 0x...`) has
@@ -59,7 +45,7 @@ it. What landed, and how, is in `TODO/COMPLETED.md`; this file is the plan.
   2026-12-07 links libdannan-dev 0.14.1 from the apt repository and drives
   its client tests with Debian's MariaDB client (step 1, done;
   COMPLETED.md), which found and fixed the OK packet's info encoding. Last
-  gate: release and clang, **502 tests, 2922 of 2922** differential
+  gate: release and clang, **514 tests, 3044 of 3044** differential
   statements each (2026-12-11); ASan and TSan last at 449 tests, before step 4.
 - **Waits on Dannan**: 0.15.0 on apt, which brings P0 crypto (step 3); it
   goes ahead of everything else the day it lands.
@@ -145,6 +131,17 @@ it. What landed, and how, is in `TODO/COMPLETED.md`; this file is the plan.
 ## Decisions
 
 The maintainer's, on the date given; relayed ones say who relayed them.
+
+### Kvasir's own, not the maintainer's
+
+- **A date held as text keeps its own type** (2026-12-11): what a client is
+  told of it is carried beside the type (`ResultType::told_as`) and applied
+  as the columns are sent, since computing over it needs the date's own type
+  and length, and the rule then stands in one place.
+- **AND and OR stop where the left decides** (2026-12-11), as MySQL. A
+  subquery on the right is then not read, correlated or not: MySQL reads an
+  uncorrelated one early, so its 1242 is not given here (documented in
+  `docs/mysql-compatibility.md`).
 
 ### Standing orders relayed by the coordinating session (2026-12-07)
 

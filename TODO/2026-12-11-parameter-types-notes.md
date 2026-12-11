@@ -276,3 +276,8 @@ DECIMAL's parameter beside it to show when every type is taken again:
   not). Decided: a subquery on the right is not read when the left decides.
   MySQL does so for a correlated one; an uncorrelated one it reads early, so
   one of two rows is 1242 there even when no row needs it (known difference).
+- MIN and MAX of any date or time, a column or an expression: told as IFNULL
+  of one is; through GROUP BY's temporary table, as the date itself.
+- ORDER BY over a derived table makes no temporary table's fields of its
+  expressions (CONCAT keeps 31 decimals, a number BINARY), as it does over an
+  information_schema view.
