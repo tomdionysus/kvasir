@@ -46,16 +46,19 @@ it. What landed, and how, is in `TODO/COMPLETED.md`; this file is the plan.
      error (`TextOperand::refused`), thrown only by what reads it.
      Seen 2026-12-11 on node-b: with the first half alone every call shape
      passes and only the six subquery shapes fail (typing 32 to 512, 55 to
-     2,584 for CONCAT), the other 485 tests passing. The whole fix was then
-     built there (`build/green.log`).
-     Left: in `Session::select_groups` the `rows` evaluator types an
-     aggregate's argument, and `items` (and `having`) type it again for its
-     collation, so `MAX((SELECT MAX((SELECT ...))))` should still double a
-     level. Found by reading, not measured. Measure it, and joined, derived
-     and HAVING forms, with a session test deep enough (about 24) that a
-     doubling cannot finish; `rows` and `items` can share what is known,
-     `having` cannot (its columns differ). Then the two-step gate, merge,
-     and the record.
+     2,584 for CONCAT), the other 485 tests passing. With the whole of it
+     486 tests pass and 2454 of 2454 statements answer as MySQL 8.4 does.
+     Grouped queries, measured the same night with real sessions:
+     `(SELECT MAX(...))` still doubled a level (275, 995 and 3,781 us at 5,
+     7 and 9 deep), because `items` typed an aggregate's argument again
+     after `rows` had. HAVING, GROUP BY, WHERE, ORDER BY, derived, joined,
+     UNION and row IN forms grow no faster than the depth squared. The fix:
+     an aggregate's argument is asked of the evaluator that reads its rows
+     (`AggregateSource::row_evaluator`), which has typed it already.
+     `ExecSession.SubqueriesNestDeeply` holds twelve shapes 24 deep. Both
+     are written and being built on node-b.
+     Left: that run's result, clang-format, the commit, the two-step gate,
+     the merge, and the record.
   2. The status flags of a reply (found 2026-12-10 by capturing the
      reference server's packets; not built): MySQL sets 0x0020, no index
      used, on a statement that scans a whole table (SELECT, UPDATE and
