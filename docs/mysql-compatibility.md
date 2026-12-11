@@ -17,7 +17,8 @@ a syntax error (1064).
 - **Changes.** INSERT, with IGNORE, ON DUPLICATE KEY UPDATE and SELECT; REPLACE;
   UPDATE and DELETE over one table or several.
 - **Definitions.** Creating and dropping databases and tables, with primary,
-  unique and secondary keys.
+  unique and secondary keys, and changing a database's character set and
+  collation.
 - **Descriptions.** SHOW DATABASES, SHOW TABLES, SHOW CREATE DATABASE and SHOW
   CREATE TABLE.
 - **Transactions.** READ COMMITTED, REPEATABLE READ and SERIALIZABLE, row locks,
@@ -41,8 +42,8 @@ a syntax error (1064).
 
 ## SQL not covered
 
-- ALTER TABLE, ALTER DATABASE, CREATE INDEX, TRUNCATE TABLE and temporary
-  tables.
+- ALTER TABLE, CREATE INDEX, TRUNCATE TABLE and temporary tables.
+- A database's ENCRYPTION 'Y' and READ ONLY = 1.
 - The SQL statements PREPARE, EXECUTE and DEALLOCATE PREPARE.
 - SHOW CREATE TABLE of one of information_schema's views.
 - Foreign keys, CHECK constraints, generated columns and partitioning.
