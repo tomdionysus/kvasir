@@ -1037,6 +1037,76 @@ TEST(ExecSessionPrepared, AStatementKeepsItsDatabase) {
   }
 }
 
+// A column's type reaches a parameter given to it whole, and those of an
+// expression with no type of its own; a SELECT's items take their columns' in
+// each part of a set operation (observed on MySQL 8.4.13, 2026-12-11).
+TEST(ExecSessionPrepared, AColumnTypesWhatItIsGiven) {
+  NeighbourBed b;
+  for (const std::string form : {"INSERT INTO n (d) VALUES (", "INSERT INTO n (d) SELECT (", "REPLACE INTO n (d) SELECT (", "UPDATE n SET d = ("}) {
+    expect_parameters(b.s, {{form + "?)", {decimal_param}},
+                            {form + "-?)", {decimal_param}},
+                            {form + "ABS(?))", {decimal_param}},
+                            {form + "? + ?)", {decimal_param, decimal_param}},
+                            {form + "IFNULL(?, ?))", {decimal_param, decimal_param}},
+                            {form + "IF(?, ?, ?))", {longlong_param, decimal_param, decimal_param}},
+                            {form + "CASE WHEN 1 THEN ? END)", {decimal_param}},
+                            {form + "? + 1)", {longlong_param}},
+                            {form + "? = ?)", {string_param, string_param}},
+                            {form + "CONCAT(?))", {string_param}}});
+  }
+  expect_parameters(b.s, {{"INSERT INTO n (dt) VALUES (? + ?)", {date_param, date_param}}, {"INSERT INTO n (dt) VALUES (ROUND(?, 1))", {decimal_param}}});
+}
+
+TEST(ExecSessionPrepared, InsertSelectParameters) {
+  NeighbourBed b;
+  expect_parameters(
+      b.s, {{"INSERT INTO n (i, d, s, dt) SELECT ?, ?, ?, ?", {longlong_param, decimal_param, string_param, date_param}},
+            {"INSERT INTO n (i, d, s, dt) SELECT ?, ?, ?, ? FROM n", {longlong_param, decimal_param, string_param, date_param}},
+            {"INSERT INTO n (d) SELECT DISTINCT ? FROM n", {decimal_param}},
+            {"INSERT INTO n (d) SELECT ? FROM n GROUP BY i", {decimal_param}},
+            {"INSERT INTO n (d, i) SELECT ?, COUNT(*) FROM n", {decimal_param}},
+            {"INSERT INTO n (d) SELECT MAX(?)", {string_param}},
+            {"INSERT INTO n (d) SELECT ? UNION SELECT ?", {decimal_param, decimal_param}},
+            {"INSERT INTO n (d) SELECT 1 UNION ALL SELECT ?", {decimal_param}},
+            {"INSERT INTO n (d) SELECT ? FROM n INTERSECT SELECT ?", {decimal_param, decimal_param}},
+            {"INSERT INTO n (d) (SELECT ?) UNION (SELECT 1 UNION ALL SELECT ?) ORDER BY 1 LIMIT ?", {decimal_param, decimal_param, unsigned_param}},
+            {"INSERT INTO n (d) SELECT (SELECT ?)", {string_param}},
+            {"INSERT INTO n (d) SELECT x FROM (SELECT ? AS x) z", {string_param}},
+            {"INSERT INTO n (i, d, s) SELECT x.*, ? FROM (SELECT 1 a, 2 b) x", {string_param}},
+            {"INSERT INTO n (i, dt) SELECT x.*, ? FROM (SELECT 1 a) x GROUP BY a", {date_param}},
+            {"INSERT INTO n (i, d, dt) SELECT x.*, ? FROM (SELECT 1 a) x JOIN (SELECT 2 b) y", {decimal_param}},
+            {"INSERT INTO n (d) SELECT ? AS x FROM n HAVING x > 1", {decimal_param}},
+            {"INSERT INTO n (d) SELECT ? AS x FROM n ORDER BY x LIMIT ?", {decimal_param, unsigned_param}},
+            {"INSERT INTO n (d) SELECT i FROM n WHERE dt = ?", {date_param}},
+            {"INSERT INTO n (d) SELECT 1 FROM n WHERE (SELECT ?) = 1", {string_param}},
+            {"INSERT INTO n (i) SELECT ? ON DUPLICATE KEY UPDATE d = ?", {longlong_param, decimal_param}}});
+  // Its rows are described to nobody.
+  EXPECT_TRUE(prepare(b.s, "INSERT INTO n (i) SELECT i FROM n").columns.empty());
+  // Nothing is inserted until it runs.
+  EXPECT_EQ(row(run(b.s, "SELECT COUNT(*) FROM n")), (std::vector<std::string>{"1"}));
+}
+
+// An INSERT's columns, its count of values and what it reads are checked at
+// the prepare (observed on MySQL 8.4.13, 2026-12-11).
+TEST(ExecSessionPrepared, AnInsertIsCheckedAtThePrepare) {
+  NeighbourBed b;
+  const auto refused = [&](const std::string& sql, int code, const std::string& message) {
+    SCOPED_TRACE(sql);
+    const auto r = refusal_of([&] { prepare(b.s, sql); });
+    EXPECT_EQ(r.code, code);
+    EXPECT_EQ(r.message, message);
+  };
+  for (const std::string source : {"SELECT ", "VALUES ("}) {
+    const std::string end = source == "SELECT " ? "" : ")";
+    refused("INSERT INTO n (i, d) " + source + "?" + end, 1136, "Column count doesn't match value count at row 1");
+    refused("INSERT INTO n (i, nope) " + source + "?, ?" + end, 1054, "Unknown column 'nope' in 'field list'");
+    refused("INSERT INTO n (i, i) " + source + "?, ?" + end, 1110, "Column 'i' specified twice");
+    refused("INSERT INTO n (i) " + source + "?" + end + " ON DUPLICATE KEY UPDATE nope = ?", 1054, "Unknown column 'nope' in 'field list'");
+  }
+  refused("INSERT INTO n (i) SELECT nope FROM n WHERE i = ?", 1054, "Unknown column 'nope' in 'field list'");
+  refused("INSERT INTO n (i) SELECT i FROM nope WHERE i = ?", 1146, "Table 'kv_prep.nope' doesn't exist");
+}
+
 TEST(ExecSessionPrepared, WhatIsRefused) {
   PreparedBed b;
   // A table that is not there, at the prepare.
@@ -1051,9 +1121,9 @@ TEST(ExecSessionPrepared, WhatIsRefused) {
   EXPECT_EQ(r.sqlstate, "42S22");
   EXPECT_EQ(r.message, "Unknown column 'nope' in 'field list'");
   // What the text query refuses as not built, the prepare refuses alike.
-  r = refusal_of([&] { prepare(b.s, "INSERT INTO t SELECT ?, ?"); });
+  r = refusal_of([&] { prepare(b.s, "INSERT INTO t TABLE t"); });
   EXPECT_EQ(r.code, 1235);
-  EXPECT_EQ(r.message, "This version of Kvasir doesn't yet support 'INSERT ... SELECT'");
+  EXPECT_EQ(r.message, "This version of Kvasir doesn't yet support 'INSERT ... TABLE'");
   // An id not prepared, or closed.
   r = refusal_of([&] { b.s.execute_prepared(5, {}); });
   EXPECT_EQ(r.code, 1243);

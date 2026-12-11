@@ -14398,3 +14398,180 @@ row 8x	8
 end
 statement DROP DATABASE kv_told;
 end
+statement CREATE DATABASE kv_insel;
+end
+statement USE kv_insel;
+end
+statement CREATE TABLE n (i INT, d DECIMAL(5,2), s VARCHAR(5), dt DATE, k INT UNIQUE);
+end
+statement CREATE TABLE m (i INT, d DECIMAL(5,2), s VARCHAR(5), dt DATE);
+end
+statement INSERT INTO m VALUES (1, 1.5, 'a', '2026-01-02'), (2, 2.5, 'b', '2026-01-03');
+end
+statement SET @one = 1, @t = '1', @h = '1.5', @x = '7x', @w = '2026-01-02 03:04:05', @null = NULL, @long = 'abcdefg', @r = 2.5e0, @day = 20260506;
+end
+statement PREPARE p FROM 'INSERT INTO n (i, d, s, dt) SELECT ?, ?, ?, ?';
+end
+statement EXECUTE p USING @one, @h, @one, @w;
+end
+statement SHOW WARNINGS;
+column Level|VAR_STRING|255|28|31|NOT_NULL
+column Code|LONG|63|5|0|NOT_NULL UNSIGNED BINARY NUM
+column Message|VAR_STRING|255|2048|31|NOT_NULL
+row Note	1292	Incorrect date value: '2026-01-02 03:04:05' for column 'dt' at row 1
+end
+statement EXECUTE p USING @h, @one, @r, @day;
+end
+statement SHOW WARNINGS;
+column Level|VAR_STRING|255|28|31|NOT_NULL
+column Code|LONG|63|5|0|NOT_NULL UNSIGNED BINARY NUM
+column Message|VAR_STRING|255|2048|31|NOT_NULL
+end
+statement EXECUTE p USING @null, @null, @null, @null;
+end
+statement EXECUTE p USING @x, @one, @one, @w;
+error 1265|01000|Data truncated for column 'i' at row 1
+end
+statement SHOW WARNINGS;
+column Level|VAR_STRING|255|28|31|NOT_NULL
+column Code|LONG|63|5|0|NOT_NULL UNSIGNED BINARY NUM
+column Message|VAR_STRING|255|2048|31|NOT_NULL
+row Error	1265	Data truncated for column 'i' at row 1
+end
+statement EXECUTE p USING @one, @x, @one, @w;
+error 1366|HY000|Incorrect decimal value: '7x' for column 'd' at row 1
+end
+statement EXECUTE p USING @one, @one, @long, @w;
+error 1406|22001|Data too long for column 's' at row 1
+end
+statement EXECUTE p USING @one, @one, @one, @x;
+error 1292|22007|Incorrect date value: '7x' for column 'dt' at row 1
+end
+statement SELECT * FROM n;
+column i|LONG|63|11|0|NUM
+column d|NEWDECIMAL|63|7|2|NUM
+column s|VAR_STRING|255|20|0|
+column dt|DATE|63|10|0|BINARY
+column k|LONG|63|11|0|UNIQUE_KEY NUM PART_KEY
+row 1	1.50	1	2026-01-02	\N
+row 2	1.00	2.5	2026-05-06	\N
+row \N	\N	\N	\N	\N
+end
+statement TRUNCATE TABLE n;
+end
+statement PREPARE p FROM 'INSERT INTO n (i, s) SELECT i + ?, ? FROM m WHERE d > ? LIMIT ?';
+end
+statement EXECUTE p USING @one, @one, @h, @one;
+end
+statement SELECT ROW_COUNT();
+column ROW_COUNT()|LONGLONG|63|21|0|NOT_NULL BINARY NUM
+row 1
+end
+statement EXECUTE p USING @one, @one, @h, @t;
+end
+statement EXECUTE p USING @one, @long, @h, @one;
+error 1406|22001|Data too long for column 's' at row 1
+end
+statement PREPARE p FROM 'INSERT INTO n (i, d) SELECT ?, -? UNION SELECT ?, ? + ?';
+end
+statement EXECUTE p USING @h, @h, @one, @h, @one;
+end
+statement SHOW WARNINGS;
+column Level|VAR_STRING|255|28|31|NOT_NULL
+column Code|LONG|63|5|0|NOT_NULL UNSIGNED BINARY NUM
+column Message|VAR_STRING|255|2048|31|NOT_NULL
+end
+statement PREPARE p FROM 'INSERT IGNORE INTO n (i) SELECT ? FROM m WHERE i IN (?, ?)';
+end
+statement EXECUTE p USING @x, @one, @t;
+end
+statement SHOW WARNINGS;
+column Level|VAR_STRING|255|28|31|NOT_NULL
+column Code|LONG|63|5|0|NOT_NULL UNSIGNED BINARY NUM
+column Message|VAR_STRING|255|2048|31|NOT_NULL
+row Warning	1265	Data truncated for column 'i' at row 1
+end
+statement PREPARE p FROM 'INSERT INTO n SELECT ?, ?, ?, ?, ? UNION ALL SELECT m.*, i + ? FROM m';
+end
+statement SET @d = '2026-05-06', @hundred = 100;
+end
+statement EXECUTE p USING @one, @one, @one, @d, @hundred, @hundred;
+end
+statement SELECT ROW_COUNT();
+column ROW_COUNT()|LONGLONG|63|21|0|NOT_NULL BINARY NUM
+row 3
+end
+statement PREPARE p FROM 'INSERT INTO n (k, s) SELECT i + ?, ? FROM m ON DUPLICATE KEY UPDATE s = CONCAT(n.s, ?)';
+end
+statement EXECUTE p USING @hundred, @one, @t;
+end
+statement SELECT ROW_COUNT();
+column ROW_COUNT()|LONGLONG|63|21|0|NOT_NULL BINARY NUM
+row 4
+end
+statement PREPARE p FROM 'REPLACE INTO n (k, dt) SELECT ?, ?';
+end
+statement EXECUTE p USING @hundred, @w;
+end
+statement SHOW WARNINGS;
+column Level|VAR_STRING|255|28|31|NOT_NULL
+column Code|LONG|63|5|0|NOT_NULL UNSIGNED BINARY NUM
+column Message|VAR_STRING|255|2048|31|NOT_NULL
+row Note	1292	Incorrect date value: '2026-01-02 03:04:05' for column 'dt' at row 1
+end
+statement SELECT * FROM n ORDER BY k, i, d;
+column i|LONG|63|11|0|NUM
+column d|NEWDECIMAL|63|7|2|NUM
+column s|VAR_STRING|255|20|0|
+column dt|DATE|63|10|0|BINARY
+column k|LONG|63|11|0|UNIQUE_KEY NUM PART_KEY
+row 1	2.50	\N	\N	\N
+row 2	-1.50	\N	\N	\N
+row 3	\N	1	\N	\N
+row 3	\N	1	\N	\N
+row 7	\N	\N	\N	\N
+row \N	\N	\N	2026-01-02	100
+row 1	1.50	a1	2026-01-02	101
+row 2	2.50	b1	2026-01-03	102
+end
+statement PREPARE p FROM 'INSERT INTO n (i, d) SELECT ?';
+error 1136|21S01|Column count doesn't match value count at row 1
+end
+statement PREPARE p FROM 'INSERT INTO n (i, nope) SELECT ?, ?';
+error 1054|42S22|Unknown column 'nope' in 'field list'
+end
+statement PREPARE p FROM 'INSERT INTO n (i, i) SELECT ?, ?';
+error 1110|42000|Column 'i' specified twice
+end
+statement PREPARE p FROM 'INSERT INTO n (i) SELECT nope FROM m WHERE i = ?';
+error 1054|42S22|Unknown column 'nope' in 'field list'
+end
+statement PREPARE p FROM 'INSERT INTO n (i) SELECT i FROM nope WHERE i = ?';
+error 1146|42S02|Table 'kv_insel.nope' doesn't exist
+end
+statement PREPARE p FROM 'INSERT INTO nope (i) SELECT i FROM m WHERE i = ?';
+error 1146|42S02|Table 'kv_insel.nope' doesn't exist
+end
+statement PREPARE p FROM 'INSERT INTO n (i) SELECT i, COUNT(*) FROM m WHERE i = ?';
+error 1136|21S01|Column count doesn't match value count at row 1
+end
+statement PREPARE p FROM 'INSERT INTO n (i) SELECT i FROM m ON DUPLICATE KEY UPDATE nope = ?';
+error 1054|42S22|Unknown column 'nope' in 'field list'
+end
+statement PREPARE p FROM 'INSERT INTO n (i) SELECT i FROM m ON DUPLICATE KEY UPDATE i = nope + ?';
+error 1054|42S22|Unknown column 'nope' in 'field list'
+end
+statement PREPARE p FROM 'INSERT INTO n (i, d) VALUES (?)';
+error 1136|21S01|Column count doesn't match value count at row 1
+end
+statement PREPARE p FROM 'INSERT INTO n (i, nope) VALUES (?, ?)';
+error 1054|42S22|Unknown column 'nope' in 'field list'
+end
+statement PREPARE p FROM 'INSERT INTO n (i, i) VALUES (?, ?)';
+error 1110|42000|Column 'i' specified twice
+end
+statement PREPARE p FROM 'INSERT INTO n (i) VALUES (?) ON DUPLICATE KEY UPDATE nope = ?';
+error 1054|42S22|Unknown column 'nope' in 'field list'
+end
+statement DROP DATABASE kv_insel;
+end
