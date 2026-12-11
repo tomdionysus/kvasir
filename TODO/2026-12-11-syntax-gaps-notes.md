@@ -225,8 +225,11 @@ Edges (2026-12-11):
 - `prepare` and `execute` are names a statement may have; `select` is not.
 - EXECUTE's USING takes user variables alone: `@@sql_mode` is 1064 near
   '@sql_mode', a trailing comma 1064 near ''.
-- LIMIT ? takes NULL (no rows) and an unsigned integer; a DECIMAL, a DOUBLE or
-  a string is 1210 "Incorrect arguments to EXECUTE". The protocol's LIMIT ?
+- LIMIT ? takes NULL (no rows) and an integer not below 0, has no part in
+  typing the other parameters, and is refused before they are typed. (Once
+  another's type has changed MySQL checks it no more: '3' and 1.5 are taken
+  and -1 is no limit. Kvasir goes on refusing.) A DECIMAL, a DOUBLE or a
+  string is 1210 "Incorrect arguments to EXECUTE". The protocol's LIMIT ?
   reads a string as a number, so the two differ there.
 - Prepared with no database current, DATABASE() is NULL in every EXECUTE,
   whatever USE said since.
@@ -272,8 +275,8 @@ Where the code goes:
   split off too. `_database` is swapped for the statement's while it runs,
   by a guard that also restores it on a throw, and not when the statement
   itself changed it (DROP DATABASE of the session's own).
-- `limit_of()` names `mysqld_stmt_execute` in its errors; under EXECUTE it
-  says `EXECUTE`, "unsigned integer value", and refuses any string.
+- `limit_of()` is the protocol's; `typed_parameters()` refuses what EXECUTE
+  gives a LIMIT, before any type is changed.
 - `exec/expression.cpp`, `Evaluator::value()` at `placeholder`: a string
   under a numeric type is read from its front with the 1292 of that type.
   Text uses read `parameter(e).value` itself: the argument-as-text helper
@@ -300,8 +303,7 @@ The re-typing rule, as one function:
 
 How a string held under a numeric type is read:
 
-- `Parameter` gains a flag: the value was given as a string. `limit_of()`
-  refuses such a value under EXECUTE (1210), even '5' held as an integer.
+- `Parameter` gains a flag: the value was given as a string.
 - `Evaluator::value()` reads it by the type, with that type's 1292: an
   integer's leading digits, DECIMAL's and DOUBLE's leading number, with
   `leading()` of `cast.cpp`, which leaves its anonymous namespace for this and
@@ -353,3 +355,31 @@ Probed on MySQL 8.4.13, 2026-12-11.
   to CHAR it counts 22 characters (a FLOAT column 12).
 - Not followed: a DISTINCT or GROUP BY whose row WHERE fixes by its key
   (`WHERE n = 1`) sets no GROUP_FLAG; Kvasir's DISTINCT does not look.
+
+## The protocol's prepared statements keep their types too
+
+Probed on 8.4.13 with `build/stmt_probe.py` (a wire client for the reference
+server alone; its answers are in `build/stmt_probe1.out` and
+`stmt_probe2.out`). COM_STMT_EXECUTE follows EXECUTE's rule, so `bind()` goes
+through `typed_parameters()`:
+
+- A type is kept until a value of a wider class or, for an integer, of the
+  other signedness; then every parameter takes its value's type, NULL the one
+  inferred at the prepare. 1, 'x', 1 is LONGLONG three times, 'x' being 0 with
+  1292 "Truncated incorrect INTEGER value"; '1.5' there makes it a DECIMAL.
+- The order of classes is string, integer, DECIMAL, DOUBLE, then the dates and
+  times (`build/stmt_probe3.out`): DATE and TIME replace each other, DATETIME
+  replaces DATE and is kept over DATE and TIME, TIME is kept over DATETIME,
+  each losing what it cannot hold. Kvasir keeps a DATETIME over a DATE, at
+  midnight, and otherwise gives a date or time its own type. Under a kept TIME
+  1 is 00:00:01, and 'x' 1292 "Truncated incorrect time value: 'x'". Under a kept DATE a 1, a 1.5
+  or an 'x' is 1292 "Incorrect datetime value: 'x'", and 20260102 is the date.
+- A blob is a string. A typed NULL is NULL.
+- LIMIT ? takes a string here ('1x' is 1, no warning); 1.5 and a DECIMAL are
+  1210, and -1 is 1690 "signed integer value is out of range in
+  'mysqld_stmt_execute'". It too goes unchecked once another type has changed:
+  Kvasir goes on refusing, as under EXECUTE.
+- MySQL sends text in a DATE column's binary row for a value it could not read
+  as one. Kvasir answers NULL there: a client could not read the other.
+- A statement runs in the database current at its prepare, and what EXECUTE's
+  PREPARE refuses with 1295 the protocol's does too.
