@@ -21,7 +21,7 @@ a syntax error (1064).
 - **Transactions.** READ COMMITTED, REPEATABLE READ and SERIALIZABLE, row locks,
   locking reads, the lock wait timeout and deadlock detection. READ UNCOMMITTED
   is served as READ COMMITTED.
-- **Prepared statements.**
+- **Prepared statements**, through the protocol's commands.
 - **Types.** The integer, decimal, floating-point, character, binary, text, blob
   and temporal types.
 - **Functions.** The aggregate, flow control, string and date functions, and the
@@ -41,6 +41,7 @@ a syntax error (1064).
 
 - ALTER TABLE, ALTER DATABASE, CREATE INDEX, TRUNCATE TABLE and temporary
   tables.
+- The SQL statements PREPARE, EXECUTE and DEALLOCATE PREPARE.
 - SHOW CREATE TABLE, SHOW CREATE DATABASE, and the BINARY operator (CAST(... AS
   BINARY) is served).
 - Foreign keys, CHECK constraints, generated columns and partitioning.
@@ -108,8 +109,8 @@ tests do not check which is chosen. Certificates and sign-in are not changed by 
 - GROUP_CONCAT, the JSON aggregates and WITH ROLLUP are refused (1235).
 - An engine other than InnoDB is unknown. Column names compare
   case-insensitively in ASCII only.
-- A reply's status flags are autocommit and in-transaction only; MySQL also
-  flags a statement that used no index and a dropped database.
+- A reply's status flags are autocommit, in-transaction and a dropped
+  database; MySQL also flags a statement that used no index.
 - COM_STATISTICS: slow queries, opens and table counts are 0.
 - SHOW DATABASES lists no mysql, performance_schema or sys.
 - An alias holding a character past the BMP is accepted (MySQL: 3854); a
