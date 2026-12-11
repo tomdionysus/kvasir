@@ -334,6 +334,9 @@ class Session : private VariableSource {
   // into `_typing`: 1046, 1049, 1146 or 1054 for what it names that is not
   // there.
   void settle_parameters(const sql::Statement& statement);
+  // The columns an INSERT gives, by index: 1054 or 1110 for one that is not
+  // there or is named twice, 1136 for a row of VALUES of another count.
+  std::vector<size_t> columns_given(const sql::Insert& in, const catalog::Table& table) const;
   // The collation results are reported in: character_set_results' default,
   // or the one SET NAMES ... COLLATE named; nothing when it is NULL.
   std::optional<uint16_t> results_collation() const;
@@ -383,6 +386,11 @@ class Session : private VariableSource {
   bool _describing = false;
   // With it, where its parameters' types are settled.
   ParameterTyping* _typing = nullptr;
+  // With it, while INSERT's SELECT is described: the types of the columns its
+  // items go to. Nothing nested in it has them.
+  const std::vector<ResultType>* _into = nullptr;
+  // Settles the parameters of the select item at `position` by its column.
+  void settle_item(const Evaluator& evaluator, const sql::Expr& item, size_t position) const;
   // Whether the SELECT at hand is to fill each column's `text`: a set
   // operation's part, INSERT ... SELECT's source, a subquery being typed.
   bool _wants_text = false;

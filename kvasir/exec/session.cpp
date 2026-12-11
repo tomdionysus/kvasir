@@ -318,6 +318,7 @@ std::vector<bool> counts_of(const sql::Statement& s) {
     if (count && count->kind == sql::ExprKind::placeholder) out.at(std::stoul(count->value)) = true;
   };
   each_limit(s.select, mark);
+  if (s.insert.select) each_limit(*s.insert.select, mark);
   mark(s.change.limit.get());
   return out;
 }
@@ -503,6 +504,7 @@ Outcome Session::nested_select(const sql::Select& query, const ColumnSource* out
     Session& s;
     const ColumnSource* outer;
     const View* view;
+    const std::vector<ResultType>* into;
     bool describing;
     bool wants_text;
     std::vector<Warning> warnings;
@@ -510,15 +512,17 @@ Outcome Session::nested_select(const sql::Select& query, const ColumnSource* out
       --s._nested;
       s._outer = outer;
       s._view = view;
+      s._into = into;
       s._describing = describing;
       s._wants_text = wants_text;
       // The subquery's warnings join the statement's.
       warnings.insert(warnings.end(), s._warnings.begin(), s._warnings.end());
       s._warnings = std::move(warnings);
     }
-  } restore{*this, _outer, _view, _describing, _wants_text, _warnings};
+  } restore{*this, _outer, _view, _into, _describing, _wants_text, _warnings};
   ++_nested;
   _outer = outer;
+  _into = nullptr;
   _describing = _describing || describe;
   _wants_text = describe;
   _warnings.clear();
@@ -2102,7 +2106,15 @@ catalog::ColumnType readable_type(const ResultType& t) {
 View Session::derived_view(const sql::TableRef& from) {
   if (from.alias.empty()) throw SqlError(1248, "42000", "Every derived table must have its own alias");
   const auto& query = *from.derived;
-  auto result = *select(query).result;
+  auto result = [&] {
+    struct Restore {
+      Session& s;
+      const std::vector<ResultType>* into;
+      ~Restore() { s._into = into; }
+    } restore{*this, _into};
+    _into = nullptr;
+    return *select(query).result;
+  }();
   const auto settings = eval_settings();
   View view;
   view.derived = true;
@@ -2217,6 +2229,7 @@ Outcome Session::select_from_table(const sql::Select& select) {
       }
       continue;
     }
+    settle_item(evaluator, *item.expr, outputs.size());
     auto type = evaluator.type(*item.expr);
     if (item.expr->kind == sql::ExprKind::column) {
       // A column keeps the name it was written with, without its qualifier;
@@ -3082,6 +3095,7 @@ Outcome Session::select_joined(const sql::Select& select) {
       for (const auto& p : stars[k]) add_column(p, leaves[p.leaf]->table.columns[p.column].name, nullptr);
       continue;
     }
+    settle_item(evaluator, *item.expr, outputs.size());
     auto type = evaluator.type(*item.expr);
     if (item.expr->kind == sql::ExprKind::column) {
       add_column(*columns.place(item.expr->path), item.has_alias ? item_name(item) : item.expr->path.back(), item.expr.get());
@@ -3307,6 +3321,10 @@ Outcome Session::select_groups(const sql::Select& select, const catalog::Table* 
     outputs.push_back({column, item.expr.get(), column ? column_named() : item_name(item), {}});
   }
 
+  // One without an aggregate may be grouped by, and so typed first.
+  for (size_t i = 0; i < outputs.size(); ++i)
+    if (const auto* e = outputs[i].expr; e && !contains_aggregate(*e)) settle_item(rows, *e, i);
+
   // GROUP BY: a table's column before an alias; a position.
   const auto is_table_column = [&](const sql::Expr& x) {
     std::optional<size_t> i;
@@ -3379,6 +3397,8 @@ Outcome Session::select_groups(const sql::Select& select, const catalog::Table* 
   auto group_settings = settings;
   group_settings.aggregates = &aggregates;
   Evaluator items(group_settings);
+  for (size_t i = 0; i < outputs.size(); ++i)
+    if (outputs[i].expr) settle_item(items, *outputs[i].expr, i);
   for (auto& o : outputs) o.type = o.column ? columns->column(*o.column, o.name).type : items.type(*o.expr);
   HavingColumns having_columns(columns, select, groups_by, items, settings.result_collation);
   auto having_settings = group_settings;
@@ -3712,6 +3732,28 @@ Outcome Session::select_groups(const sql::Select& select, const catalog::Table* 
   return out;
 }
 
+std::vector<size_t> Session::columns_given(const sql::Insert& in, const catalog::Table& table) const {
+  std::vector<size_t> given;
+  if (in.has_columns) {
+    for (const auto& name : in.columns) {
+      const auto i = table.column(name);
+      if (!i) throw SqlError(er_bad_field_error, "42S22", "Unknown column '" + name + "' in 'field list'");
+      if (std::find(given.begin(), given.end(), *i) != given.end()) throw SqlError(1110, "42000", "Column '" + name + "' specified twice");
+      given.push_back(*i);
+    }
+  } else {
+    for (size_t i = 0; i < table.columns.size(); ++i) given.push_back(i);
+  }
+  for (size_t r = 0; r < in.rows.size(); ++r) {
+    // VALUES () gives every column its default.
+    if (in.rows[r].size() != given.size() && !(!in.has_columns && in.rows[r].empty()))
+      throw SqlError(1136, "21S01", "Column count doesn't match value count at row " + std::to_string(r + 1));
+    for (const auto& e : in.rows[r])
+      if (mentions_column(*e)) throw SqlError(er_not_supported_yet, "42000", "This version of Kvasir doesn't yet support 'columns in VALUES'");
+  }
+  return given;
+}
+
 Outcome Session::insert(const sql::Statement& statement) {
   const auto& in = statement.insert;
   const auto database = database_of(in.table);
@@ -3722,25 +3764,7 @@ Outcome Session::insert(const sql::Statement& statement) {
     throw SqlError(1146, "42S02", "Table '" + database + "." + in.table.back() + "' doesn't exist");
   }
 
-  // The columns given, by index.
-  std::vector<size_t> given;
-  if (in.has_columns) {
-    for (const auto& name : in.columns) {
-      const auto i = table->column(name);
-      if (!i) throw SqlError(er_bad_field_error, "42S22", "Unknown column '" + name + "' in 'field list'");
-      if (std::find(given.begin(), given.end(), *i) != given.end()) throw SqlError(1110, "42000", "Column '" + name + "' specified twice");
-      given.push_back(*i);
-    }
-  } else {
-    for (size_t i = 0; i < table->columns.size(); ++i) given.push_back(i);
-  }
-  for (size_t r = 0; r < in.rows.size(); ++r) {
-    // VALUES () gives every column its default.
-    if (in.rows[r].size() != given.size() && !(!in.has_columns && in.rows[r].empty()))
-      throw SqlError(1136, "21S01", "Column count doesn't match value count at row " + std::to_string(r + 1));
-    for (const auto& e : in.rows[r])
-      if (mentions_column(*e)) throw SqlError(er_not_supported_yet, "42000", "This version of Kvasir doesn't yet support 'columns in VALUES'");
-  }
+  const auto given = columns_given(in, *table);
 
   // ON DUPLICATE KEY UPDATE's assignments, read over the row a key holds and
   // the row being inserted, checked before any row (observed: an unknown
@@ -4612,6 +4636,10 @@ Outcome Session::select_set(const sql::Select& query) {
   return out;
 }
 
+void Session::settle_item(const Evaluator& evaluator, const sql::Expr& item, size_t position) const {
+  if (_into && position < _into->size()) evaluator.settle_into(item, (*_into)[position]);
+}
+
 Outcome Session::select(const sql::Select& select) {
   if (select.set) return select_set(select);
   if (!select.from.empty()) return select_from_table(select);
@@ -4620,6 +4648,7 @@ Outcome Session::select(const sql::Select& select) {
   ResultSet result;
   for (const auto& item : select.items) {
     if (item.star) throw SqlError(er_no_tables_used, "HY000", "No tables used");
+    settle_item(evaluator, *item.expr, result.columns.size());
     const auto type = evaluator.type(*item.expr);
     result.columns.push_back({item_name(item), type, item_text(evaluator, *item.expr)});
   }
@@ -4962,12 +4991,8 @@ void Session::settle_parameters(const sql::Statement& s) {
     }
   };
   const auto settle = [&](const Evaluator& evaluator, const sql::Expr& x, bool condition = false) { attempt([&] { evaluator.settle(x, condition); }); };
-  // A column's value: a parameter alone has the column's type.
   const auto settle_value = [&](const Evaluator& evaluator, const sql::Expr& value, const TableColumns& columns, size_t column) {
-    if (value.kind == sql::ExprKind::placeholder)
-      _typing->settle(std::stoul(value.value), column_parameter(columns.type_at(column), settings));
-    else
-      settle(evaluator, value);
+    attempt([&] { evaluator.settle_into(value, columns.type_at(column)); });
   };
   const auto over = [&](const ColumnSource& columns) {
     auto scoped = settings;
@@ -4983,18 +5008,32 @@ void Session::settle_parameters(const sql::Statement& s) {
     const auto& in = s.insert;
     const auto table = named_table(in.table);
     const TableColumns held(*table, database_of(in.table), "", settings);
+    const auto given = columns_given(in, *table);
     const Evaluator values(settings);
     for (const auto& row : in.rows)
-      for (size_t i = 0; i < row.size(); ++i) {
-        std::optional<size_t> column;
-        if (!in.has_columns && i < table->columns.size()) column = i;
-        if (in.has_columns && i < in.columns.size()) column = table->column(in.columns[i]);
-        if (column) settle_value(values, *row[i], held, *column);
-      }
+      for (size_t i = 0; i < row.size(); ++i) settle_value(values, *row[i], held, given[i]);
+    if (in.select) {
+      std::vector<ResultType> into;
+      for (const auto column : given) into.push_back(held.type_at(column));
+      struct Restore {
+        Session& s;
+        ~Restore() { s._into = nullptr; }
+      } restore{*this};
+      _into = &into;
+      if (select_with_text(*in.select).columns.size() != given.size()) throw SqlError(1136, "21S01", "Column count doesn't match value count at row 1");
+    }
     const UpsertColumns upsert(held, *table, settings, in);
     const auto upserting = over(upsert);
-    for (const auto& [path, value] : in.on_duplicate)
-      if (const auto column = held.index(path)) settle_value(upserting, *value, held, *column);
+    for (const auto& [path, value] : in.on_duplicate) {
+      const auto column = held.index(path);
+      if (!column) {
+        std::string name;
+        for (size_t k = 0; k < path.size(); ++k) name += (k ? "." : "") + path[k];
+        throw SqlError(er_bad_field_error, "42S22", "Unknown column '" + name + "' in 'field list'");
+      }
+      settle_value(upserting, *value, held, *column);
+      if (value->kind != sql::ExprKind::default_value) upserting.type(*value);
+    }
   } else if (s.kind == Kind::update || s.kind == Kind::delete_) {
     const auto& change = s.change;
     const auto settle_rest = [&](const Evaluator& evaluator) {
@@ -5044,10 +5083,6 @@ Prepared Session::add_prepared(sql::Statement statement) {
     if (statement.kind == kind) throw unpreparable();
   if (!statement.unsupported.empty())
     throw SqlError(er_not_supported_yet, "42000", "This version of Kvasir doesn't yet support '" + statement.unsupported + "'");
-  // A SELECT source's parameters are not yet typed at the prepare.
-  if (statement.kind == sql::Statement::Kind::insert && statement.insert.select)
-    throw SqlError(er_not_supported_yet, "42000",
-                   std::string("This version of Kvasir doesn't yet support '") + (statement.insert.replace ? "REPLACE" : "INSERT") + " ... SELECT'");
   // What it reads is described with no row read, each parameter NULL, and of
   // the type its place gives it.
   std::vector<Parameter> unbound(statement.placeholders, Parameter{string_parameter(eval_settings()), Value{}});

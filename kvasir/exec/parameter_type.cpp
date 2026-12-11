@@ -309,8 +309,6 @@ Passing passing(const Expr& e) {
 
 }  // namespace
 
-ParameterTyping::Type column_parameter(const ResultType& column, const EvalSettings& settings) { return beside(column, settings); }
-
 // Whether an expression has no type of its own yet: a parameter not settled, a
 // user variable never set, or an operation over such alone.
 bool Evaluator::open(const Expr& e) const {
@@ -328,6 +326,12 @@ void Evaluator::settle(const Expr& e, bool condition) const {
   if (!condition) return settle_as(e, nullptr);
   const auto integer = at(Place::integer, _settings);
   settle_as(e, &integer);
+}
+
+void Evaluator::settle_into(const Expr& e, const ResultType& column) const {
+  if (!_settings.typing) return;
+  const auto given = beside(column, _settings);
+  settle_as(e, &given);
 }
 
 void Evaluator::settle_together(const std::vector<const Expr*>& operands, const Type* parent, const Type& otherwise) const {

@@ -281,3 +281,19 @@ DECIMAL's parameter beside it to show when every type is taken again:
 - ORDER BY over a derived table makes no temporary table's fields of its
   expressions (CONCAT keeps 31 decimals, a number BINARY), as it does over an
   information_schema view.
+
+## INSERT ... SELECT, and what a column types (probed 2026-12-11)
+
+`build/param_inssel.py` and `build/param_inssel2.py`, with their `.out`.
+
+- The column's type goes to a bare parameter and into an expression with none
+  of its own (`-?`, `ABS(?)`, `? + ?`, IFNULL, IF, CASE), alike in VALUES,
+  SELECT and UPDATE. "An expression there is typed by its own operands" above
+  holds only where one of them has a type.
+- A SELECT's items take their columns' in every part of a set operation, after
+  `*` is expanded; not in a subquery, a derived table or an aggregate.
+- The columns (1054, 1110), the count (1136), the source and ON DUPLICATE KEY
+  UPDATE's names are checked at the prepare, VALUES' too.
+- Code: `Session::_into` holds the columns' types while the source is
+  described; each item is settled into its own before it is typed
+  (`settle_item`), since only there is its place known once `*` is expanded.

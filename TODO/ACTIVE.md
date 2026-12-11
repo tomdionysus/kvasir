@@ -30,8 +30,13 @@ it. What landed, and how, is in `TODO/COMPLETED.md`; this file is the plan.
   Step 1 waits on Dannan 0.15.0, not tagged yet; it goes first when it lands.
   The syntax gaps (BINARY, SHOW CREATE, ALTER DATABASE, PREPARE as SQL) are
   done and merged (COMPLETED.md). Next, in order:
-  1. INSERT ... SELECT with parameters (refused at the prepare, 1235): the
-     parameter types it lacked are done and merged (COMPLETED.md).
+  1. In progress, `feature/insert-select-parameters`: INSERT ... SELECT with
+     parameters, and an INSERT's columns, count and source checked at the
+     prepare. Tests, differential statements (database `kv_insel`) and code
+     are written; the notes are the parameter types notes' last section. Left:
+     the build, the gate, the record. An INSERT's source's columns named in ON
+     DUPLICATE KEY UPDATE (`m.s`, and 1052 for a name both have) to be probed
+     after it.
   2. CREATE TABLE refuses `CHARSET utf8` (1235), which SET and CREATE DATABASE
      take as utf8mb3; older dumps use it.
 - Probing a collation: a literal with an introducer (`_utf8mb4 0x...`) has
