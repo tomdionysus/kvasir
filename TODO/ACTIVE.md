@@ -40,13 +40,18 @@ it. What landed, and how, is in `TODO/COMPLETED.md`; this file is the plan.
        CREATE DATABASE shares, CHAR SET wherever CHARACTER SET is taken, and
        SET CHARACTER SET from the database's pair. node-c, 2026-12-11: 491
        tests, 2670 of 2670 statements as MySQL.
-     - In progress: PREPARE, EXECUTE and DEALLOCATE PREPARE as SQL. Probed,
-       and the shape chosen, in the notes. Its statements are at the end of
-       `session.sql` (from "# PREPARE, EXECUTE"), uncommitted, MySQL's
-       answers in `build/session.expected.new`; no unit tests or code yet.
-       Found by them: a parameter keeps the type an earlier EXECUTE gave it
-       (the notes' matrix), which the protocol's prepared statements must
-       follow too.
+     - In progress: PREPARE, EXECUTE and DEALLOCATE PREPARE as SQL. All the
+       probing is done and the shape chosen, with where each change goes, in
+       the notes ("Shape chosen" and "Where the code goes"). Its statements
+       are at the end of `session.sql` (from "# PREPARE, EXECUTE"), not
+       committed, with MySQL's answers in `build/session.expected.new`. No
+       unit tests or code yet. Next, in order: statements for a string
+       meeting a kept type added to `session.sql` and recorded; parser and
+       session tests, seen failing; the code; a build (2 cores); then
+       `docs/mysql-compatibility.md`.
+     - Then the protocol's prepared statements: a parameter keeps the type an
+       earlier execute gave it there too, if a probe through the C client
+       says so. Today each execute types its parameters by its values alone.
      - Then merge to `develop` with the gate passed, and COMPLETED.md.
   Decided 2026-12-11: CREATE and ALTER DATABASE's options are checked before
   the open transaction is committed, as MySQL checks them while parsing; a
@@ -54,6 +59,9 @@ it. What landed, and how, is in `TODO/COMPLETED.md`; this file is the plan.
   Decided 2026-12-11: ENCRYPTION 'Y' and READ ONLY = 1 are refused (1235),
   as Kvasir does neither and must not seem to; ENCRYPTION 'N' is accepted, so
   that SHOW CREATE DATABASE's text can be run.
+  Decided 2026-12-11: a string a numeric parameter cannot hold whole stays
+  text in the parameter and is read as a number where it is used, as MySQL
+  does: converting it at EXECUTE would lose the text INSERT and CONCAT need.
   Known: CREATE TABLE refuses `CHARSET utf8` (1235), which SET and CREATE
   DATABASE take as utf8mb3; older dumps use it. To be put right after this.
   Decided 2026-12-11: status flag 0x0020, no index used, is not sent until
