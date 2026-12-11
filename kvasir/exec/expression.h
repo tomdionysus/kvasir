@@ -74,6 +74,28 @@ class VariableSource {
   virtual bool session_function(const std::string& name, ResultType& type, Value& value) const = 0;
 };
 
+// What choosing a collation asks of a string: the collation it holds and how
+// strongly, a constant's text, and whether it can only be ASCII.
+struct TextOperand {
+  std::pair<uint16_t, int> derivation{0, 0};
+  std::optional<std::string> constant;
+  bool ascii = false;
+  // A bound parameter, whose refusal is an error of its own (3988).
+  bool parameter = false;
+  // A column held in a table's field, not an expression a merged derived
+  // table stands for: a MIN or MAX of one stays as coercible (observed).
+  bool field = false;
+  // Why none of this could be told: thrown by whatever needs it, as a
+  // column's type is wanted far more often than its text.
+  std::optional<SqlError> refused = std::nullopt;
+
+  // Itself, or the refusal thrown.
+  const TextOperand& told() const {
+    if (refused) throw *refused;
+    return *this;
+  }
+};
+
 // Where columns are read from: the row of the table a statement runs over.
 class ColumnSource {
  public:
@@ -81,8 +103,12 @@ class ColumnSource {
   struct Found {
     // As a result column reports it.
     ResultType type;
-    // The column's own collation, which it compares under at coercibility 2.
+    // The collation it compares under.
     uint16_t collation = 0;
+    // What a derived table's column or a select item's alias stands for, as a
+    // string beside others sees it; empty for a table's own column, which is
+    // implicit. Read while its statement runs, never kept.
+    std::function<TextOperand()> text = nullptr;
   };
   // The column a [[schema.]table.]column path names, or nothing for none.
   virtual std::optional<Found> find_column(const std::vector<std::string>& path) const = 0;
@@ -95,25 +121,6 @@ class ColumnSource {
   // inserted, and its value; nothing anywhere else.
   virtual std::optional<Found> inserted_column(const std::string&) const { return std::nullopt; }
   virtual Value inserted_value(const std::string&) const { return {}; }
-};
-
-// What choosing a collation asks of a string: the collation it holds and how
-// strongly, a constant's text, and whether it can only be ASCII.
-struct TextOperand {
-  std::pair<uint16_t, int> derivation{0, 0};
-  std::optional<std::string> constant;
-  bool ascii = false;
-  // A bound parameter, whose refusal is an error of its own (3988).
-  bool parameter = false;
-  // Why none of this could be told: thrown by whatever needs it, as a
-  // column's type is wanted far more often than its text.
-  std::optional<SqlError> refused = std::nullopt;
-
-  // Itself, or the refusal thrown.
-  const TextOperand& told() const {
-    if (refused) throw *refused;
-    return *this;
-  }
 };
 
 // A query's result column: its type, and itself as a string beside others
@@ -388,6 +395,9 @@ class Evaluator {
   // own, a number's the connection's at NUMERIC coercibility, NULL's binary
   // at IGNORABLE.
   Derivation text_derivation(const sql::Expr& e) const;
+  // The same as COLLATION() and COERCIBILITY() tell it: a number's collation
+  // is binary. 1241 for a row.
+  Derivation held_derivation(const sql::Expr& e) const;
   // An argument read as an integer (a position, a length): a number
   // rounded, a string by its leading digits with warning 1292 for what is
   // left; nothing for NULL.
@@ -399,6 +409,8 @@ class Evaluator {
   // constants folded (nothing inside for NULL), or nothing for one that is
   // not a constant.
   std::optional<std::optional<std::string>> constant_text(const sql::Expr& e) const;
+  // The column a path names, here or in an enclosing query.
+  std::optional<ColumnSource::Found> found_column(const std::vector<std::string>& path) const;
 
   // The mathematical functions (functions.cpp): ABS, SIGN, FLOOR, CEILING,
   // ROUND and TRUNCATE; nothing for a name that is not one of them.
@@ -512,6 +524,9 @@ bool is_bin_collation(uint16_t collation);
 // Coercibility in Expressions"): the lower wins.
 inline constexpr int explicit_coercibility = 0, implicit_coercibility = 2, sysconst_coercibility = 3, coercible_coercibility = 4, numeric_coercibility = 5,
                      ignorable_coercibility = 6;
+// What system variables, session functions and the names of collations
+// compare under (observed).
+inline constexpr uint16_t utf8mb3_general_ci = 33;
 // A table column's type as an expression over it reports it (MIN, MAX,
 // NULLIF, IFNULL): an integer as long as its type's digits, a TEXT's length
 // counted in characters once more, and no key, ZEROFILL, BLOB or NOT NULL

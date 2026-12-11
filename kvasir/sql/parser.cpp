@@ -2121,6 +2121,13 @@ class Parser {
       expect_symbol(")");
       return;
     }
+    // COLLATION and CHARSET one; COERCIBILITY takes any list, but no `*`.
+    if (call.value == "COLLATION" || call.value == "CHARSET") {
+      call.args.push_back(expression());
+      expect_symbol(")");
+      return;
+    }
+    if (call.value == "COERCIBILITY" && symbol("*")) fail(peek());
     // TRIM([{BOTH | LEADING | TRAILING} [remstr] FROM] str) or TRIM([remstr
     // FROM] str): args are str then remstr, `scope` the side.
     if (call.value == "TRIM") {

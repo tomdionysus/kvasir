@@ -55,7 +55,6 @@ a syntax error (1064).
   WITH ROLLUP and regular expressions.
 - Views, stored programs and triggers.
 - UPDATE IGNORE and EXPLAIN.
-- The functions COLLATION, CHARSET and COERCIBILITY.
 - COMMIT's and ROLLBACK's AND CHAIN and RELEASE.
 - Users, roles and grants. Accounts come from the node's settings.
 - Full-text and spatial indexes.

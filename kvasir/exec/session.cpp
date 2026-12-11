@@ -1320,7 +1320,12 @@ class TableColumns : public IndexedColumns {
   std::optional<Found> find_column(const std::vector<std::string>& path) const override {
     const auto i = index(path);
     if (!i) return std::nullopt;
-    return Found{type_at(*i, false), column_collation_id(_table.columns[*i])};
+    return found_at(*i);
+  }
+  Found found_at(size_t i) const {
+    Found out{type_at(i, false), collation_at(i)};
+    if (_view && _view->derived) out.text = [this, i] { return _view->texts[i]; };
+    return out;
   }
 
   // The column's type: as an expression reads it, or (`output`) as a result
@@ -1441,6 +1446,12 @@ class TableColumns : public IndexedColumns {
     out.text.derivation = {string ? out.type.collation : uint16_t{0}, implicit_coercibility};
     const auto* info = string ? find_collation(out.type.collation) : nullptr;
     out.text.ascii = !string || (info && info->charset == "ascii");
+    out.text.field = true;
+    if (_view && _view->derived) {
+      const auto collation = out.text.derivation.first;
+      out.text = _view->texts[i];
+      out.text.derivation.first = collation;
+    }
     return out;
   }
 
@@ -1529,7 +1540,9 @@ class JoinedColumns : public ColumnSource {
   std::optional<Found> find_column(const std::vector<std::string>& path) const override {
     const auto p = place(path);
     if (!p) return std::nullopt;
-    return Found{type_at(*p), _leaves[p->leaf]->columns->collation_at(p->column)};
+    auto out = _leaves[p->leaf]->columns->found_at(p->column);
+    out.type = type_at(*p);
+    return out;
   }
   Value column_value(const std::vector<std::string>& path) const override {
     const auto p = place(path);
@@ -1602,6 +1615,8 @@ class UpsertColumns : public ColumnSource {
     if (!_source) return std::nullopt;
     auto found = _source->find_column(path);
     if (found) {
+      // Kept past the SELECT, whose columns `text` would read.
+      if (found->text) found->text = [text = found->text()] { return text; };
       _paths.push_back(path);
       _found.push_back(*found);
     }
@@ -2044,7 +2059,7 @@ class HavingColumns : public ColumnSource {
     if (!e) return std::nullopt;
     if (!*e) return _table->find_column(path);
     const auto type = _items.type(**e);
-    return Found{type, key_collation(**e, type, _table, _results)};
+    return Found{type, key_collation(**e, type, _table, _results), [this, item = *e] { return _items.text_operand(*item); }};
   }
   Value column_value(const std::vector<std::string>& path) const override {
     const auto e = resolve(path);
@@ -2357,7 +2372,7 @@ View Session::derived_view(const sql::TableRef& from) {
       ~Restore() { s._into = into; }
     } restore{*this, _into};
     _into = nullptr;
-    return *select(query).result;
+    return select_with_text(query);
   }();
   const auto settings = eval_settings();
   View view;
@@ -2404,6 +2419,19 @@ View Session::derived_view(const sql::TableRef& from) {
     view.types.push_back(type);
     view.ordered.push_back(type);
     view.refused.emplace_back();
+    // Merged, a column is its inner item; materialised, a field as coercible
+    // as that item, but an aggregate's string is a column's unless it is a
+    // MIN or MAX of a field (observed).
+    auto text = std::move(result.columns[i].text);
+    if (text.refused && !is_string_type(type)) text = {{type.collation, numeric_coercibility}, std::nullopt, true};
+    if (!merged) {
+      const auto* charset = find_collation(type.collation);
+      if (item && is_aggregate(*item) && !query.set && !text.field) text.derivation.second = implicit_coercibility;
+      text.constant.reset();
+      text.ascii = !is_string_type(type) || (charset && charset->charset == "ascii");
+      text.field = true;
+    }
+    view.texts.push_back(std::move(text));
   }
   for (auto& row : result.rows) view.rows.push_back(std::move(row));
   return view;
@@ -4661,7 +4689,7 @@ class SetColumns : public ColumnSource {
   std::optional<Found> find_column(const std::vector<std::string>& path) const override {
     const auto i = index(path);
     if (!i) return std::nullopt;
-    return Found{_result.columns[*i].type, _collations[*i]};
+    return Found{_result.columns[*i].type, _collations[*i], [this, at = *i] { return _result.columns[at].text; }};
   }
   Value column_value(const std::vector<std::string>& path) const override { return value_from_text((*_row)[*index(path)], _result.columns[*index(path)].type); }
   void set_row(const std::vector<std::optional<std::string>>* row) { _row = row; }
@@ -4721,7 +4749,8 @@ Outcome Session::select_set(const sql::Select& query) {
       ascii = ascii && part.columns[i].text.ascii;
       if (is_string_type(type) && type.field_type != f::null) strings.push_back(part.columns[i].text);
     }
-    const auto derivation = strings.empty() ? std::pair<uint16_t, int>{settings.result_collation, implicit_coercibility}
+    const bool all_null = std::all_of(types.begin(), types.end(), [](const ResultType& t) { return t.field_type == f::null; });
+    const auto derivation = strings.empty() ? std::pair<uint16_t, int>{settings.result_collation, all_null ? ignorable_coercibility : implicit_coercibility}
                                             : evaluator.aggregated_collation(strings, set.op == Op::intersect ? "INTERSECT"
                                                                                       : set.op == Op::except  ? "EXCEPT"
                                                                                                               : "UNION");
@@ -4737,8 +4766,8 @@ Outcome Session::select_set(const sql::Select& query) {
     column.table.clear();
     column.original_table.clear();
     column.original_name.clear();
-    // The joined column holds its collation as a table's does.
-    column.text = {{is_string_type(column.type) ? column.type.collation : uint16_t{0}, implicit_coercibility}, std::nullopt, ascii};
+    // The joined column holds its collation as strongly as its parts do.
+    column.text = {{is_string_type(column.type) ? column.type.collation : uint16_t{0}, derivation.second}, std::nullopt, ascii};
     result.columns.push_back(std::move(column));
     collations.push_back(is_string_type(result.columns.back().type) ? result.columns.back().type.collation : 0);
   }

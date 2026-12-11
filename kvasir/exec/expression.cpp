@@ -492,11 +492,7 @@ ResultType Evaluator::typed(const Expr& e) const {
     case ExprKind::regexp:
       not_yet("REGEXP");
     case ExprKind::column: {
-      if (_settings.columns)
-        if (const auto found = _settings.columns->find_column(e.path)) return found->type;
-      // An enclosing query's column (a correlated subquery).
-      if (_settings.outer)
-        if (const auto found = _settings.outer->find_column(e.path)) return found->type;
+      if (const auto found = found_column(e.path)) return found->type;
       std::string name;
       for (size_t i = 0; i < e.path.size(); ++i) name += (i ? "." : "") + e.path[i];
       throw SqlError(er_bad_field_error, "42S22", "Unknown column '" + name + "' in 'field list'");
@@ -609,9 +605,6 @@ const Parameter& Evaluator::parameter(const Expr& e) const {
 
 namespace {
 
-// What system variables and session functions compare under (observed).
-constexpr uint16_t utf8mb3_general_ci = 33;
-
 std::string collation_text(uint16_t id) {
   const auto* info = find_collation(id);
   return info ? info->name : std::to_string(id);
@@ -686,10 +679,8 @@ std::pair<uint16_t, int> Evaluator::derivation(const Expr& e, const ResultType& 
       return *known;
     }
     case ExprKind::column:
-      if (_settings.columns)
-        if (const auto found = _settings.columns->find_column(e.path)) return {found->collation, implicit_coercibility};
-      if (_settings.outer)
-        if (const auto found = _settings.outer->find_column(e.path)) return {found->collation, implicit_coercibility};
+      if (const auto found = found_column(e.path))
+        return {found->collation, found->text ? found->text().told().derivation.second : implicit_coercibility};
       not_yet("comparing these strings");
     case ExprKind::subquery:
       // As what it selects holds it (observed: a literal's is COERCIBLE).
@@ -697,6 +688,13 @@ std::pair<uint16_t, int> Evaluator::derivation(const Expr& e, const ResultType& 
     default:
       not_yet("comparing these strings");
   }
+}
+
+std::optional<ColumnSource::Found> Evaluator::found_column(const std::vector<std::string>& path) const {
+  if (_settings.columns)
+    if (auto found = _settings.columns->find_column(path)) return found;
+  if (_settings.outer) return _settings.outer->find_column(path);
+  return std::nullopt;
 }
 
 std::string Evaluator::charset_of(const Expr& e, const ResultType& t) const {
@@ -842,7 +840,9 @@ bool Evaluator::ascii_only(const Expr& e) const {
       return !e.value.empty() || text_operand(e).ascii;
     case ExprKind::column: {
       const auto t = type(e);
-      return !is_string(t) || charset_of(e, t) == "ascii";
+      if (!is_string(t) || charset_of(e, t) == "ascii") return true;
+      const auto found = found_column(e.path);
+      return found && found->text && found->text().ascii;
     }
     default:
       break;
@@ -1940,6 +1940,18 @@ TextOperand Evaluator::text_operand(const Expr& e) const {
   }
   TextOperand out;
   out.derivation = text_derivation(e);
+  if (e.kind == ExprKind::column) {
+    const auto found = found_column(e.path);
+    const auto text = found && found->text ? found->text() : TextOperand{};
+    out.constant = text.constant;
+    out.ascii = ascii_only(e);
+    out.field = !found || !found->text || text.field;
+    return out;
+  }
+  if (is_aggregate(e) && (e.value == "MIN" || e.value == "MAX") && e.args.size() == 1 && e.args[0]->kind == ExprKind::column) {
+    const auto& rows = _settings.aggregates ? _settings.aggregates->row_evaluator() : *this;
+    out.field = rows.text_operand(*e.args[0]).field;
+  }
   if (const auto text = e.kind == ExprKind::placeholder ? std::optional(to_text(parameter(e).value, parameter(e).type)) : constant_text(e))
     out.constant = text->value_or("");
   out.ascii = ascii_only(e);
