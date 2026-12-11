@@ -502,6 +502,13 @@ inline constexpr int explicit_coercibility = 0, implicit_coercibility = 2, sysco
 // counted in characters once more, and no key, ZEROFILL, BLOB or NOT NULL
 // flags.
 ResultType column_as_expression(const ResultType& column);
+// A date or time held as text as a client is told it, under the connection's
+// collation (observed: IFNULL over DATEs is a DATE of 40 under utf8mb4,
+// without BINARY; NULLIF a VAR_STRING); any other type as it is.
+ResultType told(const ResultType& type, uint16_t collation);
+// Whether an expression names a column anywhere in it, a subquery counted as
+// one: it may read the outer row.
+bool mentions_column(const sql::Expr& e);
 
 // A DATE, TIME or DATETIME type (cast.cpp).
 bool is_temporal_type(const ResultType& t);

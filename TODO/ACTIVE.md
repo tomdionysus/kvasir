@@ -34,14 +34,15 @@ it. What landed, and how, is in `TODO/COMPLETED.md`; this file is the plan.
      parameter takes the type of the first operand beside it whose type is
      known, as in MySQL. MySQL's answers and the design are in
      `TODO/2026-12-11-parameter-types-notes.md`. The seven tests in
-     `exec_session_test.cpp` were seen to fail without the code. The code is
-     built (release, with a DATE's parameter given a time): 508 tests pass and
-     2989 of 2992 statements answer as MySQL does. What differed is written
-     and recorded (3009 statements), not yet built: a parameter is read again
-     from its text as the type it is compared as in IN, BETWEEN and CASE
-     (`Evaluator::reread`); IFNULL, COALESCE, IF and CASE over dates give a
-     date's type (`Evaluator::merged`, an older defect that answered
-     LONGLONG). Next: build, run the suite, put right what fails.
+     `exec_session_test.cpp` were seen to fail without the code. Last
+     built at 1250bdd: 510 tests pass, 1 fails, 3003 of 3009 statements answer
+     as MySQL does. The six that differed (types and a warning count, no
+     value) are put right in the code, not yet built: a date held as text is
+     told so (`ResultType::told_as`, `told()`), and AND and OR do not read
+     their right where the left decides. Next: alter the semijoin statement
+     (`SELECT i + 0 ... WHERE i IN (SELECT ...)`) to `SELECT COUNT(*)`, add the
+     statements the notes list under "How a date held as text is told",
+     record, build, run the suite, put right what fails.
      Then clang-format, the gate, the merge. The docs and README are done.
      After it, INSERT ... SELECT with parameters (refused at the prepare,
      1235) has what it lacked.

@@ -253,3 +253,26 @@ DECIMAL's parameter beside it to show when every type is taken again:
   MySQL's count follows its plan (once for `d = ?` in WHERE, five times over
   three rows for `i = ?`); the gate's statement reads one row, where both warn
   once, and the difference is in `docs/mysql-compatibility.md`.
+
+## How a date held as text is told (probed 2026-12-11)
+
+- IFNULL, COALESCE, IF and CASE over dates: the date's type, in the
+  connection's character set, its length in that set's bytes, without BINARY
+  (DATE|255|40|0|). NULLIF over a date: a VAR_STRING of the same length, 31
+  decimals. A scalar subquery with a FROM: as IFNULL; (SELECT CURDATE()) is
+  DATE|63|10|0|BINARY. MAX of one is as its argument.
+- Through a temporary table (GROUP BY, DISTINCT, a derived table that is not
+  merged) it is DATE|63|10|0|BINARY; NULLIF's is a VAR_STRING with 0 decimals.
+- A merged derived table's column keeps it; over one, CONCAT(a, 'x') is 11
+  characters and IFNULL(a, a) a DATE of 40.
+- Under latin1 results it is latin1 (8), length 10, a derived DATE as well.
+- Arithmetic reads the date: IFNULL(dt, dt) + 0 is a LONGLONG of 10. NULLIF(dt,
+  1) + 0 is 20260102 as a DOUBLE in MySQL, a LONGLONG here (known difference).
+- Decided: the told form is carried beside the type (`ResultType::told_as`)
+  and applied as the columns are sent, since computing over it needs the
+  date's own type and length.
+- AND and OR stop at a left that decides; but a right that is a constant is
+  read beside a left that is not (`i = 8 AND 1/0 = 1` warns, `0 AND 1/0` does
+  not). Decided: a subquery on the right is not read when the left decides.
+  MySQL does so for a correlated one; an uncorrelated one it reads early, so
+  one of two rows is 1242 there even when no row needs it (known difference).
