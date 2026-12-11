@@ -19,10 +19,12 @@
 #   statement <the statement>
 #   column <name>|<type>|<collation id>|<length>|<decimals>|<flags>
 #   row <value>\t<value>...        as the text protocol has them; \N for NULL
+#   more <text>                    each further line of the row's last value
 #
 # The mysql client gives column types only in table mode, so values are read
 # from its table: space at either end of a value, a "|" inside one, and the
-# string 'NULL' cannot be told apart, and statements recorded avoid them.
+# string 'NULL' cannot be told apart, and statements recorded avoid them, as
+# they do a line break in any value but a row's last, or a "|" ending a line.
 #   error <code>|<sqlstate>|<message>
 #   end
 #
@@ -45,6 +47,12 @@ awk '{ print "\\! echo kvasir_case_start " NR; print $0 ";"; print "\\! echo kva
   grep -v 'Using a password' |
   awk '
     NR == FNR { statement[FNR] = $0; next }
+    # A value with line breaks: its row closes at the line ending in "|".
+    open_ {
+      if (sub(/ *\|$/, "")) open_ = 0
+      print "more " $0
+      next
+    }
     /^Field +[0-9]+:/ { name = $0; sub(/^Field +[0-9]+: +`/, "", name); sub(/`$/, "", name); next }
     /^(Catalog|Database|Table|Org_table|Max_length):/ { next }
     /^Type:/ { type = $2; next }
@@ -63,7 +71,8 @@ awk '{ print "\\! echo kvasir_case_start " NR; print $0 ";"; print "\\! echo kva
     /^\+/ { borders++; next }
     /^\|/ {
       if (borders % 3 == 1) next
-      n = split(substr($0, 2, length($0) - 2), cell, "|")
+      open_ = !/\|$/
+      n = split(substr($0, 2, length($0) - (open_ ? 1 : 2)), cell, "|")
       line = ""
       for (i = 1; i <= n; i++) {
         v = cell[i]; sub(/^ /, "", v); sub(/ $/, "", v); sub(/^ +/, "", v); sub(/ +$/, "", v)
