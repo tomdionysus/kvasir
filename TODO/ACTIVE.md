@@ -25,6 +25,14 @@ it. What landed, and how, is in `TODO/COMPLETED.md`; this file is the plan.
 
 ## Resume here (2026-12-11)
 
+- **Stopped at the maintainer's order** (relayed by the coordinator,
+  15:35Z, 2026-12-11): nothing new starts until the maintainer says so, or the
+  coordinator passes on their word. Cut off: the release run of this branch on
+  a build machine, at step 20 of 42 of its compile, so it showed nothing.
+  Nothing of Kvasir's runs, no cores are held, no wait is queued. The worktree
+  holds the uncommitted DECIMAL mends with their tests and recording. Next
+  step, when allowed: claim two cores and run that release run from its start,
+  then the list below.
 - **No push to the forge** until the coordinator lifts the hold for all. It
   released one push (14:48Z, c3b040c..1f2e68a, no error). Commits stay local;
   GitHub still waits for a passed gate. Then bring the forge level: every
@@ -35,8 +43,8 @@ it. What landed, and how, is in `TODO/COMPLETED.md`; this file is the plan.
   The release run at 15:26Z, 2026-12-11: 582 tests pass, 2 fail, 4989 of 4993
   statements. Its four had two causes, mended since: the 0 before a point was
   counted as a digit, and a SUM of 31 decimals was not padded. The next run,
-  over 4996 statements, was stopped at 15:33Z while compiling, its claim on the
-  cores having gone; it waits in the board's queue (`build/wait.log`). Its
+  over 4996 statements, was cut off twice while compiling (15:33Z, its claim on the
+  cores having gone; 15:35Z, the order above) and is still to be run. Its
   output: `build/gate-merge.out`, `build/merge-release.log`.
   Next, in order:
   1. That run green: commit the decimal mends with their tests and statements.
