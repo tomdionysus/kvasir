@@ -240,6 +240,9 @@ class Evaluator {
   // `condition` (WHERE, ON, HAVING) has an integer for a bare one, and is
   // settled so before it is typed.
   void settle(const sql::Expr& expr, bool condition = false) const;
+  // The same for a value given to a column: a parameter that nothing beside
+  // it types takes the column's.
+  void settle_into(const sql::Expr& expr, const ResultType& column) const;
   // Its value. Throws SqlError (an overflow, as 1690); a division by zero is
   // NULL with warning 1365, and a string read as a number with text left over
   // gives warning 1292.
@@ -541,8 +544,6 @@ ResultType string_parameter(const EvalSettings& settings);
 ResultType longlong_parameter(bool is_unsigned);
 ResultType double_parameter();
 ResultType decimal_parameter();
-// A parameter given whole to a column: the column's type.
-ParameterTyping::Type column_parameter(const ResultType& column, const EvalSettings& settings);
 
 // The widest character of a collation's character set, in bytes.
 uint32_t widest_character(uint16_t collation);
