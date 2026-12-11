@@ -19,7 +19,8 @@ for development, tests and data you can lose; not yet for anything you must keep
 
 ## Install
 
-On Debian 13 (x86-64 or arm64), from the tomcully.com apt repository:
+On Debian 13 (x86-64 or arm64), from the tomcully.com apt repository, which has it
+from 0.1.1 on (0.1.0 was not published there):
 
 ```
 sudo curl -fsSLo /etc/apt/sources.list.d/tomcully.sources https://tomcully.com/apt/tomcully.sources
@@ -96,10 +97,10 @@ node.
 
 Kvasir is "MySQL compatible, not MySQL based": the MySQL 8.4 Reference Manual and its
 client/server protocol are the specification, and nothing of MySQL is copied. Each
-behaviour is tested, and a differential gate replays 1048 statements, among them what
+behaviour is tested, and a differential gate replays 1186 statements, among them what
 Connector/J, Python's and Go's drivers send as they connect, and compares every
 column's type, length, flags, value and error with what a MySQL 8.4.13 server
-answered: all 1048 match.
+answered: all 1186 match.
 
 - **Connections.** The MySQL client/server protocol over TLS, `caching_sha2_password`
   only, accounts from the settings with Argon2id credentials, and a back-off on
@@ -162,6 +163,7 @@ and `asan` and `tsan`, run before a release. Build options are
 `KVASIR_BUILD_TESTING`, `KVASIR_BUILD_FUZZING` (clang with libFuzzer),
 `KVASIR_WARNINGS_AS_ERRORS` and `KVASIR_SYSTEM_DANNAN` (the packaging build).
 
+[LLMS.yaml](LLMS.yaml) is a map of the project for people, tools and AI agents.
 Conventions: [CONTRIBUTING.md](CONTRIBUTING.md). Everyone taking part follows the
 [Code of Conduct](CODE_OF_CONDUCT.md).
 
