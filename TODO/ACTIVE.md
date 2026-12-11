@@ -32,7 +32,7 @@ it. What landed, and how, is in `TODO/COMPLETED.md`; this file is the plan.
   INSERT ... SELECT with parameters are done and merged (COMPLETED.md). Next, in order:
   1. **In progress, first: patch 0.1.1**, branch
      `fix/quoted-number-comparison` off the tag 0.1.0 (`main`), worktree
-     `build/wt-0.1.1`, nothing in it yet. The coordinator asked for it
+     `build/wt-0.1.1`, no code changed yet. The coordinator asked for it
      (2026-12-11): a DELETE that can match the wrong row does not wait for a
      feature. Its steps:
      - Red tests on 0.1.0's code: BIGINT and DECIMAL columns beside a quoted
@@ -40,6 +40,22 @@ it. What landed, and how, is in `TODO/COMPLETED.md`; this file is the plan.
        UPDATE and DELETE; IN, BETWEEN, a join of a number and a string
        column, a key's lookup beside a full scan. The statements are p35 to
        p37's (`build/`), less what 0.1.0 does not parse.
+       0.1.0 runs UPDATE and DELETE with a WHERE, so the fault stands there;
+       it has no joins, subqueries, derived tables, CAST or row comparisons,
+       so those tests fall away. Places to mend in its `exec/expression.cpp`:
+       the comparison operators (line 780), IN (903), BETWEEN (922), NULLIF
+       (1214); CASE x WHEN stays DOUBLE, as MySQL has it. A HAVING alias
+       (`HavingColumns`, `exec/session.cpp` 1103) of anything but a plain
+       column is not a field. Tests: `exec_session_test.cpp` beside
+       `UpdateAndDelete` (1404), and `differential/session.sql` before its
+       last DROP DATABASE.
+     - Building cold on node-c in `/root/kvasir-work/kvasir-0.1.1`, unchanged
+       0.1.0 first (`sh build/pi.txt <ip>` in that worktree: sync, release
+       build, suite; logs `build/run-base.log`, `build/release.log`). It
+       fetches Dannan 0.9.2 from its tag and stays on it.
+     - Hosted CI needs no change: 0.1.0's workflow builds Dannan from its
+       tag, and develop's takes `libdannan-dev` with no version, so Dannan
+       0.14.2 on apt breaks neither (checked 2026-12-11).
      - The mend, only that: 41e1415 on the feature branch, refitted to
        0.1.0 (which has no `hold_decimal`). Where MySQL compares as DOUBLE,
        so does Kvasir, and the notes say so.
