@@ -184,7 +184,7 @@ it. What landed, and how, is in `TODO/COMPLETED.md`; this file is the plan.
    `libssl-dev (>= 3.5)` move with it; Debian 13 has 3.5.10.
 4. **SQL, while the store and cluster wait**: the list under "Resume here",
    other character sets by demand; then the recorded differences (a character past
-   U+FFFF in a name; an intermediate DECIMAL past 65 digits); coverage's
+   U+FFFF in a name; index hints); coverage's
    last lines.
 5. **Step 2b: each node's state in Dagda.** Waits on Dagda's durable
    AcceptorStore, `dagda::agree::DurableStore`, next after Dagda 0.8.3 (the

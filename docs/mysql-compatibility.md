@@ -60,6 +60,7 @@ a syntax error (1064).
   refused as under STRICT_TRANS_TABLES, where MySQL stores what it can and
   warns. INSERT IGNORE does that.
 - CAST(x AS YEAR).
+- Index hints (USE, IGNORE and FORCE INDEX) and SQL_BIG_RESULT.
 - Users, roles and grants. Accounts come from the node's settings.
 - Full-text and spatial indexes.
 - The BIT, ENUM, SET, JSON, VECTOR and spatial types.
@@ -156,7 +157,8 @@ tests do not check which is chosen. Certificates and sign-in are not changed by 
 - SHOW DATABASES lists no mysql, performance_schema or sys.
 - An alias holding a character past the BMP is accepted (MySQL: 3854); a
   name holding one becomes `?` in MySQL with warnings 1300 and 3854.
-- An intermediate DECIMAL past 65 digits: MySQL keeps it, Kvasir 1690.
+- DISTINCT over a table that WHERE makes one row by its key shows a DECIMAL's
+  first 30 decimals, as over any other; MySQL shows them all there.
 - information_schema: only SCHEMATA, TABLES and COLUMNS; TABLES lists none
   of its own views.
 - Cursors (COM_STMT_FETCH) are refused.
