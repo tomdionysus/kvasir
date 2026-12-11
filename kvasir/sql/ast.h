@@ -179,6 +179,9 @@ struct Assignment {
   std::string scope;
   std::string name;
   ExprPtr value;
+  // SET TRANSACTION, or @@name, with no scope: for transaction_isolation and
+  // transaction_read_only, the next transaction's alone.
+  bool next_transaction = false;
   // SET NAMES and SET CHARACTER SET: the character set and collation named,
   // or `use_default` for DEFAULT.
   std::string charset;
@@ -353,8 +356,9 @@ struct Statement {
   std::vector<DatabaseOption> database_options;
   // SHOW DATABASES LIKE and SHOW TABLES LIKE: the pattern.
   std::optional<std::string> like;
-  // START TRANSACTION READ ONLY.
-  bool read_only = false;
+  // START TRANSACTION READ ONLY (true) or READ WRITE (false); nothing when it
+  // says neither.
+  std::optional<bool> read_only;
   // PREPARE, EXECUTE and DEALLOCATE PREPARE: the prepared statement's name as
   // written; PREPARE's text, or the user variable that holds it; the user
   // variables EXECUTE's USING names.

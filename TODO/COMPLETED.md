@@ -5,7 +5,7 @@ The record, newest first. Each entry says what landed, with its gate counts.
 ## 2026-12-11: an upsert reads its SELECT's columns, and a crash fixed
 
 Gate: release and clang on a build machine at 788ea56, each 523 tests and 3258
-of 3258 differential statements.
+of 3258 differential statements; the hosted run of `develop` at c004ec1 passed.
 
 - ON DUPLICATE KEY UPDATE reads the columns of INSERT's SELECT, by name or
   qualified, beside the table's own (788ea56).

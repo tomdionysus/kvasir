@@ -340,16 +340,18 @@ ResultType SessionVariables::type_of(std::string_view scope, std::string_view na
 }
 
 void SessionVariables::set(std::string_view scope, std::string_view name, const Value& value, bool use_default, std::vector<Warning>& warnings) {
+  auto taken = check(scope, name, value, use_default, warnings);
+  _session[spec(name).name] = std::move(taken);
+}
+
+Value SessionVariables::check(std::string_view scope, std::string_view name, const Value& value, bool use_default, std::vector<Warning>& warnings) const {
   const auto& s = spec(name);
   if (s.read_only) throw SqlError(1238, "HY000", "Variable '" + s.name + "' is a read only variable");
   if (sql::same_word(scope, "GLOBAL") || sql::same_word(scope, "PERSIST") || sql::same_word(scope, "PERSIST_ONLY"))
     throw SqlError(er_not_supported_yet, "42000", "This version of Kvasir doesn't yet support 'SET " + sql::upper(scope) + "'");
   if (!s.has_session) throw SqlError(1229, "HY000", "Variable '" + s.name + "' is a GLOBAL variable and should be set with SET GLOBAL");
   if (s.session_read_only) throw SqlError(1621, "HY000", "SESSION variable '" + s.name + "' is read-only. Use SET GLOBAL to assign the value");
-  if (use_default) {
-    _session[s.name] = _global.at(s.name);
-    return;
-  }
+  if (use_default) return _global.at(s.name);
   const auto* str = std::get_if<std::string>(&value);
   const bool integer = std::holds_alternative<int64_t>(value) || std::holds_alternative<uint64_t>(value);
   Value result;
@@ -424,8 +426,16 @@ void SessionVariables::set(std::string_view scope, std::string_view name, const 
       }
       break;
     case VariableType::enumeration: {
-      if (!str) cannot_take(s.name, value);
-      const auto it = std::find_if(s.choices.begin(), s.choices.end(), [&](const std::string& c) { return sql::same_word(c, *str); });
+      if (!str && !integer && !is_null(value)) wrong_type(s.name);
+      auto it = s.choices.end();
+      if (str) {
+        it = std::find_if(s.choices.begin(), s.choices.end(), [&](const std::string& c) { return sql::same_word(c, *str); });
+      } else if (integer) {
+        // A choice's number, from 0.
+        const auto* i = std::get_if<int64_t>(&value);
+        const uint64_t at = !i ? std::get<uint64_t>(value) : *i < 0 ? s.choices.size() : static_cast<uint64_t>(*i);
+        if (at < s.choices.size()) it = s.choices.begin() + static_cast<std::ptrdiff_t>(at);
+      }
       if (it == s.choices.end()) cannot_take(s.name, value);
       if (!s.kept.empty() && std::find(s.kept.begin(), s.kept.end(), *it) == s.kept.end())
         throw SqlError(er_not_supported_yet, "42000", "This version of Kvasir doesn't yet support '" + s.name + " " + *it + "'");
@@ -486,7 +496,7 @@ void SessionVariables::set(std::string_view scope, std::string_view name, const 
       break;
     }
   }
-  _session[s.name] = result;
+  return result;
 }
 
 void SessionVariables::assign(std::string_view name, std::string value) { _session[spec(name).name] = std::move(value); }

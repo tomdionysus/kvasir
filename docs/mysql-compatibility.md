@@ -23,7 +23,8 @@ a syntax error (1064).
   CREATE TABLE.
 - **Transactions.** READ COMMITTED, REPEATABLE READ and SERIALIZABLE, row locks,
   locking reads, the lock wait timeout and deadlock detection. READ UNCOMMITTED
-  is served as READ COMMITTED.
+  is served as READ COMMITTED. SET TRANSACTION, for the session or the next
+  transaction alone, and READ ONLY transactions, which refuse writes (1792).
 - **Prepared statements**, through the protocol's commands and as SQL: PREPARE,
   EXECUTE ... USING and DEALLOCATE PREPARE.
 - **Types.** The integer, decimal, floating-point, character, binary, text, blob
@@ -123,16 +124,17 @@ tests do not check which is chosen. Certificates and sign-in are not changed by 
   primary key's bounds narrow a range lock.
 - CONCAT over an uncorrelated subquery's FLOAT, `CONCAT((SELECT MAX(f) FROM
   t))`, reads it to six significant digits; MySQL reads the whole float.
-- TRUNCATE TABLE is not read (1064), nor SET TRANSACTION ISOLATION LEVEL; set
-  `transaction_isolation` instead.
+- TRUNCATE TABLE is not read (1064).
+- SET GLOBAL TRANSACTION, as every SET GLOBAL, is refused (1235).
+- FOR UPDATE on an information_schema view is read; MySQL refuses it (1142).
 - ON DUPLICATE KEY UPDATE naming a column of INSERT ... SELECT's source reads
   the row being inserted. Under a bracketed SELECT with its own ORDER BY and
   another outside, MySQL can read the last row it sorted instead.
 - GROUP_CONCAT, the JSON aggregates and WITH ROLLUP are refused (1235).
 - An engine other than InnoDB is unknown. Column names compare
   case-insensitively in ASCII only.
-- A reply's status flags are autocommit, in-transaction and a dropped
-  database; MySQL also flags a statement that used no index.
+- A reply's status flags are autocommit, in-transaction, in a READ ONLY
+  transaction and a dropped database; MySQL also flags a statement that used no index.
 - COM_STATISTICS: slow queries, opens and table counts are 0.
 - SHOW DATABASES lists no mysql, performance_schema or sys.
 - An alias holding a character past the BMP is accepted (MySQL: 3854); a

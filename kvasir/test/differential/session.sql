@@ -3337,3 +3337,105 @@ UPDATE bd SET v = 0;
 INSERT INTO bd (id) (SELECT a FROM bs) ON DUPLICATE KEY UPDATE v = b;
 SELECT * FROM bd ORDER BY id;
 DROP DATABASE kv_upsel;
+CREATE DATABASE kv_settx
+CREATE TABLE kv_settx.t (a INT PRIMARY KEY)
+INSERT INTO kv_settx.t VALUES (1), (2)
+SET TRANSACTION
+SET TRANSACTION READ
+SET TRANSACTION READ ONLY, READ WRITE
+SET TRANSACTION ISOLATION LEVEL SERIALIZABLE, ISOLATION LEVEL SERIALIZABLE
+SET TRANSACTION READ ONLY, ISOLATION LEVEL SERIALIZABLE, READ ONLY
+SET TRANSACTION ISOLATION LEVEL READ
+SET TRANSACTION ISOLATION LEVEL REPEATABLE
+SET TRANSACTION ISOLATION SERIALIZABLE
+SET TRANSACTION ISOLATION LEVEL SNAPSHOT
+SET TRANSACTION READ ONLY, @a = 1
+SET TRANSACTION WITH CONSISTENT SNAPSHOT
+SET @a = 1, TRANSACTION READ ONLY
+SET transaction = 1
+START TRANSACTION READ ONLY, READ WRITE
+SET SESSION TRANSACTION ISOLATION LEVEL READ COMMITTED, READ ONLY
+SELECT @@transaction_isolation, @@transaction_read_only
+INSERT INTO kv_settx.t VALUES (3)
+INSERT INTO kv_settx.nosuch VALUES (3, 4)
+CREATE TABLE kv_settx.u (a INT)
+DROP TABLE kv_settx.nosuch
+CREATE DATABASE kv_settx
+DROP DATABASE kv_settx_nosuch
+START TRANSACTION READ WRITE
+INSERT INTO kv_settx.t VALUES (3)
+CREATE TABLE kv_settx.u (a INT)
+ROLLBACK
+SELECT COUNT(*) FROM kv_settx.t
+SET LOCAL TRANSACTION READ WRITE, ISOLATION LEVEL REPEATABLE READ
+SELECT @@transaction_isolation, @@transaction_read_only
+SET @@session.transaction_isolation = 2
+SET transaction_isolation = 3
+SELECT @@transaction_isolation
+SET transaction_isolation = 4
+SET transaction_isolation = -1
+SET transaction_isolation = 1.5
+SET transaction_isolation = NULL
+SET transaction_isolation = DEFAULT
+SET TRANSACTION READ ONLY
+SELECT @@transaction_read_only
+INSERT INTO kv_settx.t VALUES (4)
+UPDATE kv_settx.t SET a = 9
+DELETE FROM kv_settx.t
+SELECT COUNT(*) FROM kv_settx.t FOR UPDATE
+SELECT 1 FOR UPDATE
+SELECT COUNT(*) FROM kv_settx.t FOR SHARE
+INSERT INTO kv_settx.t VALUES (4)
+SET @@transaction_read_only = 1
+SELECT (SELECT COUNT(*) FROM kv_settx.t)
+INSERT INTO kv_settx.t VALUES (5)
+SET @@transaction_read_only = 1
+SET @x = (SELECT COUNT(*) FROM kv_settx.t)
+INSERT INTO kv_settx.t VALUES (6)
+SET TRANSACTION READ ONLY
+SET SESSION transaction_read_only = 0
+INSERT INTO kv_settx.t VALUES (7)
+SET TRANSACTION READ ONLY
+COMMIT
+INSERT INTO kv_settx.t VALUES (8)
+BEGIN
+SET TRANSACTION READ ONLY
+SET @@transaction_isolation = 'SERIALIZABLE'
+SET @@transaction_isolation = 'nope'
+SET @settx = 5, @@transaction_read_only = 1
+SELECT @settx
+SET SESSION TRANSACTION READ ONLY
+INSERT INTO kv_settx.t VALUES (10)
+COMMIT
+INSERT INTO kv_settx.t VALUES (11)
+SET SESSION TRANSACTION READ WRITE
+START TRANSACTION READ ONLY
+INSERT INTO kv_settx.t SELECT 12
+REPLACE INTO kv_settx.t VALUES (1)
+DELETE t FROM kv_settx.t JOIN kv_settx.nosuch
+UPDATE kv_settx.t, kv_settx.nosuch SET t.a = 1
+SELECT * FROM kv_settx.nosuch FOR UPDATE
+SELECT (SELECT a FROM kv_settx.t WHERE a = 1 FOR UPDATE)
+SELECT * FROM (SELECT * FROM kv_settx.t FOR UPDATE) AS d
+PREPARE settx FROM 'INSERT INTO kv_settx.t VALUES (?)'
+PREPARE settx FROM 'CREATE TABLE kv_settx.v (a INT)'
+EXECUTE settx
+INSERT INTO kv_settx.t VALUES (13)
+DEALLOCATE PREPARE settx
+SELECT * FROM kv_settx.t ORDER BY a
+DROP DATABASE kv_settx
+SET @left_a = 1, @left_b = (SELECT 1 UNION SELECT 2)
+SELECT @left_a, @left_b
+SET @@sql_mode = 'nope', @left_c = 1
+SELECT @left_c
+SET @left_d = 1, @@nosuch_variable = 1
+SELECT @left_d
+SET @left_e = nosuch
+SELECT @left_e
+SET @left_f = 5
+SET @left_f = 'x', @@sql_mode = 'nope'
+SELECT @left_f
+SET @left_g = _latin1'x', @left_h = NULL, @left_i = x'41', @left_j = 1.5, @@sql_mode = 'nope'
+SELECT @left_g, @left_h, @left_i, @left_j
+SET @left_k = (SELECT 1 UNION SELECT 2), @left_l = nosuch
+SELECT @left_k

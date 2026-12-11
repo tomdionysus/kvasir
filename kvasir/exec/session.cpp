@@ -115,6 +115,15 @@ ResultType user_variable_type(const ResultType& t) {
   return out;
 }
 
+// The type of a user variable that a refused SET leaves behind it: a NULL
+// text, in the collation of what it was to take, the connection's for a number
+// (observed).
+ResultType unassigned_type(ResultType t, uint16_t connection) {
+  if (t.field_type == f::longlong || t.field_type == f::newdecimal || t.field_type == f::double_) t.collation = connection;
+  if (t.field_type != f::null) t.field_type = f::var_string;
+  return user_variable_type(t);
+}
+
 uint64_t integer_text(const sql::Expr& e) {
   uint64_t v = 0;
   const auto r = std::from_chars(e.value.data(), e.value.data() + e.value.size(), v);
@@ -407,6 +416,8 @@ bool Session::wait_for_lock(const LockWaitNeeded& wait, std::function<void()> wa
 void Session::give_up_waiting(const LockWaitNeeded& wait) {
   _rows.stop_waiting(wait.waiter());
   _waiting.reset();
+  // The statement is over: what it would have used up is gone with it.
+  if (!_in_transaction) _next = {};
   record_error(er_lock_wait_timeout, "Lock wait timeout exceeded; try restarting transaction");
 }
 
@@ -422,13 +433,13 @@ void Session::reset() {
   // COM_RESET_CONNECTION closes every prepared statement.
   _prepared.clear();
   _named.clear();
-  _read_only_transaction = false;
   _warnings.clear();
   _last_insert_id = 0;
 }
 
 txn::Transaction& Session::transaction() {
   if (!_transaction) {
+    if (!_in_transaction) open_characteristics();
     _transaction = std::make_unique<txn::Transaction>(_rows.begin());
     // Without autocommit the first statement opens the transaction.
     if (!_variables.number("autocommit")) _in_transaction = true;
@@ -446,16 +457,59 @@ void Session::end_statement(bool failed) {
     _rows.commit(*_transaction);
   }
   _transaction.reset();
+  _current = {};
 }
 
-void Session::implicit_commit() {
-  if (_in_transaction || _transaction) commit();
+void Session::open_characteristics() {
+  _current = {isolation(), read_only()};
+  _next = {};
+}
+
+std::string Session::isolation() const {
+  if (_current.isolation) return *_current.isolation;
+  return _next.isolation ? *_next.isolation : _variables.text("transaction_isolation");
+}
+
+bool Session::read_only() const {
+  if (_current.read_only) return *_current.read_only;
+  return _next.read_only ? *_next.read_only : _variables.number("transaction_read_only") != 0;
+}
+
+void Session::refuse_read_only() const {
+  if (read_only()) throw SqlError(1792, "25006", "Cannot execute statement in a READ ONLY transaction.");
+}
+
+void Session::refuse_read_only(const std::vector<sql::TableRef>& from) const {
+  if (std::any_of(from.begin(), from.end(), [&](const sql::TableRef& ref) { return names_base_table(ref); })) refuse_read_only();
+}
+
+void Session::refuse_read_only(const sql::Change& change) const {
+  if (!change.multiple()) {
+    if (!is_information_schema(database_of(change.table.name))) refuse_read_only();
+    return;
+  }
+  // DELETE's target, an alias too, needs a current database when it names none
+  // (observed: 1046).
+  for (const auto& target : change.targets) database_of(target);
+  refuse_read_only(change.from);
+}
+
+bool Session::names_base_table(const sql::TableRef& ref) const {
+  if (ref.is_join()) return names_base_table(*ref.left) || names_base_table(*ref.right);
+  return !ref.derived && !is_information_schema(database_of(ref.name));
+}
+
+void Session::begin_definition() {
+  commit();
+  refuse_read_only();
 }
 
 void Session::rollback() {
   if (_transaction) _rows.rollback(*_transaction);
   _transaction.reset();
   _in_transaction = false;
+  _current = {};
+  _next = {};
 }
 
 EvalSettings Session::eval_settings() const {
@@ -738,6 +792,7 @@ Value Session::user_value(const std::string& name) const {
 uint16_t Session::status_flags() const {
   uint16_t flags = 0;
   if (_in_transaction) flags |= protocol::status::in_transaction;
+  if (_in_transaction && read_only()) flags |= protocol::status::in_transaction_read_only;
   if (_variables.number("autocommit")) flags |= protocol::status::autocommit;
   return flags;
 }
@@ -848,6 +903,8 @@ void Session::commit() {
   if (_transaction) _rows.commit(*_transaction);
   _transaction.reset();
   _in_transaction = false;
+  _current = {};
+  _next = {};
 }
 
 void Session::record_error(uint16_t code, const std::string& message) {
@@ -992,6 +1049,7 @@ Outcome Session::execute_whole(const sql::Statement& statement) {
   const auto literals = std::exchange(_literals, {}).all();
   // NOW() and its kin read the statement's start, fixed for its length.
   _statement_us = static_cast<int64_t>(_clock.unix_us());
+  const auto next = _next;
   try {
     auto outcome = run(statement);
     // One a subquery opened, in a statement with no table of its own.
@@ -1014,8 +1072,9 @@ Outcome Session::execute_whole(const sql::Statement& statement) {
     throw;
   } catch (const LockWaitNeeded&) {
     // Not run yet, as far as anyone can tell: the diagnostics stay the
-    // statement before's.
+    // statement before's, and it finds SET TRANSACTION's again.
     end_statement(true);
+    if (!_transaction) _next = next;
     _warnings = std::move(_previous);
     throw;
   }
@@ -1057,14 +1116,18 @@ Outcome Session::run(const sql::Statement& statement) {
     case Kind::alter_database:
       return alter_database(statement);
     case Kind::drop_database:
-      implicit_commit();
+      begin_definition();
       return drop_database(statement);
     case Kind::show_databases:
       return show_databases(statement);
-    case Kind::begin:
-      implicit_commit();
+    case Kind::begin: {
+      const auto next = _next;
+      commit();
+      _next = next;
+    }
+      open_characteristics();
+      if (statement.read_only) _current.read_only = statement.read_only;
       _in_transaction = true;
-      _read_only_transaction = statement.read_only;
       return {};
     case Kind::commit:
       commit();
@@ -1073,10 +1136,10 @@ Outcome Session::run(const sql::Statement& statement) {
       rollback();
       return {};
     case Kind::create_table:
-      implicit_commit();
+      begin_definition();
       return create_table(statement);
     case Kind::drop_table:
-      implicit_commit();
+      begin_definition();
       return drop_table(statement);
     case Kind::show_tables:
       return show_tables(statement);
@@ -1935,7 +1998,7 @@ void Session::begin_reading(txn::Transaction& t) {
   if (_nested) return;
   // READ COMMITTED (and READ UNCOMMITTED, served as it) reads afresh each
   // statement; REPEATABLE READ keeps the snapshot of its first read.
-  const auto level = _variables.text("transaction_isolation");
+  const auto level = isolation();
   _rows.take_snapshot(t, sql::same_word(level, "READ-COMMITTED") || sql::same_word(level, "READ-UNCOMMITTED"));
 }
 
@@ -2052,7 +2115,7 @@ std::vector<const sql::Select::Locking*> Session::locking_clauses(const sql::Sel
   // COMMITTED (the manual, "Locks Set by Different SQL Statements in
   // InnoDB").
   static const sql::Select::Locking source_lock;
-  const auto level = _variables.text("transaction_isolation");
+  const auto level = isolation();
   std::vector<const sql::Select::Locking*> out(qualifiers.size(), nullptr);
   if (_insert_source && select.locking.empty()) {
     if (sql::same_word(level, "READ-COMMITTED") || sql::same_word(level, "READ-UNCOMMITTED")) return out;
@@ -2095,7 +2158,7 @@ std::vector<txn::Row> Session::locked_rows(const sql::Select::Locking& clause, t
     out.push_back(std::move(held.row));
   }
   uint64_t holder = 0;
-  const auto level = _variables.text("transaction_isolation");
+  const auto level = isolation();
   const bool gaps = !sql::same_word(level, "READ-COMMITTED") && !sql::same_word(level, "READ-UNCOMMITTED");
   if (gaps && clause.wait != Wait::skip_locked && !_rows.lock_range(t, table.id, range, &holder)) blocked(holder);
   if (!_rows.lock_rows(t, table.id, keys, mode, &holder)) blocked(holder);
@@ -2259,6 +2322,7 @@ std::vector<std::vector<Value>> Session::Queries::query_rows(const sql::Select& 
 }
 
 Outcome Session::select_from_table(const sql::Select& select) {
+  if (std::any_of(select.locking.begin(), select.locking.end(), [](const auto& clause) { return clause.exclusive; })) refuse_read_only(select.from);
   if (select.from.size() > 1 || select.from.front().is_join()) return select_joined(select);
   const auto& from = select.from.front();
   // A derived table is its query's result, read as a view.
@@ -2272,6 +2336,8 @@ Outcome Session::select_from_table(const sql::Select& select) {
   } else if (is_information_schema(database)) {
     view = information_schema_view(from.name.back(), _catalog);
     table = view->table;
+    // It uses up SET TRANSACTION's, with no transaction to open (observed).
+    if (table && !_describing) _next = {};
   } else {
     table = _catalog.table({database, from.name.back()});
   }
@@ -3083,7 +3149,7 @@ bool Session::read_join(JoinFrom& from, const std::vector<const sql::Select::Loc
 void Session::lock_join(JoinFrom& from, const std::vector<const sql::Select::Locking*>& clauses, txn::Transaction& t,
                         const std::vector<const std::vector<const txn::Row*>*>& kept, const sql::Expr* where) {
   using Wait = sql::Select::Locking::Wait;
-  const auto level = _variables.text("transaction_isolation");
+  const auto level = isolation();
   const bool gaps = !sql::same_word(level, "READ-COMMITTED") && !sql::same_word(level, "READ-UNCOMMITTED");
   for (size_t l = 0; l < from.leaves.size(); ++l) {
     const auto* clause = clauses[l];
@@ -3851,6 +3917,7 @@ Outcome Session::insert(const sql::Statement& statement) {
   const auto& in = statement.insert;
   const auto database = database_of(in.table);
   refuse_information_schema(database);
+  refuse_read_only();
   const auto table = _catalog.table({database, in.table.back()});
   if (!table) {
     if (!_catalog.database(database)) throw SqlError(er_bad_db_error, "42000", "Unknown database '" + database + "'");
@@ -4352,6 +4419,7 @@ Outcome Session::change_joined(const sql::Statement& statement) {
 Outcome Session::change_rows(const sql::Statement& statement) {
   const bool deleting = statement.kind == sql::Statement::Kind::delete_;
   const auto& c = statement.change;
+  refuse_read_only(c);
   if (c.multiple()) return change_joined(statement);
   const auto database = database_of(c.table.name);
   refuse_information_schema(database);
@@ -4885,25 +4953,48 @@ void Session::set(const std::vector<sql::Assignment>& assignments) {
   // Every value is computed before any is assigned (observed: SET @a = 1,
   // @b = @a + 1 leaves @b NULL).
   std::vector<Pending> pending;
-  for (const auto& a : assignments) {
-    Pending p;
-    if (a.target == Target::user_variable) {
-      p.type = evaluator.type(*a.value);
-      p.value = evaluator.value(*a.value);
-    } else if (a.target == Target::system_variable) {
-      const auto& e = *a.value;
-      if (e.kind == sql::ExprKind::default_value) {
-        p.use_default = true;
-      } else if (e.kind == sql::ExprKind::keyword_value) {
-        p.value = e.value;
-      } else if (e.kind == sql::ExprKind::column && e.path.size() == 1) {
-        // A bare word names the value: SET autocommit = OFF.
-        p.value = e.path[0];
-      } else {
-        p.value = evaluator.value(e);
+  const auto characteristic = [](const std::string& name) {
+    return sql::same_word(name, "transaction_isolation") || sql::same_word(name, "transaction_read_only");
+  };
+  try {
+    for (const auto& a : assignments) {
+      Pending p;
+      if (a.target == Target::user_variable) {
+        p.type = evaluator.type(*a.value);
+        p.value = evaluator.value(*a.value);
+      } else if (a.target == Target::system_variable) {
+        const auto& e = *a.value;
+        if (e.kind == sql::ExprKind::default_value) {
+          p.use_default = true;
+        } else if (e.kind == sql::ExprKind::keyword_value) {
+          p.value = e.value;
+        } else if (e.kind == sql::ExprKind::column && e.path.size() == 1) {
+          // A bare word names the value: SET autocommit = OFF.
+          p.value = e.path[0];
+        } else {
+          p.value = evaluator.value(e);
+        }
       }
+      pending.push_back(std::move(p));
     }
-    pending.push_back(std::move(p));
+    // Nor is any assigned when a system variable refuses its value (observed).
+    for (size_t i = 0; i < assignments.size(); ++i) {
+      const auto& a = assignments[i];
+      if (a.target != Target::system_variable) continue;
+      std::vector<Warning> ignored;
+      _variables.check(a.scope, a.name, pending[i].value, pending[i].use_default, ignored);
+      if (a.next_transaction && characteristic(a.name) && _in_transaction)
+        throw SqlError(1568, "25001", "Transaction characteristics can't be changed while a transaction is in progress");
+    }
+  } catch (const SqlError& e) {
+    if (e.code() == 1193) throw;
+    // It still leaves each new user variable it names, up to the first whose
+    // value has a name nothing answers to, refused ahead of any value
+    // (observed).
+    const auto connection = eval_settings().result_collation;
+    for (const auto& a : assignments)
+      if (a.target == Target::user_variable) _user.try_emplace(lower(a.name), UserVariable{Value{}, unassigned_type(evaluator.type(*a.value), connection)});
+    throw;
   }
   _warnings = evaluator.warnings();
 
@@ -4934,6 +5025,25 @@ void Session::set(const std::vector<sql::Assignment>& assignments) {
         _user[lower(a.name)] = UserVariable{p.type.field_type == f::null ? Value{} : std::move(p.value), user_variable_type(p.type)};
         break;
       case Target::system_variable: {
+        if (characteristic(a.name)) {
+          // With no scope, the next transaction's alone; the session's own
+          // replaces what the next one had.
+          const bool level = sql::same_word(a.name, "transaction_isolation");
+          if (a.next_transaction) {
+            const auto taken = _variables.check(a.scope, a.name, p.value, p.use_default, _warnings);
+            if (level)
+              _next.isolation = std::get<std::string>(taken);
+            else
+              _next.read_only = std::get<int64_t>(taken) != 0;
+          } else {
+            _variables.set(a.scope, a.name, p.value, p.use_default, _warnings);
+            if (level)
+              _next.isolation.reset();
+            else
+              _next.read_only.reset();
+          }
+          break;
+        }
         _variables.set(a.scope, a.name, p.value, p.use_default, _warnings);
         // The results' collation is then its character set's default.
         if (sql::same_word(a.name, "character_set_results")) _results_collation.clear();
@@ -5106,7 +5216,7 @@ Outcome Session::create_database(const sql::Statement& statement) {
   // MySQL reads the options as it parses: a wrong one is refused before the
   // name is looked at, and leaves the open transaction as it was (observed).
   const auto options = read_database_options(statement.database_options, _warnings);
-  implicit_commit();
+  begin_definition();
   const auto& name = statement.database;
   check_database_name(name);
   if (options.encrypted) refuse_encryption();
@@ -5128,7 +5238,7 @@ Outcome Session::create_database(const sql::Statement& statement) {
 
 Outcome Session::alter_database(const sql::Statement& statement) {
   const auto options = read_database_options(statement.database_options, _warnings);
-  implicit_commit();
+  begin_definition();
   if (statement.unnamed && !_database) throw SqlError(1046, "3D000", "No database selected");
   const std::string name = statement.unnamed ? *_database : statement.database;
   check_database_name(name);
@@ -5189,6 +5299,7 @@ void Session::settle_parameters(const sql::Statement& s) {
       if (assignment.value) settle(evaluator, *assignment.value);
   } else if (s.kind == Kind::insert) {
     const auto& in = s.insert;
+    if (!is_information_schema(database_of(in.table))) refuse_read_only();
     const auto table = named_table(in.table);
     const TableColumns held(*table, database_of(in.table), "", settings);
     const auto given = columns_given(in, *table);
@@ -5212,6 +5323,7 @@ void Session::settle_parameters(const sql::Statement& s) {
     }
   } else if (s.kind == Kind::update || s.kind == Kind::delete_) {
     const auto& change = s.change;
+    refuse_read_only(change);
     const auto settle_rest = [&](const Evaluator& evaluator) {
       if (change.where) settle(evaluator, *change.where, true);
       for (const auto& order : change.order) settle(evaluator, *order.expr);
@@ -5401,6 +5513,8 @@ Outcome Session::drop_database(const sql::Statement& statement) {
 }
 
 Outcome Session::show_databases(const sql::Statement& statement) {
+  // It uses up SET TRANSACTION's, with no transaction to open (observed).
+  _next = {};
   // A name, held in utf8mb3_bin (observed).
   ResultType type;
   type.field_type = f::var_string;
@@ -5488,6 +5602,8 @@ Outcome Session::show_tables(const sql::Statement& statement) {
   const std::string database = statement.database.empty() ? database_of({""}) : statement.database;
   const auto names = _catalog.table_names(database);
   if (!names) throw SqlError(er_bad_db_error, "42000", "Unknown database '" + database + "'");
+  // It uses up SET TRANSACTION's, with no transaction to open (observed).
+  _next = {};
   ResultType type;
   type.field_type = f::var_string;
   type.collation = name_collation;

@@ -189,8 +189,13 @@ class Parser {
     } else if (word("SET")) {
       s.kind = Statement::Kind::set;
       take();
-      do s.assignments.push_back(parse_assignment());
-      while (symbol(",") && (take(), true));
+      const size_t scoped = peek().kind == TokenKind::word && one_of(peek().value, set_scopes) ? 1 : 0;
+      if (word("TRANSACTION", scoped) && !symbol("=", scoped + 1) && !symbol(":=", scoped + 1)) {
+        parse_set_transaction(s.assignments);
+      } else {
+        do s.assignments.push_back(parse_assignment());
+        while (symbol(",") && (take(), true));
+      }
     } else if (word("USE")) {
       s.kind = Statement::Kind::use;
       take();
@@ -1064,23 +1069,66 @@ class Parser {
     }
   }
 
+  // SET [scope] TRANSACTION, as assignments to the variables that hold what it
+  // names.
+  void parse_set_transaction(std::vector<Assignment>& out) {
+    std::string scope;
+    if (!word("TRANSACTION")) scope = upper(take().value);
+    take();
+    bool level = false, access = false;
+    do {
+      const auto offset = peek().offset;
+      std::string value;
+      const bool isolation = !level && accept_word("ISOLATION");
+      if (isolation) {
+        expect_word("LEVEL");
+        level = true;
+        if (accept_word("SERIALIZABLE")) {
+          value = "SERIALIZABLE";
+        } else if (accept_word("REPEATABLE")) {
+          expect_word("READ");
+          value = "REPEATABLE-READ";
+        } else {
+          expect_word("READ");
+          const bool committed = accept_word("COMMITTED");
+          if (!committed) expect_word("UNCOMMITTED");
+          value = committed ? "READ-COMMITTED" : "READ-UNCOMMITTED";
+        }
+      } else if (!access && accept_word("READ")) {
+        access = true;
+        const bool only = accept_word("ONLY");
+        if (!only) expect_word("WRITE");
+        value = only ? "ON" : "OFF";
+      } else {
+        fail(peek());
+      }
+      Assignment a;
+      a.scope = scope;
+      a.name = isolation ? "transaction_isolation" : "transaction_read_only";
+      a.next_transaction = scope.empty();
+      a.value = node(ExprKind::keyword_value, offset, std::move(value));
+      out.push_back(std::move(a));
+    } while (!(level && access) && symbol(",") && (take(), true));
+  }
+
   void parse_characteristics(Statement& s) {
     if (statement_ends()) return;
+    bool conflicting = false;
     do {
       if (accept_word("WITH")) {
         expect_word("CONSISTENT");
         expect_word("SNAPSHOT");
       } else if (accept_word("READ")) {
-        if (accept_word("ONLY")) {
-          s.read_only = true;
-        } else {
-          expect_word("WRITE");
-          s.read_only = false;
-        }
+        const bool only = accept_word("ONLY");
+        if (!only) expect_word("WRITE");
+        conflicting = conflicting || s.read_only == !only;
+        s.read_only = only;
       } else {
         fail(peek());
       }
     } while (symbol(",") && (take(), true));
+    // Refused where the statement ends (observed).
+    if (conflicting) fail(peek());
   }
 
   Select parse_select() {
@@ -1477,6 +1525,7 @@ class Parser {
           take();
         }
         a.name = name_after_dot();
+        a.next_transaction = a.scope.empty();
       } else {
         a.name = name();
       }

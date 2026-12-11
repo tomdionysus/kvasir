@@ -499,14 +499,61 @@ TEST(SqlParser, Transactions) {
   EXPECT_EQ(one("BEGIN").kind, Kind::begin);
   EXPECT_EQ(one("BEGIN WORK").kind, Kind::begin);
   EXPECT_EQ(one("START TRANSACTION").kind, Kind::begin);
-  EXPECT_TRUE(one("START TRANSACTION READ ONLY").read_only);
-  EXPECT_FALSE(one("START TRANSACTION READ WRITE").read_only);
+  EXPECT_EQ(one("START TRANSACTION READ ONLY").read_only, true);
+  EXPECT_EQ(one("START TRANSACTION READ WRITE").read_only, false);
+  EXPECT_EQ(one("START TRANSACTION").read_only, std::nullopt);
+  EXPECT_EQ(one("BEGIN").read_only, std::nullopt);
+  EXPECT_EQ(one("START TRANSACTION READ ONLY, WITH CONSISTENT SNAPSHOT").read_only, true);
+  EXPECT_EQ(error_at("START TRANSACTION READ ONLY, READ WRITE"), 39u);
   EXPECT_EQ(one("start transaction with consistent snapshot").kind, Kind::begin);
   EXPECT_EQ(one("COMMIT").kind, Kind::commit);
   EXPECT_EQ(one("COMMIT WORK").kind, Kind::commit);
   EXPECT_EQ(one("COMMIT /*+ SET_VAR(ack_level='ephemeral') */").hint, " SET_VAR(ack_level='ephemeral') ");
   EXPECT_EQ(one("ROLLBACK").kind, Kind::rollback);
   EXPECT_EQ(one("rollback work").kind, Kind::rollback);
+}
+
+// Each characteristic once, in either order; with no scope, the next
+// transaction's alone (the manual, "SET TRANSACTION Statement"; the places
+// refused observed).
+TEST(SqlParser, SetTransaction) {
+  auto s = one("SET TRANSACTION ISOLATION LEVEL READ COMMITTED, READ ONLY");
+  EXPECT_EQ(s.kind, Kind::set);
+  ASSERT_EQ(s.assignments.size(), 2u);
+  EXPECT_EQ(s.assignments[0].target, Target::system_variable);
+  EXPECT_EQ(s.assignments[0].name, "transaction_isolation");
+  EXPECT_EQ(s.assignments[0].value->value, "READ-COMMITTED");
+  EXPECT_TRUE(s.assignments[0].next_transaction);
+  EXPECT_EQ(s.assignments[1].name, "transaction_read_only");
+  EXPECT_EQ(s.assignments[1].value->value, "ON");
+  EXPECT_TRUE(s.assignments[1].next_transaction);
+  s = one("set local transaction read write, isolation level repeatable read");
+  ASSERT_EQ(s.assignments.size(), 2u);
+  EXPECT_EQ(s.assignments[0].scope, "LOCAL");
+  EXPECT_EQ(s.assignments[0].value->value, "OFF");
+  EXPECT_FALSE(s.assignments[0].next_transaction);
+  EXPECT_EQ(s.assignments[1].value->value, "REPEATABLE-READ");
+  EXPECT_EQ(one("SET SESSION TRANSACTION ISOLATION LEVEL READ UNCOMMITTED").assignments[0].value->value, "READ-UNCOMMITTED");
+  EXPECT_EQ(one("SET GLOBAL TRANSACTION ISOLATION LEVEL SERIALIZABLE").assignments[0].scope, "GLOBAL");
+
+  // A bare @@name is the next transaction's too; a scope, or no @@, is not.
+  EXPECT_TRUE(one("SET @@transaction_isolation = 'SERIALIZABLE'").assignments[0].next_transaction);
+  EXPECT_FALSE(one("SET @@session.transaction_isolation = 'SERIALIZABLE'").assignments[0].next_transaction);
+  EXPECT_FALSE(one("SET transaction_isolation = 'SERIALIZABLE'").assignments[0].next_transaction);
+  // A variable of that name is no SET TRANSACTION.
+  EXPECT_EQ(one("SET transaction = 1").assignments[0].name, "transaction");
+  EXPECT_EQ(one("SET SESSION transaction = 1").assignments[0].name, "transaction");
+
+  EXPECT_EQ(error_at("SET TRANSACTION"), 15u);
+  EXPECT_EQ(error_at("SET TRANSACTION READ"), 20u);
+  EXPECT_EQ(error_at("SET TRANSACTION READ ONLY, READ WRITE"), 27u);
+  EXPECT_EQ(error_at("SET TRANSACTION READ ONLY, @a = 1"), 27u);
+  EXPECT_EQ(error_at("SET TRANSACTION READ ONLY, ISOLATION LEVEL SERIALIZABLE, READ ONLY"), 55u);
+  EXPECT_EQ(error_at("SET TRANSACTION ISOLATION SERIALIZABLE"), 26u);
+  EXPECT_EQ(error_at("SET TRANSACTION ISOLATION LEVEL SNAPSHOT"), 32u);
+  EXPECT_EQ(error_at("SET TRANSACTION ISOLATION LEVEL REPEATABLE"), 42u);
+  EXPECT_EQ(error_at("SET TRANSACTION WITH CONSISTENT SNAPSHOT"), 16u);
+  EXPECT_EQ(error_at("SET @a = 1, SESSION TRANSACTION READ ONLY"), 32u);
 }
 
 TEST(SqlParser, ShowWarningsAndErrors) {
