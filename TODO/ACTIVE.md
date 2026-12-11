@@ -31,24 +31,25 @@ it. What landed, and how, is in `TODO/COMPLETED.md`; this file is the plan.
 - **The release run of 14:00Z, 2026-12-11** (a build machine; the mends of
   73603cd and the schedules; `build/merge-release.log`): 574 tests pass and 3
   fail, 4872 of 4877 statements. No claim is held. To mend, then run again:
-  1. `AProposerOvertakenBetweenItsPromisesAndItsAcceptsIsRefused` fails in its
-     own set-up ("node 0's accepts were not lost"): no fault of the protocol is
-     shown. Suspected, not proved: at the pinned Dannan 0.14.1 a strict read
-     that sent accepts leaves node 0 a reservation, so its commit goes in one
-     round and the block comes too late. In the sibling's newer tree a read
-     reserves nothing (agreement.cpp, `committed()`, `read_only()`); the pinned
-     sources are in `build/dannan-0141/` to settle it. The schedule must then
-     force two rounds whatever the read did.
-  2. **The runs with a rule taken out accept any failure**, so that schedule's
-     passed for the wrong reason. Each must name the failure its rule's absence
-     causes, and `Schedule` must give all its failures, not the first alone.
-  3. Statements, MySQL's answer then Kvasir's: `SUM(b) DIV 2` and
-     `(c + 1) DIV 3` have length 22, not 71 and 67 (a BIGINT of 21 digits at
-     the most); a derived table's SUM has length 67, not 74 (65 digits, as in
-     any temporary table); a literal of 81 decimals `/ 3` has 67, not 32;
-     ROUND(x, 90) of 81 decimals keeps the carry's digit (33 and 17, not 32 and
-     16). `GROUP BY ... WITH ROLLUP` is not supported (1235): that statement
-     goes, the code does not change.
+  1. The overtaken proposer's schedule: **mended, not yet built or run.** A
+     strict read carries the value, so it sends accepts and leaves its node a
+     reserved ballot (Dannan 0.14.1, agreement.cpp:788: only a value-less read
+     reserves nothing); node 0's commit then took one round, before the block.
+     Node 2 now reads last, so the reservation is dead and node 0 prepares.
+  2. The runs with a rule taken out: **mended, not yet built or run.**
+     `Schedule` gives every failure, and each run names the one it expects.
+  3. Statements (the reference server asked, 2026-12-11: `build/r2.out`,
+     `r3.out`, `r4.out`). What MySQL does:
+     - DIV's result has at most 21 digits (length 22), on either domain.
+     - `a / b` has min(digits of a + decimals of b + increment, 65) digits,
+       where Kvasir took a's whole digits and the clamped scale; the decimals
+       of b count in full, past 30 too.
+     - ROUND keeps the carry's digit when the result's scale, held to 30, is
+       below the argument's decimals.
+     - A derived table's DECIMAL column is held to 65 digits when it has
+       decimals; a whole SUM, negated or not, keeps its 87 (length 88).
+     - `GROUP BY ... WITH ROLLUP` is not supported (1235): that statement of
+       session.sql goes, the code does not change; then record again.
   4. `ExecSessionTables.DoublesOfFixedDecimals` (exec_session_test.cpp:4424):
      `d / 3 = p / 3` is 1 here, and the test said 0. The reference server
      answers 1 (`build/r1.out`): the test is corrected, the code stands.
