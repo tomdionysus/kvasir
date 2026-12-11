@@ -20,7 +20,8 @@ it. What landed, and how, is in `TODO/COMPLETED.md`; this file is the plan.
 7. The SQL notes: `TODO/2026-11-23-temporal-notes.md`,
    `TODO/2026-11-24-set-operations-notes.md`, `TODO/2026-11-24-subquery-notes.md`,
    `TODO/2026-12-10-character-sets-notes.md`,
-   `TODO/2026-12-11-syntax-gaps-notes.md`.
+   `TODO/2026-12-11-syntax-gaps-notes.md`,
+   `TODO/2026-12-11-parameter-types-notes.md`.
 
 ## Resume here (2026-12-11)
 
@@ -29,11 +30,13 @@ it. What landed, and how, is in `TODO/COMPLETED.md`; this file is the plan.
   Step 1 waits on Dannan 0.15.0, not tagged yet; it goes first when it lands.
   The syntax gaps (BINARY, SHOW CREATE, ALTER DATABASE, PREPARE as SQL) are
   done and merged (COMPLETED.md). Next, in order:
-  1. A parameter beside an operand that is not an integer column or literal
-     takes that operand's type, as in MySQL (probed 2026-12-11: `d + ?` and
-     `1.5 + ?` are DECIMAL; `(i + 1) + ?`, `(1 + 1) + ?` and `COUNT(*) + ?`
-     integers; a string column's a DOUBLE). Kvasir types those as strings, so
-     '12x' there answers a DOUBLE.
+  1. In progress, `feature/parameter-types`, on the forge, no code yet: a
+     parameter takes the type of the first operand beside it whose type is
+     known, as in MySQL; Kvasir does so for integer columns and literals only.
+     MySQL's answers, whole, and the proposed shape are in
+     `TODO/2026-12-11-parameter-types-notes.md`. Next: its two probes, then
+     tests seen failing, then `Session::infer_parameters()`
+     (`exec/session.cpp`).
   2. CREATE TABLE refuses `CHARSET utf8` (1235), which SET and CREATE DATABASE
      take as utf8mb3; older dumps use it.
 - Probing a collation: a literal with an introducer (`_utf8mb4 0x...`) has
@@ -49,6 +52,8 @@ it. What landed, and how, is in `TODO/COMPLETED.md`; this file is the plan.
   COMPLETED.md), which found and fixed the OK packet's info encoding. Last
   gate: release and clang, **502 tests, 2922 of 2922** differential
   statements each (2026-12-11); ASan and TSan last at 449 tests, before step 4.
+- Hosted CI of `develop` at e347d64 was still to be checked when this was
+  written; its result goes in COMPLETED.md's first entry.
 - **Waits on Dannan**: 0.15.0 on apt, which brings P0 crypto (step 3); it
   goes ahead of everything else the day it lands.
 - **Lugh** 0.8.0 is on apt for arm64 and amd64, with lugh-dev and
