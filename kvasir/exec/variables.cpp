@@ -105,9 +105,8 @@ const std::array<CollationInfo, 14> collations = {{
     {"ascii_bin", 65, "ascii", false},
 }};
 
-// Character sets MySQL has that Kvasir does not yet convert, and utf8, which
-// only SET and an introducer take as utf8mb3.
-constexpr std::array<std::string_view, 9> other_charsets = {"utf8", "ucs2", "utf16", "utf16le", "utf32", "latin2", "cp1250", "cp1251", "gbk"};
+// Character sets MySQL has that Kvasir does not yet convert.
+constexpr std::array<std::string_view, 8> other_charsets = {"ucs2", "utf16", "utf16le", "utf32", "latin2", "cp1250", "cp1251", "gbk"};
 
 std::string value_text(const Value& v) {
   if (const auto* s = std::get_if<std::string>(&v)) return *s;

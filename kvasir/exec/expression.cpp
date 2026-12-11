@@ -717,7 +717,7 @@ uint16_t Evaluator::explicit_collation(const Expr& e) const {
   const auto& operand = *e.args[0];
   const auto charset = charset_of(operand, type(operand));
   const auto not_valid = [&]() { return SqlError(1253, "42000", "COLLATION '" + e.value + "' is not valid for CHARACTER SET '" + charset + "'"); };
-  const auto* info = find_collation(e.value);
+  const auto* info = find_collation(without_utf8_alias(e.value));
   if (!info) {
     // A collation of a character set Kvasir does not convert is MySQL's, and
     // not valid for any operand Kvasir holds.
