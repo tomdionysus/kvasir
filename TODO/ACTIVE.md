@@ -59,7 +59,7 @@ it. What landed, and how, is in `TODO/COMPLETED.md`; this file is the plan.
      on the forge: no warnings, 554 tests pass, and 3873 of 3883 statements
      (node-c, 2026-12-11; `build/tests2.log`). The other ten are step d.
      MySQL's answers are in `build/collation-fn.out` and `collation-fn2.out`
-     to `collation-fn7.out` (each with its `.sql`). The rules:
+     to `collation-fn8.out` (each with its `.sql`). The rules:
      - The first two are VAR_STRING of 64 characters in the results' collation,
        held as utf8mb3_general_ci at coercibility 4, never NOT NULL, decimals
        31; the third BIGINT(10) NOT NULL.
@@ -98,14 +98,20 @@ it. What landed, and how, is in `TODO/COMPLETED.md`; this file is the plan.
           the collation the string holds (USER(): utf8mb3_general_ci), and is
           16777215 times its set's widest character long.
         - A string made of numbers alone (CONCAT(1, 2), IF(1, 1, NOW())) is 4
-          in the connection's collation, not 5; DATE_ADD and DATE_SUB giving
-          a string likewise.
+          in the connection's collation, not 5; DATE_ADD, DATE_SUB, ADDTIME,
+          SUBTIME and FROM_UNIXTIME giving a string likewise. Only the
+          session's own functions (USER() and its kin) are 3 in
+          utf8mb3_general_ci. VALUES(a) in an upsert is the column's.
         - A derived column's collation is its item's (COLLATION('a') and
           USER(): utf8mb3_general_ci), not the one its type reports.
         - VALUES(column) outside ON DUPLICATE KEY UPDATE is NULL, typed as a
           NULL is; an unknown column 1054.
         - Grouped by constants only, or over a materialised derived table of
-          at most one row, no temporary table: numbers keep BINARY.
+          at most one row, no temporary table: numbers keep BINARY. One row:
+          no FROM, LIMIT 0 or 1, or an aggregate with no GROUP BY, never a set
+          operation; ONLY_FULL_GROUP_BY then holds its columns as fixed.
+        - GROUP BY repeating an item with COLLATE in full, not by its alias,
+          does not set the item's GROUP_FLAG.
      e. The statements of `collation-fn7` into `session.sql`, re-recorded, with
         README's count; unit tests for the two older defects; clang-format;
         the gate (release and clang); the record, which names both defects as
