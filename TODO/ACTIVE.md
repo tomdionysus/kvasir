@@ -44,9 +44,11 @@ it. What landed, and how, is in `TODO/COMPLETED.md`; this file is the plan.
        probing is done and the shape chosen, with where each change goes, in
        the notes ("Shape chosen" to the end of that section). Its statements
        (from "# PREPARE, EXECUTE" to the end of `session.sql`) and MySQL's
-       answers in `session.expected` are written, not committed: they go in
-       with the code. Next, in order: parser and session tests, seen
-       failing; the code; a build (2 cores); `docs/mysql-compatibility.md`.
+       answers in `session.expected`, and the parser with its tests
+       (`Statement::Kind` prepare, execute, deallocate), are written, not
+       built or committed: they go in together. Next, in order: the
+       session's tests; the code the notes' last part names; a build (2
+       cores); `docs/mysql-compatibility.md`.
      - Then the protocol's prepared statements: a parameter keeps the type an
        earlier execute gave it there too, if a probe through the C client
        says so. Today each execute types its parameters by its values alone.

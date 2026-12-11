@@ -316,6 +316,26 @@ How a string held under a numeric type is read:
   `stored_text(...)`'s callers (INSERT, ON DUPLICATE KEY UPDATE, `assign()`)
   and `ddl.cpp`'s.
 
+- CAST(? AS CHAR) and LIKE read the text given ('12x' under an integer is
+  '12x' and is LIKE '12%'); IS NULL reads no number and so warns of nothing.
+- A PREPARE text of blanks, or of one `;`, is 1065; one of a comment 1295.
+
+The split of the session's functions (chosen 2026-12-11):
+
+- `leading()` and the integer read of CAST AS SIGNED go to
+  `exec/number_text.h` and `.cpp`; `cast.cpp` uses them from there.
+- `Evaluator`: `given(e)` (the text as given, else `value(e)`), `shown(e)` (a
+  select item: `given` under DECIMAL), `stored(e)` (value and type for a
+  column: `given` with a string's type).
+- `parse_text(text, placeholders)` reads text already converted and throws
+  without recording; `parse()` converts, calls it and records.
+- `prepare()` keeps the diagnostics and calls `add_prepared(statement)`;
+  PREPARE, run inside `execute()`, calls `add_prepared` itself.
+- `run_named()` (EXECUTE): finds the name, counts USING, types the values
+  (`typed_parameters`), swaps `_database` and calls `run()`; `execute()`
+  around it sends the columns and keeps the diagnostics, once. After a DROP
+  DATABASE of the session's own database, that is gone too.
+
 ## GROUP_FLAG and a number cast to BINARY
 
 Probed on MySQL 8.4.13, 2026-12-11.
