@@ -28,25 +28,19 @@ it. What landed, and how, is in `TODO/COMPLETED.md`; this file is the plan.
 - **Step 4, SQL character sets, is done** for utf8mb4, utf8mb3, latin1,
   ascii and binary, in tables and sessions (COMPLETED.md); others by demand.
   Step 1 waits on Dannan 0.15.0, not tagged yet; it goes first when it lands.
-  The syntax gaps (BINARY, SHOW CREATE, ALTER DATABASE, PREPARE as SQL) are
-  done and merged (COMPLETED.md). Next, in order:
-  1. In progress, `feature/insert-select-parameters`: INSERT ... SELECT with
-     parameters, and an INSERT's columns, count and source checked at the
-     prepare. The code is written and the tests seen failing without it (3
-     unit tests, 47 of the first 55 statements, database `kv_insel`); with
-     it 517 tests and 3152 of 3152 statements pass. Left: the gate (release
-     and clang), the record, the merge. The notes are the parameter types notes' last sections.
-  2. ON DUPLICATE KEY UPDATE reading the source's columns (`m.s`, `w`; 1052
+  The syntax gaps (BINARY, SHOW CREATE, ALTER DATABASE, PREPARE as SQL) and
+  INSERT ... SELECT with parameters are done and merged (COMPLETED.md). Next, in order:
+  1. ON DUPLICATE KEY UPDATE reading the source's columns (`m.s`, `w`; 1052
      for a name both tables have; none from a DISTINCT, grouped or UNION
-     source, 1054). Probed 2026-12-11: `build/upsert-source.out`, in the same
-     notes.
-  3. TRUNCATE TABLE, which the parser refuses (1064). Probed 2026-12-11
+     source, 1054). Probed 2026-12-11: `build/upsert-source.out`, in the
+     parameter types notes' last section.
+  2. TRUNCATE TABLE, which the parser refuses (1064). Probed 2026-12-11
      (`build/truncate.out`): `TRUNCATE [TABLE] t`, one table, no IF EXISTS;
      `truncate` stays a name. It commits first as DDL does, affects 0 rows,
      and sets AUTO_INCREMENT back to 1, whatever CREATE gave. 1146 for no such
      table, database or a view; 1044 for information_schema; 1792 in a READ
      ONLY transaction, or with one set for the session.
-  4. CREATE TABLE refuses `CHARSET utf8` (1235), which SET and CREATE DATABASE
+  3. CREATE TABLE refuses `CHARSET utf8` (1235), which SET and CREATE DATABASE
      take as utf8mb3; older dumps use it.
 - Probing a collation: a literal with an introducer (`_utf8mb4 0x...`) has
   the character set's default collation, not the connection's; state COLLATE
@@ -59,7 +53,7 @@ it. What landed, and how, is in `TODO/COMPLETED.md`; this file is the plan.
   2026-12-07 links libdannan-dev 0.14.1 from the apt repository and drives
   its client tests with Debian's MariaDB client (step 1, done;
   COMPLETED.md), which found and fixed the OK packet's info encoding. Last
-  gate: release and clang, **514 tests, 3044 of 3044** differential
+  gate: release and clang, **517 tests, 3152 of 3152** differential
   statements each (2026-12-11); ASan and TSan last at 449 tests, before step 4.
 - **Waits on Dannan**: 0.15.0 on apt, which brings P0 crypto (step 3); it
   goes ahead of everything else the day it lands.
