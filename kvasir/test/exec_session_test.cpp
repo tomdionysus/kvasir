@@ -3008,6 +3008,25 @@ TEST(ExecSessionRows, LockingReads) {
   EXPECT_EQ(refusal(b.s, "SELECT id FROM lk WHERE id = 9223372036854775807 + 1 FOR SHARE").code, 1690);
 }
 
+// SET autocommit = 1 commits the transaction open only where autocommit was
+// off (observed on MySQL 8.4.13).
+TEST(ExecSessionRows, AutocommitAlreadyOnCommitsNothing) {
+  TableBed b;
+  run(b.s, "CREATE TABLE ac (id INT PRIMARY KEY)");
+  run(b.s, "BEGIN");
+  run(b.s, "INSERT INTO ac VALUES (1)");
+  run(b.s, "SET autocommit = 1");
+  EXPECT_TRUE(b.s.in_transaction());
+  run(b.s, "ROLLBACK");
+  EXPECT_EQ(rows_of(run(b.s, "SELECT id FROM ac")), (Rows{}));
+  run(b.s, "SET autocommit = 0");
+  run(b.s, "INSERT INTO ac VALUES (2)");
+  run(b.s, "SET autocommit = 1");
+  EXPECT_FALSE(b.s.in_transaction());
+  run(b.s, "ROLLBACK");
+  EXPECT_EQ(rows_of(run(b.s, "SELECT id FROM ac")), (Rows{{"2"}}));
+}
+
 // An upsert whose row another transaction holds waits for it; an INSERT ...
 // SELECT whose source fails leaves nothing.
 TEST(ExecSessionRows, UpsertsWaitAndSourcesFail) {
