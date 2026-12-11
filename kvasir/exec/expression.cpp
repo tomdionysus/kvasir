@@ -540,6 +540,7 @@ std::pair<Value, ResultType> Evaluator::stored(const Expr& e) {
   t.collation = _settings.result_collation;
   t.length = static_cast<uint32_t>(std::get<std::string>(text).size());
   t.decimals = protocol::not_fixed_decimals;
+  t.parameter_text = true;
   return {text, t};
 }
 

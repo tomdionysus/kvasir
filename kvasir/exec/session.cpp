@@ -1560,8 +1560,9 @@ std::string stored_text(const catalog::Column& column, const Value& value, const
   if (catalog::is_text(column.type.kind))
     return failed("Warning", 1366, "HY000",
                   "Incorrect string value: '" + escaped_bytes(value_text(), charset, column.type.charset) + "' for column '" + column.name + "'" + at_row);
+  const auto shown = from.parameter_text ? shown_bytes(own_bytes(charset, value_text()), std::string::npos) : value_text();
   return failed("Warning", 1366, "HY000",
-                std::string("Incorrect ") + (column.type.kind == catalog::TypeKind::decimal ? "decimal" : "integer") + " value: '" + value_text() +
+                std::string("Incorrect ") + (column.type.kind == catalog::TypeKind::decimal ? "decimal" : "integer") + " value: '" + shown +
                     "' for column '" + column.name + "'" + at_row);
 }
 
@@ -4432,7 +4433,7 @@ Outcome Session::select_set(const sql::Select& query) {
   } restore{*this, _into};
   Into joined;
   if (_into && set.op != Op::none) {
-    joined = {_into->columns, true};
+    joined = {_into->columns, _into->ignore, true};
     _into = &joined;
   }
   const auto part_of = [&](const sql::Select& part) {
@@ -4467,7 +4468,12 @@ Outcome Session::select_set(const sql::Select& query) {
                                                                                                               : "UNION");
     auto column = parts[0].columns[i];
     // A parenthesised query alone keeps its columns (no temporary table).
-    if (set.op != Op::none) column.type = joined_type(types, derivation.first);
+    if (set.op != Op::none) {
+      column.type = joined_type(types, derivation.first);
+      // Every value at the column's scale, a parameter's or variable's too
+      // (observed).
+      column.type.own_scale = false;
+    }
     column.schema.clear();
     column.table.clear();
     column.original_table.clear();
@@ -4485,7 +4491,7 @@ Outcome Session::select_set(const sql::Select& query) {
     return m;
   };
   const auto as_joined = [&](const std::optional<std::string>& text, const ResultType& from, const ResultType& to) -> std::optional<std::string> {
-    if (!text || (from.field_type == to.field_type && from.decimals == to.decimals)) return text;
+    if (!text || (from.field_type == to.field_type && from.decimals == to.decimals && !from.own_scale)) return text;
     switch (to.field_type) {
       case f::tiny:
       case f::short_:
@@ -4656,26 +4662,24 @@ void Session::settle_item(const Evaluator& evaluator, const sql::Expr& item, siz
   if (_into && position < _into->columns.size()) evaluator.settle_into(item, _into->columns[position]);
 }
 
-std::pair<Value, ResultType> Session::given_item(Evaluator& evaluator, const sql::Expr& item) const {
-  auto out = evaluator.stored(item);
-  if (!_into->joined || is_string_type(evaluator.type(item))) return out;
-  if (const auto* text = std::get_if<std::string>(&out.first); text && is_string_type(out.second))
-    if (const auto d = Decimal::parse(*text)) return {*d, decimal_parameter()};
-  return out;
-}
-
 ResultType Session::item_type(Evaluator& evaluator, const sql::Expr& item, size_t position) const {
   settle_item(evaluator, item, position);
-  return _into && item.kind == sql::ExprKind::placeholder ? given_item(evaluator, item).second : evaluator.type(item);
+  return _into && !_into->joined && item.kind == sql::ExprKind::placeholder ? evaluator.stored(item).second : evaluator.type(item);
 }
 
 Value Session::item_value(Evaluator& evaluator, const sql::Expr& item) const {
-  return _into && item.kind == sql::ExprKind::placeholder ? given_item(evaluator, item).first : evaluator.shown(item);
+  if (!_into || item.kind != sql::ExprKind::placeholder) return evaluator.shown(item);
+  if (!_into->joined) return evaluator.stored(item).first;
+  if (!_into->ignore && evaluator.type(item).field_type == f::newdecimal)
+    if (const auto [text, type] = evaluator.stored(item); type.parameter_text)
+      throw SqlError(1366, "HY000", "Incorrect decimal value: '" + shown_bytes(std::get<std::string>(text), std::string::npos) + "' for column '?' at row 1");
+  return evaluator.value(item);
 }
 
 ResultSet Session::insert_source(const sql::Insert& in, const catalog::Table& table, const std::vector<size_t>& given) {
   const TableColumns held(table, database_of(in.table), "", eval_settings());
   Into into;
+  into.ignore = in.ignore;
   for (const auto column : given) into.columns.push_back(held.type_at(column));
   struct Restore {
     Session& s;

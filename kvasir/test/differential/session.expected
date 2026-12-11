@@ -14601,6 +14601,82 @@ row 2	\N
 row 2	\N
 row 2	\N
 end
+statement DELETE FROM w;
+end
+statement SET @h = 1.5, @g = 'abc é\tz';
+end
+statement PREPARE p FROM 'INSERT INTO w (i) VALUES (?)';
+end
+statement EXECUTE p USING @e;
+error 1366|HY000|Incorrect integer value: '\xC3\xA9' for column 'i' at row 1
+end
+statement EXECUTE p USING @g;
+error 1366|HY000|Incorrect integer value: 'abc \xC3\xA9\x09z' for column 'i' at row 1
+end
+statement PREPARE p FROM 'INSERT IGNORE INTO w (i) VALUES (?)';
+end
+statement EXECUTE p USING @g;
+end
+statement SHOW WARNINGS;
+column Level|VAR_STRING|255|28|31|NOT_NULL
+column Code|LONG|63|5|0|NOT_NULL UNSIGNED BINARY NUM
+column Message|VAR_STRING|255|2048|31|NOT_NULL
+row Warning	1366	Incorrect integer value: 'abc \xC3\xA9\x09z' for column 'i' at row 1
+end
+statement PREPARE p FROM 'UPDATE w SET i = ?';
+end
+statement EXECUTE p USING @g;
+error 1366|HY000|Incorrect integer value: 'abc \xC3\xA9\x09z' for column 'i' at row 1
+end
+statement INSERT INTO w (i) VALUES ('é');
+error 1366|HY000|Incorrect integer value: 'é' for column 'i' at row 1
+end
+statement INSERT INTO w (i) VALUES (@e);
+error 1366|HY000|Incorrect integer value: 'é' for column 'i' at row 1
+end
+statement PREPARE p FROM 'INSERT INTO w (b) SELECT ? UNION SELECT 1 FROM m WHERE i < 0';
+end
+statement EXECUTE p USING @one;
+end
+statement EXECUTE p USING @a;
+error 1406|22001|Data too long for column 'b' at row 1
+end
+statement SELECT * FROM w ORDER BY i, b;
+column i|LONG|63|11|0|NUM
+column b|VAR_STRING|255|36|0|
+row \N	1
+row 0	\N
+end
+statement PREPARE p FROM 'SELECT ? UNION SELECT ?';
+end
+statement EXECUTE p USING @one, @one;
+column ?|LONGLONG|63|21|0|NUM
+row 1
+end
+statement EXECUTE p USING @a, @one;
+column ?|NEWDECIMAL|63|67|30|NUM
+row 1.000000000000000000000000000000
+end
+statement EXECUTE p USING @h, @one;
+column ?|NEWDECIMAL|63|67|30|NUM
+row 1.500000000000000000000000000000
+row 1.000000000000000000000000000000
+end
+statement SELECT @h UNION ALL SELECT 1;
+column @h|NEWDECIMAL|63|67|30|NUM
+row 1.500000000000000000000000000000
+row 1.000000000000000000000000000000
+end
+statement SELECT @h UNION ALL SELECT @h;
+column @h|NEWDECIMAL|63|67|30|NUM
+row 1.500000000000000000000000000000
+row 1.500000000000000000000000000000
+end
+statement SELECT u.x FROM (SELECT @h x UNION SELECT 2) u;
+column x|NEWDECIMAL|63|67|30|NUM
+row 1.500000000000000000000000000000
+row 2.000000000000000000000000000000
+end
 statement DROP TABLE w;
 end
 statement INSERT INTO n (dt) SELECT CAST(@w AS DATETIME(6));

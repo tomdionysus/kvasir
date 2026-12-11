@@ -109,6 +109,9 @@ tests do not check which is chosen. Certificates and sign-in are not changed by 
 - A parameter whose text is not wholly a number warns (1292) each time it is
   read, once a row. How often MySQL warns follows its plan: once for `d = ?`
   in WHERE, more than once a row for `i = ?`.
+- INSERT's SELECT that is a set operation reads '7x' in an integer parameter
+  as 7 with warning 1292; MySQL warns of nothing. Refused in a DECIMAL one
+  (1366), the error names column `?`; MySQL names the operation's column.
 - HEX of a computed DOUBLE past a BIGINT's range, `HEX(-1e30)` say, is the
   nearest BIGINT's; MySQL refuses it (1690).
 - A FLOAT inside CONCAT turns to exponent notation later than MySQL's.
