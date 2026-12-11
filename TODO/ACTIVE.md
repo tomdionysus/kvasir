@@ -149,9 +149,34 @@ it. What landed, and how, is in `TODO/COMPLETED.md`; this file is the plan.
               `p37.out`). Left: `b IN (SELECT '...' HAVING 1)` is compared as
               DOUBLE by MySQL and exactly here.
            d. Settled by the merge: ROUND and TRUNCATE's length.
-           e. A DOUBLE of 0 decimals (`-x'01'`) in arithmetic, ABS and unary
-              minus stays 17 long with 0 decimals; Kvasir gives 23 and 31. And
-              `-x''`, `-b'0'`.
+           e. **In hand, probed, not written: a DOUBLE keeps its decimals**
+              (`build/zd.out` to `zd4.out`). It is a wrong text, not a length
+              only: `d * d` of 1.25 in a DOUBLE(10,2) is 1.56 in MySQL, `d / 2`
+              0.625000. The rules, for a DOUBLE result:
+              - decimals: a string or a plain DOUBLE or FLOAT 31 (not fixed);
+                an integer, a hex or bit literal and NULL 0; else its own. `+ -
+                * %` take the larger; `/` the larger and
+                div_precision_increment. Past 30 it is the plain DOUBLE, 23
+                long, 31.
+              - length: an operand's whole part is its length as an expression
+                less its decimals (the point counts as whole). `+ - * %` the
+                wider whole part and the decimals; `/` the left's, 17 at most,
+                and the decimals.
+              - unary minus, ABS and SUM: 17 and the decimals; AVG those and
+                the increment. SUM(NULL) is 17 with 0, AVG(NULL) 21 with 4.
+                FLOOR, ROUND, SQRT, STDDEV stay 23 with 31.
+              - IF, CASE, IFNULL, COALESCE, GREATEST: the widest whole part and
+                the most decimals, as `merged`'s FLOAT branch already does.
+              - the value stays whole; only its text (CONCAT, CAST AS CHAR,
+                LIKE, and as a client is sent it by the text protocol) is
+                rounded. Storing it and SET @a keep it whole; a set operation
+                rounds it to its column's decimals.
+              The places: `typed`'s unary and binary arms, `merged`,
+              `to_text` (its 64-byte buffer is short for FLOAT(255,30) too) in
+              `exec/expression.cpp`; ABS in `functions.cpp`; `AggregateSpec` in
+              `aggregate.cpp`; `held_text`, `show_floats` and `as_joined` in
+              `session.cpp`. Then the line on DOUBLE(M,D) goes from
+              docs/mysql-compatibility.md.
            f. A literal past 81 digits is written in an error as its 65 nines.
            g. `.666...` (81 digits) `+ 0` keeps 72: a sum's fraction has the
               words its whole part leaves of nine.
@@ -343,6 +368,8 @@ it. What landed, and how, is in `TODO/COMPLETED.md`; this file is the plan.
 
 ## Decisions
 
+- 2026-12-11: a computed DOUBLE's decimals are done in the collation branch, not
+  listed as a difference: the text a client reads was wrong, not its length.
 The maintainer's, on the date given; relayed ones say who relayed them.
 
 ### Kvasir's own, not the maintainer's
