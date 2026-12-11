@@ -494,7 +494,7 @@ class Evaluator {
     std::vector<ResultType> types;
     // Each as a string beside another sees it.
     std::vector<TextOperand> operands;
-    std::vector<Stands> stands;
+    std::vector<const sql::Expr*> exprs;
     // A row subquery that gave no row.
     bool empty = false;
   };

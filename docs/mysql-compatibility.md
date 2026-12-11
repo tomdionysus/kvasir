@@ -56,6 +56,10 @@ a syntax error (1064).
 - Views, stored programs and triggers.
 - UPDATE IGNORE and EXPLAIN.
 - COMMIT's and ROLLBACK's AND CHAIN and RELEASE.
+- Storing under a non-strict sql_mode: a value that does not fit its column is
+  refused as under STRICT_TRANS_TABLES, where MySQL stores what it can and
+  warns. INSERT IGNORE does that.
+- CAST(x AS YEAR).
 - Users, roles and grants. Accounts come from the node's settings.
 - Full-text and spatial indexes.
 - The BIT, ENUM, SET, JSON, VECTOR and spatial types.

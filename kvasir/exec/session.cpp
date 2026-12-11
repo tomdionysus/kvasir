@@ -2699,8 +2699,7 @@ Outcome Session::select_from_table(const sql::Select& select) {
     if (select.distinct) {
       // Each row once, the first met kept.
       std::vector<uint16_t> collations;
-      for (const auto& o : outputs)
-        collations.push_back(o.column ? columns.collation_at(*o.column) : evaluator.compared_under(*o.expr));
+      for (const auto& o : outputs) collations.push_back(o.column ? columns.collation_at(*o.column) : evaluator.compared_under(*o.expr));
       std::set<std::vector<Value>, ValuesLess> seen(ValuesLess{&collations});
       std::vector<Chosen> kept;
       for (auto& c : chosen) {
@@ -3545,8 +3544,7 @@ Outcome Session::select_joined(const sql::Select& select) {
     if (select.distinct) {
       std::vector<uint16_t> collations;
       for (const auto& o : outputs)
-        collations.push_back(o.column ? leaves[o.column->leaf]->columns->collation_at(o.column->column)
-                                      : evaluator.compared_under(*o.expr));
+        collations.push_back(o.column ? leaves[o.column->leaf]->columns->collation_at(o.column->column) : evaluator.compared_under(*o.expr));
       std::set<std::vector<Value>, ValuesLess> seen(ValuesLess{&collations});
       std::vector<Chosen> kept;
       for (auto& c : chosen) {
@@ -4032,8 +4030,7 @@ Outcome Session::select_groups(const sql::Select& select, const catalog::Table* 
     }
     if (select.distinct) {
       std::vector<uint16_t> collations;
-      for (const auto& o : outputs)
-        collations.push_back(o.column ? columns->collation_at(*o.column) : items.compared_under(*o.expr));
+      for (const auto& o : outputs) collations.push_back(o.column ? columns->collation_at(*o.column) : items.compared_under(*o.expr));
       std::set<std::vector<Value>, ValuesLess> seen(ValuesLess{&collations});
       std::vector<Chosen> kept;
       for (auto& ch : chosen)
@@ -4824,8 +4821,8 @@ Outcome Session::select_set(const sql::Select& query) {
     const auto derivation = all_null          ? std::pair<uint16_t, int>{protocol::collation::binary, ignorable_coercibility}
                             : strings.empty() ? std::pair<uint16_t, int>{settings.result_collation, implicit_coercibility}
                                               : evaluator.aggregated_collation(strings, set.op == Op::intersect ? "INTERSECT"
-                                                                                      : set.op == Op::except  ? "EXCEPT"
-                                                                                                              : "UNION");
+                                                                                        : set.op == Op::except  ? "EXCEPT"
+                                                                                                                : "UNION");
     auto column = parts[0].columns[i];
     // A parenthesised query alone keeps its columns (no temporary table).
     if (set.op != Op::none) {
@@ -5200,7 +5197,8 @@ void Session::set(const std::vector<sql::Assignment>& assignments) {
     // (observed).
     const auto connection = eval_settings().result_collation;
     for (const auto& a : assignments)
-      if (a.target == Target::user_variable) _user.try_emplace(lower(a.name), UserVariable{Value{}, unassigned_type(assigned_type(evaluator, *a.value), connection)});
+      if (a.target == Target::user_variable)
+        _user.try_emplace(lower(a.name), UserVariable{Value{}, unassigned_type(assigned_type(evaluator, *a.value), connection)});
     throw;
   }
   _warnings = evaluator.warnings();

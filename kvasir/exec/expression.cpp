@@ -729,8 +729,7 @@ std::pair<uint16_t, int> Evaluator::derivation(const Expr& e, const ResultType& 
       return *known;
     }
     case ExprKind::column:
-      if (const auto found = found_column(e.path))
-        return {found->collation, found->text ? found->text().told().derivation.second : implicit_coercibility};
+      if (const auto found = found_column(e.path)) return {found->collation, found->text ? found->text().told().derivation.second : implicit_coercibility};
       not_yet("comparing these strings");
     case ExprKind::subquery:
       // As what it selects holds it (observed: a literal's is COERCIBLE).
@@ -1166,7 +1165,8 @@ Value Evaluator::value(const Expr& e) {
     return {};
   };
   const auto out_of_range = [&](const char* what) -> SqlError {
-    return SqlError(er_data_out_of_range, "22003", std::string(what) + " value is out of range in '" + mysql_text(e, _settings.columns, _settings.result_collation) + "'");
+    return SqlError(er_data_out_of_range, "22003",
+                    std::string(what) + " value is out of range in '" + mysql_text(e, _settings.columns, _settings.result_collation) + "'");
   };
 
   const auto literal = [&](const HeldLiteral& held) -> Value {
@@ -1949,7 +1949,8 @@ std::string in_text(const ColumnSource* c, uint16_t set, const Expr& e, bool neg
 
 // (2 between 1 and 3), (2 not between 1 and 3) (observed).
 std::string between_text(const ColumnSource* c, uint16_t set, const Expr& e, bool negated) {
-  return "(" + mysql_text(*e.args[0], c, set) + (negated ? " not between " : " between ") + mysql_text(*e.args[1], c, set) + " and " + mysql_text(*e.args[2], c, set) + ")";
+  return "(" + mysql_text(*e.args[0], c, set) + (negated ? " not between " : " between ") + mysql_text(*e.args[1], c, set) + " and " +
+         mysql_text(*e.args[2], c, set) + ")";
 }
 
 // NOT of an expression as MySQL writes it once it has folded the negation
@@ -2070,8 +2071,8 @@ std::string mysql_text(const Expr& e, const ColumnSource* c, uint16_t set) {
       return between_text(c, set, e, e.negated);
     case ExprKind::like: {
       // ('a' like 'a' escape '|'); NOT LIKE as not(...) (observed).
-      const std::string text =
-          "(" + mysql_text(*e.args[0], c, set) + " like " + mysql_text(*e.args[1], c, set) + (e.args.size() > 2 ? " escape " + mysql_text(*e.args[2], c, set) : "") + ")";
+      const std::string text = "(" + mysql_text(*e.args[0], c, set) + " like " + mysql_text(*e.args[1], c, set) +
+                               (e.args.size() > 2 ? " escape " + mysql_text(*e.args[2], c, set) : "") + ")";
       return e.negated ? "(not(" + text + "))" : text;
     }
     case ExprKind::case_when: {
@@ -2313,14 +2314,14 @@ Evaluator::RowSide Evaluator::row_side(const Expr& e) {
         side.values.push_back(rows.empty() ? Value{} : rows[0][i]);
         side.types.push_back(columns[i].type);
         side.operands.push_back(columns[i].text);
-        side.stands.push_back(stands(x));
+        side.exprs.push_back(&x);
       }
       return;
     }
     side.types.push_back(type(x));
     side.values.push_back(value(x));
     side.operands.push_back(text_operand(x));
-    side.stands.push_back(stands(x));
+    side.exprs.push_back(&x);
   };
   visit(e);
   return side;
@@ -2328,7 +2329,7 @@ Evaluator::RowSide Evaluator::row_side(const Expr& e) {
 
 std::optional<int> Evaluator::compare_elements(const RowSide& a, const RowSide& b, size_t i, const std::string& op) {
   if (!is_string(a.types[i]) || !is_string(b.types[i]))
-    return compare_sides({a.values[i], a.types[i], a.stands[i]}, {b.values[i], b.types[i], b.stands[i]}, std::nullopt);
+    return compare_sides({a.exprs[i], a.values[i], a.types[i]}, {b.exprs[i], b.values[i], b.types[i]}, std::nullopt);
   const auto operand = [&](size_t side) {
     auto out = side == 0 ? a.operands[i] : b.operands[i];
     // A list of rows converts even a constant as its value comes (observed).
@@ -2374,7 +2375,7 @@ Value Evaluator::row_value(const Expr& e) {
       for (const auto& column : subquery_columns(*e.args[1])) {
         right.types.push_back(column.type);
         right.operands.push_back(column.text);
-        right.stands.push_back(stands(*e.args[1]));
+        right.exprs.push_back(e.args[1].get());
       }
       const auto rows = subquery_rows(*e.args[1]);
       if (rows.empty()) return int64_t{e.negated ? 1 : 0};

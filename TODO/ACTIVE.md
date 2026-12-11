@@ -34,12 +34,13 @@ it. What landed, and how, is in `TODO/COMPLETED.md`; this file is the plan.
      - 0.1.1 is tagged (394788f) and its packages are staged in
        `../tomcully-apt/incoming/kvasir/0.1.1/`. **Waits on the maintainer:
        sign and publish** (decided).
-     - Its mends are on `develop` (177fbf6; GitHub and the forge). Hosted run
-       48785634075: every job passed but the fuzz, still running when last
-       looked at.
-     - **`develop` is merged into this branch, not built yet.** Both servers'
-       merged branches are recorded in COMPLETED.md and deleted with it. The
-       statements are 4707, recorded again; both sides' answers are unchanged.
+     - Its mends are on `develop` (177fbf6; GitHub and the forge), and every
+       job of its hosted run passed. Its logs: the main checkout's
+       `build/release-0.1.1`.
+     - **`develop` is merged into this branch (10c3a92).** The first build
+       stopped at `compare_elements`: a row side now carries its elements'
+       expressions (`RowSide::exprs`). Next: build and test it, release only
+       (`sh build/gate.txt <ip> release`, then `clang` at the last gate).
      - Rows beside rows of constants past 2^53 are left for later
        (docs/mysql-compatibility.md): MySQL's `(b, 1) = ('...993', 1)` is
        exact, its IN reads the string as a DOUBLE and answers with the
@@ -141,9 +142,8 @@ it. What landed, and how, is in `TODO/COMPLETED.md`; this file is the plan.
               the warnings its evaluator gave before the error.
               Mended, not built (9ed203c, `WarningsOfAFailure`,
               `exec/session.cpp`).
-           b. INSERT of '-1e100' and its kin into a DECIMAL(10,2) under
-              sql_mode '' is refused with 1264 (MySQL: clamped, warned); two
-              SELECTs and their warnings after it fail for want of its rows.
+           b. Settled: storing under a non-strict sql_mode is not supported
+              (docs/mysql-compatibility.md), so those INSERTs run strict.
            c. Settled by the merge: a BIGINT or DECIMAL beside a quoted number
               (`compare_sides`, `taken_beside`, `stands`; `build/p35.out` to
               `p37.out`). Left: `b IN (SELECT '...' HAVING 1)` is compared as
@@ -156,10 +156,12 @@ it. What landed, and how, is in `TODO/COMPLETED.md`; this file is the plan.
            g. `.666...` (81 digits) `+ 0` keeps 72: a sum's fraction has the
               words its whole part leaves of nine.
            h. `_latin1'...'` in an error shows the bytes as they were given.
-           i. GROUP BY 99999999999999999999 is a constant, not a position left
-              out: 1055 under ONLY_FULL_GROUP_BY.
-           j. CAST AS YEAR is not supported: that statement leaves
-              `session.sql`, as the gate holds what Kvasir claims.
+           i. GROUP BY a constant that is no position: 1055 for a column of a
+              derived table of one row under ONLY_FULL_GROUP_BY, for 1.5, 'x'
+              and 99999999999999999999 alike, but not for NULL
+              (`build/gb.sql`); Kvasir takes the column as fixed
+              (`exec/session.cpp`, the 1055 near 3823).
+           j. Settled: the CAST AS YEAR statement is out of `session.sql`.
            A wrong value is mended; a warning or a length only may go to
            `docs/mysql-compatibility.md` if it is not cheap.
         3. When all match, step e. The record's entry is drafted in

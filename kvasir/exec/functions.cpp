@@ -205,12 +205,12 @@ std::optional<Evaluator::Merged> Evaluator::string_function_typed(const Expr& e)
   };
   static constexpr size_t any = std::numeric_limits<size_t>::max();
   static constexpr std::array<Arity, 31> arities = {
-      {{"CONCAT", 1, any},  {"CONCAT_WS", 2, any}, {"LENGTH", 1, 1},  {"OCTET_LENGTH", 1, 1}, {"CHAR_LENGTH", 1, 1}, {"CHARACTER_LENGTH", 1, 1},
-       {"SUBSTRING", 2, 3}, {"SUBSTR", 2, 3},      {"MID", 2, 3},     {"LEFT", 2, 2},         {"RIGHT", 2, 2},       {"TRIM", 1, 2},
-       {"LTRIM", 1, 1},     {"RTRIM", 1, 1},       {"REPLACE", 3, 3}, {"LOCATE", 2, 3},       {"INSTR", 2, 2},       {"POSITION", 2, 2},
-       {"LPAD", 3, 3},      {"RPAD", 3, 3},        {"REPEAT", 2, 2},  {"REVERSE", 1, 1},      {"UPPER", 1, 1},       {"UCASE", 1, 1},
-       {"LOWER", 1, 1},     {"LCASE", 1, 1},       {"STRCMP", 2, 2},  {"HEX", 1, 1},
-       {"COLLATION", 1, 1}, {"CHARSET", 1, 1},     {"COERCIBILITY", 1, 1}}};
+      {{"CONCAT", 1, any},    {"CONCAT_WS", 2, any}, {"LENGTH", 1, 1},  {"OCTET_LENGTH", 1, 1}, {"CHAR_LENGTH", 1, 1}, {"CHARACTER_LENGTH", 1, 1},
+       {"SUBSTRING", 2, 3},   {"SUBSTR", 2, 3},      {"MID", 2, 3},     {"LEFT", 2, 2},         {"RIGHT", 2, 2},       {"TRIM", 1, 2},
+       {"LTRIM", 1, 1},       {"RTRIM", 1, 1},       {"REPLACE", 3, 3}, {"LOCATE", 2, 3},       {"INSTR", 2, 2},       {"POSITION", 2, 2},
+       {"LPAD", 3, 3},        {"RPAD", 3, 3},        {"REPEAT", 2, 2},  {"REVERSE", 1, 1},      {"UPPER", 1, 1},       {"UCASE", 1, 1},
+       {"LOWER", 1, 1},       {"LCASE", 1, 1},       {"STRCMP", 2, 2},  {"HEX", 1, 1},          {"COLLATION", 1, 1},   {"CHARSET", 1, 1},
+       {"COERCIBILITY", 1, 1}}};
   const auto found = std::find_if(arities.begin(), arities.end(), [&](const Arity& a) { return a.name == name; });
   if (found == arities.end()) return std::nullopt;
   if (e.args.size() < found->least || e.args.size() > found->most) wrong_count(name);
