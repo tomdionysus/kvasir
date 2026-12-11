@@ -31,12 +31,17 @@ it. What landed, and how, is in `TODO/COMPLETED.md`; this file is the plan.
   The syntax gaps (BINARY, SHOW CREATE, ALTER DATABASE, PREPARE as SQL) and
   INSERT ... SELECT with parameters are done and merged (COMPLETED.md). Next, in order:
   1. (The upsert over a SELECT's columns: done, COMPLETED.md.)
-  2. (SET TRANSACTION and READ ONLY transactions: done, COMPLETED.md.) Left
-     for later: FOR UPDATE on information_schema is 1142 in MySQL, in any
-     transaction (`build/set-transaction6.out`); Kvasir does not refuse it.
+  2. (SET TRANSACTION and READ ONLY transactions: done and merged,
+     COMPLETED.md; the hosted run of `develop` at ccf78f9 is to be checked and
+     recorded there.) Left for later: FOR UPDATE on information_schema is 1142
+     in MySQL, in any transaction (`build/set-transaction6.out`); Kvasir does
+     not refuse it.
      Never probe SET PERSIST or SET GLOBAL on the reference server: one did
      change it (put back 2026-12-11).
-  3. A ZEROFILL number read as text. MySQL's answers: `build/zerofill-text.out`
+  3. **In progress** on `feature/zerofill-text`, checked out in the worktree
+     `build/wt-upsert` (kept from the branches before; remove it when no
+     branch uses it). No code yet: the tests come first.
+     A ZEROFILL number read as text. MySQL's answers: `build/zerofill-text.out`
      and `build/zerofill2.out` to `4.out` in the main checkout (2026-12-11).
      - Zeros kept: a column, through a derived table too, NULLIF of one, MAX
        and MIN under GROUP BY, the branch IF or CASE takes, and IFNULL and COALESCE when their result is a
