@@ -77,6 +77,7 @@ add_library(kvasir STATIC
   exec/literal.cpp
   exec/number_text.cpp
   exec/decimal.cpp
+  exec/number_text.cpp
   exec/expression.cpp
   exec/parameter_type.cpp
   exec/functions.cpp

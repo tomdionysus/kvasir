@@ -2,6 +2,47 @@
 
 The record, newest first. Each entry says what landed, with its gate counts.
 
+## 2026-12-11: 0.1.1's mends on develop
+
+Gate: release and clang on a build machine, each 554 tests and 3941 of 3941
+differential statements, no warnings; headers and formatting clean. Before the
+merge, 551 and 3667.
+
+- `main` (394788f, the tag 0.1.1) is merged into `develop`, with 274 more
+  statements: the release's own, and what develop has beside it (subqueries,
+  joins, derived tables, CASE, parameters, MAX).
+- The first gate found two faults of the mend beside develop's code, neither
+  in 0.1.1. A DATE, DATETIME or TIMESTAMP column beside a quoted date was read
+  as a number and gave wrong rows. A merged derived table's expression was
+  compared as a table's column; a result column now says whether it is one
+  (`Column::field`), through nesting.
+- Left, in docs/mysql-compatibility.md: rows beside rows of constants past
+  2^53.
+- 0.1.1's packages, x86-64 and arm64, are staged for the maintainer to sign;
+  383 of 383 tests and lintian clean on each.
+
+## 2026-12-11: Release 0.1.1, numbers compared and read exactly
+
+Gate (the maintainer's choice for this patch): the release suite alone, on a
+build machine, 383 tests and 1186 of 1186 differential statements, no
+warnings. 0.1.0 had 380 and 962. No clang, sanitizer or fuzz run was made.
+
+- A quoted number beside a BIGINT or DECIMAL column is compared exactly where
+  MySQL does; past 2^53 a WHERE, also a DELETE's, could match a neighbour.
+- A strict UPDATE or DELETE that compares a number column with text that is
+  not a number is refused (1292) where MySQL refuses it.
+- A number of more than 81 digits (a literal, a ROUND, a string stored) read
+  memory never set: a signed-in client could crash the node or leave it
+  running without end. Both seen on the unmended code in a release build.
+- Found while recording MySQL's answers: a warning for a cut literal never
+  becomes an error in a strict statement; ROUND counts a carry digit whenever
+  it rounds to a whole number, also past 65 digits.
+- Not mended, in the tag's notes: RSA certificates are accepted (Dannan 0.9.2
+  has no check); DIV past 2^53; quotients past 81 digits; GROUP BY and ORDER BY
+  under COLLATE; user variables set to NULL; SET autocommit = 1; ROW_COUNT();
+  a commit beside a table another session dropped (mended on develop).
+- LLMS.yaml added; the x86-64 package by a workflow started by hand.
+
 ## 2026-12-11: Savepoints, and three transaction and error defects
 
 Gate: release and clang on a build machine at c49ebcc, each 551 tests and 3667

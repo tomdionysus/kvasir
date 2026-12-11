@@ -37,16 +37,26 @@ std::string_view trim(std::string_view s) {
   return s;
 }
 
-enum class Parse : uint8_t { ok, not_a_number, trailing, too_big };
+// `too_long`: read, but MySQL will not put that many digits in a DECIMAL
+// column, whatever their value.
+enum class Parse : uint8_t { ok, not_a_number, trailing, too_big, too_long };
 
 // The digits a DECIMAL column can hold before the point, and a little more to
 // round from after it.
 constexpr size_t most_whole_digits = 65;
 constexpr size_t most_fraction_digits = 31;
 
+// Whether these digits fill more than the nine words of nine digits MySQL
+// reads a string into for a DECIMAL column (observed).
+bool past_words(size_t whole, size_t fraction) {
+  constexpr size_t word = 9;
+  constexpr size_t words = static_cast<size_t>(decimal_max_digits) / word;
+  return (whole + word - 1) / word + (fraction + word - 1) / word > words;
+}
+
 // [sign]digits[.digits][e[sign]digits], the whole of `text`, as an exact
-// decimal. Digits past the 31st after the point are dropped; `lost` says
-// whether any of them was not 0.
+// decimal. Digits past the 31st after the point, or the 81st of all, are
+// dropped; `lost` says whether any of them was not 0.
 Parse exact_decimal(std::string_view text, Decimal& out, bool& lost) {
   size_t i = 0;
   bool negative = false;
@@ -76,22 +86,31 @@ Parse exact_decimal(std::string_view text, Decimal& out, bool& lost) {
   }
   if (i != text.size()) return Parse::trailing;
   lost = false;
+  // The whole part as written, of the zeros it starts with one kept.
+  const auto written = static_cast<size_t>(point);
+  const size_t zeros = std::min(digits.find_first_not_of('0'), written);
+  const size_t whole_written = written == 0 ? 0 : std::max<size_t>(written - zeros, 1);
+  bool too_long = past_words(whole_written, digits.size() - written);
   if (digits.find_first_not_of('0') == std::string::npos) {
     out = Decimal();
-    return Parse::ok;
+    return too_long ? Parse::too_long : Parse::ok;
   }
   // Leading zeros carry nothing.
   const size_t first = digits.find_first_not_of('0');
   digits.erase(0, first);
   point -= static_cast<long>(first);
   const long whole_length = point + exponent;
-  if (whole_length > static_cast<long>(most_whole_digits)) return Parse::too_big;
+  if (whole_length > static_cast<long>(most_whole_digits)) {
+    // Past every integer column too, for a caller that takes a long number.
+    out = *Decimal::parse((negative ? "-" : "") + std::string(most_whole_digits, '9'));
+    return too_long ? Parse::too_long : Parse::too_big;
+  }
   std::string whole, fraction;
   if (whole_length <= 0) {
     if (-whole_length >= static_cast<long>(most_fraction_digits)) {
       out = Decimal();
       lost = true;
-      return Parse::ok;
+      return too_long ? Parse::too_long : Parse::ok;
     }
     whole = "0";
     fraction = std::string(static_cast<size_t>(-whole_length), '0') + digits;
@@ -101,12 +120,14 @@ Parse exact_decimal(std::string_view text, Decimal& out, bool& lost) {
     whole = digits.substr(0, static_cast<size_t>(whole_length));
     fraction = digits.substr(static_cast<size_t>(whole_length));
   }
-  if (fraction.size() > most_fraction_digits) {
-    lost = fraction.find_first_not_of('0', most_fraction_digits) != std::string::npos;
-    fraction.resize(most_fraction_digits);
+  if (exponent < 0 && whole_length > 0) too_long = too_long || past_words(whole.size(), fraction.size());
+  const size_t room = std::min(most_fraction_digits, static_cast<size_t>(decimal_max_digits) - whole.size());
+  if (fraction.size() > room) {
+    lost = fraction.find_first_not_of('0', room) != std::string::npos;
+    fraction.resize(room);
   }
   out = *Decimal::parse((negative ? "-" : "") + whole + (fraction.empty() ? "" : "." + fraction));
-  return Parse::ok;
+  return too_long ? Parse::too_long : Parse::ok;
 }
 
 // The longest leading part of `text`, blanks skipped, that reads as a number:
@@ -220,7 +241,7 @@ Stored store_integer(const catalog::ColumnType& type, const Value& value, const 
   const auto clamped = [&](const Decimal& r) { return compare(r, low) < 0 ? low.to_string() : compare(r, high) > 0 ? high.to_string() : r.to_string(); };
   Decimal x;
   bool lost = false;
-  if (const auto p = as_exact(v, from, x, lost); p != Parse::ok) {
+  if (const auto p = as_exact(v, from, x, lost); p != Parse::ok && p != Parse::too_long) {
     Stored s{failure(p), {}, "0"};
     if (p == Parse::too_big) {
       s.lenient = negative_text(value) ? low.to_string() : high.to_string();
@@ -228,7 +249,7 @@ Stored store_integer(const catalog::ColumnType& type, const Value& value, const 
       Decimal y;
       const auto prefix = leading_number(std::get<std::string>(value));
       const auto q = exact_decimal(prefix, y, lost);
-      if (q == Parse::ok) s.lenient = clamped(y.rounded(0));
+      if (q == Parse::ok || q == Parse::too_long) s.lenient = clamped(y.rounded(0));
       if (q == Parse::too_big) s.lenient = !prefix.empty() && prefix.front() == '-' ? low.to_string() : high.to_string();
     }
     return s;
@@ -279,7 +300,7 @@ bool numeric(std::string_view text) {
   Decimal unused;
   bool lost = false;
   const auto p = exact_decimal(text, unused, lost);
-  return p == Parse::ok || p == Parse::too_big;
+  return p == Parse::ok || p == Parse::too_big || p == Parse::too_long;
 }
 
 // A FLOAT as MySQL shows it: the fewest digits that read back as the same

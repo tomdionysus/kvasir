@@ -129,7 +129,7 @@ integration:
     description: >-
       Build a package that installs the node, its settings, a manual page and a
       systemd unit that is left disabled.
-    use_when: You want a node run by systemd. The package is not published, so you build it yourself.
+    use_when: You want a node run by systemd. The 0.1 releases are packages in the tomcully.com apt repository; build your own for anything newer.
     interfaces: [kvasir-node command line, Node settings]
     entry_point: docs/packaging.md
     documentation: docs/packaging.md
@@ -298,12 +298,20 @@ standards:
     description: Accounts' credentials are Argon2id hashes, in the PHC string format.
 
 distribution:
-  packages: []
+  packages:
+    - name: kvasir
+      manager: apt
+      registry: https://tomcully.com/apt/tomcully.sources
+      platforms: [debian-13]
+      architectures: [arm64, amd64]
+      description: >-
+        The node, from release 0.1.1 on, with a systemd unit that is left
+        disabled. A prototype that keeps nothing on disk.
   binaries: []
   containers: []
   source:
     - url: https://github.com/tomdionysus/kvasir
-      description: The Git repository, the only form Kvasir is available in.
+      description: The Git repository.
 
 dependencies:
   - name: Dannan

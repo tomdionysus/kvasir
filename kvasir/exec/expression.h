@@ -83,6 +83,8 @@ class ColumnSource {
     ResultType type;
     // The column's own collation, which it compares under at coercibility 2.
     uint16_t collation = 0;
+    // Whether it is a table's own column: an alias of anything else is not.
+    bool field = true;
   };
   // The column a [[schema.]table.]column path names, or nothing for none.
   virtual std::optional<Found> find_column(const std::vector<std::string>& path) const = 0;
@@ -265,6 +267,8 @@ class Evaluator {
   struct Typed {
     Value value;
     ResultType type;
+    // Text after the number was left out.
+    bool rest = false;
   };
   // An unread integer parameter compared with a DECIMAL or a DOUBLE: its text
   // read again as that (observed: '1.5' IN (1, 1.5) is 1); none when its own
@@ -323,6 +327,28 @@ class Evaluator {
   // `collation`. A quiet operand read as a number gives no warning.
   std::optional<int> compare_values(const Value& x, const ResultType& tx, const Value& y, const ResultType& ty, std::optional<uint16_t> collation,
                                     bool quiet_x = false, bool quiet_y = false);
+
+  // How an operand stands in a comparison, by which MySQL chooses what a
+  // quoted number beside it is read as: the same throughout the statement, a
+  // table's column, or anything else.
+  enum class Stands { constant, field, varying };
+  Stands stands(const sql::Expr& e) const;
+  // One side of a comparison; a quiet one has given its warnings already.
+  struct Side {
+    const sql::Expr* expr;
+    Value value;
+    ResultType type;
+    bool quiet = false;
+  };
+  // An operand as a side, a string as `collation` compares it.
+  Side side(const sql::Expr& e, std::optional<uint16_t> collation);
+  // A constant as the other side's exact type (observed): a string beside a
+  // DECIMAL as a DECIMAL; a string or a DOUBLE beside an integer column as the
+  // nearest integer, when that is in the column's range and the same DOUBLE.
+  // Nothing when the two compare as they are.
+  std::optional<Typed> taken_beside(const Side& constant, const Side& other);
+  // Two sides as =, < and > compare them.
+  std::optional<int> compare_sides(const Side& x, const Side& y, std::optional<uint16_t> collation);
 
   // The flow control functions (IFNULL, COALESCE, NULLIF, IF and CASE):
   // the type several operands give together, NULL aside, and the collation
