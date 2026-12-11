@@ -3027,6 +3027,34 @@ TEST(ExecSessionRows, AutocommitAlreadyOnCommitsNothing) {
   EXPECT_EQ(rows_of(run(b.s, "SELECT id FROM ac")), (Rows{{"2"}}));
 }
 
+// WITH CONSISTENT SNAPSHOT reads as of the START TRANSACTION under REPEATABLE
+// READ, and is ignored with a warning at any other level (observed).
+TEST(ExecSessionRows, ConsistentSnapshot) {
+  TableBed b;
+  auto other = b.other();
+  run(b.s, "CREATE TABLE cs (id INT PRIMARY KEY)");
+  run(b.s, "START TRANSACTION WITH CONSISTENT SNAPSHOT");
+  EXPECT_TRUE(b.s.warnings().empty());
+  run(other, "INSERT INTO cs VALUES (1)");
+  EXPECT_EQ(rows_of(run(b.s, "SELECT id FROM cs")), (Rows{}));
+  run(b.s, "COMMIT");
+  run(b.s, "START TRANSACTION");
+  run(other, "INSERT INTO cs VALUES (2)");
+  EXPECT_EQ(rows_of(run(b.s, "SELECT id FROM cs")), (Rows{{"1"}, {"2"}}));
+  run(b.s, "COMMIT");
+  for (const char* level : {"READ UNCOMMITTED", "READ COMMITTED", "SERIALIZABLE"}) {
+    run(b.s, std::string("SET TRANSACTION ISOLATION LEVEL ") + level);
+    run(b.s, "START TRANSACTION WITH CONSISTENT SNAPSHOT, READ ONLY");
+    ASSERT_EQ(b.s.warnings().size(), 1u) << level;
+    EXPECT_EQ(b.s.warnings()[0].level, "Warning");
+    EXPECT_EQ(b.s.warnings()[0].code, 138);
+    EXPECT_EQ(b.s.warnings()[0].message,
+              "InnoDB: WITH CONSISTENT SNAPSHOT was ignored because this phrase can only be used with REPEATABLE READ isolation level.");
+    EXPECT_TRUE(b.s.in_transaction());
+    run(b.s, "ROLLBACK");
+  }
+}
+
 // An upsert whose row another transaction holds waits for it; an INSERT ...
 // SELECT whose source fails leaves nothing.
 TEST(ExecSessionRows, UpsertsWaitAndSourcesFail) {

@@ -366,6 +366,8 @@ struct Statement {
   // START TRANSACTION READ ONLY (true) or READ WRITE (false); nothing when it
   // says neither.
   std::optional<bool> read_only;
+  // START TRANSACTION WITH CONSISTENT SNAPSHOT.
+  bool consistent_snapshot = false;
   // PREPARE, EXECUTE and DEALLOCATE PREPARE: the prepared statement's name as
   // written; PREPARE's text, or the user variable that holds it; the user
   // variables EXECUTE's USING names.
