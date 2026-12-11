@@ -41,17 +41,34 @@ it. What landed, and how, is in `TODO/COMPLETED.md`; this file is the plan.
        SET CHARACTER SET from the database's pair. node-c, 2026-12-11: 491
        tests, 2670 of 2670 statements as MySQL.
      - In progress: PREPARE, EXECUTE and DEALLOCATE PREPARE as SQL, as the
-       notes say. Written, not built or committed, and to go in together:
-       the statements in `session.sql` (from "# PREPARE, EXECUTE") with
-       MySQL's answers, the parser and its tests, the number readers
-       (`exec/number_text.h`), the evaluator's `given`, `shown` and `stored`,
-       and the session's part (`prepare_named`, `execute_named`,
-       `deallocate_named`, `typed_parameters`). Next, in order: the session's
-       tests; a build (2 cores); `docs/mysql-compatibility.md`; the commit.
-     - Then the protocol's prepared statements: a parameter keeps the type an
-       earlier execute gave it there too, if a probe through the C client
-       says so. Today each execute types its parameters by its values alone.
+       notes say. All written, tests and docs with it, and built (on a
+       build machine, 2026-12-11: every test passes but the differential, 2817 of 2852
+       statements as MySQL); to be committed together. Put right since, not yet
+       built: the parameters' NUM flag; a LIMIT's parameter kept out of the
+       typing of the others, and refused before it; MySQL's 1287 warnings for
+       `||` as OR, `&&` and `!`; what was read before a syntax error warned
+       of; `@@x` after USING or FROM refused at its second `@`. Next: build
+       with `build/pi-build.sh` (two cores, queued), format, commit, forge,
+       then the gate (release and clang), which also covers ALTER DATABASE.
+     - Then the protocol's prepared statements, by the rules EXECUTE has: kept
+       parameter types (the notes' last section), the prepare's database, and
+       1295 for what cannot be prepared. Two tests are written
+       (`AParameterKeepsItsTypeFromOneExecuteToTheNext`,
+       `AStatementKeepsItsDatabase`), to be seen failing in the queued build.
+       The code waits in `build/apply_protocol_types.py` (untracked): run it
+       once they have failed, then declare `temporal_value` in `expression.h`
+       and `run_prepared` in `session.h`. It is not yet compiled. Commit it
+       apart from PREPARE as SQL.
      - Then merge to `develop` with the gate passed, and COMPLETED.md.
+  Decided 2026-12-11: a LIMIT's parameter that is not a whole number is
+  refused at every EXECUTE (1210, or 1690 below 0). MySQL stops checking once
+  another parameter's type has changed, and then reads -1 as no limit: what it
+  takes would depend on the EXECUTEs before.
+  Decided 2026-12-11: a protocol parameter that met a DATETIME takes a TIME's
+  own type, and the reverse. MySQL keeps the earlier type and loses the date.
+  Decided 2026-12-11: a value that cannot be read as the DATE a protocol
+  parameter keeps is NULL in the row. MySQL sends its text inside a binary
+  DATE, which no client can read.
   Decided 2026-12-11: CREATE and ALTER DATABASE's options are checked before
   the open transaction is committed, as MySQL checks them while parsing; a
   refused statement then leaves the transaction to be rolled back.
@@ -142,14 +159,20 @@ it. What landed, and how, is in `TODO/COMPLETED.md`; this file is the plan.
 6. **Commits across ranges** on Dannan 0.15.0's `transact()` (its item 26,
    design at `../dannan/TODO/2026-11-29-atomic-commit.md`, confirmed
    2026-12-10). Until then such a transaction is refused (1235).
+   A retried operation must carry its first issue time, the proposing node's
+   wall clock: 0.15.0's applied window refuses as too_old an id it may have
+   dropped, and an issue time too far ahead (Dannan, 2026-12-11). Such an
+   answer is an unknown outcome, never a failed commit.
 7. **The cluster** at `decided` and `replicated`: ranges on Dannan's replica
    sets, moves by `transfer()`, the range map in slot registers; readiness,
    the node-program helper and keyed limits adopted here.
 8. Backup and restore to a point in time; `persisted` and held commits;
    range splits and merges; distributed query pieces; the Lugh plugin (on
    lugh-dev 0.8.0, and Lugh's dependants items 3 and 2, see below); a
-   change feed; the Status/Admin dashboard (on Dannan's
-   HTTP core and @lugh/admin-ui).
+   change feed; the Status/Admin dashboard, a Tir Admin
+   plugin that also runs alone (`../tir-admin/docs/plugins.md`,
+   `../tir-admin-ui/docs/using.md`), its API on Dannan's HTTP core with that
+   core's CORS (0.16.0) and its own scope in the token.
 
 ## Decisions
 
