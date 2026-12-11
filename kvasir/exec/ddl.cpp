@@ -61,33 +61,50 @@ const Warning unsigned_warning{"Warning", 1681,
 
 bool integer_name(const std::string& name) { return name == "TINYINT" || name == "SMALLINT" || name == "MEDIUMINT" || name == "INT" || name == "BIGINT"; }
 
-// A character set as CREATE TABLE names it: its default collation.
-const CollationInfo& named_charset(const std::string& name) {
+const Warning national_warning{"Warning", 3720,
+                               "NATIONAL/NCHAR/NVARCHAR implies the character set UTF8MB3, which will be replaced by UTF8MB4 in a future release. Please "
+                               "consider using CHAR(x) CHARACTER SET UTF8MB4 in order to be unambiguous."};
+const Warning binary_warning{"Warning", 1287,
+                             "'BINARY as attribute of a type' is deprecated and will be removed in a future release. Please use a CHARACTER SET clause with "
+                             "_bin collation instead"};
+const Warning ascii_warning{"Warning", 1287, "'ASCII' is deprecated and will be removed in a future release. Please use CHARACTER SET charset_name instead"};
+const Warning unicode_warning{"Warning", 1287,
+                              "'UNICODE' is deprecated and will be removed in a future release. Please use CHARACTER SET charset_name instead"};
+
+// A character set as CREATE names it: its default collation.
+const CollationInfo& named_charset(const std::string& written) {
+  const std::string name = without_utf8_alias(written);
   if (const auto* found = default_collation(name)) return *found;
   if (charset_not_converted(name)) not_yet("character set " + lower(name));
-  refuse(1115, "42000", "Unknown character set: '" + name + "'");
+  refuse(1115, "42000", "Unknown character set: '" + written + "'");
 }
 
-// CHARACTER SET, the BINARY attribute and COLLATE together, over `fallback`.
-const CollationInfo& resolve(const std::string& charset, bool binary_attribute, const std::string& collation, const CollationInfo& fallback) {
-  const CollationInfo* chosen = charset.empty() ? nullptr : &named_charset(charset);
-  if (binary_attribute) {
-    const auto& base = chosen ? *chosen : fallback;
-    if (base.charset != "binary") chosen = find_collation(base.charset + "_bin");
-  }
-  if (!collation.empty()) {
-    const auto* named = find_collation(collation);
-    const std::string against = chosen ? chosen->charset : fallback.charset;
-    if (!named) {
-      if (charset_not_converted(std::string_view(collation).substr(0, collation.find('_'))))
-        refuse(1253, "42000", "COLLATION '" + collation + "' is not valid for CHARACTER SET '" + against + "'");
-      refuse(1273, "HY000", "Unknown collation: '" + collation + "'");
-    }
-    if (chosen && named->charset != chosen->charset)
-      refuse(1253, "42000", "COLLATION '" + collation + "' is not valid for CHARACTER SET '" + chosen->charset + "'");
+// A collation as CREATE names it; null for one of a character set MySQL has
+// and Kvasir does not yet convert.
+const CollationInfo* named_collation(const std::string& written) {
+  const std::string name = without_utf8_alias(written);
+  if (const auto* found = find_collation(name)) return found;
+  if (!charset_not_converted(std::string_view(name).substr(0, name.find('_')))) refuse(1273, "HY000", "Unknown collation: '" + written + "'");
+  return nullptr;
+}
+
+[[noreturn]] void not_valid(const std::string& collation, const std::string& charset) {
+  refuse(1253, "42000", "COLLATION '" + collation + "' is not valid for CHARACTER SET '" + charset + "'");
+}
+
+// A column's CHARACTER SET, COLLATE and BINARY attribute together, over the
+// table's collation. BINARY takes the _bin collation of the character set the
+// others give, over a COLLATE's own (observed).
+const CollationInfo& resolve(const sql::DataType& type, const CollationInfo& table_collation) {
+  const CollationInfo* chosen = type.charset.empty() ? nullptr : &named_charset(type.charset);
+  if (!type.collation.empty()) {
+    const auto* named = named_collation(type.collation);
+    if (!named) not_valid(lower(without_utf8_alias(type.collation)), (chosen ? *chosen : table_collation).charset);
+    if (chosen && named->charset != chosen->charset) not_valid(named->name, chosen->charset);
     chosen = named;
   }
-  return chosen ? *chosen : fallback;
+  const auto& base = chosen ? *chosen : table_collation;
+  return type.binary_attribute && base.charset != "binary" ? *find_collation(base.charset + "_bin") : base;
 }
 
 bool is_bin(const std::string& collation) { return collation.size() > 4 && collation.compare(collation.size() - 4, 4, "_bin") == 0; }
@@ -227,7 +244,7 @@ catalog::ColumnType column_type(const sql::ColumnSpec& column, const CollationIn
   std::string charset = "binary";
   std::string collation = "binary";
   if (!binary_type) {
-    const auto& chosen = resolve(d.charset, d.binary_attribute, d.collation, table_collation);
+    const auto& chosen = resolve(d, table_collation);
     charset = chosen.charset;
     collation = chosen.name;
   }
@@ -257,6 +274,7 @@ catalog::ColumnType column_type(const sql::ColumnSpec& column, const CollationIn
   if (catalog::is_text(kind)) {
     t.charset = charset;
     t.collation = collation;
+    t.states_charset = !d.charset.empty() || !d.collation.empty();
   }
   return t;
 }
@@ -421,7 +439,35 @@ void add_keys(const sql::CreateTable& spec, catalog::Table& table, const TableCo
 
 }  // namespace
 
-void type_warnings(const sql::CreateTable& spec, std::vector<Warning>& warnings) {
+SqlError conflicting(const std::string& first, const std::string& second) {
+  return SqlError(1302, "HY000", "Conflicting declarations: '" + first + "' and '" + second + "'");
+}
+
+void read_charset_option(const sql::DatabaseOption& option, const CollationInfo*& chosen, std::vector<Warning>& warnings) {
+  if (option.kind == sql::DatabaseOption::Kind::charset) {
+    const auto& named = named_charset(option.value);
+    if (auto w = charset_warning(option.value)) warnings.push_back(std::move(*w));
+    // The same set again keeps the collation already given.
+    if (!chosen) {
+      chosen = &named;
+    } else if (chosen->charset != named.charset) {
+      throw conflicting("CHARACTER SET " + chosen->charset, "CHARACTER SET " + named.charset);
+    }
+    return;
+  }
+  const auto* named = named_collation(option.value);
+  if (!named) {
+    const std::string name = lower(without_utf8_alias(option.value));
+    if (chosen) not_valid(name, chosen->charset);
+    not_yet("collation " + name);
+  }
+  if (auto w = collation_warning(*named)) warnings.push_back(std::move(*w));
+  if (chosen && chosen->charset != named->charset) not_valid(named->name, chosen->charset);
+  chosen = named;
+}
+
+const CollationInfo* read_definition(const sql::CreateTable& spec, std::vector<Warning>& warnings) {
+  using From = sql::DataType::CharsetFrom;
   for (const auto& column : spec.columns) {
     const auto& d = column.type;
     if (integer_name(d.name)) {
@@ -432,10 +478,28 @@ void type_warnings(const sql::CreateTable& spec, std::vector<Warning>& warnings)
       if (d.zerofill) warnings.push_back(zerofill_warning);
       if (d.is_unsigned) warnings.push_back(unsigned_warning);
     }
+    // BINARY's comes after a named character set's wherever it stands, and
+    // ahead of NATIONAL's (observed).
+    if (d.binary_first) warnings.push_back(binary_warning);
+    if (d.charset_from == From::ascii) warnings.push_back(ascii_warning);
+    if (d.charset_from == From::unicode) warnings.push_back(unicode_warning);
+    if (d.charset_from == From::named && !d.charset.empty()) {
+      named_charset(d.charset);
+      if (auto w = charset_warning(d.charset)) warnings.push_back(std::move(*w));
+    }
+    if (d.binary_attribute && !d.binary_first) warnings.push_back(binary_warning);
+    if (d.charset_from == From::national) warnings.push_back(national_warning);
+    // One not of the column's character set is refused with the definition.
+    if (!d.collation.empty())
+      if (const auto* named = named_collation(d.collation))
+        if (auto w = collation_warning(*named)) warnings.push_back(std::move(*w));
   }
+  const CollationInfo* given = nullptr;
+  for (const auto& option : spec.charset_options) read_charset_option(option, given, warnings);
+  return given;
 }
 
-catalog::Table define_table(const sql::CreateTable& spec, const TableContext& context, std::vector<Warning>& warnings) {
+catalog::Table define_table(const sql::CreateTable& spec, const CollationInfo* given, const TableContext& context, std::vector<Warning>& warnings) {
   catalog::Table table;
   table.name = spec.name.back();
   table.comment = spec.comment;
@@ -444,7 +508,7 @@ catalog::Table define_table(const sql::CreateTable& spec, const TableContext& co
   // The table's character set and collation, over the database's.
   const auto* database_collation = find_collation(context.collation);
   if (!database_collation) database_collation = default_collation(context.charset);
-  const auto& table_collation = resolve(spec.charset, false, spec.collation, *database_collation);
+  const auto& table_collation = given ? *given : *database_collation;
   table.charset = table_collation.charset;
   table.collation = table_collation.name;
 

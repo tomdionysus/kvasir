@@ -74,20 +74,20 @@ std::string bit_bytes(std::string_view digits) {
   return out;
 }
 
-std::string message(std::string_view text, size_t offset, uint32_t line) {
+std::string message(std::string_view text, size_t offset, uint32_t line, std::string_view what) {
   auto rest = offset < text.size() ? text.substr(offset) : std::string_view();
   if (rest.size() > 80) {
     size_t cut = 80;
     while (cut > 0 && (static_cast<uint8_t>(rest[cut]) & 0xc0) == 0x80) --cut;
     rest = rest.substr(0, cut);
   }
-  return "You have an error in your SQL syntax; check the manual that corresponds to your MySQL server version for the right syntax to use near '" +
-         std::string(rest) + "' at line " + std::to_string(line);
+  return std::string(what) + " near '" + std::string(rest) + "' at line " + std::to_string(line);
 }
 
 }  // namespace
 
-SyntaxError::SyntaxError(std::string_view text, size_t offset, uint32_t line) : std::runtime_error(message(text, offset, line)), _offset(offset), _line(line) {}
+SyntaxError::SyntaxError(std::string_view text, size_t offset, uint32_t line, std::string_view what)
+    : std::runtime_error(message(text, offset, line, what)), _offset(offset), _line(line) {}
 
 Lexer::Lexer(std::string_view text, LexerOptions options) : _text(text), _options(options) {}
 

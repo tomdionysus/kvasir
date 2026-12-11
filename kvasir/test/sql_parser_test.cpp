@@ -893,8 +893,11 @@ TEST(SqlParser, CreateTable) {
   EXPECT_TRUE(k.keys[4].name.empty());
   EXPECT_EQ(k.keys[5].kind, KeySpec::Kind::primary);
   EXPECT_EQ(k.engine, "InnoDB");
-  EXPECT_EQ(k.charset, "utf8mb4");
-  EXPECT_EQ(k.collation, "utf8mb4_bin");
+  ASSERT_EQ(k.charset_options.size(), 2u);
+  EXPECT_EQ(k.charset_options[0].kind, DatabaseOption::Kind::charset);
+  EXPECT_EQ(k.charset_options[0].value, "utf8mb4");
+  EXPECT_EQ(k.charset_options[1].kind, DatabaseOption::Kind::collation);
+  EXPECT_EQ(k.charset_options[1].value, "utf8mb4_bin");
   EXPECT_EQ(k.auto_increment, 5u);
   EXPECT_EQ(k.comment, "tc");
 
@@ -931,6 +934,48 @@ TEST(SqlParser, CreateTable) {
   EXPECT_EQ(error_at("CREATE TABLE t (a INT DEFAULT 1 + 1)"), 32u);
   EXPECT_EQ(error_at("CREATE TABLE t (a INT"), 21u);
   EXPECT_EQ(error_at("CREATE TABLE t (a INT, PRIMARY KEY a)"), 36u);
+}
+
+// A string column's attributes ("String Data Type Syntax", and observed): one
+// character set and one BINARY, in either order, NATIONAL's BINARY alone, and
+// one COLLATE, after them.
+TEST(SqlParser, ColumnCharacterSets) {
+  using From = DataType::CharsetFrom;
+  const auto s =
+      one("CREATE TABLE t (a CHAR(5) BINARY ASCII, b CHAR(5) UNICODE BINARY, c CHAR(5) BINARY CHARSET utf8, d NCHAR(5) BINARY COLLATE utf8_bin, e CHAR(5)) "
+          "COLLATE utf8_bin CHARSET utf8 CHARSET utf8mb3");
+  const auto& t = s.create_table;
+  ASSERT_EQ(t.columns.size(), 5u);
+  EXPECT_EQ(t.columns[0].type.charset, "latin1");
+  EXPECT_EQ(t.columns[0].type.charset_from, From::ascii);
+  EXPECT_TRUE(t.columns[0].type.binary_attribute);
+  EXPECT_TRUE(t.columns[0].type.binary_first);
+  EXPECT_EQ(t.columns[1].type.charset, "ucs2");
+  EXPECT_EQ(t.columns[1].type.charset_from, From::unicode);
+  EXPECT_TRUE(t.columns[1].type.binary_attribute);
+  EXPECT_FALSE(t.columns[1].type.binary_first);
+  EXPECT_EQ(t.columns[2].type.charset, "utf8");
+  EXPECT_EQ(t.columns[2].type.charset_from, From::named);
+  EXPECT_TRUE(t.columns[2].type.binary_attribute);
+  EXPECT_EQ(t.columns[3].type.charset, "utf8mb3");
+  EXPECT_EQ(t.columns[3].type.charset_from, From::national);
+  EXPECT_TRUE(t.columns[3].type.binary_attribute);
+  EXPECT_EQ(t.columns[3].type.collation, "utf8_bin");
+  EXPECT_TRUE(t.columns[4].type.charset.empty());
+  EXPECT_FALSE(t.columns[4].type.binary_attribute);
+  // The table's, as written and in order.
+  ASSERT_EQ(t.charset_options.size(), 3u);
+  EXPECT_EQ(t.charset_options[0].kind, DatabaseOption::Kind::collation);
+  EXPECT_EQ(t.charset_options[0].value, "utf8_bin");
+  EXPECT_EQ(t.charset_options[1].value, "utf8");
+  EXPECT_EQ(t.charset_options[2].value, "utf8mb3");
+
+  EXPECT_EQ(error_at("CREATE TABLE t (c VARCHAR(5) BINARY BINARY)"), 36u);
+  EXPECT_EQ(error_at("CREATE TABLE t (c VARCHAR(5) BINARY CHARSET utf8 BINARY)"), 49u);
+  EXPECT_EQ(error_at("CREATE TABLE t (c VARCHAR(5) CHARSET utf8 CHARSET utf8)"), 42u);
+  EXPECT_EQ(error_at("CREATE TABLE t (c VARCHAR(5) COLLATE utf8_bin CHARSET utf8)"), 46u);
+  EXPECT_EQ(error_at("CREATE TABLE t (c NCHAR(5) CHARSET latin1)"), 27u);
+  EXPECT_EQ(error_at("CREATE TABLE t (c VARCHAR(5) COLLATE utf8_bin NOT NULL COLLATE utf8_bin)"), 55u);
 }
 
 // The manual's INSERT: VALUES (or VALUE) with rows, or SET; DEFAULT as a

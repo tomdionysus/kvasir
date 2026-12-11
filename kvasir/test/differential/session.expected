@@ -16190,5 +16190,93 @@ end
 statement CREATE TABLE kv_u8.h (i INT COLLATE utf8_nope)
 error 1273|HY000|Unknown collation: 'utf8_nope'
 end
+statement CREATE TABLE kv_u8.h (c VARCHAR(5) BINARY ASCII, d VARCHAR(5) ASCII BINARY, e VARCHAR(5) BINARY CHARSET utf8, f CHAR(3) ASCII COLLATE latin1_bin)
+end
+statement SHOW WARNINGS
+column Level|VAR_STRING|255|28|31|NOT_NULL
+column Code|LONG|63|5|0|NOT_NULL UNSIGNED BINARY NUM
+column Message|VAR_STRING|255|2048|31|NOT_NULL
+row Warning	1287	'BINARY as attribute of a type' is deprecated and will be removed in a future release. Please use a CHARACTER SET clause with _bin collation instead
+row Warning	1287	'ASCII' is deprecated and will be removed in a future release. Please use CHARACTER SET charset_name instead
+row Warning	1287	'ASCII' is deprecated and will be removed in a future release. Please use CHARACTER SET charset_name instead
+row Warning	1287	'BINARY as attribute of a type' is deprecated and will be removed in a future release. Please use a CHARACTER SET clause with _bin collation instead
+row Warning	3719	'utf8' is currently an alias for the character set UTF8MB3, but will be an alias for UTF8MB4 in a future release. Please consider using UTF8MB4 in order to be unambiguous.
+row Warning	1287	'BINARY as attribute of a type' is deprecated and will be removed in a future release. Please use a CHARACTER SET clause with _bin collation instead
+row Warning	1287	'ASCII' is deprecated and will be removed in a future release. Please use CHARACTER SET charset_name instead
+end
+statement SHOW CREATE TABLE kv_u8.h
+column Table|VAR_STRING|255|256|31|NOT_NULL
+column Create Table|VAR_STRING|255|4096|31|NOT_NULL
+row h	CREATE TABLE `h` (
+more   `c` varchar(5) CHARACTER SET latin1 COLLATE latin1_bin DEFAULT NULL,
+more   `d` varchar(5) CHARACTER SET latin1 COLLATE latin1_bin DEFAULT NULL,
+more   `e` varchar(5) CHARACTER SET utf8mb3 COLLATE utf8mb3_bin DEFAULT NULL,
+more   `f` char(3) CHARACTER SET latin1 COLLATE latin1_bin DEFAULT NULL
+more ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_0900_ai_ci
+end
+statement CREATE TABLE kv_u8.i (c VARCHAR(5) BINARY COLLATE utf8_general_ci, d NCHAR(5) COLLATE utf8_bin, e VARCHAR(5) COLLATE utf8_bin) CHARSET utf8mb4
+end
+statement SHOW WARNINGS
+column Level|VAR_STRING|255|28|31|NOT_NULL
+column Code|LONG|63|5|0|NOT_NULL UNSIGNED BINARY NUM
+column Message|VAR_STRING|255|2048|31|NOT_NULL
+row Warning	1287	'BINARY as attribute of a type' is deprecated and will be removed in a future release. Please use a CHARACTER SET clause with _bin collation instead
+row Warning	3778	'utf8mb3_general_ci' is a collation of the deprecated character set UTF8MB3. Please consider using UTF8MB4 with an appropriate collation instead.
+row Warning	3720	NATIONAL/NCHAR/NVARCHAR implies the character set UTF8MB3, which will be replaced by UTF8MB4 in a future release. Please consider using CHAR(x) CHARACTER SET UTF8MB4 in order to be unambiguous.
+row Warning	3778	'utf8mb3_bin' is a collation of the deprecated character set UTF8MB3. Please consider using UTF8MB4 with an appropriate collation instead.
+row Warning	3778	'utf8mb3_bin' is a collation of the deprecated character set UTF8MB3. Please consider using UTF8MB4 with an appropriate collation instead.
+end
+statement SHOW CREATE TABLE kv_u8.i
+column Table|VAR_STRING|255|256|31|NOT_NULL
+column Create Table|VAR_STRING|255|4096|31|NOT_NULL
+row i	CREATE TABLE `i` (
+more   `c` varchar(5) CHARACTER SET utf8mb3 COLLATE utf8mb3_bin DEFAULT NULL,
+more   `d` char(5) CHARACTER SET utf8mb3 COLLATE utf8mb3_bin DEFAULT NULL,
+more   `e` varchar(5) CHARACTER SET utf8mb3 COLLATE utf8mb3_bin DEFAULT NULL
+more ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_0900_ai_ci
+end
+statement CREATE TABLE kv_u8.j (c VARCHAR(5) BINARY BINARY)
+error 1064|42000|You have an error in your SQL syntax; check the manual that corresponds to your MySQL server version for the right syntax to use near 'BINARY)' at line 1
+end
+statement CREATE TABLE kv_u8.j (c VARCHAR(5) BINARY CHARSET utf8 BINARY)
+error 1064|42000|You have an error in your SQL syntax; check the manual that corresponds to your MySQL server version for the right syntax to use near 'BINARY)' at line 1
+end
+statement CREATE TABLE kv_u8.j (c VARCHAR(5) COLLATE utf8_bin CHARSET utf8)
+error 1064|42000|You have an error in your SQL syntax; check the manual that corresponds to your MySQL server version for the right syntax to use near 'CHARSET utf8)' at line 1
+end
+statement CREATE TABLE kv_u8.j (c VARCHAR(5) CHARSET utf8 CHARSET utf8)
+error 1064|42000|You have an error in your SQL syntax; check the manual that corresponds to your MySQL server version for the right syntax to use near 'CHARSET utf8)' at line 1
+end
+statement CREATE TABLE kv_u8.j (c NCHAR(5) CHARSET latin1)
+error 1064|42000|You have an error in your SQL syntax; check the manual that corresponds to your MySQL server version for the right syntax to use near 'CHARSET latin1)' at line 1
+end
+statement CREATE TABLE kv_u8.k (a VARCHAR(5), b VARCHAR(5) CHARSET utf8mb4, c VARCHAR(5) COLLATE utf8mb4_bin, d VARCHAR(5) BINARY, e VARCHAR(5) CHARSET utf8mb4 BINARY) CHARSET utf8mb4 COLLATE utf8mb4_bin
+end
+statement SHOW CREATE TABLE kv_u8.k
+column Table|VAR_STRING|255|256|31|NOT_NULL
+column Create Table|VAR_STRING|255|4096|31|NOT_NULL
+row k	CREATE TABLE `k` (
+more   `a` varchar(5) COLLATE utf8mb4_bin DEFAULT NULL,
+more   `b` varchar(5) CHARACTER SET utf8mb4 COLLATE utf8mb4_0900_ai_ci DEFAULT NULL,
+more   `c` varchar(5) CHARACTER SET utf8mb4 COLLATE utf8mb4_bin DEFAULT NULL,
+more   `d` varchar(5) COLLATE utf8mb4_bin DEFAULT NULL,
+more   `e` varchar(5) CHARACTER SET utf8mb4 COLLATE utf8mb4_bin DEFAULT NULL
+more ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_bin
+end
+statement CREATE TABLE kv_u8.l (a VARCHAR(5), b TEXT CHARSET latin1, c VARCHAR(5) COLLATE latin1_swedish_ci, d VARCHAR(5) BINARY, e VARCHAR(5) ASCII, f NCHAR(5), g VARBINARY(5)) CHARSET latin1
+end
+statement SHOW CREATE TABLE kv_u8.l
+column Table|VAR_STRING|255|256|31|NOT_NULL
+column Create Table|VAR_STRING|255|4096|31|NOT_NULL
+row l	CREATE TABLE `l` (
+more   `a` varchar(5) DEFAULT NULL,
+more   `b` text CHARACTER SET latin1 COLLATE latin1_swedish_ci,
+more   `c` varchar(5) CHARACTER SET latin1 COLLATE latin1_swedish_ci DEFAULT NULL,
+more   `d` varchar(5) CHARACTER SET latin1 COLLATE latin1_bin DEFAULT NULL,
+more   `e` varchar(5) CHARACTER SET latin1 COLLATE latin1_swedish_ci DEFAULT NULL,
+more   `f` char(5) CHARACTER SET utf8mb3 COLLATE utf8mb3_general_ci DEFAULT NULL,
+more   `g` varbinary(5) DEFAULT NULL
+more ) ENGINE=InnoDB DEFAULT CHARSET=latin1
+end
 statement DROP DATABASE kv_u8
 end

@@ -81,10 +81,13 @@ inline constexpr uint16_t er_parse_error = 1064;
 // have an error in your SQL syntax; check the manual that corresponds to your
 // MySQL server version for the right syntax to use near '<text>' at line <n>",
 // the text being the rest of the statement from that point, cut to 80 bytes
-// at a character's edge.
+// at a character's edge. `what` takes the place of the words before "near" for
+// the few errors MySQL words otherwise.
 class SyntaxError : public std::runtime_error {
  public:
-  SyntaxError(std::string_view text, size_t offset, uint32_t line);
+  static constexpr std::string_view syntax =
+      "You have an error in your SQL syntax; check the manual that corresponds to your MySQL server version for the right syntax to use";
+  SyntaxError(std::string_view text, size_t offset, uint32_t line, std::string_view what = syntax);
   size_t offset() const noexcept { return _offset; }
   uint32_t line() const noexcept { return _line; }
 

@@ -5173,10 +5173,6 @@ struct DatabaseOptions {
   bool read_only = false;
 };
 
-SqlError conflicting(const std::string& first, const std::string& second) {
-  return SqlError(1302, "HY000", "Conflicting declarations: '" + first + "' and '" + second + "'");
-}
-
 // Reads the options left to right, as MySQL does (observed): each is held
 // against those before it, and the first wrong one is the statement's error.
 DatabaseOptions read_database_options(const std::vector<sql::DatabaseOption>& options, std::vector<Warning>& warnings) {
@@ -5186,39 +5182,10 @@ DatabaseOptions read_database_options(const std::vector<sql::DatabaseOption>& op
   for (const auto& option : options) {
     const auto& value = option.value;
     switch (option.kind) {
-      case Option::charset: {
-        const std::string name = without_utf8_alias(value);
-        const auto* named = default_collation(name);
-        if (!named) {
-          if (charset_not_converted(name))
-            throw SqlError(er_not_supported_yet, "42000", "This version of Kvasir doesn't yet support 'character set " + lower(name) + "'");
-          throw SqlError(1115, "42000", "Unknown character set: '" + value + "'");
-        }
-        if (auto w = charset_warning(value)) warnings.push_back(std::move(*w));
-        // The same set again keeps the collation already given.
-        if (!out.collation) {
-          out.collation = named;
-        } else if (out.collation->charset != named->charset) {
-          throw conflicting("CHARACTER SET " + std::string(out.collation->charset), "CHARACTER SET " + std::string(named->charset));
-        }
+      case Option::charset:
+      case Option::collation:
+        read_charset_option(option, out.collation, warnings);
         break;
-      }
-      case Option::collation: {
-        const std::string name = without_utf8_alias(value);
-        const auto* named = find_collation(name);
-        const auto not_valid = [&](const std::string& collation) {
-          return SqlError(1253, "42000", "COLLATION '" + collation + "' is not valid for CHARACTER SET '" + std::string(out.collation->charset) + "'");
-        };
-        if (!named) {
-          if (!charset_not_converted(std::string_view(name).substr(0, name.find('_')))) throw SqlError(1273, "HY000", "Unknown collation: '" + value + "'");
-          if (out.collation) throw not_valid(lower(name));
-          throw SqlError(er_not_supported_yet, "42000", "This version of Kvasir doesn't yet support 'collation " + lower(name) + "'");
-        }
-        if (auto w = collation_warning(*named)) warnings.push_back(std::move(*w));
-        if (out.collation && out.collation->charset != named->charset) throw not_valid(std::string(named->name));
-        out.collation = named;
-        break;
-      }
       case Option::encryption:
         if (!sql::same_word(value, "Y") && !sql::same_word(value, "N"))
           throw SqlError(1525, "HY000", "Incorrect argument (should be Y or N) value: '" + value + "'");
@@ -5581,8 +5548,9 @@ Outcome Session::create_table(const sql::Statement& statement) {
   const auto database = database_of(spec.name);
   refuse_information_schema(database);
   check_table_name(name);
-  // The deprecations come as the statement is read, whatever follows.
-  type_warnings(spec, _warnings);
+  // The names are looked up and the deprecations come as the statement is
+  // read, whatever follows.
+  const auto* collation = read_definition(spec, _warnings);
   const auto held = _catalog.database(database);
   if (!held) throw SqlError(er_bad_db_error, "42000", "Unknown database '" + database + "'");
   const std::string exists = "Table '" + name + "' already exists";
@@ -5599,7 +5567,7 @@ Outcome Session::create_table(const sql::Statement& statement) {
   context.collation = held->collation;
   context.no_engine_substitution = has_mode(_variables.text("sql_mode"), "NO_ENGINE_SUBSTITUTION");
   context.eval = eval_settings();
-  auto table = define_table(spec, context, _warnings);
+  auto table = define_table(spec, collation, context, _warnings);
   switch (_catalog.create_table(database, std::move(table))) {
     case catalog::Catalog::Created::created:
       _rows.create_table(_catalog.table({database, name})->id);
