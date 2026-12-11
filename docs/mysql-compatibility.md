@@ -168,3 +168,5 @@ tests do not check which is chosen. Certificates and sign-in are not changed by 
   loses the date.
 - A value that cannot be read as the date or time its parameter keeps answers
   NULL. MySQL sends its text inside a binary date, which no client can read.
+- IFNULL and COALESCE of a derived table's NULL and a DATETIME show the DATETIME
+  with the digits it has. MySQL shows 31 zeros after the point.

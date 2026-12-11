@@ -48,8 +48,9 @@ struct ResultType {
   bool parameter_text = false;
   // A date or time an expression holds as text (IFNULL, IF, CASE, COALESCE,
   // NULLIF, a scalar subquery): the field type a client is told of it, in the
-  // connection's character set. Computing reads its own type above. 0 for any
-  // other.
+  // connection's character set; or a NULL that is a materialised derived
+  // table's column, an empty binary string to a client. Computing reads its
+  // own type above. 0 for any other.
   uint8_t told_as = 0;
   // An expression read as text is filled with zeros to this: NULLIF, or a
   // group's MIN or MAX, of a ZEROFILL column. A column's own type has the flag

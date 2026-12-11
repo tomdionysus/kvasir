@@ -2411,9 +2411,9 @@ View Session::derived_view(const sql::TableRef& from) {
       }
     } else if (!query.set) {
       if (type.field_type == f::null) {
-        // A NULL is kept as an empty binary string (observed).
-        type.field_type = f::var_string;
-        type.flags = c::binary;
+        // A NULL is told as an empty binary string (observed), and still
+        // has no say in what it is joined with: IFNULL(x, 1) is a BIGINT.
+        type.told_as = f::var_string;
       }
       if (is_temporal_type(type)) type = as_field(type, settings.result_collation);
       if (integer && item && item->kind != sql::ExprKind::column && type.precision <= 9) {

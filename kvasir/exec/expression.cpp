@@ -236,6 +236,10 @@ ResultType told(const ResultType& type, uint16_t collation) {
   ResultType t = type;
   t.told_as = 0;
   t.field_type = type.told_as;
+  if (type.field_type == f::null) {
+    t.flags = static_cast<uint16_t>((t.flags & ~c::num) | c::binary);
+    return t;
+  }
   t.collation = collation;
   t.length = type.length * widest_character(collation);
   if (is_string(t)) t.decimals = any_decimals;
@@ -259,6 +263,8 @@ ResultType column_as_expression(const ResultType& column) {
     t.length /= widest_character(column.collation);
     t.collation = binary_collation;
   }
+  // A derived table's NULL, told as a string.
+  if (column.field_type == f::null && column.told_as) t.decimals = any_decimals;
   const bool unsigned_ = column.is_unsigned();
   if (is_string(column)) {
     t.decimals = any_decimals;
@@ -1933,7 +1939,7 @@ ResultType Evaluator::subquery_type(const Expr& e) const {
   // decimals 31, a table's column as well).
   t.length = expression_length(t);
   if (t.flags & c::num) t.flags = static_cast<uint16_t>(t.flags | c::binary);
-  if (is_string_type(t) && t.field_type != f::null) t.decimals = any_decimals;
+  if (is_string(t) || (t.field_type == f::null && t.told_as)) t.decimals = any_decimals;
   // Read as text, with no zeros and a FLOAT whole (observed).
   t.zero_fill = 0;
   t.whole_float = t.field_type == f::float_;

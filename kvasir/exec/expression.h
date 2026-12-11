@@ -541,7 +541,8 @@ ResultType column_as_expression(const ResultType& column);
 uint32_t expression_length(const ResultType& t);
 // A date or time held as text as a client is told it, under the connection's
 // collation (observed: IFNULL over DATEs is a DATE of 40 under utf8mb4,
-// without BINARY; NULLIF a VAR_STRING); any other type as it is.
+// without BINARY; NULLIF a VAR_STRING), or a derived table's NULL as an empty
+// binary string; any other type as it is.
 ResultType told(const ResultType& type, uint16_t collation);
 // Whether an expression names a column anywhere in it, a subquery counted as
 // one: it may read the outer row.

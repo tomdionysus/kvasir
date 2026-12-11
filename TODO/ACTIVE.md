@@ -87,10 +87,12 @@ it. What landed, and how, is in `TODO/COMPLETED.md`; this file is the plan.
      a to c. (Done: the statements, the functions, the derived column.)
      d. Mend the ten, each probed (`collation-fn7.out`). All the edits are
         written (2026-12-11), with unit tests for the two older defects, and
-        `session.sql` has the statements of fn7 to fn9, recorded (4060).
+        `session.sql` has the statements of fn7 to fn9, recorded (4074).
         The run on a build machine: 558 of 559 tests; all of the first 3993
-        statements match. One more, a derived table's NULL (`p12.out`), is
-        mended in the code; next, build and run until all match.
+        statements match. One more is mended in the code: a materialised
+        derived table's NULL is told as an empty binary string but still
+        has no say in what it is joined with (`p12.out`, `p13.out`). Next,
+        build and run until all match.
         - **An older defect, on `develop`, not in 0.1.0** (no TIME there):
           TIME values sorted, and MIN and MAX chose, as text, so a negative
           one or one of 100 hours and more went wrong.
