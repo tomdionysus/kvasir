@@ -7,24 +7,26 @@
 
 // The commit protocol for one range (TODO/2026-11-20-commit-protocol.md, "What
 // the simulator proves") under Dannan's simulator: three nodes run Dannan's
-// real Agreement and Kvasir's commit change while the world drops, duplicates
-// and delays messages and kills and restarts nodes. Clients on every node run
-// transactions as list appends over a few rows, each reading its rows with a
-// strict read and writing them at the versions it read. Then:
+// real Agreement and Kvasir's commit change, and each test is one schedule,
+// written down and run once, that forces the interleaving or the fault it is
+// named for. Every message takes one millisecond and none is lost but those a
+// schedule blocks. A transaction reads its rows with a strict read and writes
+// them, as list appends, at the versions it read. Then, for each schedule:
+// - its own result holds (who commits, who is refused, what stays unknown);
 // - the history keeps serializability (Dannan's isolation checker);
 // - every append answered as committed is in the final state, unless the
 //   recorded faults excuse its loss at its level; none refused is in it;
-// - of two writers of one row from one version, at most one commits (the
-//   one rule), so a lost update is a failure;
-// - a change whose outcome was unknown is applied at most once.
-// A change that skips the version check (the one rule broken on purpose) must
-// be refused, or the checks have never been shown to refuse anything.
+// - a commit is applied at most once, and in all of its rows or none.
+// Each rule is also taken out on purpose, and its schedule must then fail, or
+// the checks have never been shown to refuse anything.
 
 #include <gtest/gtest.h>
 
 #include <algorithm>
+#include <array>
 #include <chrono>
 #include <cstdint>
+#include <deque>
 #include <functional>
 #include <map>
 #include <memory>
@@ -64,307 +66,479 @@ std::vector<uint64_t> list_of(const std::string& value) {
 
 std::string with(const std::string& value, uint64_t element) { return value.empty() ? std::to_string(element) : value + "," + std::to_string(element); }
 
-// The broken change: every write applied whatever version its row is at now.
-dannan::agree::Change unchecked_change(std::vector<Commit> batch) {
-  return [batch = std::move(batch)](std::span<const std::optional<dannan::agree::Bytes>> current) {
+// The rule a schedule runs without.
+enum class Broken : uint8_t {
+  nothing,
+  version_check,  // every write applied, whatever version its row is at now
+  commit_ids,     // the commits applied are forgotten, so a retry is judged afresh
+  sync,           // a store answers as synced and keeps nothing through a crash
+  catching_up,    // a node that lost its memory votes before it has caught up
+  sharing,        // a proposer's batch holds one commit
+};
+
+dannan::agree::Change change_of(std::vector<Commit> batch, Broken broken) {
+  if (broken != Broken::version_check && broken != Broken::commit_ids) return commit_change(std::move(batch));
+  return [batch = std::move(batch), broken](std::span<const std::optional<dannan::agree::Bytes>> current) {
     auto state = current.empty() || !current[0] ? RangeState{} : decode_range(*current[0]);
-    auto unchecked = batch;
-    for (auto& transaction : unchecked)
-      for (auto& write : transaction.writes) write.expected = state.rows.contains(write.key) ? state.rows.at(write.key).version : 0;
-    const auto verdicts = apply_batch(state, unchecked);
+    auto judged = batch;
+    if (broken == Broken::commit_ids) state.applied.clear();
+    if (broken == Broken::version_check)
+      for (auto& transaction : judged)
+        for (auto& write : transaction.writes) write.expected = state.rows.contains(write.key) ? state.rows.at(write.key).version : 0;
+    const auto verdicts = apply_batch(state, judged);
     dannan::agree::Changed changed{{encode_range(state)}, encode_verdicts(verdicts)};
     changed.repeatable = true;
     return changed;
   };
 }
 
-struct Run {
-  std::optional<std::string> failure;
-  size_t committed = 0;
-  size_t refused = 0;
-  bool settled = false;
-  // Batches the proposers sent, and commits submitted to them, when batching.
-  size_t batches = 0;
-  size_t submitted = 0;
+using Answer = RangeProposer::Answer;
+
+sim::NetworkFaults faults_of(bool every_request_twice) {
+  sim::NetworkFaults faults;
+  faults.duplicate_one_in = every_request_twice ? 1 : 0;
+  faults.max_delay_ms = 1;
+  return faults;
+}
+
+// One range on three nodes, driven a step at a time. The first thing that
+// does not hold is kept as the schedule's failure.
+class Schedule {
+ public:
+  struct Transaction {
+    size_t index = 0;
+    Commit commit;
+    std::vector<sim::Statement> statements;
+    // What it appends: one element per row, each unique across the history.
+    std::vector<uint64_t> elements;
+    std::optional<Answer> answer;
+  };
+
+  // `replicated` syncs each keep before answering; `decided` answers from memory.
+  explicit Schedule(Broken broken, sim::AckLevel level = sim::AckLevel::replicated, bool every_request_twice = false)
+      : _broken(broken), _level(level), _world(1), _cluster(_world, 3, faults_of(every_request_twice), level == sim::AckLevel::replicated) {
+    for (size_t i = 0; i < _cluster.size(); ++i) _cluster.store(i).lying_sync = broken == Broken::sync;
+  }
+
+  sim::Cluster& cluster() { return _cluster; }
+  const std::optional<std::string>& failure() const { return _failure; }
+  void expect(bool holds, const std::string& what) {
+    if (!holds && !_failure) _failure = what;
+  }
+  // Runs the world until `reached`: a schedule that never gets there has failed.
+  template <class Reached>
+  void until(Reached&& reached, const std::string& what) {
+    expect(_world.run_until(reached, 100'000), "never reached: " + what);
+  }
+
+  // The range, read strictly from a node; nothing if the read is not answered.
+  std::optional<RangeState> read(size_t at) {
+    bool answered = false;
+    std::optional<RangeState> state;
+    _cluster.agreement(at).read(sim::Cluster::space, range_slot, {range_name}, _cluster.ids(), sim::Cluster::genesis_version, {}, 1000ms,
+                                _world.io.get_executor(), [&](dannan::agree::Outcome outcome) {
+                                  answered = true;
+                                  if (outcome.committed) state = outcome.values.empty() || !outcome.values[0] ? RangeState{} : decode_range(*outcome.values[0]);
+                                });
+    until([&] { return answered; }, "a read's end");
+    return state;
+  }
+
+  // A transaction that has read its rows on a node and holds its appends, not yet sent.
+  Transaction& begin(size_t at, const std::vector<std::string>& rows) {
+    auto& transaction = open(at, rows, true);
+    const auto state = read(at);
+    expect(state.has_value(), "a writer's read was not answered");
+    if (!state) return transaction;
+    size_t j = 0;
+    for (auto& statement : transaction.statements) {
+      if (statement.kind != sim::Statement::Kind::read) continue;
+      const auto row = state->rows.find(statement.key);
+      const auto value = row == state->rows.end() ? std::string() : row->second.value;
+      statement.list = list_of(value);
+      transaction.commit.writes.push_back({statement.key, row == state->rows.end() ? 0 : row->second.version, with(value, transaction.elements[j++])});
+    }
+    return transaction;
+  }
+
+  // A transaction that only reads: whether it was answered, and saw `element`.
+  bool reads(size_t at, const std::vector<std::string>& rows, uint64_t element) {
+    auto& transaction = open(at, rows, false);
+    const auto state = read(at);
+    if (!state) return false;
+    bool seen = false;
+    for (auto& statement : transaction.statements) {
+      const auto row = state->rows.find(statement.key);
+      if (row != state->rows.end()) statement.list = list_of(row->second.value);
+      seen = seen || std::find(statement.list.begin(), statement.list.end(), element) != statement.list.end();
+    }
+    _history.answer(transaction.index, sim::encode_reads(transaction.statements), _world.now_ms());
+    return seen;
+  }
+
+  // Sends a transaction's commit from a node; sent again, it is the same commit retried.
+  void send(Transaction& transaction, size_t from) {
+    transaction.answer.reset();
+    _cluster.agreement(from).change(sim::Cluster::space, range_slot, {range_name}, _cluster.ids(), sim::Cluster::genesis_version,
+                                    change_of({transaction.commit}, _broken), {}, 2000ms, _world.io.get_executor(),
+                                    [this, &transaction](dannan::agree::Outcome outcome) {
+                                      if (!outcome.committed) return answered(transaction, Answer::unknown);
+                                      const auto verdict = decode_verdicts(outcome.result).at(0);
+                                      answered(transaction, verdict == Verdict::committed ? Answer::committed : Answer::refused);
+                                    });
+  }
+  // The same through the node's proposer, in a batch.
+  void submit(Transaction& transaction, size_t from) {
+    proposer(from).submit(transaction.commit, [this, &transaction](Answer answer) { answered(transaction, answer); });
+  }
+  Answer end_of(const Transaction& transaction) {
+    until([&] { return transaction.answer.has_value(); }, "a commit's answer");
+    return transaction.answer.value_or(Answer::unknown);
+  }
+  // A whole transaction from one node, with nothing beside it.
+  Transaction& commits(size_t at, const std::vector<std::string>& rows) {
+    auto& transaction = begin(at, rows);
+    send(transaction, at);
+    expect(end_of(transaction) == Answer::committed, "a commit with no rival was not committed");
+    return transaction;
+  }
+  // As commits(), and held by all three: no node but `at` then has a round in hand.
+  Transaction& commits_everywhere(size_t at, const std::vector<std::string>& rows) {
+    auto& transaction = commits(at, rows);
+    until([&] { return holds(0, transaction) && holds(1, transaction) && holds(2, transaction); }, "the first commit on every node");
+    return transaction;
+  }
+
+  RangeProposer& proposer(size_t i) {
+    if (!_proposers[i]) {
+      RangeProposer::Settings settings;
+      settings.space = sim::Cluster::space;
+      settings.slot = range_slot;
+      settings.name = range_name;
+      settings.replicas = _cluster.ids();
+      settings.version = sim::Cluster::genesis_version;
+      if (_broken == Broken::sharing) settings.most = 1;
+      _proposers[i] = std::make_unique<RangeProposer>(
+          _cluster.agreement(i), _world.io.get_executor(), settings,
+          [this](std::chrono::milliseconds after, std::function<void()> task) { _world.after(static_cast<uint64_t>(after.count()), std::move(task)); });
+    }
+    return *_proposers[i];
+  }
+
+  // Whether the node's acceptor has accepted a value with the transaction's first append in it.
+  bool holds(size_t i, const Transaction& transaction) {
+    const auto state = _cluster.store(i).state(range_slot, range_name);
+    if (!state || !state->value || transaction.commit.writes.empty()) return false;
+    const auto range = decode_range(*state->value);
+    const auto row = range.rows.find(transaction.commit.writes.at(0).key);
+    if (row == range.rows.end()) return false;
+    const auto list = list_of(row->second.value);
+    return std::find(list.begin(), list.end(), transaction.elements.at(0)) != list.end();
+  }
+  // The ballot the node's acceptor has promised.
+  dannan::agree::Ballot promised(size_t i) {
+    const auto state = _cluster.store(i).state(range_slot, range_name);
+    return state ? state->promised : dannan::agree::Ballot{};
+  }
+
+  // Killed together; each keeps what it synced.
+  void kill(const std::vector<uint64_t>& nodes) {
+    for (const auto i : nodes) _cluster.crash(i);
+    _history.fault({_world.now_ms(), "kill", nodes, ""});
+  }
+  // Started again: at `decided` a node may have lost what it answered, so it does not vote yet.
+  void restart(const std::vector<uint64_t>& nodes) {
+    for (const auto i : nodes) _cluster.restart(i, false, _level == sim::AckLevel::replicated || _broken == Broken::catching_up);
+    _history.fault({_world.now_ms(), "restart", nodes, ""});
+  }
+  // Whether the node caught up from a majority; it votes again from then on.
+  bool catches_up(size_t i) {
+    std::optional<bool> caught;
+    _cluster.agreement(i).catch_up(sim::Cluster::space, range_slot, {range_name}, _cluster.ids(), sim::Cluster::genesis_version, 1000ms,
+                                   _world.io.get_executor(), [&](dannan::agree::Outcome outcome) { caught = outcome.committed; });
+    until([&] { return caught.has_value(); }, "a catch-up's end");
+    if (caught.value_or(false)) _cluster.store(i).set_ready(true);
+    return caught.value_or(false);
+  }
+
+  // The history alone: for a range that has stalled, whose final state cannot be read.
+  void check_history() {
+    const auto verdict = sim::check_isolation(_history, sim::Isolation::serializable);
+    if (!verdict.ok) expect(false, verdict.anomalies.front().kind + ": " + verdict.anomalies.front().why);
+  }
+  // The final state against every answer, then the history.
+  void check() {
+    _cluster.unblock_all();
+    const auto final = read(0);
+    expect(final.has_value(), "the range did not settle");
+    if (!final) return;
+    std::map<uint64_t, size_t> present;
+    for (const auto& [key, row] : final->rows)
+      for (const auto element : list_of(row.value)) ++present[element];
+    for (const auto& transaction : _transactions) {
+      const auto& operation = _history.operations().at(transaction.index);
+      const auto name = "commit " + std::to_string(transaction.index);
+      size_t seen = 0;
+      for (const auto element : transaction.elements) {
+        const auto times = present.contains(element) ? present.at(element) : 0;
+        expect(times <= 1, name + " was applied twice");
+        seen += times;
+      }
+      expect(seen == 0 || seen == transaction.elements.size(),
+             name + " is in " + std::to_string(seen) + " of its " + std::to_string(transaction.elements.size()) + " rows");
+      expect(operation.answer != sim::Answer::cancelled || !seen, "refused " + name + " was applied");
+      if (operation.answer == sim::Answer::ok && !transaction.elements.empty() && !seen)
+        expect(sim::loss_excused(_history.faults(), _level, operation.invoked_ms, *operation.answered_ms, operation.node, _cluster.size()),
+               name + " was committed and lost, no fault excusing it");
+    }
+    check_history();
+  }
+
+ private:
+  // A transaction in the history: its reads, then, for a writer, an append to each row.
+  Transaction& open(size_t at, const std::vector<std::string>& rows, bool writing) {
+    const uint64_t n = _transactions.size();
+    auto& transaction = _transactions.emplace_back();
+    transaction.commit.id = CommitId{at + 1, 1, n + 1};
+    for (const auto& row : rows) transaction.statements.push_back({sim::Statement::Kind::read, row, 0, {}});
+    if (writing)
+      for (size_t j = 0; j < rows.size(); ++j) {
+        transaction.elements.push_back((n + 1) * 10 + j);
+        transaction.statements.push_back({sim::Statement::Kind::append, rows[j], transaction.elements.back(), {}});
+      }
+    transaction.index = _history.invoke(n, rows, sim::encode_statements(transaction.statements), _world.now_ms(), at);
+    return transaction;
+  }
+  // An unknown commit may or may not have taken effect: the history leaves it open.
+  void answered(Transaction& transaction, Answer answer) {
+    transaction.answer = answer;
+    if (answer == Answer::committed) _history.answer(transaction.index, sim::encode_reads(transaction.statements), _world.now_ms());
+    if (answer == Answer::refused) _history.cancel(transaction.index, _world.now_ms());
+  }
+
+  const Broken _broken;
+  const sim::AckLevel _level;
+  std::optional<std::string> _failure;
+  // A deque: a transaction stays where it is while later ones begin.
+  std::deque<Transaction> _transactions;
+  sim::History _history;
+  sim::World _world;
+  sim::Cluster _cluster;
+  std::array<std::unique_ptr<RangeProposer>, 3> _proposers;
 };
 
-// The level the acceptors' store gives a commit: `replicated` syncs each keep
-// before answering; `decided` answers from memory and syncs now and then, and
-// a crashed acceptor comes back not ready and catches up from a majority
-// before it votes again (Dannan's rule for a store that may have lost state).
-// A majority killed together then stalls the range; it never chooses twice.
-// `batching`: each node runs a RangeProposer, and its clients' commits go
-// through it in batches, every node proposing on the one range at once.
-Run simulate(uint64_t seed, bool broken, sim::AckLevel level = sim::AckLevel::replicated, bool batching = false) {
-  const bool decided = level == sim::AckLevel::decided;
-  sim::World world(seed);
-  sim::NetworkFaults faults;
-  faults.drop_one_in = 10;
-  faults.duplicate_one_in = 10;
-  faults.max_delay_ms = 30;
-  sim::Cluster cluster(world, 3, faults, !decided);
-  sim::History history;
-  Run run;
+using Failure = std::optional<std::string>;
 
-  // Each node's proposer, made again when the node restarts; the old ones live
-  // to the run's end, since a change in flight may still answer.
-  std::vector<RangeProposer*> proposers(cluster.size(), nullptr);
-  std::vector<std::unique_ptr<RangeProposer>> made;
-  const auto propose_on = [&](size_t i) {
-    RangeProposer::Settings settings;
-    settings.space = sim::Cluster::space;
-    settings.slot = range_slot;
-    settings.name = range_name;
-    settings.replicas = cluster.ids();
-    settings.version = sim::Cluster::genesis_version;
-    made.push_back(std::make_unique<RangeProposer>(
-        cluster.agreement(i), world.io.get_executor(), settings,
-        [&world](std::chrono::milliseconds after, std::function<void()> task) { world.after(static_cast<uint64_t>(after.count()), std::move(task)); }));
-    proposers[i] = made.back().get();
-  };
-  if (batching)
-    for (size_t i = 0; i < cluster.size(); ++i) propose_on(i);
-
-  // A restart: as it synced, and at `decided` not ready until it has caught up.
-  std::vector<uint64_t> incarnation(cluster.size(), 0);
-  std::function<void(size_t, uint64_t)> catch_up = [&](size_t i, uint64_t at) {
-    if (!cluster.up(i) || incarnation[i] != at) return;
-    cluster.agreement(i).catch_up(sim::Cluster::space, range_slot, {range_name}, cluster.ids(), sim::Cluster::genesis_version, 1000ms, world.io.get_executor(),
-                                  [&, i, at](dannan::agree::Outcome outcome) {
-                                    if (!cluster.up(i) || incarnation[i] != at) return;
-                                    if (outcome.committed) return cluster.store(i).set_ready(true);
-                                    // A stalled range retries until the run's window ends, so the world drains.
-                                    if (world.now_ms() < 8000) world.after(100, [&, i, at] { catch_up(i, at); });
-                                  });
-  };
-  const auto restart = [&](size_t i) {
-    ++incarnation[i];
-    cluster.restart(i, false, !decided);
-    if (batching) propose_on(i);
-    if (decided) catch_up(i, incarnation[i]);
-  };
-  // At `decided`, each node syncs now and then: a sync is an event the losses are judged by.
-  if (decided)
-    for (int s = 0; s < 30; ++s)
-      world.after(world.random.below(2200), [&] {
-        const auto i = world.random.below(cluster.size());
-        if (!cluster.up(i)) return;
-        cluster.store(i).sync();
-        history.fault({world.now_ms(), "sync", {i}, ""});
-      });
-
-  // A commit's appends: one element per row, each unique across the history.
-  struct Pending {
-    size_t index = 0;
-    std::vector<uint64_t> elements;
-  };
-  std::vector<Pending> appends;
-
-  const auto up_node = [&](size_t from) {
-    for (size_t tries = 0; tries < cluster.size(); ++tries, from = (from + 1) % cluster.size())
-      if (cluster.up(from)) return std::optional<size_t>(from);
-    return std::optional<size_t>();
-  };
-
-  // Clients at random times over two simulated seconds: a read-modify-append of one or two
-  // rows, or a read of two.
-  constexpr size_t operations = 40;
-  for (uint64_t n = 0; n < operations; ++n) {
-    // Batching runs pack the clients closer, so commits meet in a window.
-    world.after(world.random.below(batching ? 400 : 2000), [&, n] {
-      const auto at = up_node(world.random.below(cluster.size()));
-      if (!at) return;
-      std::vector<std::string> chosen{keys[world.random.below(keys.size())]};
-      if (world.random.one_in(3)) {
-        const auto other = keys[world.random.below(keys.size())];
-        if (other != chosen[0]) chosen.push_back(other);
-      }
-      const bool reading = world.random.one_in(4);
-      std::vector<sim::Statement> statements;
-      for (const auto& key : chosen) statements.push_back({sim::Statement::Kind::read, key, 0, {}});
-      // The appends' elements: one per row, unique across the history (n, then the row).
-      std::vector<uint64_t> elements;
-      if (!reading)
-        for (size_t j = 0; j < chosen.size(); ++j) {
-          elements.push_back((n + 1) * keys.size() + j);
-          statements.push_back({sim::Statement::Kind::append, chosen[j], elements.back(), {}});
-        }
-      const auto index = history.invoke(n % 5, chosen, sim::encode_statements(statements), world.now_ms(), *at);
-      cluster.agreement(*at).read(sim::Cluster::space, range_slot, {range_name}, cluster.ids(), sim::Cluster::genesis_version, {}, 1000ms,
-                                  world.io.get_executor(), [&, index, statements, elements, n, at = *at, reading](dannan::agree::Outcome read) mutable {
-                                    if (!read.committed) return;  // never answered: it took no effect, nothing was written
-                                    const auto state = read.values.empty() || !read.values[0] ? RangeState{} : decode_range(*read.values[0]);
-                                    Commit transaction{CommitId{at + 1, 1, n + 1}, {}};
-                                    size_t j = 0;
-                                    for (auto& statement : statements) {
-                                      if (statement.kind != sim::Statement::Kind::read) continue;
-                                      const auto row = state.rows.find(statement.key);
-                                      statement.list = row == state.rows.end() ? std::vector<uint64_t>{} : list_of(row->second.value);
-                                      if (!reading)
-                                        transaction.writes.push_back({statement.key, row == state.rows.end() ? 0 : row->second.version,
-                                                                      with(row == state.rows.end() ? std::string() : row->second.value, elements[j++])});
-                                    }
-                                    if (reading) return history.answer(index, sim::encode_reads(statements), world.now_ms());
-                                    if (!cluster.up(at)) return;
-                                    appends.push_back({index, elements});
-                                    if (batching) ++run.submitted;
-                                    if (batching)
-                                      return proposers[at]->submit(transaction, [&, index, statements](RangeProposer::Answer answer) {
-                                        if (answer == RangeProposer::Answer::unknown) return;  // it may or may not have taken effect
-                                        if (answer == RangeProposer::Answer::committed) {
-                                          ++run.committed;
-                                          history.answer(index, sim::encode_reads(statements), world.now_ms());
-                                        } else {
-                                          ++run.refused;
-                                          history.cancel(index, world.now_ms());
-                                        }
-                                      });
-                                    cluster.agreement(at).change(sim::Cluster::space, range_slot, {range_name}, cluster.ids(), sim::Cluster::genesis_version,
-                                                                 broken ? unchecked_change({transaction}) : commit_change({transaction}), {}, 2000ms,
-                                                                 world.io.get_executor(), [&, index, statements](dannan::agree::Outcome outcome) {
-                                                                   if (!outcome.committed) return;  // unknown: it may or may not have taken effect
-                                                                   if (decode_verdicts(outcome.result).at(0) == Verdict::committed) {
-                                                                     ++run.committed;
-                                                                     history.answer(index, sim::encode_reads(statements), world.now_ms());
-                                                                   } else {
-                                                                     ++run.refused;
-                                                                     history.cancel(index, world.now_ms());
-                                                                   }
-                                                                 });
-                                  });
-    });
+// Every request is delivered twice, and the nodes are killed in turn between
+// commits, then two of them together, which must hold everything by themselves.
+Failure every_node_killed(Broken broken) {
+  Schedule range(broken, sim::AckLevel::replicated, true);
+  for (uint64_t i = 0; i < 3; ++i) {
+    range.commits(i, {keys[i]});
+    range.kill({i});
+    range.restart({i});
   }
-  // Kills and restarts: a node at a time, sometimes two together, each kept as it synced.
-  for (int k = 0; k < 4; ++k) {
-    world.after(200 + world.random.below(1600), [&] {
-      // At `decided`, a node is killed only while every other is up and caught up, as Dannan's
-      // own runs do; a pair killed together is the one majority loss, and stalls the range.
-      if (decided)
-        for (size_t i = 0; i < cluster.size(); ++i)
-          if (!cluster.up(i) || !cluster.store(i).ready()) return;
-      std::vector<uint64_t> killed{world.random.below(cluster.size())};
-      if (world.random.one_in(decided ? 6 : 3)) killed.push_back((killed[0] + 1) % cluster.size());
-      for (const auto i : killed) {
-        if (!cluster.up(i)) continue;
-        // The proposer stops before the agreement it proposes on goes.
-        if (batching) proposers[i]->stop();
-        cluster.crash(i);
-      }
-      history.fault({world.now_ms(), "kill", killed, ""});
-      world.after(50 + world.random.below(300), [&, killed] {
-        for (const auto i : killed)
-          if (!cluster.up(i)) restart(i);
-        history.fault({world.now_ms(), "restart", killed, ""});
-      });
-    });
-  }
-  world.run_until([] { return false; }, 2'000'000);
-
-  // The final state, read once everything is quiet and every node is up. A
-  // range stalled by a majority's lost state never settles: its history is
-  // still checked below, and nothing it answered may contradict another.
-  cluster.faults() = sim::NetworkFaults{};
-  for (size_t i = 0; i < cluster.size(); ++i)
-    if (!cluster.up(i)) restart(i);
-  std::optional<RangeState> final;
-  cluster.agreement(0).read(sim::Cluster::space, range_slot, {range_name}, cluster.ids(), sim::Cluster::genesis_version, {}, 5000ms, world.io.get_executor(),
-                            [&](dannan::agree::Outcome read) {
-                              if (read.committed) final = read.values.empty() || !read.values[0] ? RangeState{} : decode_range(*read.values[0]);
-                            });
-  world.run_until([&] { return final.has_value(); }, 2'000'000);
-  for (const auto& proposer : made) run.batches += proposer->batches();
-  const auto serializable = [&] {
-    const auto verdict = sim::check_isolation(history, sim::Isolation::serializable);
-    if (!verdict.ok) run.failure = verdict.anomalies.front().kind + ": " + verdict.anomalies.front().why;
-    return run;
-  };
-  if (!final) return serializable();
-  run.settled = true;
-
-  // Each element in the final lists, and how many times.
-  std::map<uint64_t, size_t> present;
-  for (const auto& [key, row] : final->rows)
-    for (const auto element : list_of(row.value)) ++present[element];
-  for (const auto& append : appends) {
-    const auto& operation = history.operations().at(append.index);
-    const auto name = "commit " + std::to_string(append.index);
-    // Each of its rows' elements once, or none of them: a commit is whole.
-    size_t seen = 0;
-    for (const auto element : append.elements) {
-      const auto times = present.contains(element) ? present.at(element) : 0;
-      if (times > 1) return run.failure = name + " was applied twice", run;
-      seen += times;
-    }
-    if (seen != 0 && seen != append.elements.size())
-      return run.failure = name + " is in " + std::to_string(seen) + " of its " + std::to_string(append.elements.size()) + " rows", run;
-    if (operation.answer == sim::Answer::cancelled && seen) return run.failure = "refused " + name + " was applied", run;
-    if (operation.answer == sim::Answer::ok && !seen &&
-        !sim::loss_excused(history.faults(), level, operation.invoked_ms, *operation.answered_ms, operation.node, cluster.size()))
-      return run.failure = name + " was committed and lost, no fault excusing it", run;
-  }
-  return serializable();
+  auto& last = range.commits(2, keys);
+  range.kill({0, 1});
+  range.restart({0, 1});
+  range.cluster().block(2, 0);
+  range.expect(range.reads(0, keys, last.elements[0]), "the two nodes killed together do not hold the last commit");
+  range.cluster().unblock_all();
+  range.commits(2, keys);
+  range.check();
+  return range.failure();
 }
 
-TEST(TxnCommitSim, OneRangeKeepsSerializabilityAndLosesNothingUnderFaults) {
-  size_t committed = 0, refused = 0, settled = 0;
-  for (uint64_t seed = 1; seed <= 40; ++seed) {
-    const auto run = simulate(seed, false);
-    ASSERT_FALSE(run.failure) << "seed " << seed << ": " << *run.failure;
-    committed += run.committed;
-    refused += run.refused;
-    settled += run.settled ? 1 : 0;
-  }
-  // Not idle: the runs settled, committed, and met the one rule's refusal.
-  EXPECT_EQ(settled, 40u);
-  EXPECT_GT(committed, 200u);
-  EXPECT_GT(refused, 10u);
+// Two nodes commit at once from one version, sharing one of their rows.
+Failure two_writers_from_one_version(Broken broken) {
+  Schedule range(broken);
+  range.commits_everywhere(1, keys);
+  auto& one = range.begin(0, {"x", "y"});
+  auto& other = range.begin(2, {"y", "z"});
+  range.send(one, 0);
+  range.send(other, 2);
+  const auto first = range.end_of(one);
+  const auto second = range.end_of(other);
+  range.check();
+  range.expect((first == Answer::committed && second == Answer::refused) || (first == Answer::refused && second == Answer::committed),
+               "of two writers from one version, not exactly one committed");
+  return range.failure();
 }
 
-// At `decided`: acceptors answer from memory and sync now and then. A
-// minority's crash loses nothing a majority holds; a majority killed together
-// stalls the range, and what was answered before never contradicts itself.
+// Node 0 has its promises when node 2 commits from the same version; its own
+// accepts, sent late, must not bring the old version back.
+Failure a_proposer_overtaken(Broken broken) {
+  Schedule range(broken);
+  auto& cluster = range.cluster();
+  range.commits_everywhere(1, keys);
+  auto& overtaking = range.begin(2, {"y", "z"});
+  // Read last, so node 0's next ballot is the highest and its prepare is promised at once.
+  auto& overtaken = range.begin(0, {"x", "y"});
+  const auto before = range.promised(1);
+  range.send(overtaken, 0);
+  range.until([&] { return range.promised(1) != before && range.promised(2) == range.promised(1); }, "node 0's promises");
+  cluster.block(0, 1);
+  cluster.block(0, 2);
+  range.until([&] { return range.holds(0, overtaken); }, "node 0's accept on itself");
+  range.expect(!range.holds(1, overtaken) && !range.holds(2, overtaken), "node 0's accepts were not lost");
+  cluster.block(2, 0);
+  range.send(overtaking, 2);
+  range.expect(range.end_of(overtaking) == Answer::committed, "the overtaking writer was not committed");
+  range.expect(!overtaken.answer, "node 0 was answered while it was cut off");
+  cluster.unblock_all();
+  const auto late = range.end_of(overtaken);
+  range.check();
+  range.expect(late == Answer::refused, "the overtaken writer was not refused");
+  return range.failure();
+}
+
+// The range takes a commit and its answers are lost: the client sends it again elsewhere.
+Failure an_answer_lost(Broken broken) {
+  Schedule range(broken);
+  auto& cluster = range.cluster();
+  range.commits_everywhere(1, keys);
+  auto& commit = range.begin(0, {"x", "y"});
+  range.send(commit, 0);
+  range.until([&] { return range.holds(0, commit); }, "node 0's accept on itself");
+  cluster.block(1, 0);
+  cluster.block(2, 0);
+  range.expect(range.end_of(commit) == Answer::unknown, "a commit whose answers were lost was answered");
+  range.expect(range.holds(1, commit) && range.holds(2, commit), "the others did not take the commit");
+  range.expect(range.reads(2, {"x", "y"}, commit.elements[0]), "a read did not see the commit a majority holds");
+  cluster.unblock_all();
+  range.send(commit, 1);
+  const auto again = range.end_of(commit);
+  range.check();
+  range.expect(again == Answer::committed, "the retried commit was not answered as it was applied");
+  return range.failure();
+}
+
+// A proposer is killed with its commit on itself and one other: a writer from
+// the old version meets that commit, finishes it and is itself refused.
+Failure a_proposer_killed(Broken broken) {
+  Schedule range(broken);
+  range.commits_everywhere(1, keys);
+  auto& stale = range.begin(2, {"y", "z"});
+  auto& commit = range.begin(0, {"x", "y"});
+  range.cluster().block(0, 2);
+  range.send(commit, 0);
+  range.until([&] { return range.holds(0, commit); }, "node 0's accept on itself");
+  range.kill({0});
+  range.until([&] { return range.holds(1, commit); }, "node 0's accept on node 1");
+  range.expect(!range.holds(2, commit), "node 0's accept reached node 2");
+  range.send(stale, 2);
+  const auto met = range.end_of(stale);
+  range.expect(range.holds(2, commit), "the killed proposer's commit was not finished");
+  range.restart({0});
+  range.check();
+  range.expect(met == Answer::refused, "a writer from before the killed proposer's commit was not refused");
+  return range.failure();
+}
+
+// At `decided`, nothing synced: every node is killed in turn, and each catches
+// up before it votes, so what a majority held is never lost.
+Failure a_minority_killed_unsynced(Broken broken) {
+  Schedule range(broken, sim::AckLevel::decided);
+  auto& commit = range.commits_everywhere(1, {"x", "y"});
+  for (uint64_t i = 0; i < 2; ++i) {
+    range.kill({i});
+    range.restart({i});
+    if (broken != Broken::catching_up) range.expect(range.catches_up(i), "a node killed alone did not catch up");
+  }
+  // The two that were killed, by themselves.
+  range.cluster().block(2, 0);
+  range.expect(range.reads(0, {"x", "y"}, commit.elements[0]), "the commit was lost by killing one node at a time");
+  range.cluster().unblock_all();
+  range.commits(2, {"x", "y"});
+  range.check();
+  return range.failure();
+}
+
+// At `decided`, two nodes killed together unsynced: no majority remembers, so
+// the range answers nothing more, rather than choose again.
+Failure a_majority_killed_unsynced(Broken broken) {
+  Schedule range(broken, sim::AckLevel::decided);
+  range.commits_everywhere(1, {"x", "y"});
+  auto& next = range.begin(2, {"x", "y"});
+  range.kill({0, 1});
+  range.restart({0, 1});
+  if (broken != Broken::catching_up) range.expect(!range.catches_up(0) && !range.catches_up(1), "a node caught up from no majority");
+  range.send(next, 2);
+  range.expect(range.end_of(next) == Answer::unknown, "a range with no majority answered a commit");
+  range.expect(!range.read(2).has_value(), "a range with no majority answered a read");
+  range.check_history();
+  return range.failure();
+}
+
+// Commits within one window share a batch, those that arrive while it is in
+// flight share the next, and the proposers of two nodes compete for a row.
+Failure proposers_on_every_node(Broken broken) {
+  Schedule range(broken);
+  const auto all_committed = [&](const std::vector<Schedule::Transaction*>& sent) {
+    for (const auto* each : sent) range.expect(range.end_of(*each) == Answer::committed, "a batched commit with no rival was not committed");
+  };
+  std::vector<Schedule::Transaction*> first;
+  for (const auto& key : keys) first.push_back(&range.begin(0, {key}));
+  for (auto* each : first) range.submit(*each, 0);
+  all_committed(first);
+  range.expect(range.proposer(0).batches() == 1, "three commits in one window were not one batch");
+
+  std::vector<Schedule::Transaction*> second;
+  for (const auto& key : keys) second.push_back(&range.begin(0, {key}));
+  const auto before = range.proposer(0).batches();
+  range.submit(*second[0], 0);
+  range.until([&] { return range.proposer(0).batches() == before + 1; }, "the second batch's start");
+  range.expect(!second[0]->answer, "the second batch was answered as it was sent");
+  range.submit(*second[1], 0);
+  range.submit(*second[2], 0);
+  all_committed(second);
+  range.expect(range.proposer(0).batches() == before + 2, "two commits that met a batch in flight were not one batch");
+
+  auto& one = range.begin(1, {"x", "y"});
+  auto& other = range.begin(2, {"y", "z"});
+  range.submit(one, 1);
+  range.submit(other, 2);
+  const auto left = range.end_of(one);
+  const auto right = range.end_of(other);
+  range.check();
+  range.expect((left == Answer::committed) != (right == Answer::committed) && left != Answer::unknown && right != Answer::unknown,
+               "of two proposers' commits from one version, not exactly one committed");
+  return range.failure();
+}
+
+TEST(TxnCommitSim, OneRangeKeepsSerializabilityAndLosesNothingUnderFaults) { EXPECT_EQ(every_node_killed(Broken::nothing), std::nullopt); }
+
+TEST(TxnCommitSim, OfTwoWritersFromOneVersionOneCommitsAndTheOtherIsRefusedWhole) { EXPECT_EQ(two_writers_from_one_version(Broken::nothing), std::nullopt); }
+
+TEST(TxnCommitSim, AProposerOvertakenBetweenItsPromisesAndItsAcceptsIsRefused) { EXPECT_EQ(a_proposer_overtaken(Broken::nothing), std::nullopt); }
+
+TEST(TxnCommitSim, ACommitRetriedAfterItsAnswerWasLostIsAppliedOnce) { EXPECT_EQ(an_answer_lost(Broken::nothing), std::nullopt); }
+
+TEST(TxnCommitSim, AKilledProposersCommitIsFinishedByTheNextWriter) { EXPECT_EQ(a_proposer_killed(Broken::nothing), std::nullopt); }
+
 TEST(TxnCommitSim, AtDecidedAMinorityLosesNothingAndAMajorityStalls) {
-  size_t committed = 0, settled = 0;
-  for (uint64_t seed = 1; seed <= 40; ++seed) {
-    const auto run = simulate(seed, false, sim::AckLevel::decided);
-    ASSERT_FALSE(run.failure) << "seed " << seed << ": " << *run.failure;
-    committed += run.committed;
-    settled += run.settled ? 1 : 0;
-  }
-  // Not idle: fewer than at replicated, since a stalled range commits nothing after its stall.
-  EXPECT_GT(committed, 100u);
-  // Most runs see no majority killed together, and settle; some do, and stall.
-  EXPECT_GT(settled, 20u);
-  EXPECT_LT(settled, 40u);
+  EXPECT_EQ(a_minority_killed_unsynced(Broken::nothing), std::nullopt);
+  EXPECT_EQ(a_majority_killed_unsynced(Broken::nothing), std::nullopt);
 }
 
-// Every node's proposer batching its clients' commits on the one range at
-// once: safety holds, and commits share batches (fewer batches than commits
-// sent).
-TEST(TxnCommitSim, ProposersOnEveryNodeBatchAndStaySafe) {
-  size_t committed = 0, refused = 0, batches = 0, submitted = 0;
-  for (uint64_t seed = 1; seed <= 40; ++seed) {
-    const auto run = simulate(seed, false, sim::AckLevel::replicated, true);
-    ASSERT_FALSE(run.failure) << "seed " << seed << ": " << *run.failure;
-    EXPECT_TRUE(run.settled) << "seed " << seed;
-    committed += run.committed;
-    refused += run.refused;
-    batches += run.batches;
-    submitted += run.submitted;
-  }
-  // Not idle. Packed onto three rows, most commits contend and the version
-  // check refuses them, so few commit: the point here is safety and sharing.
-  EXPECT_GT(committed, 25u);
-  EXPECT_GT(refused, 10u);
-  // Commits shared batches.
-  EXPECT_LT(batches, submitted);
-}
+TEST(TxnCommitSim, ProposersOnEveryNodeBatchAndStaySafe) { EXPECT_EQ(proposers_on_every_node(Broken::nothing), std::nullopt); }
 
+// Each schedule, its rule taken out, must fail.
 TEST(TxnCommitSim, AChangeWithoutTheVersionCheckIsCaught) {
-  size_t caught = 0;
-  for (uint64_t seed = 1; seed <= 40; ++seed)
-    if (simulate(seed, true).failure) ++caught;
-  EXPECT_GT(caught, 0u);
+  EXPECT_NE(two_writers_from_one_version(Broken::version_check), std::nullopt);
+  EXPECT_NE(a_proposer_overtaken(Broken::version_check), std::nullopt);
+  EXPECT_NE(a_proposer_killed(Broken::version_check), std::nullopt);
+}
+
+TEST(TxnCommitSim, AProposerThatSharesNoBatchIsCaught) { EXPECT_NE(proposers_on_every_node(Broken::sharing), std::nullopt); }
+
+TEST(TxnCommitSim, ARangeThatForgetsItsCommitIdsIsCaught) { EXPECT_NE(an_answer_lost(Broken::commit_ids), std::nullopt); }
+
+TEST(TxnCommitSim, AStoreThatLosesWhatItAnsweredAsSyncedIsCaught) { EXPECT_NE(every_node_killed(Broken::sync), std::nullopt); }
+
+TEST(TxnCommitSim, ANodeThatVotesBeforeItHasCaughtUpIsCaught) {
+  EXPECT_NE(a_minority_killed_unsynced(Broken::catching_up), std::nullopt);
+  EXPECT_NE(a_majority_killed_unsynced(Broken::catching_up), std::nullopt);
 }
 
 }  // namespace
