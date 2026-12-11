@@ -40,43 +40,22 @@ it. What landed, and how, is in `TODO/COMPLETED.md`; this file is the plan.
   3. (A ZEROFILL number read as text: done and merged, COMPLETED.md.) Left for
      later, listed in docs/mysql-compatibility.md: the decimals of a merged
      DOUBLE(M,D), and the zeros of a derived table's expression.
-     **In progress, before TRUNCATE: a transaction beside a DROP or CREATE**, on
-     `feature/changed-tables`, in the worktree `build/wt-upsert`. A defect
-     found 2026-12-11: `Store::commit_locked` passes over the writes of a table
-     dropped since, and the commit succeeds. After another session's DROP and
-     CREATE of `t`, a transaction keeps its later rows in `t` and loses its
-     earlier ones: part of a transaction. The design's DDL ruling says the
-     commit is refused. MySQL's answers: `build/ddl-probe.out` in the worktree
-     (two sessions, `build/ddl-probe.txt`).
-     - Written 2026-12-11, its tests seen failing first; 537 unit tests and
-       3417 of 3417 on a build machine. Next: both gates (`build/gate.log` in
-       the worktree), the merge, the record.
-     - `Store::drop_table(id)` marks every other transaction holding a lock or
-       range on the table (`_locks` from `lock_name(id, "")`, and `_ranges`);
-       every write holds one. `Store::commit` of a marked one rolls it back
-       and returns false; `release` clears the mark. The session then throws
-       1213, 40001, "Table definition has changed; try restarting
-       transaction", its own state cleared first, from `Session::commit()` and
-       `end_statement`.
-     - `Store::create_table(id)` stamps the table with a new commit number;
-       `Session::create_table` calls it with the new table's id. Under
-       REPEATABLE READ and SERIALIZABLE, a read of a table newer than the
-       transaction's snapshot is 1412, HY000, "Table definition has changed,
-       please retry transaction": at `_rows.rows` and `_rows.current` in
-       `locked_rows`, the two plain reads, `read_join` and `change_rows`.
-       INSERT's duplicate checks are left alone (a plain INSERT succeeds).
-     - List in docs/mysql-compatibility.md: MySQL makes the DDL wait for the
-       transaction (a metadata lock, `lock_wait_timeout`); Kvasir runs it and
-       refuses the commit.
-  4. TRUNCATE TABLE, which the parser refuses (1064). The catalog gives the
+     (A transaction beside a DROP or CREATE: done and merged, COMPLETED.md.
+     0.1.0 has the defect it fixed: a transaction kept in part beside a DROP
+     and CREATE. The next release carries the fix.)
+  4. **In progress**: TRUNCATE TABLE, which the parser refuses (1064). The catalog gives the
      table a new id, its definition kept with AUTO_INCREMENT's start at 1, and
      the store drops the old id and creates the new: DROP's path, so the rules
      above cover a transaction beside it. Probed 2026-12-11
      (`build/truncate.out`): `TRUNCATE [TABLE] t`, one table, no IF EXISTS;
      `truncate` stays a name. It commits first as DDL does, affects 0 rows,
      and sets AUTO_INCREMENT back to 1, whatever CREATE gave. 1146 for no such
-     table, database or a view; 1044 for information_schema; 1792 in a READ
-     ONLY transaction, or with one set for the session.
+     table, database or a view; 1044 for information_schema; 1792 only where
+     the session is READ ONLY: a READ ONLY transaction is committed first, and
+     the TRUNCATE runs (`build/truncate-ro.out`, main checkout).
+     On `feature/truncate-table`, in the worktree `build/wt-upsert`: its tests
+     written and MySQL's answers recorded; the code is `build/tr.py` in the
+     worktree, to apply once they are seen to fail.
   5. CREATE TABLE refuses `CHARSET utf8` (1235), which SET and CREATE DATABASE
      take as utf8mb3; older dumps use it.
 - Probing a collation: a literal with an introducer (`_utf8mb4 0x...`) has
@@ -90,7 +69,7 @@ it. What landed, and how, is in `TODO/COMPLETED.md`; this file is the plan.
   2026-12-07 links libdannan-dev 0.14.1 from the apt repository and drives
   its client tests with Debian's MariaDB client (step 1, done;
   COMPLETED.md), which found and fixed the OK packet's info encoding. Last
-  gate: release and clang, **533 tests, 3417 of 3417** differential
+  gate: release and clang, **537 tests, 3417 of 3417** differential
   statements each (2026-12-11); ASan and TSan last at 449 tests, before step 4.
 - **Dannan 0.15.0 to read ahead of its tag** (Dannan, 2026-12-11): atomic
   commit and node admission are on its `feature/crypto-ports` at ebdc4da, not
