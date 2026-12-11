@@ -31,25 +31,19 @@ it. What landed, and how, is in `TODO/COMPLETED.md`; this file is the plan.
   1. In progress, `feature/syntax-gaps` (local until its first
      part is green). MySQL's answers are in
      `TODO/2026-12-11-syntax-gaps-notes.md`; each part is tested first.
-     - The BINARY operator: committed locally (434f1e4). Its last two
-       differences are fixed in the working tree, not built yet: a number
-       cast to BINARY is as long as the number (`BINARY -'1'` is 23), and
-       GROUP_FLAG (the NUM flag) goes on a nullable expression that a
-       temporary table groups by, not only on a column; a DISTINCT over a
-       join sets it on nothing (Kvasir set it on columns). Fourteen
-       statements in database kv_group check both. Left: the build, then
-       formatting and the gate of release and clang.
+     - The BINARY operator (434f1e4) and two fixes after it: the length of a
+       number cast to BINARY, and GROUP_FLAG on grouped expressions. Green
+       on node-c without SHOW CREATE's code: 487 of 488 tests, 2520 of 2548
+       statements, the 28 others all SHOW CREATE. Left: formatting, the
+       commits and the gate of release and clang.
      - SHOW CREATE DATABASE and SHOW CREATE TABLE, which mysqldump needs: the
-       54 statements are recorded in `session.sql`, the code is not written.
-       Every fact is in `catalog::Table` but the AUTO_INCREMENT counter,
-       which needs a const read in `txn::Store` (`next_auto`) that does not
-       move it. The type's text is `column_type()` in
-       `exec/information_schema.cpp`, to be shared, not written again. A
-       copy of the tree with the tests and without the code is
-       `build/red-tree`, to be synced to a Pi for the failing run. The
-       recorder and the test now keep a value's further lines (`more`
-       lines); before, they were lost.
+       code is written (`exec/show_create`, `Store::next_auto`, the parser)
+       with its tests and eight more recorded statements (2556); it waits
+       on its first build. Commit the recorder's `more` lines by themselves.
      - ALTER DATABASE, which needs an operation of its own in the catalog.
+       With it, the options CREATE DATABASE shares: read left to right
+       (1302), and ENCRYPTION 'N', without which what SHOW CREATE DATABASE
+       writes cannot be read back.
      - PREPARE, EXECUTE and DEALLOCATE PREPARE as SQL (the protocol's
        prepared statements work).
   Decided 2026-12-11: status flag 0x0020, no index used, is not sent until
