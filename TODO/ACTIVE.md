@@ -31,15 +31,15 @@ it. What landed, and how, is in `TODO/COMPLETED.md`; this file is the plan.
   branch, never forced.
 - **In progress: `feature/collation-functions`** (the worktree). All its code is
   written. Uncommitted: the mends of DECIMALs in temporary tables, their tests
-  and recording, the sign-in test change, the simulator test's formatting.
+  and recording.
   The release run at 15:26Z, 2026-12-11: 582 tests pass, 2 fail, 4989 of 4993
   statements. Its four had two causes, mended since: the 0 before a point was
   counted as a digit, and a SUM of 31 decimals was not padded. The next run,
-  over 4996 statements, began 15:32Z on a build machine (two cores claimed
-  there, to be given back): `build/gate-merge.out`, `build/merge-release.log`.
+  over 4996 statements, was stopped at 15:33Z while compiling, its claim on the
+  cores having gone; it waits in the board's queue (`build/wait.log`). Its
+  output: `build/gate-merge.out`, `build/merge-release.log`.
   Next, in order:
-  1. That run green: commit separately the decimal mends with their tests and
-     statements, the sign-in test change, and the simulator test's formatting.
+  1. That run green: commit the decimal mends with their tests and statements.
   2. `sh build/gate.txt <ip> clang`, and the check. No release run again
      unless code changes.
   3. README's 4811 (twice) becomes the final count; COMPLETED.md's entry from
