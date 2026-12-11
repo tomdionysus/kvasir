@@ -46,6 +46,44 @@ it. What landed, and how, is in `TODO/COMPLETED.md`; this file is the plan.
      @@transaction_isolation does not show, and 1568 inside one. `SET
      transaction_isolation` bare is the session's. `transaction_read_only`
      becomes settable.
+     The next transaction's setting is used up by START TRANSACTION, by a
+     statement that reads or writes a table and gets as far as opening a
+     transaction (a duplicate key counts, a refusal by 1792 or 1146 does
+     not), by SHOW TABLES, SHOW DATABASES and information_schema, and by
+     COMMIT, ROLLBACK or an implicit commit; SET SESSION of the same
+     characteristic replaces it. START TRANSACTION READ WRITE overrides the
+     session's READ ONLY. 1792 comes ahead of 1146 and 1054, at PREPARE too,
+     for every write and FOR UPDATE (not FOR SHARE); for DDL only under the
+     session's READ ONLY, after its implicit commit. The isolation variables
+     take a choice's number. A set with one refused assigns nothing.
+     (`build/set-transaction2.out` to `5.out`.) Found on the way: START
+     TRANSACTION READ ONLY is read today but refuses no write, and SET
+     SESSION's level changes the transaction under way.
+     The shape, settled and not written yet:
+     - Parser: `SET [scope] TRANSACTION` (TRANSACTION not followed by = or :=)
+       becomes one or two Assignments to `transaction_isolation` and
+       `transaction_read_only`, with a flag `next_transaction` when no scope
+       is given, which a bare `@@name` sets too. Statement::read_only becomes
+       optional; START TRANSACTION READ ONLY, READ WRITE is 1064 near ''.
+     - SessionVariables: the check of a value split from the setting of it;
+       an enumeration takes a choice's number (1231 outside, 1232 for 1.5).
+     - Session: the next transaction's level and access, and those of the
+       transaction under way, fixed as it opens (BEGIN, or `transaction()`)
+       and gone as it ends; every reader of `transaction_isolation` reads
+       those. A statement that must wait for a lock and is run again gets the
+       next transaction's back. `_read_only_transaction` goes.
+     - 1792: ahead of the table's lookup in INSERT, UPDATE and DELETE (1044
+       for information_schema first), in a SELECT from a table FOR UPDATE, and
+       in DDL after its implicit commit. The status flag for a read-only
+       transaction (0x2000) with it.
+     - To check: `SET @x = (SELECT ... FROM t)` and `SELECT (SELECT ...)`
+       seem to leave their transaction open after the statement, as a
+       subquery never ends one; a later SELECT would then read an old
+       snapshot. Prove it with a test before anything else; not seen yet.
+     - To probe: FOR UPDATE on information_schema in a READ ONLY transaction;
+       whether DDL refused by 1792 has committed what came before.
+     Never probe SET PERSIST or SET GLOBAL on the reference server: one did
+     change it (put back 2026-12-11).
   3. A ZEROFILL number read as text (CONCAT, LIKE, CAST AS CHAR ...) keeps
      its zeros in MySQL, and CONCAT counts a FLOAT as 12 characters, not 22.
      Kvasir's FLOAT does neither; INT, DECIMAL and DOUBLE are to be checked.
