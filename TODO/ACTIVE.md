@@ -40,15 +40,14 @@ it. What landed, and how, is in `TODO/COMPLETED.md`; this file is the plan.
        CREATE DATABASE shares, CHAR SET wherever CHARACTER SET is taken, and
        SET CHARACTER SET from the database's pair. node-c, 2026-12-11: 491
        tests, 2670 of 2670 statements as MySQL.
-     - In progress: PREPARE, EXECUTE and DEALLOCATE PREPARE as SQL. All the
-       probing is done and the shape chosen, with where each change goes, in
-       the notes ("Shape chosen" to the end of that section). Its statements
-       (from "# PREPARE, EXECUTE" to the end of `session.sql`) and MySQL's
-       answers in `session.expected`, and the parser with its tests
-       (`Statement::Kind` prepare, execute, deallocate), are written, not
-       built or committed: they go in together. Next, in order: the
-       session's tests; the code the notes' last part names; a build (2
-       cores); `docs/mysql-compatibility.md`.
+     - In progress: PREPARE, EXECUTE and DEALLOCATE PREPARE as SQL, as the
+       notes say. Written, not built or committed, and to go in together:
+       the statements in `session.sql` (from "# PREPARE, EXECUTE") with
+       MySQL's answers, the parser and its tests, the number readers
+       (`exec/number_text.h`), the evaluator's `given`, `shown` and `stored`,
+       and the session's part (`prepare_named`, `execute_named`,
+       `deallocate_named`, `typed_parameters`). Next, in order: the session's
+       tests; a build (2 cores); `docs/mysql-compatibility.md`; the commit.
      - Then the protocol's prepared statements: a parameter keeps the type an
        earlier execute gave it there too, if a probe through the C client
        says so. Today each execute types its parameters by its values alone.
