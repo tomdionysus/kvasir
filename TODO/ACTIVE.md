@@ -53,8 +53,17 @@ it. What landed, and how, is in `TODO/COMPLETED.md`; this file is the plan.
      statements are recorded (3520 in all); five failed on the unchanged code.
      The fix is 658440d; its gate is running (`build/gate.log` there).
      Left, in order: the gate, the record, the merge.
-  7. **Next**: SAVEPOINT, ROLLBACK [WORK] TO [SAVEPOINT] and RELEASE SAVEPOINT,
-     which ORMs use for nested transactions. Nothing is written. MySQL's
+  7. **In progress, branch `feature/savepoints`** (the same worktree; started
+     from `feature/collate-utf8`). Two defects found while probing come first,
+     each in its own commit; neither is fixed yet:
+     a. `SET autocommit = 1` with autocommit already on commits the open
+        transaction, so `BEGIN; INSERT; SET autocommit = 1; ROLLBACK` keeps the
+        row. MySQL commits only where it was off (`build/sp3.out`). In 0.1.0
+        too.
+     b. `START TRANSACTION WITH CONSISTENT SNAPSHOT` takes no snapshot until
+        the first read. MySQL takes it there under REPEATABLE READ, and
+        otherwise ignores the phrase with warning 138.
+     c. SAVEPOINT, ROLLBACK [WORK] TO [SAVEPOINT] and RELEASE SAVEPOINT, which ORMs use for nested transactions. Nothing is written. MySQL's
      answers (`build/savepoint.sql` and `.out` in the worktree):
      - Names compare without case; an empty quoted one is taken. A savepoint
        set again under its name moves to the end.
@@ -68,8 +77,18 @@ it. What landed, and how, is in `TODO/COMPLETED.md`; this file is the plan.
      - AUTO_INCREMENT values used after it are not given back.
      - `savepoint` stays a name; `release` is reserved. PREPARE refuses all
        three (1295).
-     Not probed yet: whether rows locked after the savepoint stay locked (the
-     manual says InnoDB keeps the locks), and a deadlock's rollback.
+     - Names compare as utf8mb3_general_ci, trailing spaces counting.
+     - If the transaction had used a table before the savepoint (a read, or a
+       consistent snapshot), ROLLBACK TO keeps every lock taken since, an undone
+       INSERT's too, and the snapshot. If it had not, it lets go of every lock
+       and the snapshot (`build/sp-locks.out`, `sp-snap.out`; the manual says
+       only that InnoDB keeps the locks).
+     - With autocommit off, SAVEPOINT holds before any transaction is open and
+       opens none: SET TRANSACTION is still taken after it.
+     The design: a savepoint is a position in an undo log the store keeps for
+     the whole transaction, or no position where the store has no transaction
+     yet; rolling back to the latter ends the store's and leaves the session's
+     open.
 - Probing a collation: a literal with an introducer (`_utf8mb4 0x...`) has
   the character set's default collation, not the connection's; state COLLATE
   on every operand. This misled the first LOCATE probes.
