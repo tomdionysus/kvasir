@@ -73,6 +73,20 @@ it. What landed, and how, is in `TODO/COMPLETED.md`; this file is the plan.
        lost when it is materialised (LIMIT); MAX(i) in one, grouped or not, is
        a ZEROFILL field and kept. Kvasir will lose the first, and the ungrouped
        MAX; to be listed in docs/mysql-compatibility.md unless it comes free.
+     - A FLOAT merged (IF, CASE, IFNULL, COALESCE), probed 2026-12-11
+       (`build/zerofill6.out`, `zerofill7.out` in the main checkout): with
+       FLOATs, TINYINT to MEDIUMINT, BIGINT (a literal) or NULL it is a FLOAT;
+       with an INT, a DECIMAL or a DOUBLE, a DOUBLE. Length 23 with no fixed
+       decimals, else the most decimals plus the most of (length - decimals).
+       Kvasir makes all of them DOUBLE, so IF(1, p, 1) shows
+       0.10000000149011612 for 0.1. IFNULL's reads as text the whole double.
+       As text a FLOAT counts its own type's length (12 for a column, 23
+       merged), a DOUBLE 22. NULLIF evaluates its first argument twice, and
+       warns twice. Left for later: DOUBLE(M,D) merged or in MAX keeps its
+       D decimals (IF(1, e, e) of a 1.5 is 1.500), and a DOUBLE merged with
+       a FLOAT(M,D) or a DECIMAL has fixed decimals.
+     - A store into TEXT can tell a table's column from an expression by the
+       type alone: a number from a column has no BINARY flag.
      - The shape, settled, no code yet:
        - `value.h`, `ResultType`: `uint32_t zero_fill` (an expression's width,
          where the flag is gone) and `bool whole_float` (a FLOAT read as its
@@ -132,6 +146,16 @@ it. What landed, and how, is in `TODO/COMPLETED.md`; this file is the plan.
   COMPLETED.md), which found and fixed the OK packet's info encoding. Last
   gate: release and clang, **531 tests, 3360 of 3360** differential
   statements each (2026-12-11); ASan and TSan last at 449 tests, before step 4.
+- **Dannan 0.15.0 to read ahead of its tag** (Dannan, 2026-12-11): atomic
+  commit and node admission are on its `feature/crypto-ports` at ebdc4da, not
+  to be pinned. TxnId begins with the begin stamp, and a hosted resolver is
+  called for every part given, one whose lay never arrived included. Keep
+  `AcceptorState::set_version` with a state (one stored before 0.15.0 takes
+  its slot's `served` version); a value that comes with `replaces` replaces
+  what is held, and `replaces` is never stored. Call `txn_sweep()`, or dead
+  owners' records are kept. `HlcClock::now()` can refuse (ClockOutOfBounds)
+  past 5 s ahead of the machine's clock. Design: its
+  `TODO/2026-11-29-atomic-commit.md`; interface `dannan/agree/transaction.h`.
 - **Waits on Dannan**: 0.15.0 on apt, which brings P0 crypto (step 3); it
   goes ahead of everything else the day it lands.
 - **Lugh** 0.8.0 is on apt for arm64 and amd64, with lugh-dev and
