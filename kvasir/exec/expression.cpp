@@ -1064,6 +1064,66 @@ std::optional<int> Evaluator::compare_values(const Value& x, const ResultType& t
   return compare(as_decimal(x), as_decimal(y));
 }
 
+Evaluator::Stands Evaluator::stands(const Expr& e) const {
+  if (const auto found = _known->find(&e); found != _known->end() && found->second.stands) return *found->second.stands;
+  const auto s = stands_afresh(e);
+  (*_known)[&e].stands = s;
+  return s;
+}
+
+Evaluator::Stands Evaluator::stands_afresh(const Expr& e) const {
+  if (e.kind == ExprKind::column) return text_operand(e).field ? Stands::field : Stands::varying;
+  if (e.kind == ExprKind::user_variable || e.kind == ExprKind::system_variable || is_aggregate(e)) return Stands::varying;
+  const auto constant = [&](const sql::ExprPtr& a) { return !a || stands(*a) == Stands::constant; };
+  if (e.kind == ExprKind::subquery) {
+    const auto& q = *e.query;
+    // One that reads no table is as constant as what it selects (observed).
+    const bool fixed = e.value.empty() && !q.set && q.from.empty() && constant(q.where) && constant(q.having) && std::all_of(q.items.begin(), q.items.end(), [&](const sql::SelectItem& i) { return i.expr && constant(i.expr); });
+    return fixed ? Stands::constant : Stands::varying;
+  }
+  // A function of the session's (USER()) has no arguments, and is none.
+  if (e.kind == ExprKind::call && e.args.empty()) return Stands::varying;
+  return std::all_of(e.args.begin(), e.args.end(), constant) && constant(e.operand) && constant(e.otherwise) ? Stands::constant : Stands::varying;
+}
+
+Evaluator::Side Evaluator::side(const Expr& e, const ResultType& t, std::optional<uint16_t> collation) { return {under(value(e), e, t, collation), t, stands(e)}; }
+
+std::optional<Evaluator::Typed> Evaluator::taken_beside(const Side& constant, const Side& other) {
+  if (constant.stands != Stands::constant || other.stands == Stands::constant || is_null(constant.value) || is_null(other.value)) return std::nullopt;
+  if (is_temporal_type(constant.type) || is_temporal_type(other.type) || constant.type.number_string || other.type.number_string) return std::nullopt;
+  const auto* text = std::get_if<std::string>(&constant.value);
+  if (other.type.field_type == f::newdecimal && text) {
+    const auto before = _warnings.size();
+    Typed out{held(leading(*text, true), text), decimal_type(decimal_max_precision, 0, true)};
+    if (constant.quiet) _warnings.erase(_warnings.begin() + static_cast<std::ptrdiff_t>(before), _warnings.end());
+    return out;
+  }
+  if (other.stands != Stands::field || domain_of(other.type) != Domain::integer) return std::nullopt;
+  const auto* number = std::get_if<double>(&constant.value);
+  if (!text && !number) return std::nullopt;
+  const auto read = leading(text ? *text : format_double(*number), true);
+  if (read.rest || (read.digits.empty() && read.fraction.empty())) return std::nullopt;
+  const auto exact = hold_decimal(read);
+  if (exact.cut || exact.over || compare(exact.value, exact.value.truncated(0)) != 0) return std::nullopt;
+  const auto digits = exact.value.truncated(0).to_string();
+  const bool negative = digits.front() == '-';
+  const auto magnitude = parse_uint(std::string_view(digits).substr(negative ? 1 : 0));
+  if (!magnitude) return std::nullopt;
+  const Int whole = negative ? -static_cast<Int>(*magnitude) : static_cast<Int>(*magnitude);
+  if (other.type.is_unsigned()) {
+    if (whole < 0) return std::nullopt;
+    return Typed{*magnitude, integer_type(20, true, true)};
+  }
+  if (whole < std::numeric_limits<int64_t>::min() || whole > std::numeric_limits<int64_t>::max()) return std::nullopt;
+  return Typed{static_cast<int64_t>(whole), integer_type(19, false, true)};
+}
+
+std::optional<int> Evaluator::compare_sides(const Side& x, const Side& y, std::optional<uint16_t> collation) {
+  if (const auto taken = taken_beside(x, y)) return compare_values(taken->value, taken->type, y.value, y.type, std::nullopt);
+  if (const auto taken = taken_beside(y, x)) return compare_values(x.value, x.type, taken->value, taken->type, std::nullopt);
+  return compare_values(x.value, x.type, y.value, y.type, collation, x.quiet, y.quiet);
+}
+
 Decimal Evaluator::held(const Leading& number, const std::string* text) {
   const auto read = hold_decimal(number);
   const auto incorrect = [&](const std::string& what) {
@@ -1168,10 +1228,11 @@ Value Evaluator::value(const Expr& e) {
         const bool all = e.args[1]->scope == "ALL";
         const auto rows = subquery_rows(*e.args[1]);
         const auto collation = string_collation({{e.args[0].get(), ta}, {e.args[1].get(), tb}}, op);
-        const auto x = under(value(*e.args[0]), *e.args[0], ta, collation);
+        const auto x = side(*e.args[0], ta, collation);
+        const auto right = stands(*e.args[1]);
         bool saw_true = false, saw_false = false, saw_null = false;
         for (const auto& row : rows) {
-          const auto c3 = compare_values(x, ta, under(row[0], *e.args[1], tb, collation), tb, collation);
+          const auto c3 = compare_sides(x, {under(row[0], *e.args[1], tb, collation), tb, right}, collation);
           if (!c3) {
             saw_null = true;
             continue;
@@ -1201,7 +1262,8 @@ Value Evaluator::value(const Expr& e) {
         const auto once = [&](const Expr& arg) { return arg.kind == ExprKind::string && !_converted.insert(&arg).second; };
         const bool quiet_a = once(*e.args[0]), quiet_b = once(*e.args[1]);
         const auto collation = string_collation({{e.args[0].get(), ta}, {e.args[1].get(), tb}}, op);
-        const auto c3 = compare_values(under(a, *e.args[0], ta, collation), ta, under(b, *e.args[1], tb, collation), tb, collation, quiet_a, quiet_b);
+        const auto c3 = compare_sides({under(a, *e.args[0], ta, collation), ta, stands(*e.args[0]), quiet_a},
+                                      {under(b, *e.args[1], tb, collation), tb, stands(*e.args[1]), quiet_b}, collation);
         if (!c3) return {};
         const int r = *c3;
         bool result = false;
@@ -1349,12 +1411,13 @@ Value Evaluator::value(const Expr& e) {
       if (e.args.size() == 2 && e.args[1]->kind == ExprKind::subquery) {
         const auto rows = subquery_rows(*e.args[1]);
         const auto tb = operands[1].type;
-        const auto a = under(value(*e.args[0]), *e.args[0], ta, collation);
+        const auto a = side(*e.args[0], ta, collation);
+        const auto right = stands(*e.args[1]);
         if (rows.empty()) return int64_t{e.negated ? 1 : 0};
-        if (is_null(a)) return {};
+        if (is_null(a.value)) return {};
         bool saw_null = false;
         for (const auto& row : rows) {
-          const auto r = compare_values(a, ta, under(row[0], *e.args[1], tb, collation), tb, collation);
+          const auto r = compare_sides(a, {under(row[0], *e.args[1], tb, collation), tb, right}, collation);
           if (!r) {
             saw_null = true;
           } else if (*r == 0) {
@@ -1366,11 +1429,18 @@ Value Evaluator::value(const Expr& e) {
       }
       const auto a = under(value(*e.args[0]), *e.args[0], ta, collation);
       if (is_null(a)) return {};
+      // One element is compared as = has it; of more, only an integer column
+      // beside constant strings alone is (observed).
+      const bool as_equal = e.args.size() == 2 || (stands(*e.args[0]) == Stands::field && domain_of(ta) == Domain::integer &&
+                                                  std::all_of(operands.begin() + 1, operands.end(), [&](const Operand& o) {
+                                                    return is_string_type(o.type) && !o.type.number_string && stands(*o.expr) == Stands::constant;
+                                                  }));
       bool saw_null = false;
       for (size_t i = 1; i < e.args.size(); ++i) {
         const auto own = reread(*e.args[0], {operands[i].type});
-        const auto r = compare_values(own ? own->value : a, own ? own->type : ta, under(value(*e.args[i]), *e.args[i], operands[i].type, collation),
-                                      operands[i].type, collation);
+        const Side left{own ? own->value : a, own ? own->type : ta, stands(*e.args[0])};
+        const auto right = side(*e.args[i], operands[i].type, collation);
+        const auto r = as_equal ? compare_sides(left, right, collation) : compare_values(left.value, left.type, right.value, right.type, collation);
         if (!r) {
           saw_null = true;
         } else if (*r == 0) {
@@ -1386,10 +1456,32 @@ Value Evaluator::value(const Expr& e) {
       const auto collation = string_collation({{e.args[0].get(), ta}, {e.args[1].get(), tl}, {e.args[2].get(), th}}, "between");
       // Both ends are compared as one type (observed).
       const auto own = reread(*e.args[0], {tl, th});
-      const auto a = own ? own->value : under(value(*e.args[0]), *e.args[0], ta, collation);
       if (own) ta = own->type;
-      const auto low = compare_values(a, ta, under(value(*e.args[1]), *e.args[1], tl, collation), tl, collation);
-      const auto high = compare_values(a, ta, under(value(*e.args[2]), *e.args[2], th, collation), th, collation);
+      Side a{own ? own->value : under(value(*e.args[0]), *e.args[0], ta, collation), ta, stands(*e.args[0])};
+      const auto l = side(*e.args[1], tl, collation), h = side(*e.args[2], th, collation);
+      // Beside a DECIMAL or an integer column a constant is taken as that when
+      // both ends are; else one string or DOUBLE makes DOUBLEs of all three
+      // (observed).
+      const auto before = _warnings.size();
+      const auto taken_low = taken_beside(l, a), taken_high = taken_beside(h, a);
+      const auto is_real = [](const Side& s) { return !is_temporal_type(s.type) && s.type.field_type != f::null && domain_of(s.type) == Domain::real; };
+      const auto whole = [](const Side& s, const std::optional<Typed>& taken) {
+        if (taken) return true;
+        const auto* d = std::get_if<Decimal>(&s.value);
+        return d ? compare(*d, d->truncated(0)) == 0 : !std::holds_alternative<std::string>(s.value) && !std::holds_alternative<double>(s.value);
+      };
+      const bool exact = (!is_real(l) && !is_real(h)) || (domain_of(ta) == Domain::integer ? whole(l, taken_low) && whole(h, taken_high) : taken_low && taken_high);
+      if (!exact) _warnings.erase(_warnings.begin() + static_cast<std::ptrdiff_t>(before), _warnings.end());
+      if (!exact && !collation && !is_null(a.value) && !is_temporal_type(ta) && !is_temporal_type(tl) && !is_temporal_type(th) && !is_real(a)) {
+        a.value = real(a.value, ta);
+        a.type = double_type(double_length, true);
+      }
+      const auto beside = [&](const Side& end, const std::optional<Typed>& taken) {
+        if (exact && taken) return compare_values(a.value, a.type, taken->value, taken->type, std::nullopt);
+        return compare_values(a.value, a.type, end.value, end.type, collation);
+      };
+      const auto low = beside(l, taken_low);
+      const auto high = beside(h, taken_high);
       // a >= low AND a <= high, with NULL as unknown.
       const std::optional<bool> x = low ? std::optional<bool>(*low >= 0) : std::nullopt;
       const std::optional<bool> y = high ? std::optional<bool>(*high <= 0) : std::nullopt;
@@ -1772,7 +1864,7 @@ Value Evaluator::nullif_value(const Expr& e) {
   const auto a = value(*e.args[0]);
   if (is_null(a)) return {};
   const auto collation = string_collation({{e.args[0].get(), ta}, {e.args[1].get(), tb}}, "nullif");
-  const auto order = compare_values(under(a, *e.args[0], ta, collation), ta, under(value(*e.args[1]), *e.args[1], tb, collation), tb, collation);
+  const auto order = compare_sides({under(a, *e.args[0], ta, collation), ta, stands(*e.args[0])}, side(*e.args[1], tb, collation), collation);
   return order && *order == 0 ? Value{} : a;
 }
 
@@ -2182,19 +2274,22 @@ Evaluator::RowSide Evaluator::row_side(const Expr& e) {
         side.values.push_back(rows.empty() ? Value{} : rows[0][i]);
         side.types.push_back(columns[i].type);
         side.operands.push_back(columns[i].text);
+        side.stands.push_back(stands(x));
       }
       return;
     }
     side.types.push_back(type(x));
     side.values.push_back(value(x));
     side.operands.push_back(text_operand(x));
+    side.stands.push_back(stands(x));
   };
   visit(e);
   return side;
 }
 
 std::optional<int> Evaluator::compare_elements(const RowSide& a, const RowSide& b, size_t i, const std::string& op) {
-  if (!is_string(a.types[i]) || !is_string(b.types[i])) return compare_values(a.values[i], a.types[i], b.values[i], b.types[i], std::nullopt);
+  if (!is_string(a.types[i]) || !is_string(b.types[i]))
+    return compare_sides({a.values[i], a.types[i], a.stands[i]}, {b.values[i], b.types[i], b.stands[i]}, std::nullopt);
   const auto operand = [&](size_t side) {
     auto out = side == 0 ? a.operands[i] : b.operands[i];
     // A list of rows converts even a constant as its value comes (observed).
@@ -2240,6 +2335,7 @@ Value Evaluator::row_value(const Expr& e) {
       for (const auto& column : subquery_columns(*e.args[1])) {
         right.types.push_back(column.type);
         right.operands.push_back(column.text);
+        right.stands.push_back(stands(*e.args[1]));
       }
       const auto rows = subquery_rows(*e.args[1]);
       if (rows.empty()) return int64_t{e.negated ? 1 : 0};

@@ -343,6 +343,28 @@ class Evaluator {
   // `collation`. A quiet operand read as a number gives no warning.
   std::optional<int> compare_values(const Value& x, const ResultType& tx, const Value& y, const ResultType& ty, std::optional<uint16_t> collation,
                                     bool quiet_x = false, bool quiet_y = false);
+  // What a side of a comparison is to MySQL's choice of how to compare: the
+  // same for the whole statement, a column held in a table's field, or any
+  // other expression.
+  enum class Stands : uint8_t { constant, field, varying };
+  Stands stands(const sql::Expr& e) const;
+  Stands stands_afresh(const sql::Expr& e) const;
+  // One side of a comparison.
+  struct Side {
+    Value value;
+    ResultType type;
+    Stands stands;
+    // Read as a number without a warning: it has been warned of.
+    bool quiet = false;
+  };
+  Side side(const sql::Expr& e, const ResultType& t, std::optional<uint16_t> collation);
+  // A constant as the DECIMAL or the integer column beside it takes it
+  // (observed): a string as a DECIMAL beside any DECIMAL, a string or a DOUBLE
+  // as an integer beside a field when it is one exactly. Nothing when the two
+  // compare as their types say, which for these is as DOUBLEs.
+  std::optional<Typed> taken_beside(const Side& constant, const Side& other);
+  // compare_values, a constant taken as the other side has it.
+  std::optional<int> compare_sides(const Side& x, const Side& y, std::optional<uint16_t> collation);
 
   // The flow control functions (IFNULL, COALESCE, NULLIF, IF and CASE):
   // the type several operands give together, NULL aside, and the collation
@@ -361,6 +383,7 @@ class Evaluator {
     std::optional<Derivation> derivation;
     // A subquery's: asked for once, as each asking types its whole query.
     std::optional<std::vector<QueryColumn>> columns;
+    std::optional<Stands> stands;
     // The parameters under it have their types.
     bool settled = false;
   };
@@ -469,6 +492,7 @@ class Evaluator {
     std::vector<ResultType> types;
     // Each as a string beside another sees it.
     std::vector<TextOperand> operands;
+    std::vector<Stands> stands;
     // A row subquery that gave no row.
     bool empty = false;
   };

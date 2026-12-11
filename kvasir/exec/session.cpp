@@ -2062,7 +2062,13 @@ class HavingColumns : public ColumnSource {
     const auto e = resolve(path);
     if (!e) return std::nullopt;
     if (!*e) return _table->find_column(path);
-    return Found{_items.type(**e), _items.compared_under(**e), [this, item = *e] { return _items.text_operand(*item); }};
+    return Found{_items.type(**e), _items.compared_under(**e), [this, item = *e] {
+                   auto text = _items.text_operand(*item);
+                   // A MIN or MAX of a field is none here: it compares with a
+                   // constant as an expression does (observed).
+                   text.field = text.field && item->kind == sql::ExprKind::column;
+                   return text;
+                 }};
   }
   Value column_value(const std::vector<std::string>& path) const override {
     const auto e = resolve(path);

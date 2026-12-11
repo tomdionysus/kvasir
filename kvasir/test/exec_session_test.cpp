@@ -4291,6 +4291,23 @@ TEST(ExecSessionFunctions, ConcatAndLengthOverColumns) {
                                {f::var_string, bin, 2400, 31, binflag}}));
 }
 
+// A DECIMAL, or a BIGINT column, beside a constant string is compared exactly,
+// where doubles cannot tell 2^53 from 2^53 + 1; an expression over a BIGINT, a
+// variable and two constants are compared as DOUBLEs (observed).
+TEST(ExecSessionTables, AQuotedNumberIsComparedExactly) {
+  TableBed b;
+  run(b.s, "CREATE TABLE q (id INT PRIMARY KEY, d DECIMAL(30,2), b BIGINT, u BIGINT UNSIGNED)");
+  run(b.s, "INSERT INTO q VALUES (1, 9007199254740993, 9007199254740993, 18446744073709551615)");
+  const auto one = [&](const std::string& items) { return rows_of(run(b.s, "SELECT " + items + " FROM q")); };
+  EXPECT_EQ(one("b = '9007199254740992', b = '9007199254740993', '9007199254740992' < b, u = '18446744073709551614'"), (Rows{{"0", "1", "1", "0"}}));
+  EXPECT_EQ(one("d = '9007199254740992', d + 0 = '9007199254740992', d > '9007199254740992'"), (Rows{{"0", "0", "1"}}));
+  EXPECT_EQ(one("b IN ('9007199254740992', '1'), b BETWEEN '1' AND '9007199254740992', (b, 1) = ('9007199254740992', 1)"), (Rows{{"0", "0", "0"}}));
+  EXPECT_EQ(one("b + 0 = '9007199254740992', b = '9007199254740992x', d IN ('9007199254740992', '1')"), (Rows{{"1", "1", "1"}}));
+  EXPECT_EQ(rows_of(run(b.s, "SELECT id FROM q WHERE b = '9007199254740992'")), Rows{});
+  run(b.s, "DELETE FROM q WHERE b = '9007199254740992'");
+  EXPECT_EQ(one("id"), (Rows{{"1"}}));
+}
+
 // TRIM, REPLACE, LOCATE, LPAD, RPAD, REPEAT and REVERSE over columns,
 // observed on MySQL 8.4.13, 2026-11-17: the first argument's collation; a
 // length or count from a column makes a LONG BLOB; REPLACE as long as the
