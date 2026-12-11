@@ -124,3 +124,12 @@ tests do not check which is chosen. Certificates and sign-in are not changed by 
 - EXECUTE refuses a LIMIT's parameter that is not a whole number every time.
   MySQL stops checking it once another parameter's type has changed, and then
   takes -1 as no limit.
+- A parameter beside a DECIMAL column or literal, or beside an expression, is
+  typed as a string at the prepare. MySQL gives it the type of what it stands
+  beside, so `d + ?` with the text '12x' answers a DECIMAL there and a DOUBLE
+  here.
+- A prepared statement's parameter that met a DATETIME and then a TIME, or the
+  reverse, takes the later value's own type. MySQL keeps the earlier type and
+  loses the date.
+- A value that cannot be read as the date or time its parameter keeps answers
+  NULL. MySQL sends its text inside a binary date, which no client can read.

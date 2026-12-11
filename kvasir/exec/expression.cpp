@@ -1277,6 +1277,11 @@ Value Evaluator::value(const Expr& e) {
       const auto& p = parameter(e);
       if (!p.unread()) return p.value;
       const auto& text = std::get<std::string>(p.value);
+      if (is_temporal_type(p.type)) {
+        const auto field = p.type.field_type;
+        const auto kind = field == f::date ? temporal::Kind::date : field == f::time ? temporal::Kind::time : temporal::Kind::datetime;
+        return temporal_value(p.value, stored(e).second, kind, p.type.decimals);
+      }
       const auto incorrect = [&](const char* type) {
         _warnings.push_back({"Warning", er_truncated_wrong_value, std::string("Truncated incorrect ") + type + " value: '" + text + "'"});
       };

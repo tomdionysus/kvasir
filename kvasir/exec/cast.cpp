@@ -363,6 +363,48 @@ ResultType Evaluator::cast_type(const Expr& e) const {
   not_yet("CAST AS " + to);
 }
 
+Value Evaluator::temporal_value(const Value& v, const ResultType& from, temporal::Kind kind, int fsp) {
+  const auto* text = std::get_if<std::string>(&v);
+  const bool string = text && !from.number_string;
+  const bool time = kind == temporal::Kind::time;
+  // What MySQL says of a value it cannot take (observed): NULL with 1292.
+  const auto incorrect = [&](const std::string& shown) -> Value {
+    _warnings.push_back(
+        {"Warning", er_truncated_wrong_value, time ? "Truncated incorrect time value: '" + shown + "'" : "Incorrect datetime value: '" + shown + "'"});
+    return {};
+  };
+  if (is_temporal_type(from)) {
+    const auto from_kind = kind_of(from);
+    auto m = temporal::parse_text(*text, from_kind);
+    // A TIME as a date takes today's date, which waits for the clock.
+    if (from_kind == temporal::Kind::time && !time) not_yet(std::string("CAST of a TIME AS ") + (kind == temporal::Kind::date ? "DATE" : "DATETIME"));
+    if (time) m.year = m.month = m.day = 0;
+    temporal::round(m, kind, fsp);
+    return temporal::text(m, kind, fsp);
+  }
+  if (string) {
+    const auto read = time ? temporal::read_time(*text, fsp) : temporal::read_datetime(*text, kind == temporal::Kind::date ? -1 : fsp);
+    if (!read.moment) return incorrect(*text);
+    // Truncation first, then each superfluous delimiter (observed).
+    if (read.truncated || read.clamped)
+      _warnings.push_back(
+          {"Warning", er_truncated_wrong_value, std::string("Truncated incorrect ") + (time ? "time" : "datetime") + " value: '" + *text + "'"});
+    for (const auto at : read.superfluous)
+      _warnings.push_back({"Warning", 4096,
+                           "Delimiter '" + std::string(1, (*text)[at]) + "' in position " + std::to_string(at) + " in datetime value '" + *text +
+                               "' at row 1 is superfluous and is deprecated. Please remove."});
+    auto m = *read.moment;
+    if (kind == temporal::Kind::date) temporal::round(m, kind, 0);
+    return temporal::text(m, kind, fsp);
+  }
+  // A number: its integer part and its fraction's microseconds.
+  const auto m = temporal::from_number(number_text(v), kind, fsp);
+  if (!m) return incorrect(*to_text(v, from));
+  auto out = *m;
+  if (kind == temporal::Kind::date) temporal::round(out, kind, 0);
+  return temporal::text(out, kind, fsp);
+}
+
 Value Evaluator::cast_value(const Expr& e) {
   const auto t = cast_type(e);
   if (e.value == "TEMPORAL") {
@@ -379,47 +421,7 @@ Value Evaluator::cast_value(const Expr& e) {
   if (is_null(v)) return v;
   const auto* text = std::get_if<std::string>(&v);
   const bool string = text && !from.number_string;
-  if (to == "DATE" || to == "TIME" || to == "DATETIME") {
-    const auto kind = kind_named(to);
-    const int fsp = t.decimals;
-    const bool time = kind == temporal::Kind::time;
-    // What MySQL says of a value it cannot take (observed): NULL with 1292.
-    const auto incorrect = [&](const std::string& shown) -> Value {
-      _warnings.push_back(
-          {"Warning", er_truncated_wrong_value, time ? "Truncated incorrect time value: '" + shown + "'" : "Incorrect datetime value: '" + shown + "'"});
-      return {};
-    };
-    if (is_temporal_type(from)) {
-      const auto from_kind = kind_of(from);
-      auto m = temporal::parse_text(*text, from_kind);
-      // A TIME as a date takes today's date, which waits for the clock.
-      if (from_kind == temporal::Kind::time && !time) not_yet("CAST of a TIME AS " + to);
-      if (time) m.year = m.month = m.day = 0;
-      temporal::round(m, kind, fsp);
-      return temporal::text(m, kind, fsp);
-    }
-    if (string) {
-      const auto read = time ? temporal::read_time(*text, fsp) : temporal::read_datetime(*text, kind == temporal::Kind::date ? -1 : fsp);
-      if (!read.moment) return incorrect(*text);
-      // Truncation first, then each superfluous delimiter (observed).
-      if (read.truncated || read.clamped)
-        _warnings.push_back(
-            {"Warning", er_truncated_wrong_value, std::string("Truncated incorrect ") + (time ? "time" : "datetime") + " value: '" + *text + "'"});
-      for (const auto at : read.superfluous)
-        _warnings.push_back({"Warning", 4096,
-                             "Delimiter '" + std::string(1, (*text)[at]) + "' in position " + std::to_string(at) + " in datetime value '" + *text +
-                                 "' at row 1 is superfluous and is deprecated. Please remove."});
-      auto m = *read.moment;
-      if (kind == temporal::Kind::date) temporal::round(m, kind, 0);
-      return temporal::text(m, kind, fsp);
-    }
-    // A number: its integer part and its fraction's microseconds.
-    const auto m = temporal::from_number(number_text(v), kind, fsp);
-    if (!m) return incorrect(*to_text(v, from));
-    auto out = *m;
-    if (kind == temporal::Kind::date) temporal::round(out, kind, 0);
-    return temporal::text(out, kind, fsp);
-  }
+  if (to == "DATE" || to == "TIME" || to == "DATETIME") return temporal_value(v, from, kind_named(to), t.decimals);
   if (to == "SIGNED" || to == "UNSIGNED") {
     const bool to_unsigned = to == "UNSIGNED";
     // A number rounds half away from zero; a string is read up to what is

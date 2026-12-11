@@ -351,6 +351,9 @@ class Evaluator {
   // 1427 for a DECIMAL it cannot be), and its value converted.
   ResultType cast_type(const sql::Expr& e) const;
   Value cast_value(const sql::Expr& e);
+  // A value that is not NULL, of the type `from`, as a date or time: NULL with
+  // 1292 for one MySQL does not take.
+  Value temporal_value(const Value& v, const ResultType& from, temporal::Kind kind, int fsp);
   // NOW() and its kin (cast.cpp): their type, or nothing for a name that is
   // not one of them; and their value from the statement's time.
   std::optional<ResultType> time_function(const sql::Expr& e) const;
