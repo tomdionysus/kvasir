@@ -2104,6 +2104,7 @@ View Session::derived_view(const sql::TableRef& from) {
   auto result = *select(query).result;
   const auto settings = eval_settings();
   View view;
+  view.derived = true;
   view.table.name = from.alias;
   // Each column as the outer query reports it (observed): MySQL merges a
   // derived table with a FROM into the outer query, so a column is its
@@ -2223,7 +2224,7 @@ Outcome Session::select_from_table(const sql::Select& select) {
       result.columns.push_back(columns.column(i, item.has_alias ? item_name(item) : _view ? table->columns[i].name : item.expr->path.back()));
       outputs.push_back({i, item.expr.get(), type});
     } else {
-      if (_view && through_temporary_table(select) && mentions_column(*item.expr)) type = as_view_field(type);
+      if (_view && !_view->derived && through_temporary_table(select) && mentions_column(*item.expr)) type = as_view_field(type);
       result.columns.push_back({item_name(item), type, item_text(evaluator, *item.expr)});
       outputs.push_back({std::nullopt, item.expr.get(), type});
     }
@@ -3542,7 +3543,7 @@ Outcome Session::select_groups(const sql::Select& select, const catalog::Table* 
         if (flags_groups && a_group && type.nullable()) type.flags = static_cast<uint16_t>(type.flags | group_flag);
       }
     }
-    if (_view && through_temporary_table(select) && !contains_aggregate(*o.expr) && mentions_column(*o.expr)) type = as_view_field(type);
+    if (_view && !_view->derived && through_temporary_table(select) && !contains_aggregate(*o.expr) && mentions_column(*o.expr)) type = as_view_field(type);
     result.columns.push_back({o.name, type, item_text(items, *o.expr)});
   }
 

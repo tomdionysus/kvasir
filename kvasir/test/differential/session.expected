@@ -14348,5 +14348,53 @@ end
 statement SELECT i FROM m WHERE i = 9 AND (SELECT 1 FROM m n WHERE n.i <> m.i + 50) = 1;
 column i|LONG|63|11|0|NUM
 end
+statement SELECT MAX(dt + INTERVAL 1 DAY) a, MAX(DATE(dm)) b, MIN(dm) c, MAX(CAST(dm AS TIME)) d FROM m;
+column a|DATE|255|40|0|
+column b|DATE|255|40|0|
+column c|DATETIME|255|92|3|
+column d|TIME|255|40|0|
+row 2026-01-04	2026-01-02	2026-01-02 03:04:05.500	03:04:06
+end
+statement SELECT MAX(dt) a, MAX(DATE(dm)) b FROM m GROUP BY i ORDER BY a;
+column a|DATE|63|10|0|BINARY
+column b|DATE|63|10|0|BINARY
+row 2026-01-02	2026-01-02
+row 2026-01-03	\N
+end
+statement SELECT a, b, a + 0 c FROM (SELECT MAX(dt) a, MAX(DATE(dm)) b FROM m) q;
+column a|DATE|63|10|0|BINARY
+column b|DATE|63|10|0|BINARY
+column c|LONGLONG|63|10|0|BINARY NUM
+row 2026-01-03	2026-01-02	20260103
+end
+statement SELECT MAX(a) a, MAX(DATE(b)) b FROM (SELECT dt a, dm b FROM m) q;
+column a|DATE|255|40|0|
+column b|DATE|255|40|0|
+row 2026-01-03	2026-01-02
+end
+statement SELECT MAX(dt) + 0 a, CONCAT(MAX(dt), 'x') b, NULLIF(MAX(dt), 1) c FROM m;
+column a|LONGLONG|63|10|0|BINARY NUM
+column b|VAR_STRING|255|44|31|
+column c|VAR_STRING|255|40|31|
+row 20260103	2026-01-03x	2026-01-03
+end
+statement SELECT CONCAT(a, 'x') a, a + 0 c FROM (SELECT DISTINCT dt a FROM m) q ORDER BY c;
+column a|VAR_STRING|255|44|31|
+column c|LONGLONG|63|10|0|BINARY NUM
+row 2026-01-02x	20260102
+row 2026-01-03x	20260103
+end
+statement SELECT CONCAT(a, 'x') a, a + 0 c FROM (SELECT i a FROM m) q ORDER BY c;
+column a|VAR_STRING|255|48|31|
+column c|LONGLONG|63|12|0|BINARY NUM
+row 7x	7
+row 8x	8
+end
+statement SELECT DISTINCT CONCAT(a, 'x') a, a + 0 c FROM (SELECT i a FROM m) q;
+column a|VAR_STRING|255|48|0|NUM
+column c|LONGLONG|63|12|0|NUM
+row 7x	7
+row 8x	8
+end
 statement DROP DATABASE kv_told;
 end

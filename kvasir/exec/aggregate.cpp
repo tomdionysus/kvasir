@@ -89,6 +89,8 @@ AggregateSpec::AggregateSpec(const sql::Expr& call, std::vector<ResultType> args
       // Of a table's column, reported as an expression over it would be.
       _type = column ? column_as_expression(*a) : *a;
       _type.flags = static_cast<uint16_t>(_type.flags & ~c::not_null);
+      // A date or time is held as text (observed).
+      if (is_temporal_type(_type) && !_type.told_as) _type.told_as = _type.field_type;
       break;
     case Kind::bit_and:
     case Kind::bit_or:

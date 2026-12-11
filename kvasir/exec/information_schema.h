@@ -49,6 +49,8 @@ struct View {
   // Columns refused when a statement names them: the reason, or empty.
   std::vector<std::string> refused;
   std::vector<txn::Row> rows;
+  // A derived table's rows, not one of information_schema's views.
+  bool derived = false;
 };
 
 // The view `name` names (in any case), built from `catalog` now. Throws

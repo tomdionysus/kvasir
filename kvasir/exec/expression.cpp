@@ -258,7 +258,7 @@ ResultType column_as_expression(const ResultType& column) {
   // At least the column's own length (observed: information_schema's
   // CHARACTER_OCTET_LENGTH, a BIGINT of length 21, stays 21 in a CASE).
   if (is_integer(column)) t.length = std::max(column.length, static_cast<uint32_t>(integer_digits(column) + (unsigned_ ? 0 : 1)));
-  t.flags = static_cast<uint16_t>(c::binary | c::num | (unsigned_ ? c::unsigned_ : 0));
+  t.flags = static_cast<uint16_t>(c::binary | (is_temporal_type(column) ? 0 : c::num) | (unsigned_ ? c::unsigned_ : 0));
   return t;
 }
 
