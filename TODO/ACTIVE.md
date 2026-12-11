@@ -27,19 +27,24 @@ it. What landed, and how, is in `TODO/COMPLETED.md`; this file is the plan.
   ascii and binary, in tables and sessions (COMPLETED.md); others by demand.
   Step 1 waits on Dannan 0.15.0, not tagged yet; it goes first when it lands.
   Next, in order:
-  1. The status flags of a reply (found 2026-12-10 by capturing the
-     reference server's packets; not built): MySQL sets 0x0020, no index
-     used, on a statement that scans a whole table (SELECT, UPDATE and
-     DELETE; not one that scans a secondary index, nor COUNT(*), nor a range
-     or a lookup), and 0x0100 on DROP DATABASE (seen with no database
-     chosen; to probe with one chosen). Kvasir sends only autocommit and
-     in-transaction. To settle: Kvasir uses an index's range only to lock,
-     so whether 0x0020 tells its own scan or what MySQL would have done.
+  1. In progress, `feature/status-flags`: 0x0100 in the reply of every DROP
+     DATABASE that succeeds, even when IF EXISTS finds none, and in no
+     reply after it (probed 2026-12-11).
+     Decided 2026-12-11: 0x0020, no index used, is not sent until Kvasir
+     reads through indexes. MySQL's answer tells which index its optimiser
+     chose (`SELECT b` scans and has it; `SELECT a`, `SELECT c` and
+     COUNT(*) read an index and have not), so giving it here would report
+     what MySQL would have done, not what was done. The probe's statements
+     are in the ignored `build/capture/flags.txt` and `.out`.
+     Written, not committed: `ServerCommands.ADroppedDatabaseIsFlagged`,
+     being run on node-c without the code (`build/red.log`), and the code
+     (`Outcome::status`, added to the session's flags by `CommandPhase::ok`).
+     Left: the red and green runs, the two-step gate, merge and record.
   2. Syntax found missing 2026-12-10, to plan: the BINARY operator
      (`BINARY c`, which clients do send), SHOW CREATE TABLE and SHOW CREATE
      DATABASE (mysqldump needs both), and ALTER DATABASE.
-- **Where the work is**: `develop`. Typing no longer multiplies with
-  nesting (COMPLETED.md, 2026-12-11); its hosted CI run is to be read.
+- **Where the work is**: `feature/status-flags`, off `develop` at e52c4f7.
+  Hosted CI of that commit, run 48683903048, is to be read and recorded.
 - Probing a collation: a literal with an introducer (`_utf8mb4 0x...`) has
   the character set's default collation, not the connection's; state COLLATE
   on every operand. This misled the first LOCATE probes.
