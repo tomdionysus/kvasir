@@ -123,8 +123,11 @@ tests do not check which is chosen. Certificates and sign-in are not changed by 
   primary key's bounds narrow a range lock.
 - CONCAT over an uncorrelated subquery's FLOAT, `CONCAT((SELECT MAX(f) FROM
   t))`, reads it to six significant digits; MySQL reads the whole float.
-- TRUNCATE TABLE is not read (1064). ON DUPLICATE KEY UPDATE cannot name the
-  columns of INSERT ... SELECT's source.
+- TRUNCATE TABLE is not read (1064), nor SET TRANSACTION ISOLATION LEVEL; set
+  `transaction_isolation` instead.
+- ON DUPLICATE KEY UPDATE naming a column of INSERT ... SELECT's source reads
+  the row being inserted. Under a bracketed SELECT with its own ORDER BY and
+  another outside, MySQL can read the last row it sorted instead.
 - GROUP_CONCAT, the JSON aggregates and WITH ROLLUP are refused (1235).
 - An engine other than InnoDB is unknown. Column names compare
   case-insensitively in ASCII only.

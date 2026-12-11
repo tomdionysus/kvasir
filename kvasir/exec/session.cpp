@@ -1099,6 +1099,12 @@ Outcome Session::run(const sql::Statement& statement) {
 
 namespace {
 
+std::string dotted(const std::vector<std::string>& path) {
+  std::string name;
+  for (size_t k = 0; k < path.size(); ++k) name += (k ? "." : "") + path[k];
+  return name;
+}
+
 // A 1054 raised while typing a clause, named for that clause.
 template <typename F>
 void in_clause(const char* clause, F&& f) {
@@ -1358,11 +1364,7 @@ class JoinedColumns : public ColumnSource {
       const auto i = _leaves[l]->columns->index(path);
       if (!i) continue;
       const Place p = path.size() == 1 ? merged({l, *i}) : Place{l, *i};
-      if (found && *found != p) {
-        std::string name;
-        for (size_t k = 0; k < path.size(); ++k) name += (k ? "." : "") + path[k];
-        throw SqlError(er_ambiguous_field, "23000", "Column '" + name + "' in field list is ambiguous");
-      }
+      if (found && *found != p) throw SqlError(er_ambiguous_field, "23000", "Column '" + dotted(path) + "' in field list is ambiguous");
       found = p;
     }
     return found;
@@ -1401,20 +1403,28 @@ class JoinedColumns : public ColumnSource {
 
 // What ON DUPLICATE KEY UPDATE reads: the row a key already holds, named as
 // the table's columns are; the row being inserted by the row alias
-// (alias.column, or the alias's own column names) and by VALUES(column).
+// (alias.column, or the alias's own column names) and by VALUES(column); and
+// the row of INSERT's SELECT it came from, by the names of that SELECT's
+// tables. A name both the table and the SELECT have is ambiguous (1052).
 class UpsertColumns : public ColumnSource {
  public:
   UpsertColumns(const TableColumns& held, const catalog::Table& table, const EvalSettings& eval, const sql::Insert& in)
       : _held(held), _table(table), _eval(eval), _in(in) {}
 
   std::optional<Found> find_column(const std::vector<std::string>& path) const override {
-    if (auto found = _held.find_column(path)) return found;
+    auto found = _held.find_column(path);
+    auto carried = source_column(path);
+    if (found && carried) throw SqlError(er_ambiguous_field, "23000", "Column '" + dotted(path) + "' in field list is ambiguous");
+    if (found) return found;
+    if (carried) return carried;
     const auto i = new_index(path);
     if (!i) return std::nullopt;
     return Found{column_result_type(_table, *i, _eval), column_collation_id(_table.columns[*i])};
   }
   Value column_value(const std::vector<std::string>& path) const override {
     if (_held.find_column(path)) return _held.column_value(path);
+    for (size_t k = 0; k < _paths.size(); ++k)
+      if (_paths[k] == path) return _carried ? (*_carried)[k] : Value{};
     const auto i = new_index(path);
     return i ? inserted_at(*i) : Value{};
   }
@@ -1431,7 +1441,25 @@ class UpsertColumns : public ColumnSource {
 
   void set_inserted(const txn::Row* row) { _inserted = row; }
 
+  // The SELECT's columns, while the values are typed: the names found there
+  // are kept, for the values `set_carried` gives in their order.
+  void set_source(const ColumnSource* source) { _source = source; }
+  const std::vector<std::vector<std::string>>& source_paths() const { return _paths; }
+  void set_carried(const std::vector<Value>* values) { _carried = values; }
+
  private:
+  std::optional<Found> source_column(const std::vector<std::string>& path) const {
+    for (size_t k = 0; k < _paths.size(); ++k)
+      if (_paths[k] == path) return _found[k];
+    if (!_source) return std::nullopt;
+    auto found = _source->find_column(path);
+    if (found) {
+      _paths.push_back(path);
+      _found.push_back(*found);
+    }
+    return found;
+  }
+
   // A column of the inserted row by the row alias: alias.column, or a name
   // the alias gives a column, in the order the INSERT lists them (the
   // table's when it lists none).
@@ -1460,7 +1488,19 @@ class UpsertColumns : public ColumnSource {
   EvalSettings _eval;
   const sql::Insert& _in;
   const txn::Row* _inserted = nullptr;
+  const ColumnSource* _source = nullptr;
+  mutable std::vector<std::vector<std::string>> _paths;
+  mutable std::vector<Found> _found;
+  const std::vector<Value>* _carried = nullptr;
 };
+
+// The column an ON DUPLICATE KEY UPDATE sets: the table's own, whatever the
+// SELECT has. Throws SqlError 1054.
+size_t upsert_target(const TableColumns& held, const std::vector<std::string>& path) {
+  const auto i = held.index(path);
+  if (!i) throw SqlError(er_bad_field_error, "42S22", "Unknown column '" + dotted(path) + "' in 'field list'");
+  return *i;
+}
 
 // Whether MySQL reads an information_schema view through a temporary table
 // for this SELECT, which changes some columns' types (observed with ORDER
@@ -2369,6 +2409,7 @@ Outcome Session::select_from_table(const sql::Select& select) {
     sort.collation = order_collation(*e, sort.type, columns, settings.result_collation);
     sorts.push_back(sort);
   }
+  carry_scope(&columns, outputs.size());
   if (_describing) return described(std::move(result));
   const uint64_t limit = select.limit ? limit_of(*select.limit) : _variables.number("sql_select_limit");
   const uint64_t offset = select.offset ? limit_of(*select.offset) : 0;
@@ -2441,6 +2482,7 @@ Outcome Session::select_from_table(const sql::Select& select) {
       std::vector<std::optional<std::string>> out;
       for (const auto& o : outputs) out.push_back(o.column ? columns.text(*o.column) : held_text(item_value(evaluator, *o.expr), o.type));
       result.rows.push_back(std::move(out));
+      carry(carried_values(columns));
     }
     columns.set_row(nullptr);
   } catch (...) {
@@ -3213,6 +3255,7 @@ Outcome Session::select_joined(const sql::Select& select) {
     sort.collation = order_collation(*e, sort.type, columns, settings.result_collation);
     sorts.push_back(sort);
   }
+  carry_scope(&columns, outputs.size());
   if (_describing) return described(std::move(result));
   const uint64_t limit = select.limit ? limit_of(*select.limit) : _variables.number("sql_select_limit");
   const uint64_t offset = select.offset ? limit_of(*select.offset) : 0;
@@ -3284,6 +3327,7 @@ Outcome Session::select_joined(const sql::Select& select) {
       for (const auto& o : outputs)
         out.push_back(o.column ? leaves[o.column->leaf]->columns->text(o.column->column) : held_text(item_value(evaluator, *o.expr), o.type));
       result.rows.push_back(std::move(out));
+      carry(carried_values(columns));
     }
     set_joined(nullptr);
   } catch (...) {
@@ -3609,6 +3653,9 @@ Outcome Session::select_groups(const sql::Select& select, const catalog::Table* 
     result.columns.push_back({o.name, type, item_text(items, *o.expr)});
   }
 
+  // HAVING alone leaves each row its own, whose columns can be named.
+  const ColumnSource* in_scope = per_row ? columns : nullptr;
+  carry_scope(in_scope, outputs.size());
   if (_describing) return described(std::move(result));
   const uint64_t limit = select.limit ? limit_of(*select.limit) : _variables.number("sql_select_limit");
   const uint64_t offset = select.offset ? limit_of(*select.offset) : 0;
@@ -3706,6 +3753,7 @@ Outcome Session::select_groups(const sql::Select& select, const catalog::Table* 
       std::vector<Value> keys;
       std::vector<Value> values;
       std::vector<std::optional<std::string>> texts;
+      std::vector<Value> carried;
     };
     std::vector<Chosen> chosen;
     for (const auto& g : groups) {
@@ -3725,6 +3773,7 @@ Outcome Session::select_groups(const sql::Select& select, const catalog::Table* 
           ch.texts.push_back(padded_text(e.kind == sql::ExprKind::placeholder ? item_value(items, e) : ch.values.back(), result.columns[k].type));
         }
       }
+      if (in_scope) ch.carried = carried_values(*in_scope);
       chosen.push_back(std::move(ch));
     }
     if (select.distinct) {
@@ -3746,8 +3795,11 @@ Outcome Session::select_groups(const sql::Select& select, const catalog::Table* 
         return false;
       });
     }
-    for (size_t i = 0; i < chosen.size(); ++i)
-      if (i >= offset && i - offset < limit) result.rows.push_back(std::move(chosen[i].texts));
+    for (size_t i = 0; i < chosen.size(); ++i) {
+      if (i < offset || i - offset >= limit) continue;
+      result.rows.push_back(std::move(chosen[i].texts));
+      carry(std::move(chosen[i].carried));
+    }
     set_row(no_row);
   } catch (...) {
     set_row(no_row);
@@ -3817,19 +3869,20 @@ Outcome Session::insert(const sql::Statement& statement) {
     const sql::Expr* value;
   };
   std::vector<UpsertSet> upsert_sets;
-  bool deprecated_values = false;
-  for (const auto& [path, value] : in.on_duplicate) {
-    const auto i = held.index(path);
-    if (!i) {
-      std::string name;
-      for (size_t k = 0; k < path.size(); ++k) name += (k ? "." : "") + path[k];
-      throw SqlError(er_bad_field_error, "42S22", "Unknown column '" + name + "' in 'field list'");
+  Carried carried;
+  // Over a SELECT, checked once its tables are in scope: its own errors come
+  // first (observed).
+  carried.scope = [&](const ColumnSource* source) {
+    upsert.set_source(source);
+    for (const auto& [path, value] : in.on_duplicate) {
+      upsert_sets.push_back({upsert_target(held, path), value.get()});
+      if (value->kind != sql::ExprKind::default_value) upserting.type(*value);
     }
-    if (value->kind != sql::ExprKind::default_value) upserting.type(*value);
-    deprecated_values = deprecated_values || mentions_values(*value);
-    upsert_sets.push_back({*i, value.get()});
-  }
-  if (deprecated_values)
+    upsert.set_source(nullptr);
+    carried.paths = upsert.source_paths();
+  };
+  if (!in.select) carried.scope(nullptr);
+  if (std::any_of(in.on_duplicate.begin(), in.on_duplicate.end(), [](const auto& set) { return mentions_values(*set.second); }))
     _warnings.push_back({"Warning", 1287,
                          "'VALUES function' is deprecated and will be removed in a future release. Please use an alias (INSERT INTO ... VALUES (...) AS "
                          "alias) and replace VALUES(col) in the ON DUPLICATE KEY UPDATE clause with alias.col instead"});
@@ -3850,7 +3903,7 @@ Outcome Session::insert(const sql::Statement& statement) {
       auto before = std::move(_warnings);
       _insert_source = true;
       try {
-        source = insert_source(in, *table, given);
+        source = insert_source(in, *table, given, carried);
       } catch (...) {
         _insert_source = false;
         throw;
@@ -4001,6 +4054,7 @@ Outcome Session::insert(const sql::Statement& statement) {
           txn::Row updated = found->row;
           held.set_row(&updated);
           upsert.set_inserted(&row);
+          upsert.set_carried(r < carried.rows.size() ? &carried.rows[r] : nullptr);
           try {
             // Each value sees the columns set before it.
             for (const auto& assignment : upsert_sets) {
@@ -4665,14 +4719,18 @@ Outcome Session::select_set(const sql::Select& query) {
   if (_describing) return described(std::move(result));
   const uint64_t limit = query.limit ? limit_of(*query.limit) : _variables.number("sql_select_limit");
   const uint64_t offset = query.offset ? limit_of(*query.offset) : 0;
+  // A bracketed SELECT's rows take what INSERT keeps of them along.
+  auto* carried = _into && !_into->joined && !_into->carried->rows.empty() ? &_into->carried->rows : nullptr;
   if (!sorts.empty()) {
     struct Keyed {
       Row row;
       std::vector<Value> keys;
+      std::vector<Value> carried;
     };
     std::vector<Keyed> keyed;
     for (auto& row : result.rows) {
-      Keyed k{std::move(row), {}};
+      Keyed k{std::move(row), {}, {}};
+      if (carried) k.carried = std::move((*carried)[keyed.size()]);
       columns.set_row(&k.row);
       for (const auto& sort : sorts)
         k.keys.push_back(sort.position ? value_from_text(k.row[*sort.position], result.columns[*sort.position].type) : sorter.value(*sort.expr));
@@ -4687,13 +4745,21 @@ Outcome Session::select_set(const sql::Select& query) {
       return false;
     });
     result.rows.clear();
-    for (auto& k : keyed) result.rows.push_back(std::move(k.row));
+    for (size_t i = 0; i < keyed.size(); ++i) {
+      result.rows.push_back(std::move(keyed[i].row));
+      if (carried) (*carried)[i] = std::move(keyed[i].carried);
+    }
     _warnings.insert(_warnings.end(), sorter.warnings().begin(), sorter.warnings().end());
   }
   std::vector<Row> limited;
-  for (size_t i = 0; i < result.rows.size(); ++i)
-    if (i >= offset && i - offset < limit) limited.push_back(std::move(result.rows[i]));
+  std::vector<std::vector<Value>> limited_carried;
+  for (size_t i = 0; i < result.rows.size(); ++i) {
+    if (i < offset || i - offset >= limit) continue;
+    limited.push_back(std::move(result.rows[i]));
+    if (carried) limited_carried.push_back(std::move((*carried)[i]));
+  }
   result.rows = std::move(limited);
+  if (carried) *carried = std::move(limited_carried);
   Outcome out;
   out.result = std::move(result);
   return out;
@@ -4717,10 +4783,30 @@ Value Session::item_value(Evaluator& evaluator, const sql::Expr& item) const {
   return evaluator.value(item);
 }
 
-ResultSet Session::insert_source(const sql::Insert& in, const catalog::Table& table, const std::vector<size_t>& given) {
+void Session::carry_scope(const ColumnSource* columns, size_t width) const {
+  // A set operation's parts are not the INSERT's source: the whole is.
+  if (!_into || _into->joined || _into->carried->scoped) return;
+  if (width != _into->columns.size()) throw SqlError(1136, "21S01", "Column count doesn't match value count at row 1");
+  _into->carried->scoped = true;
+  _into->carried->scope(columns);
+}
+
+std::vector<Value> Session::carried_values(const ColumnSource& columns) const {
+  std::vector<Value> out;
+  if (_into && !_into->joined)
+    for (const auto& path : _into->carried->paths) out.push_back(columns.column_value(path));
+  return out;
+}
+
+void Session::carry(std::vector<Value> values) const {
+  if (_into && !_into->joined) _into->carried->rows.push_back(std::move(values));
+}
+
+ResultSet Session::insert_source(const sql::Insert& in, const catalog::Table& table, const std::vector<size_t>& given, Carried& carried) {
   const TableColumns held(table, database_of(in.table), "", eval_settings());
   Into into;
   into.ignore = in.ignore;
+  into.carried = &carried;
   for (const auto column : given) into.columns.push_back(held.type_at(column));
   struct Restore {
     Session& s;
@@ -4728,7 +4814,9 @@ ResultSet Session::insert_source(const sql::Insert& in, const catalog::Table& ta
   } restore{*this};
   _into = &into;
   auto out = select_with_text(*in.select);
-  if (out.columns.size() != given.size()) throw SqlError(1136, "21S01", "Column count doesn't match value count at row 1");
+  // A set operation, and a SELECT with no FROM: no columns to name.
+  into.joined = false;
+  carry_scope(nullptr, out.columns.size());
   return out;
 }
 
@@ -5103,18 +5191,20 @@ void Session::settle_parameters(const sql::Statement& s) {
     const Evaluator values(settings);
     for (const auto& row : in.rows)
       for (size_t i = 0; i < row.size(); ++i) settle_value(values, *row[i], held, given[i]);
-    if (in.select) insert_source(in, *table, given);
-    const UpsertColumns upsert(held, *table, settings, in);
+    UpsertColumns upsert(held, *table, settings, in);
     const auto upserting = over(upsert);
-    for (const auto& [path, value] : in.on_duplicate) {
-      const auto column = held.index(path);
-      if (!column) {
-        std::string name;
-        for (size_t k = 0; k < path.size(); ++k) name += (k ? "." : "") + path[k];
-        throw SqlError(er_bad_field_error, "42S22", "Unknown column '" + name + "' in 'field list'");
+    Carried carried;
+    carried.scope = [&](const ColumnSource* source) {
+      upsert.set_source(source);
+      for (const auto& [path, value] : in.on_duplicate) {
+        settle_value(upserting, *value, held, upsert_target(held, path));
+        if (value->kind != sql::ExprKind::default_value) upserting.type(*value);
       }
-      settle_value(upserting, *value, held, *column);
-      if (value->kind != sql::ExprKind::default_value) upserting.type(*value);
+    };
+    if (in.select) {
+      insert_source(in, *table, given, carried);
+    } else {
+      carried.scope(nullptr);
     }
   } else if (s.kind == Kind::update || s.kind == Kind::delete_) {
     const auto& change = s.change;

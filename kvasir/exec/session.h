@@ -392,12 +392,31 @@ class Session : private VariableSource {
   // While INSERT's SELECT is described or run: the types of the columns its
   // items go to, and whether a set operation joins them first. Nothing nested
   // in it has them.
+  struct Carried;
   struct Into {
     std::vector<ResultType> columns;
     bool ignore = false;
     bool joined = false;
+    Carried* carried = nullptr;
   };
   const Into* _into = nullptr;
+  // What ON DUPLICATE KEY UPDATE reads of INSERT's SELECT. `scope` is called
+  // once, the SELECT's items typed, with its tables' columns, or with none
+  // when they cannot be named (GROUP BY, an aggregate, a set operation, no
+  // FROM); it leaves the names its values read in `paths`, whose values each
+  // row of the result then has in `rows`.
+  struct Carried {
+    std::function<void(const ColumnSource*)> scope;
+    bool scoped = false;
+    std::vector<std::vector<std::string>> paths;
+    std::vector<std::vector<Value>> rows;
+  };
+  // Calls the scope of the INSERT the SELECT at hand feeds, if any. Throws
+  // SqlError 1136 for a `width` other than the INSERT's.
+  void carry_scope(const ColumnSource* columns, size_t width) const;
+  // What it carries of the row `columns` stands at, and a result row's kept.
+  std::vector<Value> carried_values(const ColumnSource& columns) const;
+  void carry(std::vector<Value> values) const;
   // Settles the parameters of the select item at `position` by its column.
   void settle_item(const Evaluator& evaluator, const sql::Expr& item, size_t position) const;
   // A select item's type and value. Going to a column, a parameter's text its
@@ -406,8 +425,8 @@ class Session : private VariableSource {
   ResultType item_type(Evaluator& evaluator, const sql::Expr& item, size_t position) const;
   Value item_value(Evaluator& evaluator, const sql::Expr& item) const;
   // INSERT's SELECT, described or run, its items going to the columns `given`
-  // (1136 for another count).
-  ResultSet insert_source(const sql::Insert& in, const catalog::Table& table, const std::vector<size_t>& given);
+  // (1136 for another count), with what its ON DUPLICATE KEY UPDATE reads.
+  ResultSet insert_source(const sql::Insert& in, const catalog::Table& table, const std::vector<size_t>& given, Carried& carried);
   // Whether the SELECT at hand is to fill each column's `text`: a set
   // operation's part, INSERT ... SELECT's source, a subquery being typed.
   bool _wants_text = false;

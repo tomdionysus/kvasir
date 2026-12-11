@@ -14918,3 +14918,289 @@ row 16777200	000016777200	123.46
 end
 statement DROP DATABASE kv_float;
 end
+statement CREATE DATABASE kv_upsel;
+end
+statement USE kv_upsel;
+end
+statement CREATE TABLE n (i INT PRIMARY KEY, v INT, s VARCHAR(20));
+end
+statement CREATE TABLE m (k INT, w INT, s VARCHAR(20), g INT, fl FLOAT);
+end
+statement CREATE TABLE o (k INT, x VARCHAR(20), w INT);
+end
+statement INSERT INTO m VALUES (1,10,'a',1,0.1),(2,11,'b',1,0.2),(3,12,'c',2,0.3);
+end
+statement INSERT INTO o VALUES (1,'x1',100),(3,'x3',300);
+end
+statement INSERT INTO n VALUES (1,0,'n1'),(2,0,'n2');
+end
+statement INSERT INTO n (i, v) SELECT k, 5 FROM m ON DUPLICATE KEY UPDATE v = n.v + w, s = m.s;
+end
+statement SELECT ROW_COUNT();
+column ROW_COUNT()|LONGLONG|63|21|0|NOT_NULL BINARY NUM
+row 5
+end
+statement SELECT * FROM n ORDER BY i;
+column i|LONG|63|11|0|NOT_NULL PRI_KEY NO_DEFAULT_VALUE NUM PART_KEY
+column v|LONG|63|11|0|NUM
+column s|VAR_STRING|255|80|0|
+row 1	10	a
+row 2	11	b
+row 3	5	\N
+end
+statement INSERT INTO n (i, v) SELECT k, 5 FROM m ON DUPLICATE KEY UPDATE v = kv_upsel.m.w * 2, s = CONCAT(n.s, '-', m.s);
+end
+statement SELECT * FROM n ORDER BY i;
+column i|LONG|63|11|0|NOT_NULL PRI_KEY NO_DEFAULT_VALUE NUM PART_KEY
+column v|LONG|63|11|0|NUM
+column s|VAR_STRING|255|80|0|
+row 1	20	a-a
+row 2	22	b-b
+row 3	24	\N
+end
+statement INSERT INTO n (i) SELECT k FROM m ORDER BY w DESC LIMIT 2 ON DUPLICATE KEY UPDATE v = w + 1000;
+end
+statement SELECT * FROM n ORDER BY i;
+column i|LONG|63|11|0|NOT_NULL PRI_KEY NO_DEFAULT_VALUE NUM PART_KEY
+column v|LONG|63|11|0|NUM
+column s|VAR_STRING|255|80|0|
+row 1	20	a-a
+row 2	1011	b-b
+row 3	1012	\N
+end
+statement INSERT INTO n (i) SELECT k FROM m ON DUPLICATE KEY UPDATE s = s;
+error 1052|23000|Column 's' in field list is ambiguous
+end
+statement INSERT INTO n (i) SELECT DISTINCT k FROM m ON DUPLICATE KEY UPDATE s = s;
+error 1052|23000|Column 's' in field list is ambiguous
+end
+statement INSERT INTO n (i) SELECT k FROM m ON DUPLICATE KEY UPDATE w = 5;
+error 1054|42S22|Unknown column 'w' in 'field list'
+end
+statement INSERT INTO n (i) SELECT k FROM m ON DUPLICATE KEY UPDATE m.s = 5;
+error 1054|42S22|Unknown column 'm.s' in 'field list'
+end
+statement INSERT INTO n (i) SELECT k AS q FROM m ON DUPLICATE KEY UPDATE v = q;
+error 1054|42S22|Unknown column 'q' in 'field list'
+end
+statement INSERT INTO n (i) SELECT k FROM m ON DUPLICATE KEY UPDATE v = nope;
+error 1054|42S22|Unknown column 'nope' in 'field list'
+end
+statement INSERT INTO n (i) SELECT k FROM m WHERE nada = 1 ON DUPLICATE KEY UPDATE v = nope;
+error 1054|42S22|Unknown column 'nada' in 'where clause'
+end
+statement INSERT INTO n (i) SELECT k, w FROM m ON DUPLICATE KEY UPDATE v = nope;
+error 1136|21S01|Column count doesn't match value count at row 1
+end
+statement INSERT INTO n (i) SELECT m.k FROM m JOIN o ON m.k = o.k ON DUPLICATE KEY UPDATE v = o.w, s = x;
+end
+statement SELECT * FROM n ORDER BY i;
+column i|LONG|63|11|0|NOT_NULL PRI_KEY NO_DEFAULT_VALUE NUM PART_KEY
+column v|LONG|63|11|0|NUM
+column s|VAR_STRING|255|80|0|
+row 1	100	x1
+row 2	1011	b-b
+row 3	300	x3
+end
+statement INSERT INTO n (i) SELECT m.k FROM m JOIN o ON m.k = o.k ON DUPLICATE KEY UPDATE v = w;
+error 1052|23000|Column 'w' in field list is ambiguous
+end
+statement INSERT INTO n (i) SELECT m.k FROM m LEFT JOIN o ON m.k = o.k ON DUPLICATE KEY UPDATE v = o.w, s = IFNULL(x, 'none');
+end
+statement SELECT * FROM n ORDER BY i;
+column i|LONG|63|11|0|NOT_NULL PRI_KEY NO_DEFAULT_VALUE NUM PART_KEY
+column v|LONG|63|11|0|NUM
+column s|VAR_STRING|255|80|0|
+row 1	100	x1
+row 2	\N	none
+row 3	300	x3
+end
+statement INSERT INTO n (i) SELECT k FROM m JOIN o USING (k) ON DUPLICATE KEY UPDATE v = k;
+end
+statement SELECT * FROM n ORDER BY i;
+column i|LONG|63|11|0|NOT_NULL PRI_KEY NO_DEFAULT_VALUE NUM PART_KEY
+column v|LONG|63|11|0|NUM
+column s|VAR_STRING|255|80|0|
+row 1	1	x1
+row 2	\N	none
+row 3	3	x3
+end
+statement INSERT INTO n (i) SELECT d.k FROM (SELECT k, SUM(w) AS t FROM m GROUP BY k) AS d ON DUPLICATE KEY UPDATE v = t + 1;
+end
+statement SELECT * FROM n ORDER BY i;
+column i|LONG|63|11|0|NOT_NULL PRI_KEY NO_DEFAULT_VALUE NUM PART_KEY
+column v|LONG|63|11|0|NUM
+column s|VAR_STRING|255|80|0|
+row 1	11	x1
+row 2	12	none
+row 3	13	x3
+end
+statement INSERT INTO n (i) SELECT k FROM m ON DUPLICATE KEY UPDATE v = (SELECT MAX(o.w) FROM o WHERE o.k = m.k);
+end
+statement SELECT * FROM n ORDER BY i;
+column i|LONG|63|11|0|NOT_NULL PRI_KEY NO_DEFAULT_VALUE NUM PART_KEY
+column v|LONG|63|11|0|NUM
+column s|VAR_STRING|255|80|0|
+row 1	100	x1
+row 2	\N	none
+row 3	300	x3
+end
+statement INSERT INTO n (i, v) SELECT i, v FROM n AS b ON DUPLICATE KEY UPDATE v = b.i + n.i;
+end
+statement SELECT * FROM n ORDER BY i;
+column i|LONG|63|11|0|NOT_NULL PRI_KEY NO_DEFAULT_VALUE NUM PART_KEY
+column v|LONG|63|11|0|NUM
+column s|VAR_STRING|255|80|0|
+row 1	2	x1
+row 2	4	none
+row 3	6	x3
+end
+statement INSERT INTO n (i, v) SELECT k, 7 FROM m ON DUPLICATE KEY UPDATE v = VALUES(v) + m.w;
+end
+statement SHOW WARNINGS;
+column Level|VAR_STRING|255|28|31|NOT_NULL
+column Code|LONG|63|5|0|NOT_NULL UNSIGNED BINARY NUM
+column Message|VAR_STRING|255|2048|31|NOT_NULL
+row Warning	1287	'VALUES function' is deprecated and will be removed in a future release. Please use an alias (INSERT INTO ... VALUES (...) AS alias) and replace VALUES(col) in the ON DUPLICATE KEY UPDATE clause with alias.col instead
+end
+statement SELECT * FROM n ORDER BY i;
+column i|LONG|63|11|0|NOT_NULL PRI_KEY NO_DEFAULT_VALUE NUM PART_KEY
+column v|LONG|63|11|0|NUM
+column s|VAR_STRING|255|80|0|
+row 1	17	x1
+row 2	18	none
+row 3	19	x3
+end
+statement INSERT INTO n (i) SELECT DISTINCT g FROM m ON DUPLICATE KEY UPDATE v = w;
+end
+statement SELECT ROW_COUNT();
+column ROW_COUNT()|LONGLONG|63|21|0|NOT_NULL BINARY NUM
+row 4
+end
+statement SELECT * FROM n ORDER BY i;
+column i|LONG|63|11|0|NOT_NULL PRI_KEY NO_DEFAULT_VALUE NUM PART_KEY
+column v|LONG|63|11|0|NUM
+column s|VAR_STRING|255|80|0|
+row 1	10	x1
+row 2	12	none
+row 3	19	x3
+end
+statement INSERT INTO n (i) SELECT k FROM m HAVING k > 1 ON DUPLICATE KEY UPDATE v = w + 1;
+end
+statement SELECT * FROM n ORDER BY i;
+column i|LONG|63|11|0|NOT_NULL PRI_KEY NO_DEFAULT_VALUE NUM PART_KEY
+column v|LONG|63|11|0|NUM
+column s|VAR_STRING|255|80|0|
+row 1	10	x1
+row 2	12	none
+row 3	13	x3
+end
+statement INSERT INTO n (i) SELECT k FROM m GROUP BY k ON DUPLICATE KEY UPDATE v = w;
+error 1054|42S22|Unknown column 'w' in 'field list'
+end
+statement INSERT INTO n (i) SELECT k FROM m GROUP BY k ON DUPLICATE KEY UPDATE v = m.k;
+error 1054|42S22|Unknown column 'm.k' in 'field list'
+end
+statement INSERT INTO n (i) SELECT k FROM m GROUP BY k ON DUPLICATE KEY UPDATE s = s;
+end
+statement INSERT INTO n (i) SELECT MAX(k) FROM m ON DUPLICATE KEY UPDATE v = w;
+error 1054|42S22|Unknown column 'w' in 'field list'
+end
+statement INSERT INTO n (i) SELECT k FROM m UNION SELECT 1 ON DUPLICATE KEY UPDATE v = w;
+error 1054|42S22|Unknown column 'w' in 'field list'
+end
+statement INSERT INTO n (i) SELECT k FROM m UNION ALL SELECT 1 ON DUPLICATE KEY UPDATE s = s;
+end
+statement INSERT INTO n (i) SELECT 1 ON DUPLICATE KEY UPDATE v = v + 1;
+end
+statement SELECT * FROM n ORDER BY i;
+column i|LONG|63|11|0|NOT_NULL PRI_KEY NO_DEFAULT_VALUE NUM PART_KEY
+column v|LONG|63|11|0|NUM
+column s|VAR_STRING|255|80|0|
+row 1	11	x1
+row 2	12	none
+row 3	13	x3
+end
+statement CREATE TABLE r (i INT PRIMARY KEY, d DOUBLE);
+end
+statement INSERT INTO r VALUES (1, 0);
+end
+statement INSERT INTO r (i) SELECT k FROM m WHERE k = 1 ON DUPLICATE KEY UPDATE d = fl;
+end
+statement SELECT * FROM r;
+column i|LONG|63|11|0|NOT_NULL PRI_KEY NO_DEFAULT_VALUE NUM PART_KEY
+column d|DOUBLE|63|22|31|NUM
+row 1	0.10000000149011612
+end
+statement INSERT INTO r (i) SELECT k FROM m WHERE k = 1 ON DUPLICATE KEY UPDATE d = s;
+error 1265|01000|Data truncated for column 'd' at row 1
+end
+statement INSERT IGNORE INTO r (i) SELECT k FROM m WHERE k = 1 ON DUPLICATE KEY UPDATE d = s;
+end
+statement SHOW WARNINGS;
+column Level|VAR_STRING|255|28|31|NOT_NULL
+column Code|LONG|63|5|0|NOT_NULL UNSIGNED BINARY NUM
+column Message|VAR_STRING|255|2048|31|NOT_NULL
+row Warning	1265	Data truncated for column 'd' at row 1
+end
+statement PREPARE p FROM 'INSERT INTO n (i) SELECT k FROM m WHERE k < ? ON DUPLICATE KEY UPDATE v = w + ?';
+end
+statement SET @a = 3, @b = 500;
+end
+statement EXECUTE p USING @a, @b;
+end
+statement SELECT * FROM n ORDER BY i;
+column i|LONG|63|11|0|NOT_NULL PRI_KEY NO_DEFAULT_VALUE NUM PART_KEY
+column v|LONG|63|11|0|NUM
+column s|VAR_STRING|255|80|0|
+row 1	510	x1
+row 2	511	none
+row 3	13	x3
+end
+statement PREPARE p FROM 'INSERT INTO n (i) SELECT k FROM m WHERE k < ? ON DUPLICATE KEY UPDATE s = s';
+error 1052|23000|Column 's' in field list is ambiguous
+end
+statement PREPARE p FROM 'INSERT INTO n (i) SELECT k FROM m WHERE k < ? ON DUPLICATE KEY UPDATE v = nope';
+error 1054|42S22|Unknown column 'nope' in 'field list'
+end
+statement CREATE TABLE bs (a INT, b INT);
+end
+statement INSERT INTO bs VALUES (1,10),(2,20),(3,30);
+end
+statement CREATE TABLE bd (id INT PRIMARY KEY, v INT);
+end
+statement INSERT INTO bd VALUES (1,0),(2,0),(3,0);
+end
+statement INSERT INTO bd (id) (SELECT a FROM bs) ORDER BY a DESC LIMIT 1 ON DUPLICATE KEY UPDATE v = b;
+end
+statement SELECT * FROM bd ORDER BY id;
+column id|LONG|63|11|0|NOT_NULL PRI_KEY NO_DEFAULT_VALUE NUM PART_KEY
+column v|LONG|63|11|0|NUM
+row 1	0
+row 2	0
+row 3	30
+end
+statement UPDATE bd SET v = 0;
+end
+statement INSERT INTO bd (id) ((SELECT a FROM bs ORDER BY a DESC LIMIT 2) ORDER BY a LIMIT 1) ON DUPLICATE KEY UPDATE v = b;
+end
+statement SELECT * FROM bd ORDER BY id;
+column id|LONG|63|11|0|NOT_NULL PRI_KEY NO_DEFAULT_VALUE NUM PART_KEY
+column v|LONG|63|11|0|NUM
+row 1	0
+row 2	20
+row 3	0
+end
+statement UPDATE bd SET v = 0;
+end
+statement INSERT INTO bd (id) (SELECT a FROM bs) ON DUPLICATE KEY UPDATE v = b;
+end
+statement SELECT * FROM bd ORDER BY id;
+column id|LONG|63|11|0|NOT_NULL PRI_KEY NO_DEFAULT_VALUE NUM PART_KEY
+column v|LONG|63|11|0|NUM
+row 1	10
+row 2	20
+row 3	30
+end
+statement DROP DATABASE kv_upsel;
+end

@@ -681,6 +681,32 @@ TEST(ExecSession, ASerializableTransactionReadsAJoinWithADerivedTable) {
   run(b.s, "COMMIT");
 }
 
+// ON DUPLICATE KEY UPDATE reads the source's row the new row came from, however
+// the SELECT orders and cuts its rows.
+TEST(ExecSession, AnUpsertReadsItsOwnSourceRow) {
+  PreparedBed b;
+  run(b.s, "CREATE TABLE src (a INT, b INT)");
+  run(b.s, "INSERT INTO src VALUES (1, 10), (2, 20), (3, 30)");
+  run(b.s, "CREATE TABLE dst (id INT PRIMARY KEY, v INT)");
+  const std::vector<std::pair<std::string, std::vector<std::optional<std::string>>>> cases = {
+      {"SELECT a FROM src", {"10", "20", "30"}},
+      {"SELECT a FROM src ORDER BY b DESC LIMIT 1 OFFSET 1", {"0", "20", "0"}},
+      {"SELECT DISTINCT a FROM src ORDER BY a DESC LIMIT 2", {"0", "20", "30"}},
+      {"SELECT a FROM src HAVING a > 1", {"0", "20", "30"}},
+      {"(SELECT a FROM src ORDER BY a) ORDER BY a DESC LIMIT 2", {"0", "20", "30"}},
+      {"(SELECT a FROM src) ORDER BY a DESC LIMIT 1 OFFSET 1", {"0", "20", "0"}},
+      {"SELECT x.a FROM src AS x JOIN (SELECT 1 AS one) AS y ORDER BY x.a DESC LIMIT 2", {"0", "20", "30"}},
+  };
+  for (const auto& [source, expected] : cases) {
+    SCOPED_TRACE(source);
+    run(b.s, "REPLACE INTO dst VALUES (1, 0), (2, 0), (3, 0)");
+    run(b.s, "INSERT INTO dst (id) " + source + " ON DUPLICATE KEY UPDATE v = b");
+    std::vector<std::optional<std::string>> got;
+    for (const auto* id : {"1", "2", "3"}) got.push_back(values(run(b.s, std::string("SELECT v FROM dst WHERE id = ") + id)).at(0));
+    EXPECT_EQ(got, expected);
+  }
+}
+
 // A table with a column of each type a parameter can stand beside.
 struct NeighbourBed : PreparedBed {
   NeighbourBed() {
