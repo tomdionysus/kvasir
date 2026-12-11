@@ -15967,3 +15967,228 @@ row 0
 end
 statement DROP DATABASE kv_tt
 end
+statement CREATE DATABASE kv_u8
+end
+statement CREATE TABLE kv_u8.a (c VARCHAR(5)) CHARSET utf8
+end
+statement SHOW WARNINGS
+column Level|VAR_STRING|255|28|31|NOT_NULL
+column Code|LONG|63|5|0|NOT_NULL UNSIGNED BINARY NUM
+column Message|VAR_STRING|255|2048|31|NOT_NULL
+row Warning	3719	'utf8' is currently an alias for the character set UTF8MB3, but will be an alias for UTF8MB4 in a future release. Please consider using UTF8MB4 in order to be unambiguous.
+end
+statement SHOW CREATE TABLE kv_u8.a
+column Table|VAR_STRING|255|256|31|NOT_NULL
+column Create Table|VAR_STRING|255|4096|31|NOT_NULL
+row a	CREATE TABLE `a` (
+more   `c` varchar(5) DEFAULT NULL
+more ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb3
+end
+statement CREATE TABLE kv_u8.b (c VARCHAR(5) CHARACTER SET UTF8, i INT(5), d CHAR(3) CHARSET utf8 COLLATE utf8_bin, e TEXT, n NATIONAL VARCHAR(5), p VARCHAR(5) BINARY) DEFAULT CHARACTER SET = 'utf8' COLLATE = utf8_general_ci
+end
+statement SHOW WARNINGS
+column Level|VAR_STRING|255|28|31|NOT_NULL
+column Code|LONG|63|5|0|NOT_NULL UNSIGNED BINARY NUM
+column Message|VAR_STRING|255|2048|31|NOT_NULL
+row Warning	3719	'utf8' is currently an alias for the character set UTF8MB3, but will be an alias for UTF8MB4 in a future release. Please consider using UTF8MB4 in order to be unambiguous.
+row Warning	1681	Integer display width is deprecated and will be removed in a future release.
+row Warning	3719	'utf8' is currently an alias for the character set UTF8MB3, but will be an alias for UTF8MB4 in a future release. Please consider using UTF8MB4 in order to be unambiguous.
+row Warning	3778	'utf8mb3_bin' is a collation of the deprecated character set UTF8MB3. Please consider using UTF8MB4 with an appropriate collation instead.
+row Warning	3720	NATIONAL/NCHAR/NVARCHAR implies the character set UTF8MB3, which will be replaced by UTF8MB4 in a future release. Please consider using CHAR(x) CHARACTER SET UTF8MB4 in order to be unambiguous.
+row Warning	1287	'BINARY as attribute of a type' is deprecated and will be removed in a future release. Please use a CHARACTER SET clause with _bin collation instead
+row Warning	3719	'utf8' is currently an alias for the character set UTF8MB3, but will be an alias for UTF8MB4 in a future release. Please consider using UTF8MB4 in order to be unambiguous.
+row Warning	3778	'utf8mb3_general_ci' is a collation of the deprecated character set UTF8MB3. Please consider using UTF8MB4 with an appropriate collation instead.
+end
+statement SHOW CREATE TABLE kv_u8.b
+column Table|VAR_STRING|255|256|31|NOT_NULL
+column Create Table|VAR_STRING|255|4096|31|NOT_NULL
+row b	CREATE TABLE `b` (
+more   `c` varchar(5) CHARACTER SET utf8mb3 COLLATE utf8mb3_general_ci DEFAULT NULL,
+more   `i` int DEFAULT NULL,
+more   `d` char(3) CHARACTER SET utf8mb3 COLLATE utf8mb3_bin DEFAULT NULL,
+more   `e` text,
+more   `n` varchar(5) CHARACTER SET utf8mb3 COLLATE utf8mb3_general_ci DEFAULT NULL,
+more   `p` varchar(5) CHARACTER SET utf8mb3 COLLATE utf8mb3_bin DEFAULT NULL
+more ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb3
+end
+statement SELECT COLUMN_NAME, CHARACTER_SET_NAME, COLLATION_NAME, COLUMN_TYPE FROM information_schema.COLUMNS WHERE TABLE_SCHEMA = 'kv_u8' ORDER BY TABLE_NAME, ORDINAL_POSITION
+column COLUMN_NAME|VAR_STRING|255|256|0|
+column CHARACTER_SET_NAME|VAR_STRING|255|256|0|
+column COLLATION_NAME|VAR_STRING|255|256|0|
+column COLUMN_TYPE|BLOB|255|67108860|0|NOT_NULL BLOB BINARY NO_DEFAULT_VALUE
+row c	utf8mb3	utf8mb3_general_ci	varchar(5)
+row c	utf8mb3	utf8mb3_general_ci	varchar(5)
+row i	\N	\N	int
+row d	utf8mb3	utf8mb3_bin	char(3)
+row e	utf8mb3	utf8mb3_general_ci	text
+row n	utf8mb3	utf8mb3_general_ci	varchar(5)
+row p	utf8mb3	utf8mb3_bin	varchar(5)
+end
+statement INSERT INTO kv_u8.b (c, d) VALUES ('é', 'É')
+end
+statement SELECT c, d, HEX(c) FROM kv_u8.b
+column c|VAR_STRING|255|20|0|
+column d|STRING|255|12|0|BINARY
+column HEX(c)|VAR_STRING|255|120|31|
+row é	É	C3A9
+end
+statement CREATE TABLE IF NOT EXISTS kv_u8.a (c VARCHAR(5) CHARSET utf8) CHARSET utf8mb3
+end
+statement SHOW WARNINGS
+column Level|VAR_STRING|255|28|31|NOT_NULL
+column Code|LONG|63|5|0|NOT_NULL UNSIGNED BINARY NUM
+column Message|VAR_STRING|255|2048|31|NOT_NULL
+row Warning	3719	'utf8' is currently an alias for the character set UTF8MB3, but will be an alias for UTF8MB4 in a future release. Please consider using UTF8MB4 in order to be unambiguous.
+row Warning	1287	'utf8mb3' is deprecated and will be removed in a future release. Please use utf8mb4 instead
+row Note	1050	Table 'a' already exists
+end
+statement CREATE TABLE kv_u8.a (c VARCHAR(5) CHARSET utf8) CHARSET utf8mb3
+error 1050|42S01|Table 'a' already exists
+end
+statement SHOW WARNINGS
+column Level|VAR_STRING|255|28|31|NOT_NULL
+column Code|LONG|63|5|0|NOT_NULL UNSIGNED BINARY NUM
+column Message|VAR_STRING|255|2048|31|NOT_NULL
+row Warning	3719	'utf8' is currently an alias for the character set UTF8MB3, but will be an alias for UTF8MB4 in a future release. Please consider using UTF8MB4 in order to be unambiguous.
+row Warning	1287	'utf8mb3' is deprecated and will be removed in a future release. Please use utf8mb4 instead
+row Error	1050	Table 'a' already exists
+end
+statement CREATE TABLE kv_u8.a (c VARCHAR(5) CHARSET nope)
+error 1115|42000|Unknown character set: 'nope'
+end
+statement CREATE TABLE kv_u8.c (c VARCHAR(5) CHARSET utf8mb3 COLLATE utf8mb3_bin NOT NULL)
+end
+statement SHOW WARNINGS
+column Level|VAR_STRING|255|28|31|NOT_NULL
+column Code|LONG|63|5|0|NOT_NULL UNSIGNED BINARY NUM
+column Message|VAR_STRING|255|2048|31|NOT_NULL
+row Warning	1287	'utf8mb3' is deprecated and will be removed in a future release. Please use utf8mb4 instead
+row Warning	3778	'utf8mb3_bin' is a collation of the deprecated character set UTF8MB3. Please consider using UTF8MB4 with an appropriate collation instead.
+end
+statement CREATE TABLE kv_u8.d (c VARCHAR(5) CHARSET utf8 BINARY, d NCHAR(3) BINARY)
+end
+statement SHOW WARNINGS
+column Level|VAR_STRING|255|28|31|NOT_NULL
+column Code|LONG|63|5|0|NOT_NULL UNSIGNED BINARY NUM
+column Message|VAR_STRING|255|2048|31|NOT_NULL
+row Warning	3719	'utf8' is currently an alias for the character set UTF8MB3, but will be an alias for UTF8MB4 in a future release. Please consider using UTF8MB4 in order to be unambiguous.
+row Warning	1287	'BINARY as attribute of a type' is deprecated and will be removed in a future release. Please use a CHARACTER SET clause with _bin collation instead
+row Warning	1287	'BINARY as attribute of a type' is deprecated and will be removed in a future release. Please use a CHARACTER SET clause with _bin collation instead
+row Warning	3720	NATIONAL/NCHAR/NVARCHAR implies the character set UTF8MB3, which will be replaced by UTF8MB4 in a future release. Please consider using CHAR(x) CHARACTER SET UTF8MB4 in order to be unambiguous.
+end
+statement SHOW CREATE TABLE kv_u8.d
+column Table|VAR_STRING|255|256|31|NOT_NULL
+column Create Table|VAR_STRING|255|4096|31|NOT_NULL
+row d	CREATE TABLE `d` (
+more   `c` varchar(5) CHARACTER SET utf8mb3 COLLATE utf8mb3_bin DEFAULT NULL,
+more   `d` char(3) CHARACTER SET utf8mb3 COLLATE utf8mb3_bin DEFAULT NULL
+more ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_0900_ai_ci
+end
+statement CREATE TABLE kv_u8.e (c VARCHAR(5) CHARSET utf8) CHARSET nope
+error 1115|42000|Unknown character set: 'nope'
+end
+statement SHOW WARNINGS
+column Level|VAR_STRING|255|28|31|NOT_NULL
+column Code|LONG|63|5|0|NOT_NULL UNSIGNED BINARY NUM
+column Message|VAR_STRING|255|2048|31|NOT_NULL
+row Warning	3719	'utf8' is currently an alias for the character set UTF8MB3, but will be an alias for UTF8MB4 in a future release. Please consider using UTF8MB4 in order to be unambiguous.
+row Error	1115	Unknown character set: 'nope'
+end
+statement CREATE TABLE kv_u8.e (c VARCHAR(5) CHARSET utf8 COLLATE utf8mb4_bin) CHARSET utf8mb3
+error 1253|42000|COLLATION 'utf8mb4_bin' is not valid for CHARACTER SET 'utf8mb3'
+end
+statement SHOW WARNINGS
+column Level|VAR_STRING|255|28|31|NOT_NULL
+column Code|LONG|63|5|0|NOT_NULL UNSIGNED BINARY NUM
+column Message|VAR_STRING|255|2048|31|NOT_NULL
+row Warning	3719	'utf8' is currently an alias for the character set UTF8MB3, but will be an alias for UTF8MB4 in a future release. Please consider using UTF8MB4 in order to be unambiguous.
+row Warning	1287	'utf8mb3' is deprecated and will be removed in a future release. Please use utf8mb4 instead
+row Error	1253	COLLATION 'utf8mb4_bin' is not valid for CHARACTER SET 'utf8mb3'
+end
+statement CREATE TABLE kv_u8.e (c VARCHAR(5)) CHARSET utf8 COLLATE utf8mb4_bin
+error 1253|42000|COLLATION 'utf8mb4_bin' is not valid for CHARACTER SET 'utf8mb3'
+end
+statement SHOW WARNINGS
+column Level|VAR_STRING|255|28|31|NOT_NULL
+column Code|LONG|63|5|0|NOT_NULL UNSIGNED BINARY NUM
+column Message|VAR_STRING|255|2048|31|NOT_NULL
+row Warning	3719	'utf8' is currently an alias for the character set UTF8MB3, but will be an alias for UTF8MB4 in a future release. Please consider using UTF8MB4 in order to be unambiguous.
+row Error	1253	COLLATION 'utf8mb4_bin' is not valid for CHARACTER SET 'utf8mb3'
+end
+statement CREATE TABLE kv_u8.e (c VARCHAR(5)) COLLATE utf8_bin CHARSET utf8
+end
+statement SHOW WARNINGS
+column Level|VAR_STRING|255|28|31|NOT_NULL
+column Code|LONG|63|5|0|NOT_NULL UNSIGNED BINARY NUM
+column Message|VAR_STRING|255|2048|31|NOT_NULL
+row Warning	3778	'utf8mb3_bin' is a collation of the deprecated character set UTF8MB3. Please consider using UTF8MB4 with an appropriate collation instead.
+row Warning	3719	'utf8' is currently an alias for the character set UTF8MB3, but will be an alias for UTF8MB4 in a future release. Please consider using UTF8MB4 in order to be unambiguous.
+end
+statement SHOW CREATE TABLE kv_u8.e
+column Table|VAR_STRING|255|256|31|NOT_NULL
+column Create Table|VAR_STRING|255|4096|31|NOT_NULL
+row e	CREATE TABLE `e` (
+more   `c` varchar(5) COLLATE utf8mb3_bin DEFAULT NULL
+more ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb3 COLLATE=utf8mb3_bin
+end
+statement CREATE TABLE kv_u8.f (c VARCHAR(5)) CHARSET utf8 CHARSET utf8mb3
+end
+statement SHOW WARNINGS
+column Level|VAR_STRING|255|28|31|NOT_NULL
+column Code|LONG|63|5|0|NOT_NULL UNSIGNED BINARY NUM
+column Message|VAR_STRING|255|2048|31|NOT_NULL
+row Warning	3719	'utf8' is currently an alias for the character set UTF8MB3, but will be an alias for UTF8MB4 in a future release. Please consider using UTF8MB4 in order to be unambiguous.
+row Warning	1287	'utf8mb3' is deprecated and will be removed in a future release. Please use utf8mb4 instead
+end
+statement CREATE TABLE kv_u8.g (c VARCHAR(5)) CHARSET utf8 CHARSET latin1
+error 1302|HY000|Conflicting declarations: 'CHARACTER SET utf8mb3' and 'CHARACTER SET latin1'
+end
+statement SHOW WARNINGS
+column Level|VAR_STRING|255|28|31|NOT_NULL
+column Code|LONG|63|5|0|NOT_NULL UNSIGNED BINARY NUM
+column Message|VAR_STRING|255|2048|31|NOT_NULL
+row Warning	3719	'utf8' is currently an alias for the character set UTF8MB3, but will be an alias for UTF8MB4 in a future release. Please consider using UTF8MB4 in order to be unambiguous.
+row Error	1302	Conflicting declarations: 'CHARACTER SET utf8mb3' and 'CHARACTER SET latin1'
+end
+statement CREATE TABLE kv_u8.g (c VARCHAR(5) COLLATE utf8_nope)
+error 1273|HY000|Unknown collation: 'utf8_nope'
+end
+statement CREATE TABLE kv_u8.g (c VARCHAR(5)) COLLATE utf8_nope
+error 1273|HY000|Unknown collation: 'utf8_nope'
+end
+statement CREATE TABLE kv_u8.g (c VARCHAR(5) COLLATE utf8_bin COLLATE utf8_general_ci)
+error 1064|42000|Multiple COLLATE clauses near 'COLLATE utf8_general_ci)' at line 1
+end
+statement CREATE TABLE kv_u8.g (c VARCHAR(5) CHARSET utf8, KEY (nope))
+error 1072|42000|Key column 'nope' doesn't exist in table
+end
+statement SHOW WARNINGS
+column Level|VAR_STRING|255|28|31|NOT_NULL
+column Code|LONG|63|5|0|NOT_NULL UNSIGNED BINARY NUM
+column Message|VAR_STRING|255|2048|31|NOT_NULL
+row Warning	3719	'utf8' is currently an alias for the character set UTF8MB3, but will be an alias for UTF8MB4 in a future release. Please consider using UTF8MB4 in order to be unambiguous.
+row Error	1072	Key column 'nope' doesn't exist in table
+end
+statement CREATE TABLE kv_u8.g (c VARCHAR(5) CHARSET latin1 COLLATE utf8_bin)
+error 1253|42000|COLLATION 'utf8mb3_bin' is not valid for CHARACTER SET 'latin1'
+end
+statement CREATE TABLE kv_u8.g (i INT COLLATE utf8_bin)
+end
+statement SHOW WARNINGS
+column Level|VAR_STRING|255|28|31|NOT_NULL
+column Code|LONG|63|5|0|NOT_NULL UNSIGNED BINARY NUM
+column Message|VAR_STRING|255|2048|31|NOT_NULL
+row Warning	3778	'utf8mb3_bin' is a collation of the deprecated character set UTF8MB3. Please consider using UTF8MB4 with an appropriate collation instead.
+end
+statement SHOW CREATE TABLE kv_u8.g
+column Table|VAR_STRING|255|256|31|NOT_NULL
+column Create Table|VAR_STRING|255|4096|31|NOT_NULL
+row g	CREATE TABLE `g` (
+more   `i` int DEFAULT NULL
+more ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_0900_ai_ci
+end
+statement CREATE TABLE kv_u8.h (i INT COLLATE utf8_nope)
+error 1273|HY000|Unknown collation: 'utf8_nope'
+end
+statement DROP DATABASE kv_u8
+end
