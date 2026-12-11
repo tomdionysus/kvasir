@@ -2,6 +2,28 @@
 
 The record, newest first. Each entry says what landed, with its gate counts.
 
+## 2026-12-11: Release 0.1.1, numbers compared and read exactly
+
+Gate (the maintainer's choice for this patch): the release suite alone, on a
+build machine, 383 tests and 1186 of 1186 differential statements, no
+warnings. 0.1.0 had 380 and 962. No clang, sanitizer or fuzz run was made.
+
+- A quoted number beside a BIGINT or DECIMAL column is compared exactly where
+  MySQL does; past 2^53 a WHERE, also a DELETE's, could match a neighbour.
+- A strict UPDATE or DELETE that compares a number column with text that is
+  not a number is refused (1292) where MySQL refuses it.
+- A number of more than 81 digits (a literal, a ROUND, a string stored) read
+  memory never set: a signed-in client could crash the node or leave it
+  running without end. Both seen on the unmended code in a release build.
+- Found while recording MySQL's answers: a warning for a cut literal never
+  becomes an error in a strict statement; ROUND counts a carry digit whenever
+  it rounds to a whole number, also past 65 digits.
+- Not mended, in the tag's notes: RSA certificates are accepted (Dannan 0.9.2
+  has no check); DIV past 2^53; quotients past 81 digits; GROUP BY and ORDER BY
+  under COLLATE; user variables set to NULL; SET autocommit = 1; ROW_COUNT();
+  a commit beside a table another session dropped (mended on develop).
+- LLMS.yaml added; the x86-64 package by a workflow started by hand.
+
 ## 2026-11-20: Release 0.1.0, one node in memory
 
 - Kvasir's first release, on Dannan 0.9.2: one node, in memory, MySQL
