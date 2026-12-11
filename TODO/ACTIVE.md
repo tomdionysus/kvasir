@@ -61,9 +61,8 @@ it. What landed, and how, is in `TODO/COMPLETED.md`; this file is the plan.
   3. Syntax found missing 2026-12-10, to plan: the BINARY operator
      (`BINARY c`, which clients do send), SHOW CREATE TABLE and SHOW CREATE
      DATABASE (mysqldump needs both), and ALTER DATABASE.
-- **Where the work is**: `feature/type-once`, off `develop` at f4ddd97; no
-  claim is held. Hosted CI of f4ddd97 (run 48679184382) was queued again on
-  2026-12-11 with no result yet: read it, and record it in COMPLETED.md.
+- **Where the work is**: `feature/type-once`, off `develop` at f4ddd97,
+  whose hosted CI passed.
 - Probing a collation: a literal with an introducer (`_utf8mb4 0x...`) has
   the character set's default collation, not the connection's; state COLLATE
   on every operand. This misled the first LOCATE probes.
