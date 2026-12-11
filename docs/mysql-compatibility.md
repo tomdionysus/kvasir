@@ -102,6 +102,8 @@ tests do not check which is chosen. Certificates and sign-in are not changed by 
 - AND and OR do not read their right where the left decides, and so not a
   subquery there. MySQL reads one that names no outer column before any row,
   so one of two rows is error 1242 there even when no row needs it.
+- A number selected beside `IN (SELECT ...)` keeps its BINARY flag; MySQL drops
+  it where it runs the subquery as a semijoin.
 - NULLIF over a date or time is computed with as that date or time:
   `NULLIF(dt, 1) + 0` is a LONGLONG, in MySQL a DOUBLE of the same value.
 - A parameter whose text is not wholly a number warns (1292) each time it is
