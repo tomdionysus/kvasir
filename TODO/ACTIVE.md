@@ -41,25 +41,34 @@ it. What landed, and how, is in `TODO/COMPLETED.md`; this file is the plan.
        CodeQL on `main`, CI on `develop` (d26d02e, the packaging workflow
        cherry-picked so that GitHub offers it), and `deb.yml` for 0.1.1, run
        48781339589, whose artifact `deb-amd64-0.1.1` is the x86-64 package.
-     - Waiting for cores (`claim-board wait`, log `build/wait-deb.log` in that
-       tree): the arm64 package. Once claimed, from `build/wt-0.1.1`:
-       `sh build/deb-arm64.txt <ip>`; it builds the tag in a `debian:trixie`
-       container (every build machine has Docker) and fetches the packages to
-       `build/staged/`. Release the claim after it.
+     - Running since 2026-12-11 12:26Z on a build machine (2 cores claimed):
+       the arm64 package, `sh build/deb-arm64.txt <ip>` from `build/wt-0.1.1`
+       (log `build/deb-arm64.log`, packages to `build/staged/`). Release the
+       claim after it.
      - Then: both architectures' packages into
        `../tomcully-apt/incoming/kvasir/0.1.1/` (staged, never published), the
        sha256s to the coordinator, and to the maintainer: sign and publish,
        and what 0.1.1 leaves unmended (in the tag's notes; RSA first).
      - The mends into `develop`: branch `feature/merge-0.1.1` in the main
-       checkout, `git merge --no-commit --no-ff main` done and its conflicts
-       open: LLMS.yaml (take develop's, with what 0.1.1 adds), README.md,
-       COMPLETED.md (both entries), `exec/expression.cpp`,
-       `exec/number_text.{h,cpp}`, `exec/store.cpp`, `session.sql` (both
-       sides' statements; then re-record `session.expected` from the
-       reference server, never merge it by hand). The version stays
-       develop's. `develop` had all three faults past 81 digits
-       (`expression.cpp` 1039, `functions.cpp` 673, `store.cpp` 108). Its own
-       gate, release and clang, before GitHub.
+       checkout, `git merge --no-commit --no-ff main` done, uncommitted. The
+       code conflicts under `kvasir/exec/` are resolved (`build/merge_code.py`
+       there, applied; do not rerun), not built. How: a side of a comparison
+       is converted to the collation as it is made (`Evaluator::side`), and
+       `compare_sides` serves =, NULLIF, IN, IN ( query ) and BETWEEN; CASE
+       and ANY/ALL stay as they were. A subquery of no table is a constant,
+       an outer query's column a field (`Evaluator::stands`).
+     - Left in that merge, in order: review the automatic merges of
+       `functions.cpp`, `session.cpp`, `value.h` and the unit tests for
+       doubles, and that no `*Decimal::parse` is unasked; the version stays
+       develop's; LLMS.yaml (develop's, with what 0.1.1 adds), README.md (apt
+       has the 0.1 releases; one pointer to LLMS.yaml), COMPLETED.md (both
+       entries); `session.sql` (both sides' statements and the cases of
+       `build/merge-probe.sql`), then record `session.expected` from the
+       reference server, never by hand; the gate, release and clang, before
+       GitHub.
+     - Not in that merge, for later: a row beside a row of constants (`=` is
+       exact, IN answers otherwise in MySQL); = ANY of a constant query was not
+       probed there.
      - Then into this branch: 41e1415 takes the patch's `taken_beside`,
        BETWEEN and `once`; 1dc076d its `written_literal` rule for zeros;
        `store.cpp` the mend; ROUND's carry digit and length (item d of what is
