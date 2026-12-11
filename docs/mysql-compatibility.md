@@ -130,6 +130,11 @@ tests do not check which is chosen. Certificates and sign-in are not changed by 
 - Locking reads lock the rows WHERE keeps; only a single-column integer
   primary key's bounds narrow a range lock.
 - TRUNCATE TABLE is not read (1064).
+- DROP TABLE and DROP DATABASE do not wait for the transactions using a table;
+  MySQL's wait on a metadata lock, up to lock_wait_timeout. Instead a
+  transaction that wrote the table, or locked rows of it, is refused at its
+  commit and rolled back whole (1213), and one whose snapshot is older than a
+  table made since cannot read it (1412, as MySQL).
 - SET GLOBAL TRANSACTION, as every SET GLOBAL, is refused (1235).
 - FOR UPDATE on an information_schema view is read; MySQL refuses it (1142).
 - ON DUPLICATE KEY UPDATE naming a column of INSERT ... SELECT's source reads

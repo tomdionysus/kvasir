@@ -40,7 +40,7 @@ TEST(TxnStore, ACommitIsSeenByLaterTransactionsOnly) {
   // Its own writes, in key order; nobody else's.
   EXPECT_EQ(values(s, writer, 1), (std::vector<std::string>{"a", "b"}));
   EXPECT_TRUE(values(s, reader, 1).empty());
-  s.commit(writer);
+  EXPECT_TRUE(s.commit(writer));
   // The reader's snapshot was taken at its first read: still nothing.
   EXPECT_TRUE(values(s, reader, 1).empty());
   // READ COMMITTED: a fresh snapshot each statement.
@@ -78,7 +78,7 @@ TEST(TxnStore, DuplicatesAndLocks) {
   EXPECT_EQ(s.insert(other, 1, "k3", {"e:1"}, row("y"), nullptr), Store::Inserted::locked);
   // Another table's keys are its own.
   EXPECT_EQ(s.insert(other, 2, "k1", {"e:1"}, row("z"), nullptr), Store::Inserted::inserted);
-  s.commit(t);
+  EXPECT_TRUE(s.commit(t));
   // Committed: a duplicate whatever the snapshot.
   EXPECT_EQ(s.insert(other, 1, "k1", {}, row("y"), &which), Store::Inserted::duplicate);
   EXPECT_EQ(which, "");
@@ -102,6 +102,61 @@ TEST(TxnStore, AFailedStatementUndoesOnlyItself) {
   EXPECT_EQ(s.insert(other, 1, "a", {}, row("a"), nullptr), Store::Inserted::locked);
 }
 
+// A table dropped under a transaction that wrote it, or locked a row or a
+// range of it, refuses that transaction's commit whole; one that only read it
+// commits, as does the next.
+TEST(TxnStore, ADroppedTableRefusesItsWritersCommits) {
+  Store s;
+  for (const uint64_t table : {1, 2, 12}) s.create_table(table);
+  auto setup = s.begin();
+  s.insert(setup, 1, "a", {}, row("a"), nullptr);
+  EXPECT_TRUE(s.commit(setup));
+  auto writer = s.begin();
+  auto locker = s.begin();
+  auto ranger = s.begin();
+  auto reader = s.begin();
+  auto elsewhere = s.begin();
+  auto undone = s.begin();
+  EXPECT_EQ(s.insert(writer, 1, "b", {}, row("b"), nullptr), Store::Inserted::inserted);
+  EXPECT_EQ(s.insert(writer, 2, "b", {}, row("b"), nullptr), Store::Inserted::inserted);
+  EXPECT_TRUE(s.lock_rows(locker, 1, {"a"}, Store::LockMode::shared));
+  EXPECT_TRUE(s.lock_range(ranger, 1, {"c", true, "d", true}));
+  s.take_snapshot(reader, false);
+  EXPECT_EQ(values(s, reader, 1).size(), 1u);
+  // Table 12 is not table 1.
+  EXPECT_EQ(s.insert(elsewhere, 12, "e", {}, row("e"), nullptr), Store::Inserted::inserted);
+  EXPECT_EQ(s.insert(undone, 1, "f", {}, row("f"), nullptr), Store::Inserted::inserted);
+  s.drop_table(1);
+  EXPECT_FALSE(s.commit(writer));
+  EXPECT_FALSE(s.commit(locker));
+  EXPECT_FALSE(s.commit(ranger));
+  EXPECT_TRUE(s.commit(reader));
+  EXPECT_TRUE(s.commit(elsewhere));
+  s.rollback(undone);
+  auto after = s.begin();
+  EXPECT_TRUE(values(s, after, 2).empty());
+  EXPECT_EQ(values(s, after, 12).size(), 1u);
+  EXPECT_EQ(s.insert(after, 2, "b", {}, row("b"), nullptr), Store::Inserted::inserted);
+  EXPECT_TRUE(s.commit(after));
+}
+
+TEST(TxnStore, ASnapshotReadsNoNewerTable) {
+  Store s;
+  s.create_table(1);
+  auto t = s.begin();
+  EXPECT_TRUE(s.readable(t, 1));
+  s.take_snapshot(t, false);
+  s.create_table(2);
+  EXPECT_TRUE(s.readable(t, 1));
+  EXPECT_FALSE(s.readable(t, 2));
+  auto later = s.begin();
+  EXPECT_TRUE(s.readable(later, 2));
+  s.take_snapshot(later, false);
+  EXPECT_TRUE(s.readable(later, 2));
+  s.take_snapshot(t, true);
+  EXPECT_TRUE(s.readable(t, 2));
+}
+
 TEST(TxnStore, CountersAndDrops) {
   Store s;
   EXPECT_EQ(s.reserve_auto(1, 1, 1), 1u);
@@ -122,7 +177,7 @@ TEST(TxnStore, CountersAndDrops) {
   EXPECT_EQ(s.next_row_id(1), 2u);
   auto t = s.begin();
   s.insert(t, 1, "a", {}, row("a"), nullptr);
-  s.commit(t);
+  EXPECT_TRUE(s.commit(t));
   s.drop_table(1);
   auto u = s.begin();
   EXPECT_TRUE(values(s, u, 1).empty());
@@ -143,7 +198,7 @@ TEST(TxnStore, UpdatesAndDeletes) {
   auto t = s.begin();
   s.insert(t, 1, "k1", {"u:1"}, row("x1"), nullptr);
   s.insert(t, 1, "k2", {"u:2"}, row("x2"), nullptr);
-  s.commit(t);
+  EXPECT_TRUE(s.commit(t));
   auto reader = s.begin();
   EXPECT_EQ(values(s, reader, 1), (std::vector<std::string>{"x1", "x2"}));
 
@@ -173,7 +228,7 @@ TEST(TxnStore, UpdatesAndDeletes) {
 
   // The reader keeps its snapshot through the commit.
   EXPECT_EQ(values(s, reader, 1), (std::vector<std::string>{"x1", "x2"}));
-  s.commit(w);
+  EXPECT_TRUE(s.commit(w));
   EXPECT_EQ(values(s, reader, 1), (std::vector<std::string>{"x1", "x2"}));
   auto later = s.begin();
   EXPECT_EQ(values(s, later, 1), (std::vector<std::string>{"y3"}));
@@ -191,18 +246,18 @@ TEST(TxnStore, CurrentReadsTheLatestCommit) {
   Store s;
   auto t = s.begin();
   s.insert(t, 1, "k", {}, row("1"), nullptr);
-  s.commit(t);
+  EXPECT_TRUE(s.commit(t));
   auto reader = s.begin();
   EXPECT_EQ(values(s, reader, 1), (std::vector<std::string>{"1"}));
   auto other = s.begin();
   s.update(other, 1, "k", "k", {}, row("2"), nullptr);
-  s.commit(other);
+  EXPECT_TRUE(s.commit(other));
   EXPECT_EQ(values(s, reader, 1), (std::vector<std::string>{"1"}));
   EXPECT_EQ(current_values(s, reader, 1), (std::vector<std::string>{"k=2"}));
   // Rows deleted and committed are not current.
   auto d = s.begin();
   EXPECT_TRUE(s.remove(d, 1, "k"));
-  s.commit(d);
+  EXPECT_TRUE(s.commit(d));
   EXPECT_TRUE(current_values(s, reader, 1).empty());
   EXPECT_EQ(values(s, reader, 1), (std::vector<std::string>{"1"}));
 }
@@ -241,12 +296,12 @@ TEST(TxnStore, WaitsAndDeadlocks) {
   int woken = 0;
   EXPECT_EQ(s.wait(second.id(), holder, [&] { ++woken; }), Store::Wait::waiting);
   EXPECT_EQ(woken, 0);
-  s.commit(first);
+  EXPECT_TRUE(s.commit(first));
   EXPECT_EQ(woken, 1);
   // Woken once only.
   auto third = s.begin();
   s.insert(third, 1, "b", {}, row("b"), nullptr);
-  s.commit(third);
+  EXPECT_TRUE(s.commit(third));
   EXPECT_EQ(woken, 1);
   EXPECT_EQ(s.insert(second, 1, "a", {}, row("a"), nullptr), Store::Inserted::duplicate);
 
@@ -282,7 +337,7 @@ TEST(TxnStore, WaitsAndDeadlocks) {
   s.insert(r, 3, "k", {}, row("k"), nullptr);
   EXPECT_EQ(s.wait(w.id(), r.id(), [&] { ++woken; }), Store::Wait::waiting);
   s.stop_waiting(w.id());
-  s.commit(r);
+  EXPECT_TRUE(s.commit(r));
   EXPECT_EQ(woken, 3);
   EXPECT_EQ(s.wait(w.id(), r.id(), [&] { ++woken; }), Store::Wait::free);
   EXPECT_EQ(woken, 3);
@@ -297,10 +352,10 @@ TEST(TxnStore, WaitsAndDeadlocks) {
   int woken1 = 0, woken2 = 0;
   EXPECT_EQ(s.wait(w1.id(), h1.id(), [&] { ++woken1; }), Store::Wait::waiting);
   EXPECT_EQ(s.wait(w2.id(), h2.id(), [&] { ++woken2; }), Store::Wait::waiting);
-  s.commit(h1);
+  EXPECT_TRUE(s.commit(h1));
   EXPECT_EQ(woken1, 1);
   EXPECT_EQ(woken2, 0);
-  s.commit(h2);
+  EXPECT_TRUE(s.commit(h2));
   EXPECT_EQ(woken2, 1);
 }
 
@@ -313,7 +368,7 @@ TEST(TxnStore, SharedAndExclusiveRowLocks) {
   auto seed = s.begin();
   s.insert(seed, 1, "k1", {}, row("1"), nullptr);
   s.insert(seed, 1, "k2", {}, row("2"), nullptr);
-  s.commit(seed);
+  EXPECT_TRUE(s.commit(seed));
   auto a = s.begin(), b = s.begin(), c = s.begin();
   uint64_t holder = 0;
   EXPECT_TRUE(s.lock_rows(a, 1, {"k1"}, Store::LockMode::shared));
@@ -330,7 +385,7 @@ TEST(TxnStore, SharedAndExclusiveRowLocks) {
   // A wait on a shared holder is a wait, woken at its end.
   int woken = 0;
   EXPECT_EQ(s.wait(a.id(), b.id(), [&] { ++woken; }), Store::Wait::waiting);
-  s.commit(b);
+  EXPECT_TRUE(s.commit(b));
   EXPECT_EQ(woken, 1);
   EXPECT_TRUE(s.lock_rows(a, 1, {"k1"}, Store::LockMode::exclusive));
   EXPECT_FALSE(s.lock_rows(c, 1, {"k1"}, Store::LockMode::shared, &holder));
@@ -342,7 +397,7 @@ TEST(TxnStore, SharedAndExclusiveRowLocks) {
   // Its own writes need nothing more; a row it has written it holds.
   EXPECT_EQ(s.update(a, 1, "k1", "k1", {}, row("a"), nullptr), Store::Inserted::inserted);
   EXPECT_TRUE(s.lock_rows(a, 1, {"k1"}, Store::LockMode::shared));
-  s.commit(a);
+  EXPECT_TRUE(s.commit(a));
   EXPECT_TRUE(s.lock_rows(c, 1, {"k1", "k2"}, Store::LockMode::exclusive));
   s.rollback(c);
   auto d = s.begin();
@@ -359,7 +414,7 @@ TEST(TxnStore, RangeLocks) {
   s.insert(seed, 1, "k2", {}, row("2"), nullptr);
   s.insert(seed, 1, "k5", {}, row("5"), nullptr);
   s.insert(seed, 1, "k9", {}, row("9"), nullptr);
-  s.commit(seed);
+  EXPECT_TRUE(s.commit(seed));
   auto a = s.begin(), b = s.begin(), c = s.begin();
   uint64_t holder = 0;
   Store::KeyRange r;
@@ -387,9 +442,9 @@ TEST(TxnStore, RangeLocks) {
   beyond.low = "k6";
   EXPECT_FALSE(s.lock_range(c, 1, beyond, &holder));
   EXPECT_EQ(holder, b.id());
-  s.commit(a);
+  EXPECT_TRUE(s.commit(a));
   EXPECT_EQ(s.insert(b, 1, "k3", {}, row("3"), nullptr), Store::Inserted::inserted);
-  s.commit(b);
+  EXPECT_TRUE(s.commit(b));
 
   // Readers share a range; each one's insert into it waits for the other.
   auto d = s.begin(), e = s.begin();
@@ -400,9 +455,9 @@ TEST(TxnStore, RangeLocks) {
   EXPECT_TRUE(s.lock_range(e, 1, high));
   EXPECT_EQ(s.insert(d, 1, "k75", {}, row("75"), nullptr, &holder), Store::Inserted::locked);
   EXPECT_EQ(holder, e.id());
-  s.commit(e);
+  EXPECT_TRUE(s.commit(e));
   EXPECT_EQ(s.insert(d, 1, "k75", {}, row("75"), nullptr), Store::Inserted::inserted);
-  s.commit(d);
+  EXPECT_TRUE(s.commit(d));
 }
 
 // Old versions fold away, so memory does not grow with every change: a row
@@ -413,11 +468,11 @@ TEST(TxnStore, OldVersionsFoldAway) {
   const auto update = [&](const std::string& key, const std::string& value) {
     auto u = s.begin();
     ASSERT_EQ(s.update(u, 1, key, key, {}, row(value), nullptr), Store::Inserted::inserted);
-    s.commit(u);
+    EXPECT_TRUE(s.commit(u));
   };
   auto w = s.begin();
   s.insert(w, 1, "a", {}, row("1"), nullptr);
-  s.commit(w);
+  EXPECT_TRUE(s.commit(w));
   for (int i = 2; i <= 5; ++i) update("a", std::to_string(i));
   // No snapshot is live: only the newest is kept.
   EXPECT_EQ(s.versions(1), 1u);
@@ -432,7 +487,7 @@ TEST(TxnStore, OldVersionsFoldAway) {
   EXPECT_EQ(s.versions(1), 3u);
   EXPECT_EQ(values(s, early, 1), (std::vector<std::string>{"5"}));
   EXPECT_EQ(values(s, middle, 1), (std::vector<std::string>{"6"}));
-  s.commit(early);
+  EXPECT_TRUE(s.commit(early));
   EXPECT_EQ(s.versions(1), 2u);
   s.rollback(middle);
   EXPECT_EQ(s.versions(1), 1u);
@@ -440,30 +495,30 @@ TEST(TxnStore, OldVersionsFoldAway) {
   // A delete nobody needs the row for goes whole.
   auto d = s.begin();
   EXPECT_TRUE(s.remove(d, 1, "a"));
-  s.commit(d);
+  EXPECT_TRUE(s.commit(d));
   EXPECT_EQ(s.keys(1), 0u);
 
   // A reader that saw the row keeps it, and the delete, until it ends.
   auto b = s.begin();
   s.insert(b, 1, "b", {}, row("b"), nullptr);
-  s.commit(b);
+  EXPECT_TRUE(s.commit(b));
   auto reader = s.begin();
   EXPECT_EQ(values(s, reader, 1), (std::vector<std::string>{"b"}));
   auto e = s.begin();
   EXPECT_TRUE(s.remove(e, 1, "b"));
-  s.commit(e);
+  EXPECT_TRUE(s.commit(e));
   EXPECT_EQ(s.keys(1), 1u);
   EXPECT_EQ(values(s, reader, 1), (std::vector<std::string>{"b"}));
   auto later = s.begin();
   EXPECT_TRUE(values(s, later, 1).empty());
-  s.commit(reader);
+  EXPECT_TRUE(s.commit(reader));
   EXPECT_EQ(s.keys(1), 0u);
-  s.commit(later);
+  EXPECT_TRUE(s.commit(later));
 
   // READ COMMITTED's fresh snapshot each statement lets go of the old one.
   auto c = s.begin();
   s.insert(c, 1, "c", {}, row("1"), nullptr);
-  s.commit(c);
+  EXPECT_TRUE(s.commit(c));
   auto rc = s.begin();
   EXPECT_EQ(values(s, rc, 1), (std::vector<std::string>{"1"}));
   update("c", "2");
@@ -485,7 +540,7 @@ TEST(TxnStore, AnUndoneStatementGivesBackItsReadLocks) {
   Store s;
   auto seed = s.begin();
   s.insert(seed, 1, "k1", {}, row("1"), nullptr);
-  s.commit(seed);
+  EXPECT_TRUE(s.commit(seed));
   auto a = s.begin(), b = s.begin();
   uint64_t holder = 0;
   EXPECT_TRUE(s.lock_rows(a, 1, {"k1"}, Store::LockMode::shared));

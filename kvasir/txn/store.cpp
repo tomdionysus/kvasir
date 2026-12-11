@@ -119,6 +119,7 @@ void Store::release(Transaction& t) {
   t._statement_ranges.clear();
   t._snapshot.reset();
   _snapshots.erase(t._id);
+  _refused.erase(t._id);
 }
 
 bool Store::holds_anything(uint64_t holder) const {
@@ -189,26 +190,26 @@ void Store::stop_waiting(uint64_t waiter) {
   _waits.erase(waiter);
 }
 
-void Store::commit(Transaction& t) {
+bool Store::commit(Transaction& t) {
   std::vector<std::function<void()>> wakes;
+  bool committed = false;
   {
     dannan::contract::Lock lock(_mutex);
-    commit_locked(t);
+    committed = commit_locked(t);
     wakes = waking(t._id);
     _waits.erase(t._id);
   }
   for (auto& wake : wakes) wake();
+  return committed;
 }
 
-void Store::commit_locked(Transaction& t) {
+bool Store::commit_locked(Transaction& t) {
+  const bool refused = _refused.contains(t._id);
   std::vector<std::pair<uint64_t, std::string>> written;
-  if (!t._writes.empty()) {
+  if (!refused && !t._writes.empty()) {
     const uint64_t at = ++_last_commit;
     for (auto& [table, writes] : t._writes) {
-      const auto found = _tables.find(table);
-      // A table dropped since takes its writes with it.
-      if (found == _tables.end()) continue;
-      auto& rows = found->second;
+      auto& rows = _tables[table];
       for (auto& [key, pending] : writes) {
         written.emplace_back(table, key);
         auto& versions = rows.by_key[key];
@@ -226,6 +227,7 @@ void Store::commit_locked(Transaction& t) {
   release(t);
   // What the commit wrote, and what waited on its snapshot, folded.
   fold_written(written);
+  return !refused;
 }
 
 void Store::rollback(Transaction& t) {
@@ -499,8 +501,27 @@ uint64_t Store::next_row_id(uint64_t table) {
   return _tables[table].next_row_id++;
 }
 
+void Store::create_table(uint64_t table) {
+  dannan::contract::Lock lock(_mutex);
+  _tables[table].created = ++_last_commit;
+}
+
+bool Store::readable(const Transaction& t, uint64_t table) const {
+  dannan::contract::Lock lock(_mutex);
+  const auto found = _tables.find(table);
+  return !t._snapshot || found == _tables.end() || found->second.created <= *t._snapshot;
+}
+
 void Store::drop_table(uint64_t table) {
   dannan::contract::Lock lock(_mutex);
+  // Every write and locking read holds a lock named for its table.
+  const auto prefix = lock_name(table, "");
+  for (auto it = _locks.lower_bound(prefix); it != _locks.end() && it->first.starts_with(prefix); ++it) {
+    if (it->second.exclusive != 0) _refused.insert(it->second.exclusive);
+    _refused.insert(it->second.shared.begin(), it->second.shared.end());
+  }
+  for (const auto& r : _ranges)
+    if (r.table == table) _refused.insert(r.holder);
   _tables.erase(table);
   std::erase_if(_unfolded, [&](const auto& waiting) { return waiting.first == table; });
 }

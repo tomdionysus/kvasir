@@ -449,17 +449,27 @@ txn::Transaction& Session::transaction() {
   return *_transaction;
 }
 
+namespace {
+
+// A table the transaction wrote, or locked rows of, was dropped since. All of
+// it is rolled back, and 1213 is what tells a client to run it again.
+SqlError commit_refused() { return SqlError(er_lock_deadlock, "40001", "Table definition has changed; try restarting transaction"); }
+
+}  // namespace
+
 void Session::end_statement(bool failed) {
   // INSERT ... SELECT's source ends with the INSERT, a subquery with its
   // statement.
   if (_insert_source || _nested || _in_transaction || !_transaction) return;
+  bool refused = false;
   if (failed) {
     _rows.rollback(*_transaction);
   } else {
-    _rows.commit(*_transaction);
+    refused = !_rows.commit(*_transaction);
   }
   _transaction.reset();
   _current = {};
+  if (refused) throw commit_refused();
 }
 
 void Session::open_characteristics() {
@@ -902,11 +912,12 @@ sql::ParserOptions Session::parser_options() {
 }
 
 void Session::commit() {
-  if (_transaction) _rows.commit(*_transaction);
+  const bool refused = _transaction && !_rows.commit(*_transaction);
   _transaction.reset();
   _in_transaction = false;
   _current = {};
   _next = {};
+  if (refused) throw commit_refused();
 }
 
 void Session::record_error(uint16_t code, const std::string& message) {
@@ -2015,6 +2026,13 @@ void Session::begin_reading(txn::Transaction& t) {
   _rows.take_snapshot(t, sql::same_word(level, "READ-COMMITTED") || sql::same_word(level, "READ-UNCOMMITTED"));
 }
 
+void Session::refuse_newer(const txn::Transaction& t, const catalog::Table& table) const {
+  // READ COMMITTED's snapshot is the statement's own.
+  const auto level = isolation();
+  if (sql::same_word(level, "READ-COMMITTED") || sql::same_word(level, "READ-UNCOMMITTED")) return;
+  if (!_rows.readable(t, table.id)) throw SqlError(1412, "HY000", "Table definition has changed, please retry transaction");
+}
+
 namespace {
 
 // The primary-key range a WHERE confines a locking read to, as InnoDB's
@@ -2163,6 +2181,7 @@ std::vector<txn::Row> Session::locked_rows(const sql::Select::Locking& clause, t
     if (clause.wait == Wait::nowait) throw SqlError(3572, "HY000", "Statement aborted because lock(s) could not be acquired immediately and NOWAIT is set.");
     throw LockWaitNeeded(t.id(), holder);
   };
+  refuse_newer(t, table);
   std::vector<txn::Row> out;
   std::vector<std::string> keys;
   for (auto& held : _rows.current(t, table.id)) {
@@ -2526,6 +2545,7 @@ Outcome Session::select_from_table(const sql::Select& select) {
       });
       columns.set_row(nullptr);
     } else {
+      if (t) refuse_newer(*t, *table);
       rows = t ? _rows.rows(*t, table->id) : _view->rows;
     }
     for (const auto& row : rows) {
@@ -3145,6 +3165,7 @@ bool Session::read_join(JoinFrom& from, const std::vector<const sql::Select::Loc
       leaf.rows = leaf.view->rows;
       continue;
     }
+    refuse_newer(t, leaf.table);
     if (!clause) {
       leaf.rows = _rows.rows(t, leaf.table.id);
       continue;
@@ -3794,6 +3815,7 @@ Outcome Session::select_groups(const sql::Select& select, const catalog::Table* 
       table_columns->set_row(nullptr);
     } else if (t) {
       begin_reading(*t);
+      refuse_newer(*t, *table);
       table_rows = _rows.rows(*t, table->id);
     } else if (_view) {
       table_rows = _view->rows;
@@ -4478,6 +4500,7 @@ Outcome Session::change_rows(const sql::Statement& statement) {
   try {
     // InnoDB's current read: the latest committed rows and this
     // transaction's own.
+    refuse_newer(t, *table);
     auto rows = _rows.current(t, table->id);
     struct Chosen {
       size_t index;
@@ -5576,6 +5599,7 @@ Outcome Session::create_table(const sql::Statement& statement) {
   auto table = define_table(spec, context, _warnings);
   switch (_catalog.create_table(database, std::move(table))) {
     case catalog::Catalog::Created::created:
+      _rows.create_table(_catalog.table({database, name})->id);
       return {};
     case catalog::Catalog::Created::exists:
       return already();
