@@ -30,29 +30,42 @@ it. What landed, and how, is in `TODO/COMPLETED.md`; this file is the plan.
   Step 1 waits on Dannan 0.15.0, not tagged yet; it goes first when it lands.
   The syntax gaps (BINARY, SHOW CREATE, ALTER DATABASE, PREPARE as SQL) and
   INSERT ... SELECT with parameters are done and merged (COMPLETED.md). Next, in order:
-  1. (The upsert over a SELECT's columns: done, COMPLETED.md.)
-  2. (SET TRANSACTION and READ ONLY transactions: done and merged,
-     COMPLETED.md.) Left for later: FOR UPDATE on information_schema is 1142
-     in MySQL, in any transaction (`build/set-transaction6.out`); Kvasir does
-     not refuse it.
+  1. **In progress, first: patch 0.1.1**, branch
+     `fix/quoted-number-comparison` off the tag 0.1.0 (`main`), worktree
+     `build/wt-0.1.1`, nothing in it yet. The coordinator asked for it
+     (2026-12-11): a DELETE that can match the wrong row does not wait for a
+     feature. Its steps:
+     - Red tests on 0.1.0's code: BIGINT and DECIMAL columns beside a quoted
+       number past 2^53, two neighbours that round to one double, in SELECT,
+       UPDATE and DELETE; IN, BETWEEN, a join of a number and a string
+       column, a key's lookup beside a full scan. The statements are p35 to
+       p37's (`build/`), less what 0.1.0 does not parse.
+     - The mend, only that: 41e1415 on the feature branch, refitted to
+       0.1.0 (which has no `hold_decimal`). Where MySQL compares as DOUBLE,
+       so does Kvasir, and the notes say so.
+     - The gate: the release build and whole suite with the differential
+       test, once, on any free build machine.
+     - The changelog says what could go wrong, from which version, and how to
+       check for it; LLMS.yaml; the packages' version.
+     - **`main` moves only at the maintainer's word, and tags are cut from
+       `main`: ask once the gate passes**, and ask then whether 0.1.1 also
+       carries 0.1.0's undefined reads past 81 digits (1014171, 557db68),
+       which any signed-in client can reach.
+     - Tag, stage the packages of both architectures, send the coordinator
+       the sha256s and whether any project or live node uses 0.1.0; merge
+       into `develop`.
+  2. Done and merged (COMPLETED.md): the upsert over a SELECT's columns, SET
+     TRANSACTION and READ ONLY, ZEROFILL as text, a transaction beside a DROP
+     or CREATE, TRUNCATE TABLE, the utf8 names, savepoints. 0.1.0 has three of
+     the defects they fixed: a transaction kept in part beside a DROP and
+     CREATE, ROW_COUNT() after an error, and SET autocommit = 1 (a ROLLBACK
+     after it undoes nothing). Left for later: FOR UPDATE on
+     information_schema is 1142 in MySQL and not refused here
+     (`build/set-transaction6.out`); a merged DOUBLE(M,D)'s decimals and the
+     zeros of a derived table's expression (docs/mysql-compatibility.md).
      Never probe SET PERSIST or SET GLOBAL on the reference server: one did
      change it (put back 2026-12-11).
-  3. (A ZEROFILL number read as text: done and merged, COMPLETED.md.) Left for
-     later, listed in docs/mysql-compatibility.md: the decimals of a merged
-     DOUBLE(M,D), and the zeros of a derived table's expression.
-     (A transaction beside a DROP or CREATE: done and merged, COMPLETED.md.
-     0.1.0 has the defect it fixed: a transaction kept in part beside a DROP
-     and CREATE. The next release carries the fix.)
-  4. (TRUNCATE TABLE: done and merged, COMPLETED.md.)
-  5. (CREATE TABLE's utf8 names: done and merged, COMPLETED.md; hosted run
-     48745232363 passed, all 9 jobs.)
-  6. (An expression's COLLATE with utf8's older names: done and merged,
-     COMPLETED.md; hosted run 48749453450 passed, all 9 jobs.)
-  7. (Savepoints, with ROW_COUNT() after an error, SET autocommit = 1 and WITH
-     CONSISTENT SNAPSHOT: done and merged, COMPLETED.md. 0.1.0 has the first
-     two defects, and a ROLLBACK after the second undoes nothing. The next
-     release carries the fixes. Hosted run 48756416650 passed, all 9 jobs.)
-  8. **In progress, branch `feature/collation-functions`** (the worktree, off
+  3. **In progress, after the patch, branch `feature/collation-functions`** (the worktree, off
      `develop`): COLLATION(), CHARSET() and COERCIBILITY(), now 1235. The
      tests (parser, session, 216 recorded statements; README's count is 3883)
      were seen failing without the code. The code is committed at c69d0c7,
@@ -130,6 +143,8 @@ it. What landed, and how, is in `TODO/COMPLETED.md`; this file is the plan.
         2. Mend the 29, by cause:
            a. Eleven SHOW WARNINGS after a 1690: a statement that fails loses
               the warnings its evaluator gave before the error.
+              Mended in the tree, uncommitted, not built
+              (`WarningsOfAFailure`, `exec/session.cpp`).
            b. INSERT of '-1e100' and its kin into a DECIMAL(10,2) under
               sql_mode '' is refused with 1264 (MySQL: clamped, warned); two
               SELECTs and their warnings after it fail for want of its rows.
@@ -169,8 +184,9 @@ it. What landed, and how, is in `TODO/COMPLETED.md`; this file is the plan.
               MAX(b) is DOUBLE; a string parameter beside either column is
               exact (`p37.out`). The statements are in `session.sql`
               (4425); the mend is written (`Evaluator::compare_sides`,
-              `taken_beside`, `stands`) and waits for its first build. The run
-              before it, to see the defect fail, is `build/tests2.log`.
+              `taken_beside`, `stands`) and waits for its first build. Seen
+              failing (`build/tests-cmp-before.log`), a DELETE of the wrong row
+              among it; 0.1.0 has it (blame: `compare_values` is 5d295da).
            d. The length of ROUND and TRUNCATE to a negative place of a DECIMAL
               wider than 65 digits is capped at 66 (MySQL: 83, 72, 82, 67).
            e. A DOUBLE of 0 decimals (`-x'01'`) in arithmetic, ABS and unary
