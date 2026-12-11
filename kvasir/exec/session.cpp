@@ -131,42 +131,6 @@ bool is_position(const sql::Expr& e) {
   return e.kind == sql::ExprKind::integer && std::from_chars(e.value.data(), e.value.data() + e.value.size(), v).ec == std::errc();
 }
 
-// A string parameter as MySQL types it: 16383 characters of the
-// connection's character set (observed: 65532 under utf8mb4).
-ResultType string_parameter(const EvalSettings& e) {
-  ResultType t;
-  t.field_type = f::var_string;
-  t.collation = e.result_collation;
-  t.length = 16383 * e.result_max_bytes;
-  t.decimals = protocol::not_fixed_decimals;
-  t.flags = static_cast<uint16_t>(e.result_collation_binary ? c::binary : 0);
-  return t;
-}
-
-ResultType longlong_parameter(bool is_unsigned) {
-  ResultType t;
-  t.field_type = f::longlong;
-  t.collation = protocol::collation::binary;
-  t.length = 21;
-  t.precision = 20;
-  t.flags = static_cast<uint16_t>(c::binary | c::num | (is_unsigned ? c::unsigned_ : 0));
-  return t;
-}
-
-ResultType double_parameter() {
-  auto t = double_type(23, false);
-  t.flags = c::binary | c::num;
-  return t;
-}
-
-// Shown as its own digits (observed: 1.25 shows as 1.25).
-ResultType decimal_parameter() {
-  auto t = decimal_type(65, 30, false);
-  t.flags = c::binary | c::num;
-  t.own_scale = true;
-  return t;
-}
-
 // The classes of a parameter's type, in the order MySQL 8.4.13 moves one from
 // a narrower to a wider (observed).
 enum class ParameterClass { string, integer, decimal, real, temporal };
@@ -240,13 +204,12 @@ bool holds_temporal(const ResultType& kept, const ResultType& own) {
 // value is of a wider class than its own or an integer of the other
 // signedness; then every parameter takes its value's type, a NULL's the one
 // `inferred` at PREPARE. `given` are the values by their own types, a string
-// in the connection's character set. A LIMIT's count, the one parameter
-// inferred unsigned, has no part in that: an integer or NULL whatever the
-// others are, and anything else refused before a type is changed; the
+// in the connection's character set. A LIMIT's count, which `counts` marks,
+// has no part in that: an integer or NULL whatever the others are, and anything else refused before a type is changed; the
 // protocol's is left to limit_of(), which reads a string there.
 std::vector<Parameter> typed_parameters(const std::vector<Parameter>& given, const std::vector<ResultType>& inferred, std::vector<ResultType>& kept,
-                                        const EvalSettings& eval, bool protocol) {
-  const auto is_limit = [&](size_t i) { return inferred[i].is_unsigned(); };
+                                        const std::vector<bool>& counts, const EvalSettings& eval, bool protocol) {
+  const auto is_limit = [&](size_t i) { return counts[i]; };
   std::vector<Parameter> out;
   bool again = false;
   for (size_t i = 0; i < given.size(); ++i) {
@@ -301,21 +264,6 @@ std::vector<Parameter> typed_parameters(const std::vector<Parameter>& given, con
   return out;
 }
 
-bool is_integer_kind(catalog::TypeKind k) {
-  using K = catalog::TypeKind;
-  return k == K::tinyint || k == K::smallint || k == K::mediumint || k == K::int_ || k == K::bigint;
-}
-
-// Calls `f` on every expression in the tree under `e`, `e` included.
-template <typename F>
-void each_expr(const sql::Expr* e, F&& f) {
-  if (!e) return;
-  f(*e);
-  for (const auto& a : e->args) each_expr(a.get(), f);
-  each_expr(e->operand.get(), f);
-  each_expr(e->otherwise.get(), f);
-}
-
 // Calls `f` on every LIMIT's and OFFSET's count in `s`: its own, a derived
 // table's and those of a set operation's sides.
 template <typename F>
@@ -332,6 +280,17 @@ void each_limit(const sql::Select& s, F&& f) {
     each_limit(s.set->left, f);
     each_limit(s.set->right, f);
   }
+}
+
+// Which of a statement's parameters are a LIMIT's or OFFSET's count.
+std::vector<bool> counts_of(const sql::Statement& s) {
+  std::vector<bool> out(s.placeholders, false);
+  const auto mark = [&](const sql::Expr* count) {
+    if (count && count->kind == sql::ExprKind::placeholder) out.at(std::stoul(count->value)) = true;
+  };
+  each_limit(s.select, mark);
+  mark(s.change.limit.get());
+  return out;
 }
 
 // A SELECT stopped once its result is typed, while being prepared.
@@ -473,6 +432,7 @@ EvalSettings Session::eval_settings() const {
   EvalSettings e;
   e.variables = this;
   e.parameters = _parameters;
+  e.typing = _typing;
   e.div_precision_increment = static_cast<int>(_variables.number("div_precision_increment"));
   const auto* collation = find_collation(_variables.text("collation_connection"));
   e.result_collation = collation ? collation->id : protocol::collation::utf8mb4_0900_ai_ci;
@@ -598,82 +558,6 @@ std::optional<catalog::Table> Session::named_table(const std::vector<std::string
   return table;
 }
 
-std::vector<ResultType> Session::infer_parameters(const sql::Statement& s) {
-  using K = sql::ExprKind;
-  const auto e = eval_settings();
-  // As MySQL types them at prepare (observed): an integer beside an integer
-  // column or literal, LIMIT's unsigned, an INSERT's or UPDATE's by its
-  // column's kind; anything else a string.
-  std::vector<ResultType> out(s.placeholders, string_parameter(e));
-  const auto set = [&](const sql::Expr* x, const ResultType& t) {
-    if (x && x->kind == K::placeholder) out.at(std::stoul(x->value)) = t;
-  };
-  // A SELECT's tables by the names that qualify their columns, a derived
-  // table's columns typed as its query's (observed).
-  std::vector<std::pair<std::string, catalog::Table>> sources;
-  const auto add_sources = [&](const auto& self, const sql::TableRef& ref) -> void {
-    if (ref.is_join()) {
-      self(self, *ref.left);
-      self(self, *ref.right);
-    } else if (ref.derived) {
-      sources.emplace_back(ref.alias, derived_view(ref).table);
-    } else if (auto found = _catalog.table({database_of(ref.name), ref.name.back()})) {
-      sources.emplace_back(ref.alias.empty() ? ref.name.back() : ref.alias, std::move(*found));
-    }
-  };
-  for (const auto& ref : s.select.from) add_sources(add_sources, ref);
-  std::optional<catalog::Table> table;
-  if (s.kind == sql::Statement::Kind::insert) table = named_table(s.insert.table);
-  if ((s.kind == sql::Statement::Kind::update || s.kind == sql::Statement::Kind::delete_) && !s.change.multiple()) table = named_table(s.change.table.name);
-  const auto integer_column = [&](const std::string& name) {
-    if (!table) return false;
-    for (const auto& col : table->columns)
-      if (sql::same_word(col.name, name)) return is_integer_kind(col.type.kind);
-    return false;
-  };
-  const auto integer = [&](const sql::Expr& x) {
-    if (x.kind != K::column) return x.kind == K::integer;
-    for (const auto& [qualifier, source] : sources) {
-      if (x.path.size() > 1 && x.path[x.path.size() - 2] != qualifier) continue;
-      if (const auto column = source.column(x.path.back())) return is_integer_kind(source.columns[*column].type.kind);
-    }
-    return integer_column(x.path.back());
-  };
-  const auto visit = [&](const sql::Expr* root) {
-    each_expr(root, [&](const sql::Expr& x) {
-      if (x.kind != K::binary || x.args.size() != 2) return;
-      if (integer(*x.args[1])) set(x.args[0].get(), longlong_parameter(false));
-      if (integer(*x.args[0])) set(x.args[1].get(), longlong_parameter(false));
-    });
-  };
-  for (const auto& item : s.select.items) visit(item.expr.get());
-  visit(s.select.where.get());
-  visit(s.select.having.get());
-  visit(s.change.where.get());
-  const auto count = [&](const sql::Expr* limit) { set(limit, longlong_parameter(true)); };
-  each_limit(s.select, count);
-  count(s.change.limit.get());
-  if (s.kind == sql::Statement::Kind::insert && table) {
-    for (const auto& row : s.insert.rows)
-      for (size_t i = 0; i < row.size(); ++i) {
-        const std::string name =
-            s.insert.has_columns ? (i < s.insert.columns.size() ? s.insert.columns[i] : "") : (i < table->columns.size() ? table->columns[i].name : "");
-        if (integer_column(name)) set(row[i].get(), longlong_parameter(false));
-      }
-  }
-  // An unknown column SET names is refused at the prepare (observed); a
-  // qualifier that names another table, at the execute.
-  for (const auto& [column, value] : s.change.set) {
-    if (table && !table->column(column.back())) {
-      std::string name;
-      for (size_t k = 0; k < column.size(); ++k) name += (k ? "." : "") + column[k];
-      throw SqlError(er_bad_field_error, "42S22", "Unknown column '" + name + "' in 'field list'");
-    }
-    if (integer_column(column.back())) set(value.get(), longlong_parameter(false));
-  }
-  return out;
-}
-
 Prepared Session::prepare(sql::Statement statement) {
   _previous = std::move(_warnings);
   _warnings.clear();
@@ -737,7 +621,8 @@ std::vector<Parameter> Session::bind(uint32_t id, const std::vector<protocol::Bo
     }
     out.push_back(std::move(p));
   }
-  return typed_parameters(out, prepared, _prepared.at(id).types, e, true);
+  auto& statement = _prepared.at(id);
+  return typed_parameters(out, prepared, statement.types, statement.counts, e, true);
 }
 
 Outcome Session::execute_prepared(uint32_t id, const std::vector<Parameter>& parameters) {
@@ -2334,7 +2219,10 @@ Outcome Session::select_from_table(const sql::Select& select) {
         }
       }
   }
-  if (select.where) in_clause("where clause", [&] { evaluator.type(*select.where); });
+  if (select.where) in_clause("where clause", [&] {
+      evaluator.settle(*select.where, true);
+      evaluator.type(*select.where);
+    });
   // ORDER BY: a select item by its position or its alias, else an
   // expression over the row.
   struct Sort {
@@ -2757,7 +2645,10 @@ std::unique_ptr<JoinFrom> join_from(const std::vector<sql::TableRef>& references
     auto scoped = settings;
     scoped.columns = node.scope.get();
     node.on = std::make_unique<Evaluator>(scoped);
-    in_clause("on clause", [&] { node.on_type = node.on->type(*node.ref->on); });
+    in_clause("on clause", [&] {
+      node.on->settle(*node.ref->on, true);
+      node.on_type = node.on->type(*node.ref->on);
+    });
   };
   type_on(*from->root);
   from->columns = std::make_unique<JoinedColumns>(leaves, links, 0, leaves.size());
@@ -3171,7 +3062,10 @@ Outcome Session::select_joined(const sql::Select& select) {
       outputs.push_back({std::nullopt, item.expr.get(), type});
     }
   }
-  if (select.where) in_clause("where clause", [&] { evaluator.type(*select.where); });
+  if (select.where) in_clause("where clause", [&] {
+      evaluator.settle(*select.where, true);
+      evaluator.type(*select.where);
+    });
   struct Sort {
     const sql::Expr* expr = nullptr;
     ResultType type;
@@ -3357,7 +3251,10 @@ Outcome Session::select_groups(const sql::Select& select, const catalog::Table* 
   // Reads each row: WHERE, the group's values, aggregates' arguments. An
   // aggregate here is 1111.
   Evaluator rows(settings);
-  if (select.where) in_clause("where clause", [&] { rows.type(*select.where); });
+  if (select.where) in_clause("where clause", [&] {
+      rows.settle(*select.where, true);
+      rows.type(*select.where);
+    });
 
   // The result's columns: a table's column, or an expression.
   struct Output {
@@ -3434,6 +3331,7 @@ Outcome Session::select_groups(const sql::Select& select, const catalog::Table* 
   std::vector<AggregateSpec> specs;
   specs.reserve(calls.size());
   for (const auto* call : calls) {
+    rows.settle(*call);
     std::vector<ResultType> types;
     std::vector<uint16_t> collations;
     for (const auto& arg : call->args) {
@@ -3455,7 +3353,10 @@ Outcome Session::select_groups(const sql::Select& select, const catalog::Table* 
   auto having_settings = group_settings;
   having_settings.columns = &having_columns;
   Evaluator having(having_settings);
-  if (select.having) in_clause("having clause", [&] { having.type(*select.having); });
+  if (select.having) in_clause("having clause", [&] {
+      having.settle(*select.having, true);
+      having.type(*select.having);
+    });
   struct Sort {
     const sql::Expr* expr = nullptr;
     uint16_t collation = 0;
@@ -4707,7 +4608,14 @@ Outcome Session::select(const sql::Select& select) {
       throw SqlError(e.code(), e.sqlstate(), message);
     }
   }
-  if (_describing) return described(std::move(result));
+  if (_describing) {
+    if (select.where)
+      in_clause("where clause", [&] {
+        evaluator.settle(*select.where, true);
+        evaluator.type(*select.where);
+      });
+    return described(std::move(result));
+  }
   const uint64_t limit = select.limit ? limit_of(*select.limit) : _variables.number("sql_select_limit");
   const uint64_t offset = select.offset ? limit_of(*select.offset) : 0;
   const bool passes = !select.where || holds(evaluator, *select.where);
@@ -5008,6 +4916,90 @@ SqlError unpreparable() { return {1295, "HY000", "This command is not supported 
 
 }  // namespace
 
+// INSERT, UPDATE, DELETE and SET are not run to be prepared: their parameters
+// are settled in the scopes their expressions will be read in. What cannot be
+// typed there is refused as it runs, but for a table that is not there, or a
+// column SET names, refused at the prepare (observed).
+void Session::settle_parameters(const sql::Statement& s) {
+  using Kind = sql::Statement::Kind;
+  const auto settings = eval_settings();
+  const auto attempt = [](const auto& settles) {
+    try {
+      settles();
+    } catch (const SqlError&) {
+    }
+  };
+  const auto settle = [&](const Evaluator& evaluator, const sql::Expr& x, bool condition = false) { attempt([&] { evaluator.settle(x, condition); }); };
+  // A column's value: a parameter alone has the column's type.
+  const auto settle_value = [&](const Evaluator& evaluator, const sql::Expr& value, const TableColumns& columns, size_t column) {
+    if (value.kind == sql::ExprKind::placeholder)
+      _typing->settle(std::stoul(value.value), column_parameter(columns.type_at(column), settings));
+    else
+      settle(evaluator, value);
+  };
+  const auto over = [&](const ColumnSource& columns) {
+    auto scoped = settings;
+    scoped.columns = &columns;
+    return Evaluator(scoped);
+  };
+
+  if (s.kind == Kind::set) {
+    const Evaluator evaluator(settings);
+    for (const auto& assignment : s.assignments)
+      if (assignment.value) settle(evaluator, *assignment.value);
+  } else if (s.kind == Kind::insert) {
+    const auto& in = s.insert;
+    const auto table = named_table(in.table);
+    const TableColumns held(*table, database_of(in.table), "", settings);
+    const Evaluator values(settings);
+    for (const auto& row : in.rows)
+      for (size_t i = 0; i < row.size(); ++i) {
+        std::optional<size_t> column;
+        if (!in.has_columns && i < table->columns.size()) column = i;
+        if (in.has_columns && i < in.columns.size()) column = table->column(in.columns[i]);
+        if (column) settle_value(values, *row[i], held, *column);
+      }
+    const UpsertColumns upsert(held, *table, settings, in);
+    const auto upserting = over(upsert);
+    for (const auto& [path, value] : in.on_duplicate)
+      if (const auto column = held.index(path)) settle_value(upserting, *value, held, *column);
+  } else if (s.kind == Kind::update || s.kind == Kind::delete_) {
+    const auto& change = s.change;
+    const auto settle_rest = [&](const Evaluator& evaluator) {
+      if (change.where) settle(evaluator, *change.where, true);
+      for (const auto& order : change.order) settle(evaluator, *order.expr);
+    };
+    if (change.multiple()) {
+      attempt([&] {
+        const auto from = join_from(
+            change.from, _catalog, [&](const std::vector<std::string>& name) { return database_of(name); }, settings,
+            [&](const sql::TableRef& ref) { return derived_view(ref); });
+        const auto evaluator = over(*from->columns);
+        for (const auto& [path, value] : change.set)
+          attempt([&] {
+            if (const auto place = from->columns->place(path)) settle_value(evaluator, *value, *from->leaves[place->leaf]->columns, place->column);
+          });
+        settle_rest(evaluator);
+      });
+      return;
+    }
+    const auto table = named_table(change.table.name);
+    const TableColumns columns(*table, database_of(change.table.name), change.table.alias, settings);
+    const auto evaluator = over(columns);
+    for (const auto& [path, value] : change.set) {
+      // A qualifier that names another table is refused at the execute.
+      const auto column = table->column(path.back());
+      if (!column) {
+        std::string name;
+        for (size_t k = 0; k < path.size(); ++k) name += (k ? "." : "") + path[k];
+        throw SqlError(er_bad_field_error, "42S22", "Unknown column '" + name + "' in 'field list'");
+      }
+      settle_value(evaluator, *value, columns, *column);
+    }
+    settle_rest(evaluator);
+  }
+}
+
 Prepared Session::add_prepared(sql::Statement statement) {
   using Kind = sql::Statement::Kind;
   if (_prepared.size() >= max_prepared_statements)
@@ -5024,32 +5016,43 @@ Prepared Session::add_prepared(sql::Statement statement) {
   if (statement.kind == sql::Statement::Kind::insert && statement.insert.select)
     throw SqlError(er_not_supported_yet, "42000",
                    std::string("This version of Kvasir doesn't yet support '") + (statement.insert.replace ? "REPLACE" : "INSERT") + " ... SELECT'");
-  // What it reads is described with no row read, each parameter NULL.
+  // What it reads is described with no row read, each parameter NULL, and of
+  // the type its place gives it.
   std::vector<Parameter> unbound(statement.placeholders, Parameter{string_parameter(eval_settings()), Value{}});
+  ParameterTyping typing(unbound);
   struct Restore {
     Session& s;
     ~Restore() {
       s._parameters = nullptr;
       s._describing = false;
+      s._typing = nullptr;
     }
   } restore{*this};
   _parameters = &unbound;
   _describing = true;
-  auto params = infer_parameters(statement);
+  _typing = &typing;
+  auto counts = counts_of(statement);
+  for (size_t i = 0; i < counts.size(); ++i)
+    if (counts[i]) typing.settle(i, {longlong_parameter(true), longlong_parameter(true)});
   Prepared p;
-  // Each parameter as the client is told it; a NULL bound later takes it.
-  const auto results = results_collation();
-  for (const auto& t : params) p.params.push_back({"?", reported(t, results)});
-  if (statement.kind == sql::Statement::Kind::select) {
-    // Typed with each parameter as prepared, and stopped before any row.
-    for (size_t i = 0; i < params.size(); ++i) unbound[i].type = params[i];
+  if (statement.kind == Kind::select) {
     auto outcome = select(statement.select);
     send_columns(*outcome.result);
     p.columns = std::move(outcome.result->columns);
+  } else {
+    settle_parameters(statement);
+  }
+  // Each parameter as the client is told it; a NULL bound later takes the type
+  // it runs as.
+  const auto results = results_collation();
+  std::vector<ResultType> params;
+  for (size_t i = 0; i < unbound.size(); ++i) {
+    params.push_back(unbound[i].type);
+    p.params.push_back({"?", reported(typing.told[i].value_or(unbound[i].type), results)});
   }
   p.id = _next_prepared++;
   auto types = params;
-  _prepared.emplace(p.id, PreparedStatement{std::move(statement), std::move(params), std::move(types), _database});
+  _prepared.emplace(p.id, PreparedStatement{std::move(statement), std::move(params), std::move(types), std::move(counts), _database});
   return p;
 }
 
@@ -5118,7 +5121,7 @@ Outcome Session::execute_named(const sql::Statement& statement) {
     }
     given.push_back(std::move(p));
   }
-  const auto parameters = typed_parameters(given, prepared.params, prepared.types, eval, false);
+  const auto parameters = typed_parameters(given, prepared.params, prepared.types, prepared.counts, eval, false);
   return run_prepared(prepared, parameters, &Session::run);
 }
 

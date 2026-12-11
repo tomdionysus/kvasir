@@ -267,6 +267,7 @@ Evaluator::Evaluator(EvalSettings settings) : Evaluator(std::move(settings), std
 Evaluator::Evaluator(EvalSettings settings, std::shared_ptr<KnownByExpr> known) : _settings(std::move(settings)), _known(std::move(known)) {}
 
 ResultType Evaluator::type(const Expr& e) const {
+  settle(e);
   // An operand with none of its own is as quick to ask again.
   if (e.args.empty() && !e.operand && !e.otherwise && !e.query) return typed(e);
   if (const auto found = _known->find(&e); found != _known->end() && found->second.type) return *found->second.type;

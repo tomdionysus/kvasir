@@ -167,7 +167,27 @@ struct Parameter {
   bool unread() const noexcept;
 };
 
+// A statement's parameters while it is prepared: each takes its type from
+// where it stands, once, the first time an expression over it is typed
+// (parameter_type.cpp).
+struct ParameterTyping {
+  // As the client is told it, and as the statement is typed with it.
+  struct Type {
+    ResultType told;
+    ResultType run;
+  };
+  explicit ParameterTyping(std::vector<Parameter>& of) : parameters(of), told(of.size()) {}
+  // Parameter `number` given its type, unless it has one.
+  void settle(size_t number, const Type& type);
+
+  std::vector<Parameter>& parameters;
+  // Nothing for one not settled.
+  std::vector<std::optional<ResultType>> told;
+};
+
 struct EvalSettings {
+  // Set while a statement is prepared: where its parameters' types go.
+  ParameterTyping* typing = nullptr;
   // A prepared statement's bound parameters, by placeholder number; without
   // them a placeholder is not supported.
   const std::vector<Parameter>* parameters = nullptr;
@@ -215,6 +235,11 @@ class Evaluator {
   // The column an expression's value fills. Throws SqlError for what cannot
   // be typed (not yet supported, unknown columns).
   ResultType type(const sql::Expr& expr) const;
+  // While a statement is prepared, the types of an expression's parameters
+  // settled, as type() does before anything else; nothing otherwise. A
+  // `condition` (WHERE, ON, HAVING) has an integer for a bare one, and is
+  // settled so before it is typed.
+  void settle(const sql::Expr& expr, bool condition = false) const;
   // Its value. Throws SqlError (an overflow, as 1690); a division by zero is
   // NULL with warning 1365, and a string read as a number with text left over
   // gives warning 1292.
@@ -298,12 +323,20 @@ class Evaluator {
     std::optional<Derivation> derivation;
     // A subquery's: asked for once, as each asking types its whole query.
     std::optional<std::vector<QueryColumn>> columns;
+    // The parameters under it have their types.
+    bool settled = false;
   };
   using KnownByExpr = std::unordered_map<const sql::Expr*, Known>;
   // One that reads a constant while typing, sharing what is known.
   Evaluator(EvalSettings settings, std::shared_ptr<KnownByExpr> known);
   // type() worked out afresh.
   ResultType typed(const sql::Expr& e) const;
+
+  // The types of parameters (parameter_type.cpp).
+  bool open(const sql::Expr& e) const;
+  void settle_as(const sql::Expr& e, const ParameterTyping::Type* given) const;
+  void settle_together(const std::vector<const sql::Expr*>& operands, const ParameterTyping::Type* parent, const ParameterTyping::Type& otherwise) const;
+  void settle_compared(const std::vector<const sql::Expr*>& operands) const;
 
   Merged merged(const std::vector<Operand>& operands, const std::string& operation) const;
   Merged flow_type(const sql::Expr& e) const;
@@ -481,6 +514,17 @@ std::string number_text(const Value& v);
 // 20240229, 123456, 20240229123456 (a DECIMAL with its fraction); any
 // other value as it is.
 Value temporal_number(const Value& v, const ResultType& t);
+
+// A parameter's types (parameter_type.cpp): a string of 16383 characters of
+// the connection's character set (observed: 65532 under utf8mb4), a BIGINT, a
+// DOUBLE, and a DECIMAL shown as its own digits (observed: 1.25 shows as
+// 1.25).
+ResultType string_parameter(const EvalSettings& settings);
+ResultType longlong_parameter(bool is_unsigned);
+ResultType double_parameter();
+ResultType decimal_parameter();
+// A parameter given whole to a column: the column's type.
+ParameterTyping::Type column_parameter(const ResultType& column, const EvalSettings& settings);
 
 // The widest character of a collation's character set, in bytes.
 uint32_t widest_character(uint16_t collation);
