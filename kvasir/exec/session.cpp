@@ -4733,6 +4733,8 @@ Outcome Session::drop_database(const sql::Statement& statement) {
     follow_database();
   }
   outcome.affected_rows = tables;
+  // Set whether or not there was one to drop (observed).
+  outcome.status = protocol::status::database_dropped;
   return outcome;
 }
 

@@ -80,6 +80,8 @@ struct Outcome {
   uint64_t affected_rows = 0;
   uint64_t last_insert_id = 0;
   std::string info;
+  // Status flags of this reply alone, beside the session's own.
+  uint16_t status = 0;
 };
 
 // A statement met a lock another transaction holds. It has been undone, and
