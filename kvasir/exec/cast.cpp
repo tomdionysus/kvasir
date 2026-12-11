@@ -394,8 +394,9 @@ ResultType Evaluator::cast_type(const Expr& e) const {
       length = from.length;
     } else if (is_string_type(from) && from.collation != binary_collation) {
       length = from.length / widest_character(from.collation);
-    } else if (from.field_type == f::double_ || from.field_type == f::float_) {
-      // A DOUBLE's text, as a string result counts it (observed: 22).
+    } else if (!binary && (from.field_type == f::double_ || from.field_type == f::float_)) {
+      // A DOUBLE's text, as a string result counts it (observed: 22); as
+      // BINARY, as long as the number (observed: 1e0 is 3, -'1' is 23).
       length = 22;
     } else {
       length = from.length;
