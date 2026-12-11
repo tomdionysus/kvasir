@@ -34,12 +34,14 @@ it. What landed, and how, is in `TODO/COMPLETED.md`; this file is the plan.
        CREATE TABLE (8e41a25), GROUP_FLAG on grouped expressions and the
        length of a number cast to BINARY (7e36fb7). On node-c 489 tests and
        2556 of 2556 statements; COMPLETED.md has them when the branch merges.
-     - Next: ALTER DATABASE, and the options CREATE DATABASE shares (read
-       left to right, 1302, ENCRYPTION 'N', without which what SHOW CREATE
-       DATABASE writes cannot be read back). The answers are probed and the
-       shape is chosen, both in the notes; no test or code is written yet.
-       First the tests: the parser's, the catalog's and kv_alter statements
-       at the end of session.sql, recorded, then a red run.
+     - BINARY, SHOW CREATE and the flags passed the gate, release and clang:
+       489 tests, 2556 of 2556 statements.
+     - In progress: ALTER DATABASE, and the options CREATE DATABASE shares
+       (read left to right, 1302, ENCRYPTION 'N', without which what SHOW
+       CREATE DATABASE writes cannot be read back). The answers and the
+       shape are in the notes. The tests are written (the parser's, the
+       catalog's, 86 kv_alter statements recorded) and the statements seen
+       red, 2572 of 2642; the code is next.
      - PREPARE, EXECUTE and DEALLOCATE PREPARE as SQL (the protocol's
        prepared statements work).
   Decided 2026-12-11: CREATE and ALTER DATABASE's options are checked before
