@@ -2,6 +2,21 @@
 
 The record, newest first. Each entry says what landed, with its gate counts.
 
+## 2026-12-11: An expression's COLLATE with utf8's older names
+
+Gate: release and clang on a build machine at 207eb8e, each 542 tests and 3520
+of 3520 differential statements. MySQL's answers are in
+`build/collate-utf8-expr.out` (main checkout).
+
+- `COLLATE utf8_bin` and the other `utf8_` names in an expression are
+  utf8mb3's, as in CREATE TABLE. The COLLATE itself gives no warning, and 1253
+  and 1273 quote the name as written.
+- Seen failing first: the differential, 3515 of 3520. The first gate, at
+  658440d, failed at 3516: two of the new statements called `COLLATION()`,
+  which Kvasir does not have. They were reworded without it and recorded again.
+- Branch deleted, merged: `feature/collate-utf8`, its tip the commit that adds
+  this entry (forge and local; it was never on GitHub).
+
 ## 2026-12-11: CREATE TABLE's utf8 names and their warnings
 
 Gate: release and clang on a build machine at 0db1b35, each 542 tests and 3513

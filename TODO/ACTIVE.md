@@ -45,15 +45,9 @@ it. What landed, and how, is in `TODO/COMPLETED.md`; this file is the plan.
      and CREATE. The next release carries the fix.)
   4. (TRUNCATE TABLE: done and merged, COMPLETED.md.)
   5. (CREATE TABLE's utf8 names: done and merged, COMPLETED.md.)
-  6. **In progress, branch `feature/collate-utf8`** (worktree
-     `build/wt-upsert`): an expression's `COLLATE utf8_bin` names utf8mb3's
-     collation, as in CREATE TABLE. In MySQL the COLLATE itself gives no
-     warning, and 1253 and 1273 quote the name as written
-     (`build/collate-utf8-expr.out`, main checkout). Seven differential
-     statements are recorded (3520 in all); five failed on the unchanged code.
-     The fix is 658440d; its gate is running (`build/gate.log` there).
-     Left, in order: the gate, the record, the merge.
-  7. **Next**: SAVEPOINT, ROLLBACK [WORK] TO [SAVEPOINT] and RELEASE SAVEPOINT,
+  6. (An expression's COLLATE with utf8's older names: done and merged,
+     COMPLETED.md.)
+  7. **In progress, branch `feature/savepoints`**: SAVEPOINT, ROLLBACK [WORK] TO [SAVEPOINT] and RELEASE SAVEPOINT,
      which ORMs use for nested transactions. Nothing is written. MySQL's
      answers (`build/savepoint.sql` and `.out` in the worktree):
      - Names compare without case; an empty quoted one is taken. A savepoint
@@ -81,7 +75,7 @@ it. What landed, and how, is in `TODO/COMPLETED.md`; this file is the plan.
   2026-12-07 links libdannan-dev 0.14.1 from the apt repository and drives
   its client tests with Debian's MariaDB client (step 1, done;
   COMPLETED.md), which found and fixed the OK packet's info encoding. Last
-  gate: release and clang, **542 tests, 3513 of 3513** differential
+  gate: release and clang, **542 tests, 3520 of 3520** differential
   statements each (2026-12-11); ASan and TSan last at 449 tests, before step 4.
 - **Dannan 0.15.0 to read ahead of its tag** (Dannan, 2026-12-11): atomic
   commit and node admission are on its `feature/crypto-ports` at ebdc4da, not
