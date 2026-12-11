@@ -103,8 +103,29 @@ it. What landed, and how, is in `TODO/COMPLETED.md`; this file is the plan.
           gave it a negative scale (in 0.1.0 too).
         - Not mended: what MySQL warns of for a string past a DECIMAL's range
           ('1e100' DIV 1), a "1" of its own making.
-        Next: build and run until all match, then step e. The record's
-        entry is drafted in `build/completed-entry.md`.
+        **A defect a client can reach, in 0.1.0 too (read in the code, not
+        yet seen failing)**: `Decimal::parse` gives nothing past 81 digits and
+        two callers dereference it unasked, which is undefined and may end the
+        node: a literal of more than 81 digits (`Evaluator::value`, integer
+        and decimal, `exec/expression.cpp`), and ROUND of 81 nines to a
+        negative place (`exec/functions.cpp`, the helper that ends in
+        `*Decimal::parse`). MySQL's answers are in `p23.out` to `p25.out`:
+        - A literal is held in nine words of nine digits. The whole part takes
+          ceil(digits / 9) words (a written 0 takes one, none written none)
+          and the fraction is cut, not rounded, to the words left times nine:
+          `0.` keeps 72 digits, `.6` 81, ten whole digits 63. The type follows:
+          decimals the kept digits, precision the whole digits and those.
+        - More than 81 whole digits is 65 nines, DECIMAL(65, 0), with warning
+          1292 "Truncated incorrect DECIMAL value" of the first 81 characters,
+          once a statement however many rows.
+        - ROUND past 81 digits is NULL, no error.
+        Next, in order:
+        1. Read `build/tests2.log` of the run at ee46492 and mend what differs.
+        2. Add p23, p24 (not its `1e400`, 1367, unless Kvasir has it) and
+           p25's ROUND and ORDER BY lines to `session.sql`, record, and see the
+           run fail; then mend both reads, in a commit of their own.
+        3. Build and run until all match, then step e. The record's entry is
+           drafted in `build/completed-entry.md`; add these defects to it.
         - **An older defect, on `develop`, not in 0.1.0** (no TIME there):
           TIME values sorted, and MIN and MAX chose, as text, so a negative
           one or one of 100 hours and more went wrong.
@@ -270,6 +291,11 @@ The maintainer's, on the date given; relayed ones say who relayed them.
 
 ### Kvasir's own, not the maintainer's
 
+- **A fault a client can reach is mended where it is found** (2026-12-11), as
+  a commit of its own on the branch in hand, before its gate: decimals past 81
+  digits go in with the collation branch and do not wait for a step of theirs.
+- **DIV is worked in DECIMAL for every operand but two integers** (2026-12-11),
+  a DOUBLE by its shortest digits, as MySQL does; doubles lose digits past 2^53.
 - **A derived table's NULL keeps its NULL type and is only told as a string**
   (2026-12-11), by `told_as`: retyped as a string it would have made
   IFNULL(x, 1) one, where MySQL answers a BIGINT.
