@@ -4398,7 +4398,8 @@ TEST(ExecSessionFunctions, ConcatAndLengthOverColumns) {
 
 // A DECIMAL, or a BIGINT column, beside a constant string is compared exactly,
 // where doubles cannot tell 2^53 from 2^53 + 1; an expression over a BIGINT, a
-// variable and two constants are compared as DOUBLEs (observed).
+// variable and two constants are compared as DOUBLEs (observed, as is that a
+// text with more after its number is still that number, exactly).
 TEST(ExecSessionTables, AQuotedNumberIsComparedExactly) {
   TableBed b;
   run(b.s, "CREATE TABLE q (id INT PRIMARY KEY, d DECIMAL(30,2), b BIGINT, u BIGINT UNSIGNED)");
@@ -4407,10 +4408,47 @@ TEST(ExecSessionTables, AQuotedNumberIsComparedExactly) {
   EXPECT_EQ(one("b = '9007199254740992', b = '9007199254740993', '9007199254740992' < b, u = '18446744073709551614'"), (Rows{{"0", "1", "1", "0"}}));
   EXPECT_EQ(one("d = '9007199254740992', d + 0 = '9007199254740992', d > '9007199254740992'"), (Rows{{"0", "0", "1"}}));
   EXPECT_EQ(one("b IN ('9007199254740992', '1'), b BETWEEN '1' AND '9007199254740992', (b, 1) = ('9007199254740992', 1)"), (Rows{{"0", "0", "0"}}));
-  EXPECT_EQ(one("b + 0 = '9007199254740992', b = '9007199254740992x', d IN ('9007199254740992', '1')"), (Rows{{"1", "1", "1"}}));
+  EXPECT_EQ(one("b + 0 = '9007199254740992', b = '9007199254740992x', d IN ('9007199254740992', '1')"), (Rows{{"1", "0", "1"}}));
   EXPECT_EQ(rows_of(run(b.s, "SELECT id FROM q WHERE b = '9007199254740992'")), Rows{});
   run(b.s, "DELETE FROM q WHERE b = '9007199254740992'");
   EXPECT_EQ(one("id"), (Rows{{"1"}}));
+}
+
+// DOUBLEs of fixed decimals are equal when nearer than half of the last place
+// either has, and as text have the type's decimals; a set operation keeps the
+// most of its parts' (observed).
+TEST(ExecSessionTables, DoublesOfFixedDecimals) {
+  TableBed b;
+  run(b.s, "CREATE TABLE d (id INT PRIMARY KEY, d DOUBLE(10,2), e DOUBLE(8,3), p DOUBLE, i INT)");
+  run(b.s, "INSERT INTO d VALUES (1, 1.25, 1.125, 1.25, 1)");
+  EXPECT_EQ(rows_of(run(b.s, "SELECT d / 3 = 0.4166667, d / 3 = 0.42, d / 3 = p / 3 FROM d")), (Rows{{"1", "0", "0"}}));
+  EXPECT_EQ(rows_of(run(b.s, "SELECT CONCAT(d), CONCAT(d / 3), CONCAT(e) FROM d")), (Rows{{"1.25", "0.416667", "1.125"}}));
+  const auto both = run(b.s, "SELECT d FROM d UNION SELECT e FROM d");
+  EXPECT_EQ(both.result->columns[0].type.length, 11u);
+  EXPECT_EQ(both.result->columns[0].type.decimals, 3);
+  EXPECT_EQ(rows_of(run(b.s, "SELECT d / 3 FROM d UNION SELECT 'a'")), (Rows{{"0.4166666666666667"}, {"a"}}));
+}
+
+// A DECIMAL column refuses a number of more than 81 whole digits as one it
+// cannot read, and stores its limit for one when errors are ignored (observed).
+TEST(ExecSessionTables, ANumberTooLongForADecimalToRead) {
+  TableBed b;
+  run(b.s, "CREATE TABLE s (id INT PRIMARY KEY, n DECIMAL(10,2))");
+  EXPECT_EQ(refusal(b.s, "INSERT INTO s VALUES (1, '1e80')").code, 1264);
+  EXPECT_EQ(refusal(b.s, "INSERT INTO s VALUES (1, '1e81')").code, 1366);
+  EXPECT_EQ(refusal(b.s, "INSERT INTO s VALUES (1, 1e100)").code, 1264);
+  run(b.s, "INSERT IGNORE INTO s VALUES (1, '1e81'), (2, '-1e100')");
+  EXPECT_EQ(rows_of(run(b.s, "SHOW WARNINGS")).size(), 2u);
+  EXPECT_EQ(rows_of(run(b.s, "SELECT n FROM s ORDER BY id")), (Rows{{"99999999.99"}, {"-99999999.99"}}));
+}
+
+// NULLIF's constant string beside a BIGINT column is the integer it is read as.
+TEST(ExecSessionTables, NullifTakesAStringAsABigint) {
+  TableBed b;
+  run(b.s, "CREATE TABLE q (b BIGINT, i INT)");
+  run(b.s, "INSERT INTO q VALUES (1, 1)");
+  EXPECT_EQ(rows_of(run(b.s, "SELECT NULLIF('5', b), NULLIF('1', b), CONCAT(NULLIF('abc', b)), NULLIF('5.4', b), NULLIF('5', i) FROM q")),
+            (Rows{{"5", "NULL", "0", "5.4", "5"}}));
 }
 
 // TRIM, REPLACE, LOCATE, LPAD, RPAD, REPEAT and REVERSE over columns,

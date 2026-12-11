@@ -210,7 +210,7 @@ std::optional<int> Evaluator::compare_temporal(const Value& x, const ResultType&
   const auto read = temporal::read_datetime(*so, 6);
   if (!read.moment) {
     _warnings.push_back({"Warning", er_truncated_wrong_value, std::string("Truncated incorrect ") + type_word(kind, false) + " value: '" + *so + "'"});
-    throw SqlError(1525, "HY000", std::string("Incorrect ") + type_word(kind, true) + " value: '" + *so + "'", _warnings);
+    throw SqlError(1525, "HY000", std::string("Incorrect ") + type_word(kind, true) + " value: '" + *so + "'");
   }
   return sign * order(temporal::ordinal(moment, kind), temporal::ordinal(*read.moment, temporal::Kind::datetime));
 }

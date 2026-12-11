@@ -1824,7 +1824,10 @@ std::string stored_text(const catalog::Column& column, const Value& value, const
       if (column.type.kind != catalog::TypeKind::decimal) return failed("Warning", 1265, "01000", truncated);
       // A DECIMAL's leading number is kept with a note.
       if (ignore) return failed("Note", 1265, "01000", truncated);
-      [[fallthrough]];
+      break;
+    case Stored::Result::unread:
+      if (ignore) return failed("Warning", 1264, "22003", "Out of range value for column '" + column.name + "'" + at_row);
+      break;
     case Stored::Result::invalid:
       break;
   }
@@ -4894,7 +4897,10 @@ Outcome Session::select_set(const sql::Select& query) {
       default:
         // To as many digits as the FLOAT's own length holds (observed: 0.1 is
         // 0.1000000015).
-        if (from.field_type == f::float_ && is_string_type(to)) {
+        // A DOUBLE is as whole, and is cut so beside a binary string alone.
+        if (from.field_type == f::double_ && is_string_type(to) && to.collation != protocol::collation::binary)
+          return format_double(std::strtod(text->c_str(), nullptr));
+        if ((from.field_type == f::float_ || from.field_type == f::double_) && is_string_type(to)) {
           const double v = std::strtod(text->c_str(), nullptr);
           auto fitted = format_double(v);
           for (int digits = 17; fitted.size() > from.length && digits > 1; --digits) {

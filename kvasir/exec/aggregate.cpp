@@ -75,8 +75,8 @@ AggregateSpec::AggregateSpec(const sql::Expr& call, std::vector<ResultType> args
       _type = integer_type(20, false, true);
       break;
     case Kind::sum:
-      _type = exact ? decimal_type(std::min(precision + 22, static_cast<int>(decimal_max_precision)), scale, false)
-                    : double_type_of(double_whole, decimals, false);
+      _type =
+          exact ? decimal_type(std::min(precision + 22, static_cast<int>(decimal_max_precision)), scale, false) : double_type_of(double_whole, decimals, false);
       break;
     case Kind::avg:
       _type = exact ? decimal_type(std::min(precision + _increment, static_cast<int>(decimal_max_precision)),

@@ -351,13 +351,22 @@ class Evaluator {
   enum class Stands : uint8_t { constant, field, varying };
   Stands stands(const sql::Expr& e) const;
   Stands stands_afresh(const sql::Expr& e) const;
-  // One side of a comparison; a quiet one has given its warnings already.
+  // One side of a comparison; a quiet one has given its warnings already, and
+  // a varying one is no constant, however its expression stands: a row of a
+  // query whose value differs from row to row.
   struct Side {
     const sql::Expr* expr;
     Value value;
     ResultType type;
     bool quiet = false;
+    bool varying = false;
   };
+  // Whether a string that is the same throughout the statement has been read
+  // as a number before: it warns once for them all (observed).
+  bool read_before(const sql::Expr& e);
+  // NULLIF's constant string, beside a BIGINT column that takes it as an
+  // integer: that integer, which is NULLIF's value and type (observed).
+  std::optional<Typed> nullif_integer(const sql::Expr& first, const sql::Expr& second);
   // An operand as a side, a string as `collation` compares it.
   Side side(const sql::Expr& e, std::optional<uint16_t> collation);
   // A constant as the other side's exact type (observed): a string beside a
@@ -365,6 +374,9 @@ class Evaluator {
   // nearest integer, when that is in the column's range and the same DOUBLE.
   // Nothing when the two compare as they are.
   std::optional<Typed> taken_beside(const Side& constant, const Side& other);
+  // Two numbers, one a DOUBLE and both of fixed decimals, as =, < and > compare
+  // them: equal when nearer than half of the last place either has (observed).
+  std::optional<int> compare_fixed(std::optional<int> order, const Value& x, const ResultType& tx, const Value& y, const ResultType& ty) const;
   // Two sides as =, < and > compare them.
   std::optional<int> compare_sides(const Side& x, const Side& y, std::optional<uint16_t> collation);
 

@@ -281,7 +281,7 @@ std::optional<Evaluator::Merged> Evaluator::string_function_typed(const Expr& e)
       const bool blob = t.field_type == f::blob || t.field_type == f::tiny_blob || t.field_type == f::medium_blob || t.field_type == f::long_blob;
       return binary || blob || t.collation == binary_collation ? t.length : t.length / widest_character(t.collation);
     }
-    if (t.field_type == f::double_ && t.decimals == protocol::not_fixed_decimals) return double_text_length;
+    if (t.field_type == f::double_) return double_text_length;
     // A derived table's date has its length in the connection's bytes.
     return expression_length(t) / widest_character(t.collation);
   };
@@ -746,9 +746,10 @@ std::optional<ResultType> Evaluator::number_function(const Expr& e) const {
       return t;
     }
     if (decimal) return decimal_type(a.precision, a.decimals, not_null);
-    // NULL and a hex literal: a DOUBLE of 17, no decimals (observed).
+    // NULL and a hex literal: a DOUBLE of 17, no decimals, but none fixed of a
+    // derived table's NULL (observed).
     if (a.field_type == f::null || a.number_string) {
-      auto t = double_type_of(double_whole, 0, not_null);
+      auto t = double_type_of(double_whole, real_decimals(a), not_null);
       if (a.number_string) t.flags = static_cast<uint16_t>(t.flags | c::unsigned_);
       return t;
     }
