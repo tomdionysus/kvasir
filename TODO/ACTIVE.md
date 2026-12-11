@@ -55,9 +55,19 @@ it. What landed, and how, is in `TODO/COMPLETED.md`; this file is the plan.
        It fetches Dannan 0.9.2 from its tag and stays on it.
      - Runs of 2026-12-11: unchanged 0.1.0, 380 of 380; the new tests over
        its code, 379 of 382 (the differential and both new unit tests fail,
-       as they must); the mend, 381 of 382, six differential statements
-       still differing (`build/release-mend.log`). The mend is committed on
-       the branch locally (amend it, then push).
+       as they must); the mend, 381 of 382, 1035 of 1038 statements as
+       MySQL (`build/release-mend.log`). Committed on the branch locally, as
+       work in progress; squash, then push.
+     - The rule, as the reference server answers: a constant beside a BIGINT
+       column is taken as the nearest integer when that is in the column's
+       range and the same DOUBLE, else all is DOUBLE. 41e1415 demands a
+       whole number instead and needs the same correction.
+     - Left: a DECIMAL column BETWEEN two unlike strings (DOUBLE in MySQL);
+       two new statements that differ only in column flags or type, to be
+       reworded. Then clang-format, the gate, version 0.1.1, the changelog,
+       LLMS.yaml, and the question to the maintainer on moving `main`.
+     - A literal's 1292 warning was lost when the first row was NULL, so a
+       strict DELETE went ahead where MySQL refuses: mended in the patch.
      - The fix is a subset of 41e1415 (`exec/number_text`, `Stands`,
        `taken_beside`, `compare_sides`), so the merge into the feature
        branch keeps the feature branch's form.
