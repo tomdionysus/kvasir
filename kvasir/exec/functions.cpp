@@ -270,6 +270,8 @@ std::optional<Evaluator::Merged> Evaluator::string_function_typed(const Expr& e)
   // HEX's digits are in the connection's collation, whatever it is given.
   const bool hex = name == "HEX";
   if (hex) m.derivation = {_settings.result_collation, coercible_coercibility};
+  // Numbers alone make a string as a literal is one (observed).
+  if (m.derivation.second == numeric_coercibility) m.derivation.second = coercible_coercibility;
   const bool binary = m.derivation.first == binary_collation;
   // Each argument's text at its longest: characters, or bytes when the
   // result is binary; a BLOB's length as it is.

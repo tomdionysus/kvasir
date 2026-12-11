@@ -55,6 +55,12 @@ struct View {
   // coercible as what it selects; empty for information_schema's views,
   // whose columns are a table's.
   std::vector<TextOperand> texts;
+  // A derived table MySQL knows to hold at most one row: it groups no rows
+  // through a temporary table.
+  bool one_row = false;
+  // A derived table's columns that are the same in every row, which GROUP BY
+  // need not name under ONLY_FULL_GROUP_BY.
+  std::vector<size_t> constants;
 };
 
 // The view `name` names (in any case), built from `catalog` now. Throws

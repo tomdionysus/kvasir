@@ -59,7 +59,7 @@ it. What landed, and how, is in `TODO/COMPLETED.md`; this file is the plan.
      on the forge: no warnings, 554 tests pass, and 3873 of 3883 statements
      (node-c, 2026-12-11; `build/tests2.log`). The other ten are step d.
      MySQL's answers are in `build/collation-fn.out` and `collation-fn2.out`
-     to `collation-fn8.out` (each with its `.sql`). The rules:
+     to `collation-fn9.out` (each with its `.sql`). The rules:
      - The first two are VAR_STRING of 64 characters in the results' collation,
        held as utf8mb3_general_ci at coercibility 4, never NOT NULL, decimals
        31; the third BIGINT(10) NOT NULL.
@@ -85,7 +85,12 @@ it. What landed, and how, is in `TODO/COMPLETED.md`; this file is the plan.
      field, which keeps that column's. A HAVING alias is as coercible as its
      item. Kvasir reads all of these as 2. Steps, in order:
      a to c. (Done: the statements, the functions, the derived column.)
-     d. Mend the ten, each probed (`collation-fn7.out`):
+     d. Mend the ten, each probed (`collation-fn7.out`). All the edits are
+        written (2026-12-11) and none is built or run yet. Next: re-record
+        `session.sql`, which now has the statements of fn7 to fn9; unit tests
+        for the two older defects; build and run; see whether TIME sorts as
+        time (`ORDER BY b` in fn8), not as text, and whether the GROUP_FLAG
+        line shows as a mismatch. The rules:
         - **An older defect, wrong rows**: GROUP BY, DISTINCT (an aggregate's
           too), HAVING through an alias, and ORDER BY tell an expression's
           strings apart by the connection's collation, not by its own
@@ -109,14 +114,19 @@ it. What landed, and how, is in `TODO/COMPLETED.md`; this file is the plan.
         - Grouped by constants only, or over a materialised derived table of
           at most one row, no temporary table: numbers keep BINARY. One row:
           no FROM, LIMIT 0 or 1, or an aggregate with no GROUP BY, never a set
-          operation; ONLY_FULL_GROUP_BY then holds its columns as fixed.
+          operation.
+        - ONLY_FULL_GROUP_BY, under a GROUP BY only, holds a derived table's
+          literal items as fixed, and every column of one with no FROM or with
+          an aggregate over the whole; LIMIT 1 and a set operation do not
+          count, and with no GROUP BY nothing does (`collation-fn9.out`).
         - GROUP BY repeating an item with COLLATE in full, not by its alias,
           does not set the item's GROUP_FLAG.
-     e. The statements of `collation-fn7` into `session.sql`, re-recorded, with
-        README's count; unit tests for the two older defects; clang-format;
+     e. README's count; clang-format;
         the gate (release and clang); the record, which names both defects as
         in 0.1.0; merge to `develop`, push, watch the hosted run, delete the
         branch. (`docs/mysql-compatibility.md` no longer lists the three.)
+- Not in Kvasir's grammar (found 2026-12-11): `SELECT ... INTO @x`. It sets
+  the variable's type as SET does, and INTO a NULL keeps the earlier one.
 - Probing a collation: a literal with an introducer (`_utf8mb4 0x...`) has
   the character set's default collation, not the connection's; state COLLATE
   on every operand. This misled the first LOCATE probes.
@@ -233,6 +243,11 @@ The maintainer's, on the date given; relayed ones say who relayed them.
 
 ### Kvasir's own, not the maintainer's
 
+- **One method says what values are compared under** (2026-12-11):
+  `Evaluator::compared_under` replaces the session's two helpers for grouping
+  and ordering, because an expression's own collation (COLLATE above all) must
+  decide both. A collation Kvasir cannot compare under is refused with 1235
+  rather than silently compared as bytes.
 - **A found column tells what it stands for only when asked** (2026-12-11):
   `ColumnSource::Found` gives its text operand by a function. Working it out
   can refuse the strings under it, and most readers want only the type.

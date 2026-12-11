@@ -162,6 +162,19 @@ bool is_bin_collation(uint16_t collation) { return is_bin(collation); }
 
 namespace {
 
+// VALUES(column), as ON DUPLICATE KEY UPDATE writes it.
+bool is_values(const Expr& e) {
+  return e.kind == ExprKind::call && sql::same_word(e.value, "VALUES") && e.args.size() == 1 && e.args[0] && e.args[0]->kind == ExprKind::column;
+}
+
+ResultType null_type() {
+  ResultType t;
+  t.field_type = f::null;
+  t.collation = binary_collation;
+  t.flags = c::binary | c::num;
+  return t;
+}
+
 bool is_integer(const ResultType& t) {
   return t.field_type == f::longlong || t.field_type == f::long_ || t.field_type == f::int24 || t.field_type == f::short_ || t.field_type == f::tiny;
 }
@@ -319,13 +332,8 @@ ResultType Evaluator::type(const Expr& e) const {
 
 ResultType Evaluator::typed(const Expr& e) const {
   switch (e.kind) {
-    case ExprKind::null: {
-      ResultType t;
-      t.field_type = f::null;
-      t.collation = binary_collation;
-      t.flags = c::binary | c::num;
-      return t;
-    }
+    case ExprKind::null:
+      return null_type();
     case ExprKind::boolean:
       return boolean_type(true);
     case ExprKind::integer: {
@@ -518,6 +526,11 @@ ResultType Evaluator::typed(const Expr& e) const {
         if (_settings.variables->session_function(e.value, t, unused)) return t;
       }
       if (const auto found = inserted(e)) return found->type;
+      if (is_values(e)) {
+        // NULL anywhere else (observed), once its column is found.
+        type(*e.args[0]);
+        return null_type();
+      }
       not_yet("function " + e.value);
     case ExprKind::case_when:
       return flow_type(e).type;
@@ -664,11 +677,13 @@ std::pair<uint16_t, int> Evaluator::derivation(const Expr& e, const ResultType& 
       }
       if (is_flow_control(e)) return flow_type(e).derivation;
       if (const auto m = string_function(e)) return m->derivation;
-      // A cast holds its result's as a column does, and a name or a formatted
-      // date the connection's as a literal does (observed).
+      // A cast and VALUES() hold theirs as a column does, the session's own
+      // functions (USER()) the server's, and any other, a date's text or a
+      // name, the connection's as a literal does (observed).
       if (e.value == "CAST") return {t.collation, implicit_coercibility};
-      if (format_function(e) || date_function(e)) return {t.collation, coercible_coercibility};
-      return {utf8mb3_general_ci, sysconst_coercibility};
+      if (const auto found = inserted(e)) return {found->collation, implicit_coercibility};
+      if (e.args.empty()) return {utf8mb3_general_ci, sysconst_coercibility};
+      return {t.collation, coercible_coercibility};
     case ExprKind::case_when:
       return flow_type(e).derivation;
     case ExprKind::system_variable:
@@ -688,6 +703,17 @@ std::pair<uint16_t, int> Evaluator::derivation(const Expr& e, const ResultType& 
     default:
       not_yet("comparing these strings");
   }
+}
+
+uint16_t Evaluator::compared_under(const Expr& e) const {
+  const auto t = type(e);
+  if (!is_string(t)) return 0;
+  // A column's own: how strongly it holds it, which may be refused, is not
+  // asked.
+  const auto found = e.kind == ExprKind::column ? found_column(e.path) : std::nullopt;
+  const auto collation = found ? found->collation : derivation(e, t).first;
+  if (!collation_by_id(collation)) not_yet("comparing strings under " + collation_text(collation));
+  return collation;
 }
 
 std::optional<ColumnSource::Found> Evaluator::found_column(const std::vector<std::string>& path) const {
@@ -727,9 +753,7 @@ uint16_t Evaluator::explicit_collation(const Expr& e) const {
 }
 
 std::optional<ColumnSource::Found> Evaluator::inserted(const sql::Expr& e) const {
-  if (e.kind != sql::ExprKind::call || !sql::same_word(e.value, "VALUES") || e.args.size() != 1 || !e.args[0] || e.args[0]->kind != sql::ExprKind::column ||
-      !_settings.columns)
-    return std::nullopt;
+  if (!is_values(e) || !_settings.columns) return std::nullopt;
   return _settings.columns->inserted_column(e.args[0]->path.back());
 }
 
@@ -1366,6 +1390,7 @@ Value Evaluator::value(const Expr& e) {
       type(e);
       if (is_aggregate(e)) return _settings.aggregates->aggregate_value(e);
       if (inserted(e)) return _settings.columns->inserted_value(e.args[0]->path.back());
+      if (is_values(e)) return {};
       ResultType t;
       Value v;
       _settings.variables->session_function(e.value, t, v);

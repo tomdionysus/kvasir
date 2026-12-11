@@ -287,6 +287,13 @@ class Evaluator {
 
   // A select item as a string beside others sees it.
   TextOperand text_operand(const sql::Expr& expr) const;
+  // What an expression's values sort and are told apart under: a string's
+  // collation, 0 for anything else. 1235 for one Kvasir cannot compare under.
+  uint16_t compared_under(const sql::Expr& expr) const;
+  // The collation and coercibility a string function finds an argument at: a
+  // string's own, a number's the connection's at NUMERIC coercibility, NULL's
+  // binary at IGNORABLE.
+  std::pair<uint16_t, int> text_derivation(const sql::Expr& expr) const;
   // The character set an expression's value is in as a column stores it or a
   // cast reads it: a literal's as its introducer says.
   std::string text_charset(const sql::Expr& expr) const;
@@ -391,12 +398,8 @@ class Evaluator {
   // VALUES(column) as ON DUPLICATE KEY UPDATE reads it: the inserted row's
   // column, or nothing when `e` is not that or the statement has none.
   std::optional<ColumnSource::Found> inserted(const sql::Expr& e) const;
-  // An argument's collation as a string function compares it: a string's
-  // own, a number's the connection's at NUMERIC coercibility, NULL's binary
-  // at IGNORABLE.
-  Derivation text_derivation(const sql::Expr& e) const;
-  // The same as COLLATION() and COERCIBILITY() tell it: a number's collation
-  // is binary. 1241 for a row.
+  // text_derivation as COLLATION() and COERCIBILITY() tell it: a number's
+  // collation is binary. 1241 for a row.
   Derivation held_derivation(const sql::Expr& e) const;
   // An argument read as an integer (a position, a length): a number
   // rounded, a string by its leading digits with warning 1292 for what is

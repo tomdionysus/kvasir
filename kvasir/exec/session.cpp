@@ -102,12 +102,12 @@ ResultType user_variable_type(const ResultType& t) {
     out.precision = 22;
     out.flags = c::binary | c::num;
   } else if (t.collation != protocol::collation::binary && t.field_type != f::null) {
-    // Reported as 268435440 under utf8mb4 results; in a set of one byte a
-    // character, as a binary string's (observed).
-    const bool single = widest_character(t.collation) == 1;
-    out.field_type = single ? f::medium_blob : f::long_blob;
+    // As many characters as a MEDIUMTEXT has bytes, reported as 268435440
+    // under utf8mb4 results (observed).
+    const uint32_t widest = widest_character(t.collation);
+    out.field_type = widest == 1 ? f::medium_blob : f::long_blob;
     out.collation = t.collation;
-    out.length = single ? 16777215 : 67108860;
+    out.length = 16777215 * widest;
   } else {
     out.field_type = f::medium_blob;
     out.collation = protocol::collation::binary;
@@ -124,6 +124,14 @@ ResultType unassigned_type(ResultType t, uint16_t connection) {
   if (is_number_type(t)) t.collation = connection;
   if (t.field_type != f::null) t.field_type = f::var_string;
   return user_variable_type(t);
+}
+
+// The type of a value as a user variable takes it: a string in its own
+// collation, not the one results are sent in (observed).
+ResultType assigned_type(const Evaluator& evaluator, const sql::Expr& e) {
+  auto t = evaluator.type(e);
+  if (is_string_type(t)) t.collation = evaluator.text_derivation(e).first;
+  return t;
 }
 
 uint64_t integer_text(const sql::Expr& e) {
@@ -1358,7 +1366,11 @@ class TableColumns : public IndexedColumns {
   }
   // What the column's values compare under: its collation, or 0 for a
   // number.
-  uint16_t collation_at(size_t i) const override { return column_collation_id(_table.columns[i]); }
+  uint16_t collation_at(size_t i) const override {
+    if (!_view || !_view->derived) return column_collation_id(_table.columns[i]);
+    if (!is_string_type(_view->types[i])) return 0;
+    return _view->texts[i].refused ? _view->types[i].collation : _view->texts[i].derivation.first;
+  }
 
   const std::string& name_of(size_t i) const override { return _table.columns[i].name; }
   std::string named(size_t i) const override { return _database + "." + qualifier() + "." + _table.columns[i].name; }
@@ -1448,9 +1460,8 @@ class TableColumns : public IndexedColumns {
     out.text.ascii = !string || (info && info->charset == "ascii");
     out.text.field = true;
     if (_view && _view->derived) {
-      const auto collation = out.text.derivation.first;
       out.text = _view->texts[i];
-      out.text.derivation.first = collation;
+      out.text.derivation.first = collation_at(i);
     }
     return out;
   }
@@ -1850,23 +1861,6 @@ SqlError duplicate_error(const catalog::Table& table, std::optional<size_t> prim
   throw duplicate_error(table, primary, duplicate, row);
 }
 
-// The collation an ORDER BY value sorts under: a column's own, else the
-// results'.
-uint16_t order_collation(const sql::Expr& e, const ResultType& type, const ColumnSource& columns, uint16_t results) {
-  if (e.kind == sql::ExprKind::column)
-    if (const auto found = columns.find_column(e.path)) return found->collation;
-  return type.collation == protocol::collation::binary ? protocol::collation::binary : results;
-}
-
-// What two values of an expression compare equal under, for grouping and
-// DISTINCT: a string's collation (a column's own), 0 for a number.
-uint16_t key_collation(const sql::Expr& e, const ResultType& type, const ColumnSource* columns, uint16_t results) {
-  if (!is_string_type(type)) return 0;
-  if (e.kind == sql::ExprKind::column && columns)
-    if (const auto found = columns->find_column(e.path)) return found->collation;
-  return type.collation == protocol::collation::binary ? protocol::collation::binary : results;
-}
-
 // Rows of values, ordered as GROUP BY and DISTINCT tell them apart.
 struct ValuesLess {
   const std::vector<uint16_t>* collations;
@@ -2051,15 +2045,14 @@ class GroupAggregates : public AggregateSource {
 // bare, or a select item's alias (observed: anything else is 1054).
 class HavingColumns : public ColumnSource {
  public:
-  HavingColumns(const IndexedColumns* table, const sql::Select& select, const std::vector<const sql::Expr*>& groups, Evaluator& items, uint16_t results)
-      : _table(table), _select(select), _groups(groups), _items(items), _results(results) {}
+  HavingColumns(const IndexedColumns* table, const sql::Select& select, const std::vector<const sql::Expr*>& groups, Evaluator& items)
+      : _table(table), _select(select), _groups(groups), _items(items) {}
 
   std::optional<Found> find_column(const std::vector<std::string>& path) const override {
     const auto e = resolve(path);
     if (!e) return std::nullopt;
     if (!*e) return _table->find_column(path);
-    const auto type = _items.type(**e);
-    return Found{type, key_collation(**e, type, _table, _results), [this, item = *e] { return _items.text_operand(*item); }};
+    return Found{_items.type(**e), _items.compared_under(**e), [this, item = *e] { return _items.text_operand(*item); }};
   }
   Value column_value(const std::vector<std::string>& path) const override {
     const auto e = resolve(path);
@@ -2095,7 +2088,6 @@ class HavingColumns : public ColumnSource {
   const sql::Select& _select;
   const std::vector<const sql::Expr*>& _groups;
   Evaluator& _items;
-  uint16_t _results;
 };
 
 }  // namespace
@@ -2390,9 +2382,15 @@ View Session::derived_view(const sql::TableRef& from) {
       std::any_of(query.items.begin(), query.items.end(), [](const sql::SelectItem& item) { return item.expr && contains_aggregate(*item.expr); });
   const bool merged = !query.set && !query.from.empty() && !query.distinct && query.group_by.empty() && !query.having && !query.limit && !grouped;
   const bool plain_items = std::none_of(query.items.begin(), query.items.end(), [](const sql::SelectItem& item) { return item.star; });
+  // At most one row: no FROM, an aggregate over the whole, or LIMIT 0 or 1.
+  const bool whole = !query.set && (query.from.empty() || (grouped && query.group_by.empty()));
+  // A parameter's LIMIT is not known while a statement is prepared.
+  const bool limited = !query.set && query.limit && !(_describing && query.limit->kind == sql::ExprKind::placeholder);
+  view.one_row = whole || (limited && limit_of(*query.limit) <= 1);
   for (size_t i = 0; i < result.columns.size(); ++i) {
     auto type = result.columns[i].type;
     const sql::Expr* item = plain_items && i < query.items.size() ? query.items[i].expr.get() : nullptr;
+    if (whole || (item && !query.set && !mentions_column(*item) && !contains_aggregate(*item))) view.constants.push_back(i);
     const bool integer = type.field_type == f::longlong || type.field_type == f::long_;
     if (merged) {
       // An integer literal one longer than its digits (observed: 1 is 2).
@@ -2604,7 +2602,7 @@ Outcome Session::select_from_table(const sql::Select& select) {
     sort.descending = order.descending;
     in_clause("order clause", [&] { sort.type = evaluator.type(*e); });
     if (select.distinct) refuse_unlisted(*e, sorts.size() + 1);
-    sort.collation = order_collation(*e, sort.type, columns, settings.result_collation);
+    sort.collation = evaluator.compared_under(*e);
     sorts.push_back(sort);
   }
   carry_scope(&columns, outputs.size());
@@ -2655,7 +2653,7 @@ Outcome Session::select_from_table(const sql::Select& select) {
       // Each row once, the first met kept.
       std::vector<uint16_t> collations;
       for (const auto& o : outputs)
-        collations.push_back(o.column ? columns.collation_at(*o.column) : key_collation(*o.expr, o.type, &columns, settings.result_collation));
+        collations.push_back(o.column ? columns.collation_at(*o.column) : evaluator.compared_under(*o.expr));
       std::set<std::vector<Value>, ValuesLess> seen(ValuesLess{&collations});
       std::vector<Chosen> kept;
       for (auto& c : chosen) {
@@ -3452,7 +3450,7 @@ Outcome Session::select_joined(const sql::Select& select) {
     sort.descending = order.descending;
     in_clause("order clause", [&] { sort.type = evaluator.type(*e); });
     if (select.distinct) refuse_unlisted(*e, sorts.size() + 1);
-    sort.collation = order_collation(*e, sort.type, columns, settings.result_collation);
+    sort.collation = evaluator.compared_under(*e);
     sorts.push_back(sort);
   }
   carry_scope(&columns, outputs.size());
@@ -3500,7 +3498,7 @@ Outcome Session::select_joined(const sql::Select& select) {
       std::vector<uint16_t> collations;
       for (const auto& o : outputs)
         collations.push_back(o.column ? leaves[o.column->leaf]->columns->collation_at(o.column->column)
-                                      : key_collation(*o.expr, o.type, &columns, settings.result_collation));
+                                      : evaluator.compared_under(*o.expr));
       std::set<std::vector<Value>, ValuesLess> seen(ValuesLess{&collations});
       std::vector<Chosen> kept;
       for (auto& c : chosen) {
@@ -3665,7 +3663,7 @@ Outcome Session::select_groups(const sql::Select& select, const catalog::Table* 
     std::vector<uint16_t> collations;
     for (const auto& arg : call->args) {
       types.push_back(rows.type(*arg));
-      collations.push_back(key_collation(*arg, types.back(), columns, settings.result_collation));
+      collations.push_back(rows.compared_under(*arg));
     }
     const bool of_column = call->args.size() == 1 && call->args[0]->kind == sql::ExprKind::column;
     specs.emplace_back(*call, std::move(types), std::move(collations), of_column, !groups_by.empty(), settings);
@@ -3681,7 +3679,7 @@ Outcome Session::select_groups(const sql::Select& select, const catalog::Table* 
     auto& o = outputs[i];
     o.type = o.column ? columns->column(*o.column, o.name).type : item_type(items, *o.expr, i);
   }
-  HavingColumns having_columns(columns, select, groups_by, items, settings.result_collation);
+  HavingColumns having_columns(columns, select, groups_by, items);
   auto having_settings = group_settings;
   having_settings.columns = &having_columns;
   Evaluator having(having_settings);
@@ -3697,9 +3695,8 @@ Outcome Session::select_groups(const sql::Select& select, const catalog::Table* 
   };
   std::vector<Sort> sorts;
   for (size_t i = 0; i < order_exprs.size(); ++i) {
-    ResultType type;
-    in_clause("order clause", [&] { type = items.type(*order_exprs[i]); });
-    sorts.push_back({order_exprs[i], key_collation(*order_exprs[i], type, columns, settings.result_collation), select.order[i].descending});
+    in_clause("order clause", [&] { items.type(*order_exprs[i]); });
+    sorts.push_back({order_exprs[i], items.compared_under(*order_exprs[i]), select.order[i].descending});
   }
 
   const bool implicit = groups_by.empty() && !specs.empty();
@@ -3754,6 +3751,7 @@ Outcome Session::select_groups(const sql::Select& select, const catalog::Table* 
     // fixes its row).
     auto known = grouped;
     known.insert(known.end(), fixed.begin(), fixed.end());
+    if (_view && !groups_by.empty()) known.insert(known.end(), _view->constants.begin(), _view->constants.end());
     const auto determined = groups_by.empty() ? known : columns->determined(known);
     const auto dependent = [&](size_t i) { return has(determined, i); };
     const auto named = [&](size_t i) { return columns->named(i); };
@@ -3804,10 +3802,11 @@ Outcome Session::select_groups(const sql::Select& select, const catalog::Table* 
   // when nothing after needs another. Only a table that does the grouping
   // itself, not one that sorts or sifts the groups of a DISTINCT aggregate
   // or of an index, sets GROUP_FLAG (observed).
-  bool temporary = !groups_by.empty() && !impossible, flags_groups = false;
+  // Nor does a table of one row, or groups that are constants.
+  bool temporary = !groups_by.empty() && !impossible && !(_view && _view->one_row), flags_groups = false;
   if (temporary) {
     bool all_fixed = true;
-    for (const auto* g : groups_by) all_fixed = all_fixed && g->kind == sql::ExprKind::column && has(fixed, *columns->index(g->path));
+    for (const auto* g : groups_by) all_fixed = all_fixed && (constant(*g) || (g->kind == sql::ExprKind::column && has(fixed, *columns->index(g->path))));
     bool distinct = false;
     for (const auto& spec : specs) distinct = distinct || spec.call().distinct;
     // SELECT DISTINCT does nothing when every group is told apart by the
@@ -3860,7 +3859,7 @@ Outcome Session::select_groups(const sql::Select& select, const catalog::Table* 
   const uint64_t limit = select.limit ? limit_of(*select.limit) : _variables.number("sql_select_limit");
   const uint64_t offset = select.offset ? limit_of(*select.offset) : 0;
   std::vector<uint16_t> key_collations;
-  for (const auto* g : groups_by) key_collations.push_back(key_collation(*g, rows.type(*g), columns, settings.result_collation));
+  for (const auto* g : groups_by) key_collations.push_back(rows.compared_under(*g));
   // A group's first row, by its number among the rows read; none for an
   // implicit group of no rows.
   constexpr size_t no_row = std::numeric_limits<size_t>::max();
@@ -4583,9 +4582,8 @@ Outcome Session::change_rows(const sql::Statement& statement) {
   if (c.where) in_clause("where clause", [&] { evaluator.type(*c.where); });
   std::vector<std::pair<const sql::Expr*, uint16_t>> sorts;
   for (const auto& order : c.order) {
-    ResultType type;
-    in_clause("order clause", [&] { type = evaluator.type(*order.expr); });
-    sorts.emplace_back(order.expr.get(), order_collation(*order.expr, type, columns, settings.result_collation));
+    in_clause("order clause", [&] { evaluator.type(*order.expr); });
+    sorts.emplace_back(order.expr.get(), evaluator.compared_under(*order.expr));
   }
   const uint64_t limit = c.limit ? limit_of(*c.limit) : UINT64_MAX;
 
@@ -4767,9 +4765,9 @@ Outcome Session::select_set(const sql::Select& query) {
     column.original_table.clear();
     column.original_name.clear();
     // The joined column holds its collation as strongly as its parts do.
-    column.text = {{is_string_type(column.type) ? column.type.collation : uint16_t{0}, derivation.second}, std::nullopt, ascii};
+    collations.push_back(is_string_type(column.type) ? derivation.first : uint16_t{0});
+    column.text = {{collations.back(), derivation.second}, std::nullopt, ascii};
     result.columns.push_back(std::move(column));
-    collations.push_back(is_string_type(result.columns.back().type) ? result.columns.back().type.collation : 0);
   }
 
   // The parts' rows in the joined types, compared under its collations.
@@ -4914,9 +4912,8 @@ Outcome Session::select_set(const sql::Select& query) {
       sort.collation = collations[n - 1];
     } else {
       sort.expr = order.expr.get();
-      ResultType type;
-      in_clause("order clause", [&] { type = sorter.type(*sort.expr); });
-      sort.collation = order_collation(*sort.expr, type, columns, settings.result_collation);
+      in_clause("order clause", [&] { sorter.type(*sort.expr); });
+      sort.collation = sorter.compared_under(*sort.expr);
     }
     sorts.push_back(sort);
   }
@@ -5093,7 +5090,7 @@ void Session::set(const std::vector<sql::Assignment>& assignments) {
     for (const auto& a : assignments) {
       Pending p;
       if (a.target == Target::user_variable) {
-        p.type = evaluator.type(*a.value);
+        p.type = assigned_type(evaluator, *a.value);
         p.value = evaluator.value(*a.value);
       } else if (a.target == Target::system_variable) {
         const auto& e = *a.value;
@@ -5126,7 +5123,7 @@ void Session::set(const std::vector<sql::Assignment>& assignments) {
     // (observed).
     const auto connection = eval_settings().result_collation;
     for (const auto& a : assignments)
-      if (a.target == Target::user_variable) _user.try_emplace(lower(a.name), UserVariable{Value{}, unassigned_type(evaluator.type(*a.value), connection)});
+      if (a.target == Target::user_variable) _user.try_emplace(lower(a.name), UserVariable{Value{}, unassigned_type(assigned_type(evaluator, *a.value), connection)});
     throw;
   }
   _warnings = evaluator.warnings();
@@ -5155,7 +5152,11 @@ void Session::set(const std::vector<sql::Assignment>& assignments) {
     auto& p = pending[i];
     switch (a.target) {
       case Target::user_variable:
-        _user[lower(a.name)] = UserVariable{p.type.field_type == f::null ? Value{} : std::move(p.value), user_variable_type(p.type)};
+        // NULL itself leaves a variable the type it had (observed).
+        if (p.type.field_type == f::null)
+          _user.try_emplace(lower(a.name), UserVariable{Value{}, user_variable_type(p.type)}).first->second.value = Value{};
+        else
+          _user[lower(a.name)] = UserVariable{std::move(p.value), user_variable_type(p.type)};
         break;
       case Target::system_variable: {
         if (characteristic(a.name)) {
