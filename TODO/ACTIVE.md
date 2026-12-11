@@ -28,25 +28,14 @@ it. What landed, and how, is in `TODO/COMPLETED.md`; this file is the plan.
   ascii and binary, in tables and sessions (COMPLETED.md); others by demand.
   Step 1 waits on Dannan 0.15.0, not tagged yet; it goes first when it lands.
   Next, in order:
-  1. In progress, `feature/status-flags`: 0x0100 in the reply of every DROP
-     DATABASE that succeeds, even when IF EXISTS finds none, and in no
-     reply after it (probed 2026-12-11).
-     Decided 2026-12-11: 0x0020, no index used, is not sent until Kvasir
-     reads through indexes. MySQL's answer tells which index its optimiser
-     chose (`SELECT b` scans and has it; `SELECT a`, `SELECT c` and
-     COUNT(*) read an index and have not), so giving it here would report
-     what MySQL would have done, not what was done. The probe's statements
-     are in the ignored `build/capture/flags.txt` and `.out`.
-     Committed (72f5aac): 488 tests and 2454 of 2454 statements on node-c;
-     `ServerCommands.ADroppedDatabaseIsFlagged` seen failing first. Left:
-     the two-step gate (`build/gate-flags.log`), merge and record.
-  2. Syntax found missing: the BINARY operator (`BINARY c`, which clients
-     do send), SHOW CREATE DATABASE and SHOW CREATE TABLE (mysqldump needs
-     both), ALTER DATABASE, then PREPARE, EXECUTE and DEALLOCATE PREPARE as
-     SQL (the protocol's prepared statements work). MySQL's answers are in
-     `TODO/2026-12-11-syntax-gaps-notes.md`.
-- **Where the work is**: `feature/status-flags`, off `develop` at e52c4f7,
-  whose hosted CI passed.
+  1. In progress, `feature/syntax-gaps`: the BINARY operator (`BINARY c`,
+     which clients do send), then SHOW CREATE DATABASE and SHOW CREATE TABLE
+     (mysqldump needs both), ALTER DATABASE, then PREPARE, EXECUTE and
+     DEALLOCATE PREPARE as SQL (the protocol's prepared statements work).
+     MySQL's answers are in `TODO/2026-12-11-syntax-gaps-notes.md`.
+  Decided 2026-12-11: status flag 0x0020, no index used, is not sent until
+  Kvasir reads through indexes. MySQL's answer tells which index its
+  optimiser chose, so giving it would report what MySQL would have done.
 - Probing a collation: a literal with an introducer (`_utf8mb4 0x...`) has
   the character set's default collation, not the connection's; state COLLATE
   on every operand. This misled the first LOCATE probes.
@@ -58,7 +47,7 @@ it. What landed, and how, is in `TODO/COMPLETED.md`; this file is the plan.
   2026-12-07 links libdannan-dev 0.14.1 from the apt repository and drives
   its client tests with Debian's MariaDB client (step 1, done;
   COMPLETED.md), which found and fixed the OK packet's info encoding. Last
-  gate: release and clang, **487 tests, 2454 of 2454** differential
+  gate: release and clang, **488 tests, 2454 of 2454** differential
   statements each (2026-12-11); ASan and TSan last at 449 tests, before step 4.
 - **Waits on Dannan**: 0.15.0 on apt, which brings P0 crypto (step 3); it
   goes ahead of everything else the day it lands.
