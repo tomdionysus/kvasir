@@ -55,6 +55,15 @@ packages installed from it by the build dependencies, then Kvasir's, then
 lintian. CI runs it on x86-64 and arm64 and fails on any lintian error or
 warning.
 
+A release's arm64 package is built on a build node from its tag. Its x86-64
+package is built by `.github/workflows/deb.yml` on a GitHub runner, as no build
+node is x86-64. It is started by hand for a version and builds that tag, or the
+branch `deb/<version>` where an old release needs a packaging fix, against
+Dannan's published packages, with the tests and lintian as above:
+`gh workflow run deb.yml -f version=0.1.1`. The package is the run's artifact.
+Both are staged for the tomcully.com apt repository, which the maintainer signs
+and publishes.
+
 ## Versions
 
 The version comes from `git describe`. The tag `0.1.0` gives `0.1.0`; a build
