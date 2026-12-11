@@ -36,20 +36,26 @@ it. What landed, and how, is in `TODO/COMPLETED.md`; this file is the plan.
      CASE go from 30 to 510, NULLIF 80 to 6,560, CONCAT, CONCAT_WS and
      REPLACE 213 to 17,493, UPPER and LEFT 187 to 15,307, HEX 133 to 10,933,
      TRIM 107 to 8,747, ABS, ROUND and DATE_ADD double a level, COLLATE 75
-     to 3,570. The parser allows 200 deep. The fix and the test are
-     written and not yet built: each evaluator remembers, by expression,
-     what it has typed (`Evaluator::_known`: types, derivations, merged
-     types), and shares it with the scratch evaluators of constants.
-     No evaluator outlives its statement or has types changed under it
-     (checked by reading, 2026-12-11).
-     Nested subqueries were a second source of it: a subquery's types and
-     its texts were asked for apart, each typing its whole query again. Both
-     now come from one `QuerySource::query_columns`, remembered too; a text
-     that cannot be told carries its error (`TextOperand::refused`), thrown
-     only by what reads it. `build/before-subqueries/` (untracked) holds the
-     files without that half, to see the test's subquery cases fail first.
-     To measure on a node after the build: nested subqueries that are
-     grouped, joined or derived tables, whose paths make several evaluators.
+     to 3,570. The parser allows 200 deep. The fix: each evaluator
+     remembers, by expression, what it has typed (`Evaluator::_known`:
+     types, derivations, merged types, a subquery's columns), and shares it
+     with the scratch evaluators of constants. No evaluator outlives its
+     statement or has types changed under it (checked by reading).
+     A subquery's types and texts, once asked for apart, come from one
+     `QuerySource::query_columns`; a text that cannot be told carries its
+     error (`TextOperand::refused`), thrown only by what reads it.
+     Seen 2026-12-11 on node-b: with the first half alone every call shape
+     passes and only the six subquery shapes fail (typing 32 to 512, 55 to
+     2,584 for CONCAT), the other 485 tests passing. The whole fix was then
+     built there (`build/green.log`).
+     Left: in `Session::select_groups` the `rows` evaluator types an
+     aggregate's argument, and `items` (and `having`) type it again for its
+     collation, so `MAX((SELECT MAX((SELECT ...))))` should still double a
+     level. Found by reading, not measured. Measure it, and joined, derived
+     and HAVING forms, with a session test deep enough (about 24) that a
+     doubling cannot finish; `rows` and `items` can share what is known,
+     `having` cannot (its columns differ). Then the two-step gate, merge,
+     and the record.
   2. The status flags of a reply (found 2026-12-10 by capturing the
      reference server's packets; not built): MySQL sets 0x0020, no index
      used, on a statement that scans a whole table (SELECT, UPDATE and
