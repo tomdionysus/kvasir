@@ -36,8 +36,10 @@ it. What landed, and how, is in `TODO/COMPLETED.md`; this file is the plan.
      MySQL's answers, whole, and the proposed shape are in
      `TODO/2026-12-11-parameter-types-notes.md`. The probes are done and
      the design decided (there, "The shape for Kvasir"): settled inside
-     `Evaluator::type()`. Next: tests seen failing, a table of them in
-     `exec_session_test.cpp` and PREPARE lines in `session.sql`, then the code.
+     `Evaluator::type()`. The table of tests is
+     in `exec_session_test.cpp` (22bc15d), not yet built or seen failing: that
+     waits on two cores. Next: see them fail, PREPARE lines in `session.sql`,
+     then the code.
   2. CREATE TABLE refuses `CHARSET utf8` (1235), which SET and CREATE DATABASE
      take as utf8mb3; older dumps use it.
 - Probing a collation: a literal with an introducer (`_utf8mb4 0x...`) has
