@@ -311,7 +311,7 @@ ResultType Evaluator::cast_type(const Expr& e) const {
   if (to == "DECIMAL") {
     const auto precision = written(e, 1).value_or(default_precision);
     const auto scale = written(e, 2).value_or(0);
-    const auto name = mysql_text(*e.args[0], _settings.columns);
+    const auto name = mysql_text(*e.args[0], _settings.columns, _settings.result_collation);
     if (precision > max_precision)
       throw SqlError(1426, "42000", "Too-big precision " + std::to_string(precision) + " specified for '" + name + "'. Maximum is 65.");
     if (scale > max_scale) throw SqlError(1425, "42000", "Too big scale " + std::to_string(scale) + " specified for column '" + name + "'. Maximum is 30.");

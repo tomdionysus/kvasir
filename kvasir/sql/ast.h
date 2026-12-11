@@ -75,6 +75,8 @@ struct Expr {
   bool negated = false;
   bool distinct = false;
   bool star = false;
+  // CONVERT(x USING charset), where a CAST AS CHAR is otherwise the same.
+  bool transcodes = false;
   // Where it begins in the statement's text.
   size_t offset = 0;
 };

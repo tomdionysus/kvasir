@@ -2164,6 +2164,7 @@ class Parser {
       if (!cast && accept_word("USING")) {
         call.scope = "CHAR";
         call.charset = charset_name();
+        call.transcodes = true;
       } else {
         if (cast)
           expect_word("AS");

@@ -593,8 +593,9 @@ ResultType reported(const ResultType& type, std::optional<uint16_t> results);
 
 // The expression as MySQL writes it in an error message:
 // (9223372036854775807 + 1), (-(9223372036854775808) - 1); a column as
-// `columns` writes it.
-std::string mysql_text(const sql::Expr& expr, const ColumnSource* columns = nullptr);
+// `columns` writes it, a CAST AS CHAR in the set of `collation`, the
+// connection's.
+std::string mysql_text(const sql::Expr& expr, const ColumnSource* columns = nullptr, uint16_t collation = protocol::collation::utf8mb4_0900_ai_ci);
 
 // A result column's name, as MySQL gives it: the alias; else a string
 // literal's value; else the item as written. Leading blanks and control

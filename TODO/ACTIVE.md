@@ -87,7 +87,7 @@ it. What landed, and how, is in `TODO/COMPLETED.md`; this file is the plan.
      a to c. (Done: the statements, the functions, the derived column.)
      d. Mend the ten, each probed (`collation-fn7.out`). All the edits are
         written (2026-12-11), with unit tests for the two older defects, and
-        `session.sql` has the statements of fn7 to fn9, recorded (4148).
+        `session.sql` has the statements of fn7 to fn9, recorded (4199).
         The last run on a build machine: 558 of 559 tests, 4081 of 4083
         statements. The two left (`p19.out` to `p22.out`) and what the
         probes of them showed, all mended in the code (2026-12-11):
@@ -126,6 +126,11 @@ it. What landed, and how, is in `TODO/COMPLETED.md`; this file is the plan.
            (written, not applied), in a commit of their own.
         3. Build and run until all match, then step e. The record's entry is
            drafted in `build/completed-entry.md`, these defects in it.
+        The run at ee46492 was 4109 of 4117; the eight are mended (a CAST, a
+        COLLATE and a hex literal as an error writes them, the length of `%`,
+        of NULL DIV and of a negated hex literal), not yet built.
+        Arithmetic with NULL is a DOUBLE as long as its other operand, with
+        its decimals (`build/p29.out`); Kvasir gives 23 and 31. After the merge.
         4. After the merge: ROUND of a BIGINT near its limits to a negative
            place multiplies past 64 bits (`exec/functions.cpp`); probe it.
         - **An older defect, on `develop`, not in 0.1.0** (no TIME there):

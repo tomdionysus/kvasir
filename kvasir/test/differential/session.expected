@@ -18965,3 +18965,214 @@ statement SELECT ROUND(999999999999999999999999999999999999999999999999999999999
 column ROUND(99999999999999999999999999999999999999999999999999999999999999999, -1)|NEWDECIMAL|63|67|0|NOT_NULL BINARY NUM
 row 100000000000000000000000000000000000000000000000000000000000000000
 end
+statement SELECT -x'01', -x'414243', -x'', -x'ffffffffffffffff', -b'1', -b'0'
+column -x'01'|DOUBLE|63|17|0|NOT_NULL BINARY NUM
+column -x'414243'|DOUBLE|63|17|0|NOT_NULL BINARY NUM
+column -x''|DOUBLE|63|17|0|NOT_NULL BINARY NUM
+column -x'ffffffffffffffff'|DOUBLE|63|17|0|NOT_NULL BINARY NUM
+column -b'1'|DOUBLE|63|17|0|NOT_NULL BINARY NUM
+column -b'0'|DOUBLE|63|17|0|NOT_NULL BINARY NUM
+row -1	-4276803	-0	-18446744073709552000	-1	-0
+end
+statement SELECT 0 DIV CAST(1 AS UNSIGNED), CAST(18446744073709551615 AS UNSIGNED) + CAST(1 AS SIGNED)
+error 1690|22003|BIGINT UNSIGNED value is out of range in '(cast(18446744073709551615 as unsigned) + cast(1 as signed))'
+end
+statement SELECT CAST(1 AS UNSIGNED) - CAST(2.5 AS SIGNED)
+error 1690|22003|BIGINT UNSIGNED value is out of range in '(cast(1 as unsigned) - cast(2.5 as signed))'
+end
+statement SELECT 9223372036854775807 + CAST('1' AS SIGNED)
+error 1690|22003|BIGINT value is out of range in '(9223372036854775807 + cast('1' as signed))'
+end
+statement SELECT 9223372036854775807 + CAST(CAST(1.5 AS DECIMAL(10,0)) AS SIGNED)
+error 1690|22003|BIGINT value is out of range in '(9223372036854775807 + cast(cast(1.5 as decimal(10,0)) as signed))'
+end
+statement SELECT 9223372036854775807 + CAST(CAST(1 AS CHAR(3)) AS SIGNED)
+error 1690|22003|BIGINT value is out of range in '(9223372036854775807 + cast(cast(1 as char(3) charset utf8mb4) as signed))'
+end
+statement SELECT 9223372036854775807 + CAST(CAST(1 AS CHAR) AS SIGNED)
+error 1690|22003|BIGINT value is out of range in '(9223372036854775807 + cast(cast(1 as char charset utf8mb4) as signed))'
+end
+statement SELECT 9223372036854775807 + CAST(CAST(1 AS BINARY) AS SIGNED)
+error 1690|22003|BIGINT value is out of range in '(9223372036854775807 + cast(cast(1 as char charset binary) as signed))'
+end
+statement SELECT 9223372036854775807 + CAST(CAST(1 AS BINARY(2)) AS SIGNED)
+error 1690|22003|BIGINT value is out of range in '(9223372036854775807 + cast(cast(1 as char(2) charset binary) as signed))'
+end
+statement SELECT 9223372036854775807 + CAST(CAST(1.5 AS DECIMAL(10,2)) AS SIGNED)
+error 1690|22003|BIGINT value is out of range in '(9223372036854775807 + cast(cast(1.5 as decimal(10,2)) as signed))'
+end
+statement SELECT 9223372036854775807 + CAST(CAST('2024-01-02' AS DATE) AS SIGNED)
+error 1690|22003|BIGINT value is out of range in '(9223372036854775807 + cast(cast('2024-01-02' as date) as signed))'
+end
+statement SELECT 9223372036854775807 + CAST(CAST('2024-01-02' AS DATETIME(2)) AS SIGNED)
+error 1690|22003|BIGINT value is out of range in '(9223372036854775807 + cast(cast('2024-01-02' as datetime(2)) as signed))'
+end
+statement SELECT 9223372036854775807 + CAST(CAST('01:02:03' AS TIME) AS SIGNED)
+error 1690|22003|BIGINT value is out of range in '(9223372036854775807 + cast(cast('01:02:03' as time) as signed))'
+end
+statement SELECT 10.5 % 0.00001, 123456 % 0.5, 0.5 % 123456, 1.23 % 1.234, 123 % 1.5, 12345.678 % 1234567, 100.25 % 3
+column 10.5 % 0.00001|NEWDECIMAL|63|8|5|BINARY NUM
+column 123456 % 0.5|NEWDECIMAL|63|8|1|BINARY NUM
+column 0.5 % 123456|NEWDECIMAL|63|8|1|BINARY NUM
+column 1.23 % 1.234|NEWDECIMAL|63|6|3|BINARY NUM
+column 123 % 1.5|NEWDECIMAL|63|5|1|BINARY NUM
+column 12345.678 % 1234567|NEWDECIMAL|63|10|3|BINARY NUM
+column 100.25 % 3|NEWDECIMAL|63|7|2|BINARY NUM
+row 0.00000	0.0	0.5	1.230	0.0	12345.678	1.25
+end
+statement SELECT 18446744073709551615 % 7, 9223372036854775808 % 18446744073709551615, CAST(5 AS UNSIGNED) % 7, 7 % CAST(5 AS UNSIGNED), x'41' % 7, x'414243' % 7, x'ffffffffffffffff' % 7, x'' % 7, x'41' % 70000, x'4142' % 1.5
+column 18446744073709551615 % 7|LONGLONG|63|21|0|UNSIGNED BINARY NUM
+column 9223372036854775808 % 18446744073709551615|LONGLONG|63|21|0|UNSIGNED BINARY NUM
+column CAST(5 AS UNSIGNED) % 7|LONGLONG|63|22|0|UNSIGNED BINARY NUM
+column 7 % CAST(5 AS UNSIGNED)|LONGLONG|63|22|0|BINARY NUM
+column x'41' % 7|LONGLONG|63|4|0|UNSIGNED BINARY NUM
+column x'414243' % 7|LONGLONG|63|9|0|UNSIGNED BINARY NUM
+column x'ffffffffffffffff' % 7|LONGLONG|63|21|0|UNSIGNED BINARY NUM
+column x'' % 7|LONGLONG|63|2|0|UNSIGNED BINARY NUM
+column x'41' % 70000|LONGLONG|63|6|0|UNSIGNED BINARY NUM
+column x'4142' % 1.5|NEWDECIMAL|63|7|1|UNSIGNED BINARY NUM
+row 1	9223372036854775808	5	2	2	6	1	0	65	0.5
+end
+statement SELECT b'1' % 70000, b'111111111' % 7, CAST(5 AS UNSIGNED) % 18446744073709551615
+column b'1' % 70000|LONGLONG|63|6|0|BINARY NUM
+column b'111111111' % 7|LONGLONG|63|6|0|BINARY NUM
+column CAST(5 AS UNSIGNED) % 18446744073709551615|LONGLONG|63|22|0|UNSIGNED BINARY NUM
+row 1	0	5
+end
+statement SELECT NULL DIV 1, NULL DIV NULL, NULL DIV CAST(1 AS UNSIGNED), NULL DIV 1.5, NULL DIV 1.55, NULL DIV 'ab', NULL DIV 1e0
+column NULL DIV 1|LONGLONG|63|1|0|BINARY NUM
+column NULL DIV NULL|LONGLONG|63|1|0|BINARY NUM
+column NULL DIV CAST(1 AS UNSIGNED)|LONGLONG|63|1|0|UNSIGNED BINARY NUM
+column NULL DIV 1.5|LONGLONG|63|2|0|BINARY NUM
+column NULL DIV 1.55|LONGLONG|63|3|0|BINARY NUM
+column NULL DIV 'ab'|LONGLONG|63|3|0|BINARY NUM
+column NULL DIV 1e0|LONGLONG|63|22|0|BINARY NUM
+row \N	\N	\N	\N	\N	\N	\N
+end
+statement SELECT NULL DIV 18446744073709551615, NULL DIV '', '' DIV '', '' DIV 1, '' DIV 1.5
+column NULL DIV 18446744073709551615|LONGLONG|63|1|0|UNSIGNED BINARY NUM
+column NULL DIV ''|LONGLONG|63|1|0|BINARY NUM
+column '' DIV ''|LONGLONG|63|1|0|BINARY NUM
+column '' DIV 1|LONGLONG|63|1|0|BINARY NUM
+column '' DIV 1.5|LONGLONG|63|2|0|BINARY NUM
+row \N	\N	\N	0	0
+end
+statement SELECT x'0A' - 200
+error 1690|22003|BIGINT UNSIGNED value is out of range in '(0x0a - 200)'
+end
+statement SELECT b'1010' - 200 - x'0fF0'
+error 1690|22003|BIGINT UNSIGNED value is out of range in '((0x0a - 200) - 0x0ff0)'
+end
+statement SELECT CAST(1 AS UNSIGNED) - b'11'
+error 1690|22003|BIGINT UNSIGNED value is out of range in '(cast(1 as unsigned) - 0x03)'
+end
+statement SELECT x'' - CAST(2 AS UNSIGNED)
+error 1690|22003|BIGINT UNSIGNED value is out of range in '(X'' - cast(2 as unsigned))'
+end
+statement SELECT 9223372036854775807 + CAST('a' COLLATE utf8mb4_bin = 'a' AS SIGNED)
+error 1690|22003|BIGINT value is out of range in '(9223372036854775807 + cast((('a' collate utf8mb4_bin) = 'a') as signed))'
+end
+statement SELECT 9223372036854775807 + (x'41' = x'41')
+error 1690|22003|BIGINT value is out of range in '(9223372036854775807 + (0x41 = 0x41))'
+end
+statement SELECT 9223372036854775807 + CAST(CAST(1 AS CHAR(3) CHARACTER SET latin1) AS SIGNED)
+error 1690|22003|BIGINT value is out of range in '(9223372036854775807 + cast(cast(1 as char(3) charset latin1) as signed))'
+end
+statement SELECT 9223372036854775807 + CAST(CONVERT('1', SIGNED) AS SIGNED)
+error 1690|22003|BIGINT value is out of range in '(9223372036854775807 + cast(cast('1' as signed) as signed))'
+end
+statement SELECT 9223372036854775807 + CAST(CONVERT('1' USING latin1) AS SIGNED)
+error 1690|22003|BIGINT value is out of range in '(9223372036854775807 + cast(convert('1' using latin1) as signed))'
+end
+statement SELECT 9223372036854775807 + CAST(CAST(1 AS DOUBLE) AS SIGNED)
+error 1690|22003|BIGINT value is out of range in '(9223372036854775807 + cast(cast(1 as double) as signed))'
+end
+statement SELECT 9223372036854775807 + CAST(CAST(1 AS FLOAT) AS SIGNED)
+error 1690|22003|BIGINT value is out of range in '(9223372036854775807 + cast(cast(1 as float) as signed))'
+end
+statement SELECT 9223372036854775807 + CAST(CAST(1 AS REAL) AS SIGNED)
+error 1690|22003|BIGINT value is out of range in '(9223372036854775807 + cast(cast(1 as double) as signed))'
+end
+statement SELECT 9223372036854775807 + CAST(CAST(2001 AS YEAR) AS SIGNED)
+error 1690|22003|BIGINT value is out of range in '(9223372036854775807 + cast(cast(2001 as year) as signed))'
+end
+statement SELECT 9223372036854775807 + CAST(CAST(1 AS DECIMAL) AS SIGNED)
+error 1690|22003|BIGINT value is out of range in '(9223372036854775807 + cast(cast(1 as decimal(10,0)) as signed))'
+end
+statement SELECT 9223372036854775807 + CAST(CAST(1 AS DECIMAL(5)) AS SIGNED)
+error 1690|22003|BIGINT value is out of range in '(9223372036854775807 + cast(cast(1 as decimal(5,0)) as signed))'
+end
+statement SELECT 9223372036854775807 + CAST(CAST(1 AS FLOAT(30)) AS SIGNED)
+error 1690|22003|BIGINT value is out of range in '(9223372036854775807 + cast(cast(1 as double) as signed))'
+end
+statement SELECT 9223372036854775807 + CAST(CAST(1 AS NCHAR(3)) AS SIGNED)
+error 1690|22003|BIGINT value is out of range in '(9223372036854775807 + cast(cast(1 as char(3) charset utf8mb3) as signed))'
+end
+statement SELECT 9223372036854775807 + CAST(CAST(1 AS CHAR CHARACTER SET utf8) AS SIGNED)
+error 1690|22003|BIGINT value is out of range in '(9223372036854775807 + cast(cast(1 as char charset utf8mb3) as signed))'
+end
+statement SELECT 9223372036854775807 + CAST(CONVERT(1, CHAR(4)) AS SIGNED)
+error 1690|22003|BIGINT value is out of range in '(9223372036854775807 + cast(cast(1 as char(4) charset utf8mb4) as signed))'
+end
+statement SELECT 9223372036854775807 + CAST(N'1' AS SIGNED)
+error 1690|22003|BIGINT value is out of range in '(9223372036854775807 + cast('1' as signed))'
+end
+statement SELECT 9223372036854775807 + CAST(_latin1'1' AS SIGNED)
+error 1690|22003|BIGINT value is out of range in '(9223372036854775807 + cast(_latin1'1' as signed))'
+end
+statement SET NAMES latin1
+end
+statement SELECT 9223372036854775807 + CAST(CAST(1 AS CHAR(3)) AS SIGNED)
+error 1690|22003|BIGINT value is out of range in '(9223372036854775807 + cast(cast(1 as char(3) charset latin1) as signed))'
+end
+statement SELECT 9223372036854775807 + CAST('1' AS SIGNED)
+error 1690|22003|BIGINT value is out of range in '(9223372036854775807 + cast('1' as signed))'
+end
+statement SET NAMES utf8mb4
+end
+statement SELECT -x'01' + 1, -x'4142' * 2, ABS(-x'01'), -(-x'01'), -(x'01' + 0)
+column -x'01' + 1|DOUBLE|63|17|0|NOT_NULL BINARY NUM
+column -x'4142' * 2|DOUBLE|63|17|0|NOT_NULL BINARY NUM
+column ABS(-x'01')|DOUBLE|63|17|0|NOT_NULL BINARY NUM
+column -(-x'01')|DOUBLE|63|17|0|NOT_NULL BINARY NUM
+column -(x'01' + 0)|LONGLONG|63|5|0|NOT_NULL BINARY NUM
+row 0	-33412	1	1	-1
+end
+statement CREATE DATABASE kv_mod
+end
+statement USE kv_mod
+end
+statement CREATE TABLE fnm (a INT UNSIGNED, b TINYINT UNSIGNED, c BIGINT UNSIGNED, d INT, e DECIMAL(10,2) UNSIGNED, y YEAR, g DECIMAL(10,2), h CHAR(5), i TINYINT)
+end
+statement SELECT a % 7, b % 7, c % 7, d % 7, e % 7, a % 70000000000, b % c, d % c, y % 7, 7 % a FROM fnm
+column a % 7|LONGLONG|63|11|0|UNSIGNED BINARY NUM
+column b % 7|LONGLONG|63|4|0|UNSIGNED BINARY NUM
+column c % 7|LONGLONG|63|21|0|UNSIGNED BINARY NUM
+column d % 7|LONGLONG|63|11|0|BINARY NUM
+column e % 7|NEWDECIMAL|63|12|2|UNSIGNED BINARY NUM
+column a % 70000000000|LONGLONG|63|12|0|UNSIGNED BINARY NUM
+column b % c|LONGLONG|63|21|0|UNSIGNED BINARY NUM
+column d % c|LONGLONG|63|21|0|BINARY NUM
+column y % 7|LONGLONG|63|5|0|UNSIGNED BINARY NUM
+column 7 % a|LONGLONG|63|11|0|BINARY NUM
+end
+statement SELECT a % x'41', a % 1.5, e % 0.0001, g % a, g % e, i % 7, d % i FROM fnm
+column a % x'41'|LONGLONG|63|11|0|UNSIGNED BINARY NUM
+column a % 1.5|NEWDECIMAL|63|12|1|UNSIGNED BINARY NUM
+column e % 0.0001|NEWDECIMAL|63|12|4|UNSIGNED BINARY NUM
+column g % a|NEWDECIMAL|63|12|2|BINARY NUM
+column g % e|NEWDECIMAL|63|12|2|BINARY NUM
+column i % 7|LONGLONG|63|4|0|BINARY NUM
+column d % i|LONGLONG|63|11|0|BINARY NUM
+end
+statement SELECT i % 1.5, b % 1.5, e % g, h % 7, 7 % h, e % e, h % 1.5 FROM fnm
+column i % 1.5|NEWDECIMAL|63|5|1|BINARY NUM
+column b % 1.5|NEWDECIMAL|63|5|1|UNSIGNED BINARY NUM
+column e % g|NEWDECIMAL|63|12|2|UNSIGNED BINARY NUM
+column h % 7|DOUBLE|63|23|31|BINARY NUM
+column 7 % h|DOUBLE|63|23|31|BINARY NUM
+column e % e|NEWDECIMAL|63|12|2|UNSIGNED BINARY NUM
+column h % 1.5|DOUBLE|63|23|31|BINARY NUM
+end
+statement DROP DATABASE kv_mod
+end

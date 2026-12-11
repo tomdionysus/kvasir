@@ -400,9 +400,11 @@ ResultType Evaluator::typed(const Expr& e) const {
       if (e.value != "-") not_yet(e.value);
       // A DATE, TIME or DATETIME negated is a DOUBLE at its fraction's digits
       // (observed: -DATE is 17 long, -TIME '10:00:00.25' 19 with 2).
-      if (is_temporal_type(a)) {
-        auto t = double_type(17 + a.decimals, not_null(a));
-        t.decimals = a.decimals;
+      // So is a hex or bit literal, with none.
+      if (is_temporal_type(a) || a.number_string) {
+        const int decimals = a.number_string ? 0 : a.decimals;
+        auto t = double_type(static_cast<uint32_t>(17 + decimals), not_null(a));
+        t.decimals = static_cast<uint8_t>(decimals);
         return t;
       }
       const auto domain = domain_of(a);
@@ -444,7 +446,13 @@ ResultType Evaluator::typed(const Expr& e) const {
       const int sa = da == Domain::decimal ? a.decimals : 0, sb = db == Domain::decimal ? b.decimals : 0;
       if (op == "DIV") {
         // The left's whole digits and the right's decimals; a string counts
-        // its characters on either side, and NULL none (observed).
+        // its characters on either side, and NULL none (observed). It is one
+        // long at the least.
+        const auto quotient = [&](int precision) {
+          auto t = integer_type(precision, a.is_unsigned() || b.is_unsigned(), false);
+          t.length = std::max(t.length, uint32_t{1});
+          return t;
+        };
         if (real) {
           constexpr int most = 21;
           const auto digits = [&](const ResultType& t, int own) {
@@ -452,14 +460,23 @@ ResultType Evaluator::typed(const Expr& e) const {
             if (is_string(t) && !t.number_string) return static_cast<int>(std::min<uint32_t>(t.length / widest_character(t.collation), most));
             return domain_of(t) == Domain::real ? most : own;
           };
-          return integer_type(std::min(digits(a, pa - sa) + digits(b, sb), most), a.is_unsigned() || b.is_unsigned(), false);
+          return quotient(std::min(digits(a, pa - sa) + digits(b, sb), most));
         }
-        return integer_type(pa - sa + sb, a.is_unsigned() || b.is_unsigned(), false);
+        return quotient(pa - sa + sb);
       }
       if (real) return double_type(double_length, result_not_null);
       if (op == "/") {
         const int scale = std::min(sa + _settings.div_precision_increment, static_cast<int>(decimal_max_scale));
         return decimal_type(pa - sa + sb + scale, scale, false);
+      }
+      if (op == "%") {
+        // As precise as the more precise of the two, a sign's place beside it
+        // even where it is UNSIGNED, as the left is (observed).
+        const int precision = std::max(pa, pb);
+        auto t = decimal ? decimal_type(precision, std::max(sa, sb), false) : integer_type(precision, a.is_unsigned(), false);
+        if (!decimal) t.length = static_cast<uint32_t>(precision + 1);
+        if (a.is_unsigned()) t.flags |= c::unsigned_;
+        return t;
       }
       if (decimal) {
         // A product's precision stops at 65; a sum's does not (observed).
@@ -468,11 +485,9 @@ ResultType Evaluator::typed(const Expr& e) const {
                               result_not_null);
         const int scale = std::max(sa, sb);
         const int whole = std::max(pa - sa, pb - sb);
-        if (op == "%") return decimal_type(whole + scale, scale, false);
         return decimal_type(whole + 1 + scale, scale, result_not_null);
       }
       if (op == "*") return integer_type(pa + pb, a.is_unsigned() || b.is_unsigned(), result_not_null);
-      if (op == "%") return integer_type(std::max(pa, pb), a.is_unsigned(), false);
       return integer_type(std::max(pa, pb) + 1, a.is_unsigned() || b.is_unsigned(), result_not_null);
     }
     case ExprKind::is:
@@ -1073,7 +1088,7 @@ Value Evaluator::value(const Expr& e) {
     return {};
   };
   const auto out_of_range = [&](const char* what) -> SqlError {
-    return SqlError(er_data_out_of_range, "22003", std::string(what) + " value is out of range in '" + mysql_text(e, _settings.columns) + "'");
+    return SqlError(er_data_out_of_range, "22003", std::string(what) + " value is out of range in '" + mysql_text(e, _settings.columns, _settings.result_collation) + "'");
   };
 
   switch (e.kind) {
@@ -1785,40 +1800,80 @@ std::string ColumnSource::written(const std::vector<std::string>& path) const {
 namespace {
 
 // (1 in (1,2)), (1 not in (1,2)) (observed).
-std::string in_text(const ColumnSource* c, const Expr& e, bool negated) {
-  std::string out = "(" + mysql_text(*e.args[0], c) + (negated ? " not in (" : " in (");
-  for (size_t i = 1; i < e.args.size(); ++i) out += (i > 1 ? "," : "") + mysql_text(*e.args[i], c);
+std::string in_text(const ColumnSource* c, uint16_t set, const Expr& e, bool negated) {
+  std::string out = "(" + mysql_text(*e.args[0], c, set) + (negated ? " not in (" : " in (");
+  for (size_t i = 1; i < e.args.size(); ++i) out += (i > 1 ? "," : "") + mysql_text(*e.args[i], c, set);
   return out + "))";
 }
 
 // (2 between 1 and 3), (2 not between 1 and 3) (observed).
-std::string between_text(const ColumnSource* c, const Expr& e, bool negated) {
-  return "(" + mysql_text(*e.args[0], c) + (negated ? " not between " : " between ") + mysql_text(*e.args[1], c) + " and " + mysql_text(*e.args[2], c) + ")";
+std::string between_text(const ColumnSource* c, uint16_t set, const Expr& e, bool negated) {
+  return "(" + mysql_text(*e.args[0], c, set) + (negated ? " not between " : " between ") + mysql_text(*e.args[1], c, set) + " and " + mysql_text(*e.args[2], c, set) + ")";
 }
 
 // NOT of an expression as MySQL writes it once it has folded the negation
 // in (observed): a comparison inverted, AND and OR by De Morgan, IN and
 // BETWEEN as NOT IN and NOT BETWEEN, a value that is not a condition as its
 // comparison (0 = x), anything else as not(x).
-std::string negated_text(const ColumnSource* c, const Expr& a) {
+std::string negated_text(const ColumnSource* c, uint16_t set, const Expr& a) {
   if (a.kind == ExprKind::binary) {
     static const std::vector<std::pair<std::string, std::string>> inverse = {{"=", "<>"}, {"!=", "="}, {"<", ">="}, {"<=", ">"}, {">", "<="}, {">=", "<"}};
     for (const auto& [op, inverted] : inverse)
-      if (a.value == op) return "(" + mysql_text(*a.args[0], c) + " " + inverted + " " + mysql_text(*a.args[1], c) + ")";
+      if (a.value == op) return "(" + mysql_text(*a.args[0], c, set) + " " + inverted + " " + mysql_text(*a.args[1], c, set) + ")";
     if (a.value == "AND" || a.value == "OR")
-      return "(" + negated_text(c, *a.args[0]) + (a.value == "AND" ? " or " : " and ") + negated_text(c, *a.args[1]) + ")";
+      return "(" + negated_text(c, set, *a.args[0]) + (a.value == "AND" ? " or " : " and ") + negated_text(c, set, *a.args[1]) + ")";
   }
-  if (a.kind == ExprKind::in) return in_text(c, a, !a.negated);
-  if (a.kind == ExprKind::between) return between_text(c, a, !a.negated);
+  if (a.kind == ExprKind::in) return in_text(c, set, a, !a.negated);
+  if (a.kind == ExprKind::between) return between_text(c, set, a, !a.negated);
   const bool condition = a.kind == ExprKind::is || a.kind == ExprKind::like || (a.kind == ExprKind::binary && (logical(a.value) || comparison(a.value))) ||
                          (a.kind == ExprKind::unary && a.value == "NOT");
-  if (!condition) return "(0 = " + mysql_text(a, c) + ")";
-  return "(not(" + mysql_text(a, c) + "))";
+  if (!condition) return "(0 = " + mysql_text(a, c, set) + ")";
+  return "(not(" + mysql_text(a, c, set) + "))";
+}
+
+// cast(1 as decimal(10,0)), cast(1 as char(3) charset latin1), BINARY as
+// char charset binary, FLOAT past 24 bits a double, and convert(x using
+// latin1) (observed). args[1] and args[2] are the length and scale written.
+std::string cast_text(const ColumnSource* c, uint16_t set, const Expr& e) {
+  const auto operand = mysql_text(*e.args[0], c, set);
+  if (e.transcodes) return "convert(" + operand + " using " + named_set(e.charset).charset + ")";
+  const auto given = [&](size_t i) { return e.args.size() > i ? std::string(significant(e.args[i]->value)) : std::string(); };
+  const auto length = given(1);
+  std::string to = lower_text(e.scope);
+  if (e.scope == "DECIMAL") {
+    to += "(" + (length.empty() ? "10" : length) + "," + (given(2).empty() ? "0" : given(2)) + ")";
+  } else if (e.scope == "CHAR" || e.scope == "BINARY") {
+    to = "char" + (length.empty() ? "" : "(" + length + ")") + " charset ";
+    if (e.scope == "BINARY")
+      to += "binary";
+    else if (!e.charset.empty())
+      to += e.charset == "national" ? "utf8mb3" : named_set(e.charset).charset;
+    else if (const auto* own = find_collation(set))
+      to += own->charset;
+  } else if (e.scope == "FLOAT") {
+    if (const auto bits = parse_uint(length); bits && *bits > 24) to = "double";
+  } else if (!length.empty()) {
+    to += "(" + length + ")";
+  }
+  return "cast(" + operand + " as " + to + ")";
+}
+
+// 0x0a, and X'' for none, a bit literal too (observed).
+std::string bytes_text(const std::string& bytes) {
+  if (bytes.empty()) return "X''";
+  static constexpr char digits[] = "0123456789abcdef";
+  std::string out = "0x";
+  for (const char ch : bytes) {
+    const auto b = static_cast<uint8_t>(ch);
+    out.push_back(digits[b >> 4]);
+    out.push_back(digits[b & 0xf]);
+  }
+  return out;
 }
 
 }  // namespace
 
-std::string mysql_text(const Expr& e, const ColumnSource* c) {
+std::string mysql_text(const Expr& e, const ColumnSource* c, uint16_t set) {
   switch (e.kind) {
     case ExprKind::column:
       // `db`.`table`.`column`, the table by its alias (observed).
@@ -1834,30 +1889,35 @@ std::string mysql_text(const Expr& e, const ColumnSource* c) {
       return e.value;
     case ExprKind::string:
       return "'" + e.value + "'";
+    case ExprKind::hex:
+    case ExprKind::bits:
+      return bytes_text(e.value);
+    case ExprKind::collate:
+      return "(" + mysql_text(*e.args[0], c, set) + " collate " + lower_text(e.value) + ")";
     case ExprKind::unary: {
-      if (e.value == "-") return "-(" + mysql_text(*e.args[0], c) + ")";
-      if (e.value == "NOT") return negated_text(c, *e.args[0]);
-      return e.value + "(" + mysql_text(*e.args[0], c) + ")";
+      if (e.value == "-") return "-(" + mysql_text(*e.args[0], c, set) + ")";
+      if (e.value == "NOT") return negated_text(c, set, *e.args[0]);
+      return e.value + "(" + mysql_text(*e.args[0], c, set) + ")";
     }
     case ExprKind::is:
       // (NULL is null), as MySQL writes it (observed).
-      return "(" + mysql_text(*e.args[0], c) + " is " + (e.negated ? "not " : "") + lower_text(e.value) + ")";
+      return "(" + mysql_text(*e.args[0], c, set) + " is " + (e.negated ? "not " : "") + lower_text(e.value) + ")";
     case ExprKind::in:
-      return in_text(c, e, e.negated);
+      return in_text(c, set, e, e.negated);
     case ExprKind::between:
-      return between_text(c, e, e.negated);
+      return between_text(c, set, e, e.negated);
     case ExprKind::like: {
       // ('a' like 'a' escape '|'); NOT LIKE as not(...) (observed).
       const std::string text =
-          "(" + mysql_text(*e.args[0], c) + " like " + mysql_text(*e.args[1], c) + (e.args.size() > 2 ? " escape " + mysql_text(*e.args[2], c) : "") + ")";
+          "(" + mysql_text(*e.args[0], c, set) + " like " + mysql_text(*e.args[1], c, set) + (e.args.size() > 2 ? " escape " + mysql_text(*e.args[2], c, set) : "") + ")";
       return e.negated ? "(not(" + text + "))" : text;
     }
     case ExprKind::case_when: {
       // (case 1 when 1 then 1 else 3 end) (observed).
       std::string out = "(case ";
-      if (e.operand) out += mysql_text(*e.operand, c) + " ";
-      for (size_t i = 0; i + 1 < e.args.size(); i += 2) out += "when " + mysql_text(*e.args[i], c) + " then " + mysql_text(*e.args[i + 1], c) + " ";
-      if (e.otherwise) out += "else " + mysql_text(*e.otherwise, c) + " ";
+      if (e.operand) out += mysql_text(*e.operand, c, set) + " ";
+      for (size_t i = 0; i + 1 < e.args.size(); i += 2) out += "when " + mysql_text(*e.args[i], c, set) + " then " + mysql_text(*e.args[i + 1], c, set) + " ";
+      if (e.otherwise) out += "else " + mysql_text(*e.otherwise, c, set) + " ";
       return out + "end)";
     }
     case ExprKind::binary: {
@@ -1866,12 +1926,13 @@ std::string mysql_text(const Expr& e, const ColumnSource* c) {
       if (op == "AND") op = "and";
       if (op == "OR") op = "or";
       if (op == "XOR") op = "xor";
-      return "(" + mysql_text(*e.args[0], c) + " " + op + " " + mysql_text(*e.args[1], c) + ")";
+      return "(" + mysql_text(*e.args[0], c, set) + " " + op + " " + mysql_text(*e.args[1], c, set) + ")";
     }
     case ExprKind::call: {
+      if (e.value == "CAST") return cast_text(c, set, e);
       // abs(-(9223372036854775808)): the name in lower case.
       std::string out = lower_text(e.value) + "(";
-      for (size_t i = 0; i < e.args.size(); ++i) out += (i ? "," : "") + mysql_text(*e.args[i], c);
+      for (size_t i = 0; i < e.args.size(); ++i) out += (i ? "," : "") + mysql_text(*e.args[i], c, set);
       return out + ")";
     }
     default:
