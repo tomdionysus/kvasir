@@ -12097,3 +12097,132 @@ error 1582|42000|Incorrect parameter count in the call to native function 'HEX'
 end
 statement DROP DATABASE kv_hex
 end
+statement CREATE DATABASE kv_binary
+end
+statement USE kv_binary
+end
+statement CREATE TABLE t (a VARCHAR(5), n INT)
+end
+statement INSERT INTO t VALUES ('b', 1), ('B', 2), ('a', 3)
+end
+statement SELECT BINARY 'a' = 'A', BINARY 'a', BINARY 5, BINARY NULL, BINARY 'ab' 'c'
+column BINARY 'a' = 'A'|LONGLONG|63|1|0|BINARY NUM
+column BINARY 'a'|VAR_STRING|63|4|31|BINARY
+column BINARY 5|VAR_STRING|63|2|31|BINARY
+column BINARY NULL|VAR_STRING|63|0|31|BINARY
+column BINARY 'ab' 'c'|VAR_STRING|63|12|31|BINARY
+row 0	a	5	\N	abc
+end
+statement SHOW WARNINGS
+column Level|VAR_STRING|255|28|31|NOT_NULL
+column Code|LONG|63|5|0|NOT_NULL UNSIGNED BINARY NUM
+column Message|VAR_STRING|255|2048|31|NOT_NULL
+row Warning	1287	'BINARY expr' is deprecated and will be removed in a future release. Please use CAST instead
+row Warning	1287	'BINARY expr' is deprecated and will be removed in a future release. Please use CAST instead
+row Warning	1287	'BINARY expr' is deprecated and will be removed in a future release. Please use CAST instead
+row Warning	1287	'BINARY expr' is deprecated and will be removed in a future release. Please use CAST instead
+row Warning	1287	'BINARY expr' is deprecated and will be removed in a future release. Please use CAST instead
+end
+statement SELECT BINARY('a'), BINARY ('a'), BINARY -1, BINARY -'1'
+column BINARY('a')|VAR_STRING|63|4|31|BINARY
+column BINARY ('a')|VAR_STRING|63|4|31|BINARY
+column BINARY -1|VAR_STRING|63|2|31|BINARY
+column BINARY -'1'|VAR_STRING|63|23|31|BINARY
+row a	a	-1	-1
+end
+statement SELECT BINARY 'a' COLLATE utf8mb4_bin
+column BINARY 'a' COLLATE utf8mb4_bin|VAR_STRING|63|4|31|BINARY
+row a
+end
+statement SELECT BINARY 1 + 1, BINARY BINARY 'x'
+column BINARY 1 + 1|DOUBLE|63|23|31|BINARY NUM
+column BINARY BINARY 'x'|VAR_STRING|63|4|31|BINARY
+row 2	x
+end
+statement SHOW WARNINGS
+column Level|VAR_STRING|255|28|31|NOT_NULL
+column Code|LONG|63|5|0|NOT_NULL UNSIGNED BINARY NUM
+column Message|VAR_STRING|255|2048|31|NOT_NULL
+row Warning	1287	'BINARY expr' is deprecated and will be removed in a future release. Please use CAST instead
+row Warning	1287	'BINARY expr' is deprecated and will be removed in a future release. Please use CAST instead
+row Warning	1287	'BINARY expr' is deprecated and will be removed in a future release. Please use CAST instead
+end
+statement SELECT a, BINARY a FROM t ORDER BY BINARY a
+column a|VAR_STRING|255|20|0|
+column BINARY a|VAR_STRING|63|20|31|BINARY
+row B	B
+row a	a
+row b	b
+end
+statement SHOW WARNINGS
+column Level|VAR_STRING|255|28|31|NOT_NULL
+column Code|LONG|63|5|0|NOT_NULL UNSIGNED BINARY NUM
+column Message|VAR_STRING|255|2048|31|NOT_NULL
+row Warning	1287	'BINARY expr' is deprecated and will be removed in a future release. Please use CAST instead
+row Warning	1287	'BINARY expr' is deprecated and will be removed in a future release. Please use CAST instead
+end
+statement SELECT n FROM t WHERE a = BINARY 'b'
+column n|LONG|63|11|0|NUM
+row 1
+end
+statement SHOW WARNINGS
+column Level|VAR_STRING|255|28|31|NOT_NULL
+column Code|LONG|63|5|0|NOT_NULL UNSIGNED BINARY NUM
+column Message|VAR_STRING|255|2048|31|NOT_NULL
+row Warning	1287	'BINARY expr' is deprecated and will be removed in a future release. Please use CAST instead
+end
+statement SELECT n FROM t WHERE a LIKE BINARY 'B'
+column n|LONG|63|11|0|NUM
+row 2
+end
+statement SELECT BINARY a, COUNT(*) FROM t GROUP BY BINARY a ORDER BY 1
+column BINARY a|VAR_STRING|63|20|0|BINARY NUM
+column COUNT(*)|LONGLONG|63|21|0|NOT_NULL NUM
+row B	1
+row a	1
+row b	1
+end
+statement SELECT BINARY _latin1'a', BINARY N'a', BINARY DATE '2024-01-01'
+column BINARY _latin1'a'|VAR_STRING|63|1|31|BINARY
+column BINARY N'a'|VAR_STRING|63|3|31|BINARY
+column BINARY DATE '2024-01-01'|VAR_STRING|63|10|31|BINARY
+row a	a	2024-01-01
+end
+statement SHOW WARNINGS
+column Level|VAR_STRING|255|28|31|NOT_NULL
+column Code|LONG|63|5|0|NOT_NULL UNSIGNED BINARY NUM
+column Message|VAR_STRING|255|2048|31|NOT_NULL
+row Warning	1287	'BINARY expr' is deprecated and will be removed in a future release. Please use CAST instead
+row Warning	3720	NATIONAL/NCHAR/NVARCHAR implies the character set UTF8MB3, which will be replaced by UTF8MB4 in a future release. Please consider using CHAR(x) CHARACTER SET UTF8MB4 in order to be unambiguous.
+row Warning	1287	'BINARY expr' is deprecated and will be removed in a future release. Please use CAST instead
+row Warning	1287	'BINARY expr' is deprecated and will be removed in a future release. Please use CAST instead
+end
+statement UPDATE t SET n = 9 WHERE BINARY a = 'B'
+end
+statement SHOW WARNINGS
+column Level|VAR_STRING|255|28|31|NOT_NULL
+column Code|LONG|63|5|0|NOT_NULL UNSIGNED BINARY NUM
+column Message|VAR_STRING|255|2048|31|NOT_NULL
+row Warning	1287	'BINARY expr' is deprecated and will be removed in a future release. Please use CAST instead
+end
+statement SELECT n FROM t ORDER BY BINARY a
+column n|LONG|63|11|0|NUM
+row 9
+row 3
+row 1
+end
+statement SELECT BINARY nope FROM t
+error 1054|42S22|Unknown column 'nope' in 'field list'
+end
+statement SHOW WARNINGS
+column Level|VAR_STRING|255|28|31|NOT_NULL
+column Code|LONG|63|5|0|NOT_NULL UNSIGNED BINARY NUM
+column Message|VAR_STRING|255|2048|31|NOT_NULL
+row Warning	1287	'BINARY expr' is deprecated and will be removed in a future release. Please use CAST instead
+row Error	1054	Unknown column 'nope' in 'field list'
+end
+statement SELECT BINARY
+error 1064|42000|You have an error in your SQL syntax; check the manual that corresponds to your MySQL server version for the right syntax to use near '' at line 1
+end
+statement DROP DATABASE kv_binary
+end

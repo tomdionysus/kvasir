@@ -41,7 +41,8 @@ const CollationInfo& named_set(const std::string& charset);
 // Reads a literal as ParserOptions::literal shows it: without an introducer
 // converted from the client's character set to the connection's, with one its
 // bytes as sent read in the introducer's set, whose name is left in `charset`
-// as Kvasir knows it. A CAST or CONVERT has only its set's name settled. Throws
+// as Kvasir knows it. A CAST or CONVERT has only its set's name settled,
+// and the BINARY operator, which names none, is only warned of. Throws
 // SqlError 1300 for bytes that are not utf8mb4 after `_utf8mb4`.
 void read_literal(sql::Expr& e, const std::string& client, const std::string& connection, LiteralWarnings& warnings);
 

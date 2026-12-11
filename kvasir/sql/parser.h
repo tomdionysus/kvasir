@@ -49,9 +49,10 @@ struct ParserOptions {
   // the order written. Otherwise ? is a syntax error, as MySQL's.
   bool placeholders = false;
   // Called once, in the order written, on each string literal (the strings
-  // beside each other joined, its introducer in `charset`) and on each CAST or
-  // CONVERT that names a character set, as it is parsed: a session reads the
-  // literal in its character set there. What it throws leaves parse().
+  // beside each other joined, its introducer in `charset`), on each CAST or
+  // CONVERT that names a character set, and on each BINARY operator (a CAST
+  // that names none), as it is parsed: a session reads the literal in its
+  // character set there. What it throws leaves parse().
   std::function<void(Expr&)> literal;
 };
 

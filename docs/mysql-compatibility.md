@@ -42,8 +42,7 @@ a syntax error (1064).
 - ALTER TABLE, ALTER DATABASE, CREATE INDEX, TRUNCATE TABLE and temporary
   tables.
 - The SQL statements PREPARE, EXECUTE and DEALLOCATE PREPARE.
-- SHOW CREATE TABLE, SHOW CREATE DATABASE, and the BINARY operator (CAST(... AS
-  BINARY) is served).
+- SHOW CREATE TABLE and SHOW CREATE DATABASE.
 - Foreign keys, CHECK constraints, generated columns and partitioning.
 - Common table expressions, window functions, GROUP_CONCAT, the JSON aggregates,
   WITH ROLLUP and regular expressions.
