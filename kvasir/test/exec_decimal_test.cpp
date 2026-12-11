@@ -144,6 +144,29 @@ TEST(ExecDecimal, PastEightyOneDigitsIsAnOverflow) {
   EXPECT_THROW(big * d("10"), std::overflow_error);
 }
 
+// Nine words of nine digits: the whole part's first, the fraction cut to the
+// words left.
+TEST(ExecDecimal, ASumsFractionHasTheWordsItsWholePartLeaves) {
+  const auto sixes = [](int n) { return std::string(static_cast<size_t>(n), '6'); };
+  const auto ones = [](int n) { return std::string(static_cast<size_t>(n), '1'); };
+  const auto six = d("." + sixes(81)), one = d("." + ones(81));
+  EXPECT_EQ((six + d("0")).to_string(), "0." + sixes(72));
+  EXPECT_EQ((six - d("0")).to_string(), "0." + sixes(81));
+  EXPECT_EQ((d("1") + six).to_string(), "1." + sixes(72));
+  EXPECT_EQ((d("1234567890") + six).to_string(), "1234567890." + sixes(63));
+  EXPECT_EQ((d("1234567890") - six).to_string(), "1234567889." + std::string(62, '3') + "4");
+  // A word more where the top words could carry.
+  EXPECT_EQ((six + six).to_string(), "1." + std::string(71, '3') + "2");
+  EXPECT_EQ((one + one).to_string(), "0." + std::string(81, '2'));
+  EXPECT_EQ((d("999999999") + six).to_string(), "999999999." + sixes(63));
+  EXPECT_EQ((d("999999998") + six).to_string(), "999999998." + sixes(72));
+  EXPECT_EQ((d(std::string(45, '9') + ".5") + d("." + std::string(40, '5'))).to_string(), "1" + std::string(45, '0') + ".0" + std::string(26, '5'));
+  EXPECT_EQ((d(std::string(72, '9')) + d(".5")).to_string(), std::string(72, '9'));
+  EXPECT_EQ((d(std::string(73, '9')) - d("." + ones(20))).to_string(), std::string(73, '9'));
+  EXPECT_EQ((d(std::string(81, '9')) - d("1")).to_string(), std::string(80, '9') + "8");
+  EXPECT_THROW(d(std::string(81, '9')) + d(".5"), std::overflow_error);
+}
+
 TEST(ExecDouble, MySqlsTextForDoubles) {
   EXPECT_EQ(format_double(1000), "1000");
   EXPECT_EQ(format_double(1.5e-3), "0.0015");

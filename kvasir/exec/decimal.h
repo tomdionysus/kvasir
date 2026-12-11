@@ -55,7 +55,9 @@ class Decimal {
   Decimal negated() const;
 
   // Each throws std::overflow_error past decimal_max_digits. A product's
-  // scale is the sum of its operands', rounded to decimal_max_scale.
+  // scale is the sum of its operands', rounded to decimal_max_scale. A sum
+  // has its larger operand's, cut to what nine words of nine digits leave
+  // after its whole part.
   friend Decimal operator+(const Decimal& a, const Decimal& b);
   friend Decimal operator-(const Decimal& a, const Decimal& b);
   friend Decimal operator*(const Decimal& a, const Decimal& b);

@@ -155,14 +155,14 @@ it. What landed, and how, is in `TODO/COMPLETED.md`; this file is the plan.
               `zd4.out`): a DOUBLE computed from operands of fixed decimals
               has decimals itself. Its text is rounded to them and its value
               stays whole, but for a set operation's column. 51 statements
-              added (4794) and a unit test,
+              added (4811 with those of f to h) and a unit test,
               `AComputedDoubleIsRoundedOnlyAsText`, not seen failing first.
-              README's "all 4794 match" is true only once the gate passes.
-           f. Probed (`build/h2.out`): an error writes a DECIMAL or integer
+              README's "all 4811 match" is true only once the gate passes.
+           f. Mended, not built (`build/h2.out`): an error writes a DECIMAL or integer
               literal as it is held (`written_literal(...).text`): 65 nines past
               81 whole digits, else its fraction cut, `.5` as 0.5, `0001.50` as
               1.50. `mysql_text`, `exec/expression.cpp`.
-           g. Probed (`build/h1.out`, `h3.out`): a DECIMAL sum has nine words of
+           g. Mended, not built (`build/h1.out`, `h3.out`): a DECIMAL sum has nine words of
               nine digits. Its whole part takes the larger operand's words, and
               one more where the two top words add past 999999998; both
               fractions are cut, not rounded, to the words left, then added;
@@ -172,7 +172,7 @@ it. What landed, and how, is in `TODO/COMPLETED.md`; this file is the plan.
               `exec/decimal.cpp`. Left: `0.5` written with its 0 counts one
               (`.1..1 + 0.5` keeps 72), `F % 1` is padded with zeros past 72,
               GREATEST(F, 1) has 72 decimals.
-           h. Probed (`h2.out`): an error writes `_latin1'...'` with the bytes
+           h. Mended, not built (`h2.out`): an error writes `_latin1'...'` with the bytes
               as sent, each that is no utf8mb4 as `?`; a warning converts them
               (`Ã©1`), as Kvasir does. `string_text`, `exec/expression.cpp`.
               Left: beside an unmarked string MySQL drops the introducer and

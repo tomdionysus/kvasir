@@ -432,6 +432,9 @@ TEST(ExecExpression, OverflowsAreErrorsNamingTheExpression) {
   expect_error("18446744073709551615 + 1", 1690, "22003", "BIGINT UNSIGNED value is out of range in '(18446744073709551615 + 1)'");
   expect_error("0 - 18446744073709551615", 1690, "22003", "BIGINT UNSIGNED value is out of range in '(0 - 18446744073709551615)'");
   expect_error("1e308*10", 1690, "22003", "DOUBLE value is out of range in '(1e308 * 10)'");
+  // A literal as it is held.
+  expect_error(std::string(90, '4') + " DIV 1", 1690, "22003", "BIGINT value is out of range in '(" + std::string(65, '9') + " DIV 1)'");
+  expect_error("9223372036854775807 + (0001.50 > .5)", 1690, "22003", "BIGINT value is out of range in '(9223372036854775807 + (1.50 > 0.5))'");
 }
 
 TEST(ExecExpression, WhatIsNotBuiltIsRefused) {

@@ -252,12 +252,52 @@ void check_size(const std::vector<uint32_t>& words) {
   if (digit_count(words) > static_cast<size_t>(decimal_max_digits)) throw std::overflow_error("DECIMAL value is out of range");
 }
 
+constexpr int max_words = decimal_max_digits / word_digits;
+
+// The words of nine digits its whole part takes: one of zero, where zeros
+// count, and none of another value below 1.
+int whole_words(const Magnitude& m, int frac, bool zeros) {
+  if (m.empty()) return zeros ? 1 : 0;
+  const int whole = static_cast<int>(digit_count(m)) - frac;
+  return whole <= 0 ? 0 : (whole + word_digits - 1) / word_digits;
+}
+
+// Its first word of nine digits, counted from the point: the whole part's, or
+// the fraction's where that has none.
+uint32_t top_word(const Magnitude& m, int frac, int whole) {
+  const int below = frac + word_digits * (std::max(whole, 1) - 1) - (whole == 0 ? word_digits : 0);
+  const auto word = below >= 0 ? divide_magnitudes(m, power_of_ten(below)).first : scale_up(m, -below);
+  return word.empty() ? 0 : word.front();
+}
+
+// The digits after the point a sum has room for, in nine words: those its
+// whole part leaves. A sum takes a word more where its top words could carry
+// into one; a difference takes none for a leading zero (observed).
+int sum_fraction(const Magnitude& x, const Magnitude& y, int frac, bool difference) {
+  const int a = whole_words(x, frac, !difference), b = whole_words(y, frac, !difference);
+  int whole = std::max(a, b);
+  if (frac <= word_digits * (max_words - whole - 1)) return frac;
+  if (!difference) {
+    const uint64_t top = (a == whole ? uint64_t{top_word(x, frac, whole)} : 0) + (b == whole ? top_word(y, frac, whole) : 0);
+    if (top >= base - 1) ++whole;
+  }
+  if (whole > max_words) throw std::overflow_error("DECIMAL value is out of range");
+  return std::min(frac, word_digits * (max_words - whole));
+}
+
 }  // namespace
 
 Decimal operator+(const Decimal& a, const Decimal& b) {
-  const int frac = std::max(a._frac, b._frac);
-  const auto x = scale_up(a._words, frac - a._frac);
-  const auto y = scale_up(b._words, frac - b._frac);
+  int frac = std::max(a._frac, b._frac);
+  auto x = scale_up(a._words, frac - a._frac);
+  auto y = scale_up(b._words, frac - b._frac);
+  if (const int kept = sum_fraction(x, y, frac, a._negative != b._negative); kept < frac) {
+    // Each operand is cut before they are added (observed).
+    const auto past = power_of_ten(frac - kept);
+    x = divide_magnitudes(x, past).first;
+    y = divide_magnitudes(y, past).first;
+    frac = kept;
+  }
   Decimal out;
   out._frac = frac;
   if (a._negative == b._negative) {

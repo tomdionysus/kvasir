@@ -2025,11 +2025,14 @@ std::string cast_text(const ColumnSource* c, uint16_t set, const Expr& e) {
   return "cast(" + operand + " as " + to + ")";
 }
 
-// 'it\'s', _latin1'a' with an introducer, but N'a' and _latin1 x'61' as 'a'
-// (observed).
+// 'it\'s', _latin1'a' with an introducer, but N'a' and _latin1 x'61' as 'a'.
+// With an introducer the bytes are those sent, each that is no utf8mb4 a
+// question mark (observed).
 std::string string_text(const Expr& e) {
-  std::string out = e.charset.empty() || e.path.empty() || e.scope == "N" ? "'" : "_" + e.charset + "'";
-  for (const char ch : e.value) {
+  const bool marked = !e.charset.empty() && !e.path.empty() && e.scope != "N";
+  std::string out = marked ? "_" + e.charset + "'" : "'";
+  const bool narrow = marked && (e.charset == "latin1" || e.charset == "ascii");
+  for (const char ch : narrow ? converted("binary", "utf8mb4", own_bytes(e.charset, e.value)) : e.value) {
     if (ch == '\n')
       out += "\\n";
     else if (ch == '\r')
@@ -2071,8 +2074,12 @@ std::string mysql_text(const Expr& e, const ColumnSource* c, uint16_t set) {
     case ExprKind::boolean:
       return e.value == "TRUE" ? "true" : "false";
     case ExprKind::integer:
-      return std::string(significant(e.value));
-    case ExprKind::decimal:
+    case ExprKind::decimal: {
+      // As it is held (observed): 65 nines past 81 whole digits.
+      const auto held = written_literal(e.value);
+      const std::string text(significant(held.text));
+      return text.starts_with('.') ? "0" + text : text;
+    }
     case ExprKind::floating:
       return e.value;
     case ExprKind::string:
