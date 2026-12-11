@@ -27,6 +27,7 @@ Decisions, what still differs in `docs/mysql-compatibility.md`.
   BINARY flag, which Kvasir does not follow.
 - Branch deleted, merged: `feature/parameter-types`, its tip the commit that
   adds this entry (forge and local; it was never on GitHub).
+- Hosted CI of `develop` at e750a11 (run 48719872670): all nine jobs passed.
 
 ## 2026-12-11: the syntax gaps, and PREPARE as SQL
 

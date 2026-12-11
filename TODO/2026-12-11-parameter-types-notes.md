@@ -297,3 +297,11 @@ DECIMAL's parameter beside it to show when every type is taken again:
 - Code: `Session::_into` holds the columns' types while the source is
   described; each item is settled into its own before it is typed
   (`settle_item`), since only there is its place known once `*` is expanded.
+
+### ON DUPLICATE KEY UPDATE over a SELECT (probed 2026-12-11, not yet done)
+
+- It may name any column of the source's tables, selected or not (`w`, `z.w`,
+  `m.s`), a derived table's too, but not the SELECT's aliases (1054).
+- A name both the target and the source have is ambiguous (1052), even where
+  it is the target's own: `s = s`, `n.v` when the source is also `n`.
+- From a source with DISTINCT, GROUP BY or UNION, none can be named (1054).

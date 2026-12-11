@@ -117,8 +117,9 @@ tests do not check which is chosen. Certificates and sign-in are not changed by 
 - A statement that waited for a lock releases and retakes its earlier
   locks; MySQL keeps them.
 - Locking reads lock the rows WHERE keeps; only a single-column integer
-  primary key's bounds narrow a range lock. A prepared INSERT ... SELECT is
-  refused (1235).
+  primary key's bounds narrow a range lock.
+- TRUNCATE TABLE is not read (1064). ON DUPLICATE KEY UPDATE cannot name the
+  columns of INSERT ... SELECT's source.
 - GROUP_CONCAT, the JSON aggregates and WITH ROLLUP are refused (1235).
 - An engine other than InnoDB is unknown. Column names compare
   case-insensitively in ASCII only.
