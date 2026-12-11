@@ -37,18 +37,25 @@ it. What landed, and how, is in `TODO/COMPLETED.md`; this file is the plan.
      read over a join with a derived table (5fb75cc; on `develop` until this
      merges, not in 0.1.0); and ON DUPLICATE KEY UPDATE reading the source's
      columns.
-  2. A ZEROFILL number read as text (CONCAT, LIKE, CAST AS CHAR ...) keeps
+  2. On `feature/set-transaction`: SET [SESSION | GLOBAL] TRANSACTION, not read
+     (1064) though JDBC drivers and mysqldump send it at connection.
+     MySQL's answers (`build/set-transaction.out`): isolation and access mode
+     once each, either order, 1064 otherwise; SESSION (LOCAL) changes the
+     session's variables, which any transaction after reads; without a scope,
+     and `SET @@transaction_isolation` too, the next transaction alone, which
+     @@transaction_isolation does not show, and 1568 inside one. `SET
+     transaction_isolation` bare is the session's. `transaction_read_only`
+     becomes settable.
+  3. A ZEROFILL number read as text (CONCAT, LIKE, CAST AS CHAR ...) keeps
      its zeros in MySQL, and CONCAT counts a FLOAT as 12 characters, not 22.
      Kvasir's FLOAT does neither; INT, DECIMAL and DOUBLE are to be checked.
      MySQL's answers: `build/zerofill-text.out`.
-  3. TRUNCATE TABLE, which the parser refuses (1064). Probed 2026-12-11
+  4. TRUNCATE TABLE, which the parser refuses (1064). Probed 2026-12-11
      (`build/truncate.out`): `TRUNCATE [TABLE] t`, one table, no IF EXISTS;
      `truncate` stays a name. It commits first as DDL does, affects 0 rows,
      and sets AUTO_INCREMENT back to 1, whatever CREATE gave. 1146 for no such
      table, database or a view; 1044 for information_schema; 1792 in a READ
      ONLY transaction, or with one set for the session.
-  4. SET [SESSION | GLOBAL] TRANSACTION ISOLATION LEVEL is not read (1064), though
-     drivers and dumps send it; not yet probed. Found 2026-12-11.
   5. CREATE TABLE refuses `CHARSET utf8` (1235), which SET and CREATE DATABASE
      take as utf8mb3; older dumps use it.
 - Probing a collation: a literal with an introducer (`_utf8mb4 0x...`) has
