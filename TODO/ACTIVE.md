@@ -46,23 +46,19 @@ it. What landed, and how, is in `TODO/COMPLETED.md`; this file is the plan.
   4. (TRUNCATE TABLE: done and merged, COMPLETED.md.)
   5. (CREATE TABLE's utf8 names: done and merged, COMPLETED.md; hosted run
      48745232363 passed, all 9 jobs.)
-  6. **In progress, branch `feature/collate-utf8`** (worktree
-     `build/wt-upsert`): an expression's `COLLATE utf8_bin` names utf8mb3's
-     collation, as in CREATE TABLE. In MySQL the COLLATE itself gives no
-     warning, and 1253 and 1273 quote the name as written
-     (`build/collate-utf8-expr.out`, main checkout). Seven differential
-     statements are recorded (3520 in all); five failed on the unchanged code.
-     The fix is 658440d. Its release gate failed, 3516 of 3520 (541 of 542
-     tests; clang's half was still running): two of the seven statements call
-     `COLLATION()`, which Kvasir does not support (1235), so they and their
-     SHOW WARNINGS differ; the COLLATE itself answers right. Left, in order:
-     reword the two without `COLLATION()` on `feature/collate-utf8` and record
-     them again, the gate (release and clang), the record, the merge; then
-     merge the branch into `feature/savepoints`. `COLLATION()` and `CHARSET()`
-     are gaps of their own, after item 7.
-  7. **In progress, branch `feature/savepoints`** (the same worktree; started
-     from `feature/collate-utf8`). Two defects found while probing come first,
-     each in its own commit; neither is fixed yet:
+  6. (An expression's COLLATE with utf8's older names: done and merged,
+     COMPLETED.md; hosted run 48749453450 passed, all 9 jobs.)
+  7. **In progress, branch `feature/savepoints`** (the same worktree). All of
+     it is written and passes a release build's suite: 551 tests, 3667 of 3667
+     statements. Every new test was seen failing first: the six session tests
+     and 3652 of 3653 without the code, and (z)'s test and 3664 of 3667
+     without its fix. Left, in order: clang-format; split into four commits,
+     z, a, b and c (`build/split.py`); push to the forge; gate, release and
+     clang (551 tests, 3667 statements); record; merge. A gate syncs the
+     worktree's branch, so switch branches only after `synced`.
+     z. ROW_COUNT() is -1 after any failed statement; Kvasir kept the count of
+        the statement before. FOUND_ROWS() stays (`build/rowcount.out`). In
+        0.1.0 too.
      a. `SET autocommit = 1` with autocommit already on commits the open
         transaction, so `BEGIN; INSERT; SET autocommit = 1; ROLLBACK` keeps the
         row. MySQL commits only where it was off (`build/sp3.out`). In 0.1.0
@@ -70,8 +66,9 @@ it. What landed, and how, is in `TODO/COMPLETED.md`; this file is the plan.
      b. `START TRANSACTION WITH CONSISTENT SNAPSHOT` takes no snapshot until
         the first read. MySQL takes it there under REPEATABLE READ, and
         otherwise ignores the phrase with warning 138.
-     c. SAVEPOINT, ROLLBACK [WORK] TO [SAVEPOINT] and RELEASE SAVEPOINT, which ORMs use for nested transactions. Nothing is written. MySQL's
-     answers (`build/savepoint.sql` and `.out` in the worktree):
+     c. SAVEPOINT, ROLLBACK [WORK] TO [SAVEPOINT] and RELEASE SAVEPOINT, which
+        ORMs use for nested transactions. MySQL's answers
+        (`build/savepoint.sql` and `.out` in the worktree):
      - Names compare without case; an empty quoted one is taken. A savepoint
        set again under its name moves to the end.
      - ROLLBACK TO undoes the rows after it, drops the savepoints after it and
@@ -96,6 +93,17 @@ it. What landed, and how, is in `TODO/COMPLETED.md`; this file is the plan.
      the whole transaction, or no position where the store has no transaction
      yet; rolling back to the latter ends the store's and leaves the session's
      open.
+  8. **Next**: COLLATION(), CHARSET() and COERCIBILITY(), now 1235. Nothing is
+     written. MySQL's answers are in `build/collation-fn.out` (the worktree):
+     - The first two are VAR_STRING of 64 utf8mb3 characters, coercibility 4;
+       the third BIGINT(10) NOT NULL. A number, a time and NULL are `binary`.
+     - Coercibility: 0 a COLLATE, 2 a column, a user variable or CAST, 3 a
+       system variable or USER(), 4 a literal or a parameter, 5 a number or a
+       time, 6 NULL; a function's is its strongest argument's, and a derived
+       table's column keeps its expression's.
+     - COLLATION() and CHARSET() with the wrong number of arguments are 1064,
+       COERCIBILITY() is 1582. All three stay names, and take a space before
+       the parenthesis.
 - Probing a collation: a literal with an introducer (`_utf8mb4 0x...`) has
   the character set's default collation, not the connection's; state COLLATE
   on every operand. This misled the first LOCATE probes.
@@ -107,7 +115,7 @@ it. What landed, and how, is in `TODO/COMPLETED.md`; this file is the plan.
   2026-12-07 links libdannan-dev 0.14.1 from the apt repository and drives
   its client tests with Debian's MariaDB client (step 1, done;
   COMPLETED.md), which found and fixed the OK packet's info encoding. Last
-  gate: release and clang, **542 tests, 3513 of 3513** differential
+  gate: release and clang, **542 tests, 3520 of 3520** differential
   statements each (2026-12-11); ASan and TSan last at 449 tests, before step 4.
 - **Dannan 0.15.0 to read ahead of its tag** (Dannan, 2026-12-11): atomic
   commit and node admission are on its `feature/crypto-ports` at ebdc4da, not
