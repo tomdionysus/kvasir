@@ -16314,3 +16314,46 @@ error 1273|HY000|Unknown collation: 'utf8_nosuch'
 end
 statement DROP DATABASE kv_u8
 end
+statement CREATE DATABASE kv_rc
+end
+statement USE kv_rc
+end
+statement CREATE TABLE t (id INT PRIMARY KEY)
+end
+statement INSERT INTO t VALUES (1), (2), (3)
+end
+statement SELECT id FROM t ORDER BY id
+column id|LONG|63|11|0|NOT_NULL PRI_KEY NO_DEFAULT_VALUE NUM PART_KEY
+row 1
+row 2
+row 3
+end
+statement INSERT INTO t VALUES (4), (1)
+error 1062|23000|Duplicate entry '1' for key 't.PRIMARY'
+end
+statement SELECT ROW_COUNT(), FOUND_ROWS()
+column ROW_COUNT()|LONGLONG|63|21|0|NOT_NULL BINARY NUM
+column FOUND_ROWS()|LONGLONG|63|21|0|NOT_NULL BINARY NUM
+row -1	3
+end
+statement DELETE FROM t WHERE id = 3
+end
+statement SELEC 1
+error 1064|42000|You have an error in your SQL syntax; check the manual that corresponds to your MySQL server version for the right syntax to use near 'SELEC 1' at line 1
+end
+statement SELECT ROW_COUNT(), FOUND_ROWS()
+column ROW_COUNT()|LONGLONG|63|21|0|NOT_NULL BINARY NUM
+column FOUND_ROWS()|LONGLONG|63|21|0|NOT_NULL BINARY NUM
+row -1	1
+end
+statement DELETE FROM t WHERE id = 2
+end
+statement PREPARE p FROM 'SELECT nope FROM t'
+error 1054|42S22|Unknown column 'nope' in 'field list'
+end
+statement SELECT ROW_COUNT()
+column ROW_COUNT()|LONGLONG|63|21|0|NOT_NULL BINARY NUM
+row -1
+end
+statement DROP DATABASE kv_rc
+end

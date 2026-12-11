@@ -669,6 +669,7 @@ Prepared Session::prepare(sql::Statement statement) {
   } catch (const SqlError& e) {
     _warnings.insert(_warnings.begin(), literals.begin(), literals.end());
     _warnings.push_back({"Error", e.code(), e.what()});
+    _row_count = -1;
     throw;
   }
 }
@@ -728,8 +729,7 @@ Outcome Session::execute_prepared(uint32_t id, const std::vector<Parameter>& par
   const auto it = _prepared.find(id);
   if (it == _prepared.end()) {
     const SqlError unknown(1243, "HY000", "Unknown prepared statement handler (" + std::to_string(id) + ") given to mysqld_stmt_execute");
-    _previous = std::move(_warnings);
-    _warnings = {{"Error", unknown.code(), unknown.what()}};
+    record_error(unknown.code(), unknown.what());
     throw unknown;
   }
   return run_prepared(it->second, parameters, &Session::execute_whole);
@@ -923,6 +923,7 @@ void Session::commit() {
 void Session::record_error(uint16_t code, const std::string& message) {
   _previous = std::move(_warnings);
   _warnings = {{"Error", code, message}};
+  _row_count = -1;
 }
 
 namespace {
@@ -1082,6 +1083,7 @@ Outcome Session::execute_whole(const sql::Statement& statement) {
     _warnings.insert(_warnings.begin(), literals.begin(), literals.end());
     _warnings.insert(_warnings.end(), e.before().begin(), e.before().end());
     _warnings.push_back({"Error", e.code(), e.what()});
+    _row_count = -1;
     throw;
   } catch (const LockWaitNeeded&) {
     // Not run yet, as far as anyone can tell: the diagnostics stay the
