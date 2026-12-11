@@ -125,17 +125,31 @@ it. What landed, and how, is in `TODO/COMPLETED.md`; this file is the plan.
           once a statement however many rows.
         - ROUND past 81 digits is NULL, no error.
         Next, in order:
-        1. Read `build/run2.log` and `build/tests2.log` of the run at bd01c7f
-           (4323 statements, 559 tests; the first build since ad0dba3). It holds
-           the eight's mend (a CAST, a COLLATE and a hex literal as an error
-           writes them; the lengths of `%`, NULL DIV and a negated hex literal),
-           strings in errors (4b7864a), the literals and ROUND (1dc076d) and
-           CAST past 81 digits (bd01c7f). The statements past 81 digits were
-           seen to fail first: `std::bad_alloc` at the first literal.
-        2. Mend what differs. Comparisons with a string past a DECIMAL's range
-           and an INSERT of one (p32, p34) were recorded and not worked on: a
-           wrong value is mended; a warning only may go to
-           `docs/mysql-compatibility.md` and out of `session.sql`.
+        1. The run at bd01c7f: built, 558 of 559 tests, 4294 of 4323
+           statements (`build/tests-bd01c7f.log`); no crash past 81 digits.
+        2. Mend the 29, by cause:
+           a. Eleven SHOW WARNINGS after a 1690: a statement that fails loses
+              the warnings its evaluator gave before the error.
+           b. INSERT of '-1e100' and its kin into a DECIMAL(10,2) under
+              sql_mode '' is refused with 1264 (MySQL: clamped, warned); two
+              SELECTs and their warnings after it fail for want of its rows.
+           c. A DECIMAL column compared with a string past 81 digits gives no
+              1292 (MySQL: the digits, then the string, once a statement).
+           d. The length of ROUND and TRUNCATE to a negative place of a DECIMAL
+              wider than 65 digits is capped at 66 (MySQL: 83, 72, 82, 67).
+           e. A DOUBLE of 0 decimals (`-x'01'`) in arithmetic, ABS and unary
+              minus stays 17 long with 0 decimals; Kvasir gives 23 and 31. And
+              `-x''`, `-b'0'`.
+           f. A literal past 81 digits is written in an error as its 65 nines.
+           g. `.666...` (81 digits) `+ 0` keeps 72: a sum's fraction has the
+              words its whole part leaves of nine.
+           h. `_latin1'...'` in an error shows the bytes as they were given.
+           i. GROUP BY 99999999999999999999 is a constant, not a position left
+              out: 1055 under ONLY_FULL_GROUP_BY.
+           j. CAST AS YEAR is not supported: that statement leaves
+              `session.sql`, as the gate holds what Kvasir claims.
+           A wrong value is mended; a warning or a length only may go to
+           `docs/mysql-compatibility.md` if it is not cheap.
         3. When all match, step e. The record's entry is drafted in
            `build/completed-entry.md`.
         4. At the merge tell the maintainer what 0.1.0 has of these: the
