@@ -17,8 +17,8 @@
 // - every append answered as committed is in the final state, unless the
 //   recorded faults excuse its loss at its level; none refused is in it;
 // - a commit is applied at most once, and in all of its rows or none.
-// Each rule is also taken out on purpose, and its schedule must then fail, or
-// the checks have never been shown to refuse anything.
+// Each rule is also taken out on purpose, and its schedule must then fail for
+// that rule's reason, or the checks have never been shown to refuse anything.
 
 #include <gtest/gtest.h>
 
@@ -101,8 +101,10 @@ sim::NetworkFaults faults_of(bool every_request_twice) {
   return faults;
 }
 
-// One range on three nodes, driven a step at a time. The first thing that
-// does not hold is kept as the schedule's failure.
+// Everything in a schedule that did not hold, in order.
+using Failures = std::vector<std::string>;
+
+// One range on three nodes, driven a step at a time.
 class Schedule {
  public:
   struct Transaction {
@@ -121,9 +123,9 @@ class Schedule {
   }
 
   sim::Cluster& cluster() { return _cluster; }
-  const std::optional<std::string>& failure() const { return _failure; }
+  const Failures& failures() const { return _failures; }
   void expect(bool holds, const std::string& what) {
-    if (!holds && !_failure) _failure = what;
+    if (!holds) _failures.push_back(what);
   }
   // Runs the world until `reached`: a schedule that never gets there has failed.
   template <class Reached>
@@ -318,7 +320,7 @@ class Schedule {
 
   const Broken _broken;
   const sim::AckLevel _level;
-  std::optional<std::string> _failure;
+  Failures _failures;
   // A deque: a transaction stays where it is while later ones begin.
   std::deque<Transaction> _transactions;
   sim::History _history;
@@ -327,11 +329,9 @@ class Schedule {
   std::array<std::unique_ptr<RangeProposer>, 3> _proposers;
 };
 
-using Failure = std::optional<std::string>;
-
 // Every request is delivered twice, and the nodes are killed in turn between
 // commits, then two of them together, which must hold everything by themselves.
-Failure every_node_killed(Broken broken) {
+Failures every_node_killed(Broken broken) {
   Schedule range(broken, sim::AckLevel::replicated, true);
   for (uint64_t i = 0; i < 3; ++i) {
     range.commits(i, {keys[i]});
@@ -346,11 +346,11 @@ Failure every_node_killed(Broken broken) {
   range.cluster().unblock_all();
   range.commits(2, keys);
   range.check();
-  return range.failure();
+  return range.failures();
 }
 
 // Two nodes commit at once from one version, sharing one of their rows.
-Failure two_writers_from_one_version(Broken broken) {
+Failures two_writers_from_one_version(Broken broken) {
   Schedule range(broken);
   range.commits_everywhere(1, keys);
   auto& one = range.begin(0, {"x", "y"});
@@ -362,21 +362,24 @@ Failure two_writers_from_one_version(Broken broken) {
   range.check();
   range.expect((first == Answer::committed && second == Answer::refused) || (first == Answer::refused && second == Answer::committed),
                "of two writers from one version, not exactly one committed");
-  return range.failure();
+  return range.failures();
 }
 
 // Node 0 has its promises when node 2 commits from the same version; its own
-// accepts, sent late, must not bring the old version back.
-Failure a_proposer_overtaken(Broken broken) {
+// accepts, sent late, must not bring the old version back. A strict read leaves
+// its node a reserved ballot, with which a commit needs no promises: node 2
+// reads last, so node 0's reservation is dead and its commit takes two rounds.
+Failures a_proposer_overtaken(Broken broken) {
   Schedule range(broken);
   auto& cluster = range.cluster();
   range.commits_everywhere(1, keys);
-  auto& overtaking = range.begin(2, {"y", "z"});
-  // Read last, so node 0's next ballot is the highest and its prepare is promised at once.
   auto& overtaken = range.begin(0, {"x", "y"});
-  const auto before = range.promised(1);
+  auto& overtaking = range.begin(2, {"y", "z"});
+  const auto promised_to = [&](size_t i, size_t proposer) { return range.promised(i).node == cluster.id(proposer); };
+  range.until([&] { return promised_to(0, 2) && promised_to(1, 2) && promised_to(2, 2); }, "node 2's read on every node");
   range.send(overtaken, 0);
-  range.until([&] { return range.promised(1) != before && range.promised(2) == range.promised(1); }, "node 0's promises");
+  range.until([&] { return promised_to(1, 0) && promised_to(2, 0); }, "node 0's promises");
+  range.expect(!range.holds(0, overtaken) && !range.holds(1, overtaken) && !range.holds(2, overtaken), "node 0's commit took one round");
   cluster.block(0, 1);
   cluster.block(0, 2);
   range.until([&] { return range.holds(0, overtaken); }, "node 0's accept on itself");
@@ -389,11 +392,11 @@ Failure a_proposer_overtaken(Broken broken) {
   const auto late = range.end_of(overtaken);
   range.check();
   range.expect(late == Answer::refused, "the overtaken writer was not refused");
-  return range.failure();
+  return range.failures();
 }
 
 // The range takes a commit and its answers are lost: the client sends it again elsewhere.
-Failure an_answer_lost(Broken broken) {
+Failures an_answer_lost(Broken broken) {
   Schedule range(broken);
   auto& cluster = range.cluster();
   range.commits_everywhere(1, keys);
@@ -410,12 +413,12 @@ Failure an_answer_lost(Broken broken) {
   const auto again = range.end_of(commit);
   range.check();
   range.expect(again == Answer::committed, "the retried commit was not answered as it was applied");
-  return range.failure();
+  return range.failures();
 }
 
 // A proposer is killed with its commit on itself and one other: a writer from
 // the old version meets that commit, finishes it and is itself refused.
-Failure a_proposer_killed(Broken broken) {
+Failures a_proposer_killed(Broken broken) {
   Schedule range(broken);
   range.commits_everywhere(1, keys);
   auto& stale = range.begin(2, {"y", "z"});
@@ -432,12 +435,12 @@ Failure a_proposer_killed(Broken broken) {
   range.restart({0});
   range.check();
   range.expect(met == Answer::refused, "a writer from before the killed proposer's commit was not refused");
-  return range.failure();
+  return range.failures();
 }
 
 // At `decided`, nothing synced: every node is killed in turn, and each catches
 // up before it votes, so what a majority held is never lost.
-Failure a_minority_killed_unsynced(Broken broken) {
+Failures a_minority_killed_unsynced(Broken broken) {
   Schedule range(broken, sim::AckLevel::decided);
   auto& commit = range.commits_everywhere(1, {"x", "y"});
   for (uint64_t i = 0; i < 2; ++i) {
@@ -451,12 +454,12 @@ Failure a_minority_killed_unsynced(Broken broken) {
   range.cluster().unblock_all();
   range.commits(2, {"x", "y"});
   range.check();
-  return range.failure();
+  return range.failures();
 }
 
 // At `decided`, two nodes killed together unsynced: no majority remembers, so
 // the range answers nothing more, rather than choose again.
-Failure a_majority_killed_unsynced(Broken broken) {
+Failures a_majority_killed_unsynced(Broken broken) {
   Schedule range(broken, sim::AckLevel::decided);
   range.commits_everywhere(1, {"x", "y"});
   auto& next = range.begin(2, {"x", "y"});
@@ -467,12 +470,12 @@ Failure a_majority_killed_unsynced(Broken broken) {
   range.expect(range.end_of(next) == Answer::unknown, "a range with no majority answered a commit");
   range.expect(!range.read(2).has_value(), "a range with no majority answered a read");
   range.check_history();
-  return range.failure();
+  return range.failures();
 }
 
 // Commits within one window share a batch, those that arrive while it is in
 // flight share the next, and the proposers of two nodes compete for a row.
-Failure proposers_on_every_node(Broken broken) {
+Failures proposers_on_every_node(Broken broken) {
   Schedule range(broken);
   const auto all_committed = [&](const std::vector<Schedule::Transaction*>& sent) {
     for (const auto* each : sent) range.expect(range.end_of(*each) == Answer::committed, "a batched commit with no rival was not committed");
@@ -503,42 +506,47 @@ Failure proposers_on_every_node(Broken broken) {
   range.check();
   range.expect((left == Answer::committed) != (right == Answer::committed) && left != Answer::unknown && right != Answer::unknown,
                "of two proposers' commits from one version, not exactly one committed");
-  return range.failure();
+  return range.failures();
 }
 
-TEST(TxnCommitSim, OneRangeKeepsSerializabilityAndLosesNothingUnderFaults) { EXPECT_EQ(every_node_killed(Broken::nothing), std::nullopt); }
+TEST(TxnCommitSim, OneRangeKeepsSerializabilityAndLosesNothingUnderFaults) { EXPECT_EQ(every_node_killed(Broken::nothing), Failures{}); }
 
-TEST(TxnCommitSim, OfTwoWritersFromOneVersionOneCommitsAndTheOtherIsRefusedWhole) { EXPECT_EQ(two_writers_from_one_version(Broken::nothing), std::nullopt); }
+TEST(TxnCommitSim, OfTwoWritersFromOneVersionOneCommitsAndTheOtherIsRefusedWhole) { EXPECT_EQ(two_writers_from_one_version(Broken::nothing), Failures{}); }
 
-TEST(TxnCommitSim, AProposerOvertakenBetweenItsPromisesAndItsAcceptsIsRefused) { EXPECT_EQ(a_proposer_overtaken(Broken::nothing), std::nullopt); }
+TEST(TxnCommitSim, AProposerOvertakenBetweenItsPromisesAndItsAcceptsIsRefused) { EXPECT_EQ(a_proposer_overtaken(Broken::nothing), Failures{}); }
 
-TEST(TxnCommitSim, ACommitRetriedAfterItsAnswerWasLostIsAppliedOnce) { EXPECT_EQ(an_answer_lost(Broken::nothing), std::nullopt); }
+TEST(TxnCommitSim, ACommitRetriedAfterItsAnswerWasLostIsAppliedOnce) { EXPECT_EQ(an_answer_lost(Broken::nothing), Failures{}); }
 
-TEST(TxnCommitSim, AKilledProposersCommitIsFinishedByTheNextWriter) { EXPECT_EQ(a_proposer_killed(Broken::nothing), std::nullopt); }
+TEST(TxnCommitSim, AKilledProposersCommitIsFinishedByTheNextWriter) { EXPECT_EQ(a_proposer_killed(Broken::nothing), Failures{}); }
 
 TEST(TxnCommitSim, AtDecidedAMinorityLosesNothingAndAMajorityStalls) {
-  EXPECT_EQ(a_minority_killed_unsynced(Broken::nothing), std::nullopt);
-  EXPECT_EQ(a_majority_killed_unsynced(Broken::nothing), std::nullopt);
+  EXPECT_EQ(a_minority_killed_unsynced(Broken::nothing), Failures{});
+  EXPECT_EQ(a_majority_killed_unsynced(Broken::nothing), Failures{});
 }
 
-TEST(TxnCommitSim, ProposersOnEveryNodeBatchAndStaySafe) { EXPECT_EQ(proposers_on_every_node(Broken::nothing), std::nullopt); }
+TEST(TxnCommitSim, ProposersOnEveryNodeBatchAndStaySafe) { EXPECT_EQ(proposers_on_every_node(Broken::nothing), Failures{}); }
 
-// Each schedule, its rule taken out, must fail.
+// Each schedule, its rule taken out, must fail as that rule's absence makes it:
+// any other failure alone is a schedule that never reached its point.
+void expect_caught(const Failures& failures, const std::string& why) {
+  EXPECT_NE(std::find(failures.begin(), failures.end(), why), failures.end()) << "not among the failures: " << why << "\n" << testing::PrintToString(failures);
+}
+
 TEST(TxnCommitSim, AChangeWithoutTheVersionCheckIsCaught) {
-  EXPECT_NE(two_writers_from_one_version(Broken::version_check), std::nullopt);
-  EXPECT_NE(a_proposer_overtaken(Broken::version_check), std::nullopt);
-  EXPECT_NE(a_proposer_killed(Broken::version_check), std::nullopt);
+  expect_caught(two_writers_from_one_version(Broken::version_check), "of two writers from one version, not exactly one committed");
+  expect_caught(a_proposer_overtaken(Broken::version_check), "the overtaken writer was not refused");
+  expect_caught(a_proposer_killed(Broken::version_check), "a writer from before the killed proposer's commit was not refused");
 }
 
-TEST(TxnCommitSim, AProposerThatSharesNoBatchIsCaught) { EXPECT_NE(proposers_on_every_node(Broken::sharing), std::nullopt); }
+TEST(TxnCommitSim, AProposerThatSharesNoBatchIsCaught) { expect_caught(proposers_on_every_node(Broken::sharing), "three commits in one window were not one batch"); }
 
-TEST(TxnCommitSim, ARangeThatForgetsItsCommitIdsIsCaught) { EXPECT_NE(an_answer_lost(Broken::commit_ids), std::nullopt); }
+TEST(TxnCommitSim, ARangeThatForgetsItsCommitIdsIsCaught) { expect_caught(an_answer_lost(Broken::commit_ids), "the retried commit was not answered as it was applied"); }
 
-TEST(TxnCommitSim, AStoreThatLosesWhatItAnsweredAsSyncedIsCaught) { EXPECT_NE(every_node_killed(Broken::sync), std::nullopt); }
+TEST(TxnCommitSim, AStoreThatLosesWhatItAnsweredAsSyncedIsCaught) { expect_caught(every_node_killed(Broken::sync), "the two nodes killed together do not hold the last commit"); }
 
 TEST(TxnCommitSim, ANodeThatVotesBeforeItHasCaughtUpIsCaught) {
-  EXPECT_NE(a_minority_killed_unsynced(Broken::catching_up), std::nullopt);
-  EXPECT_NE(a_majority_killed_unsynced(Broken::catching_up), std::nullopt);
+  expect_caught(a_minority_killed_unsynced(Broken::catching_up), "the commit was lost by killing one node at a time");
+  expect_caught(a_majority_killed_unsynced(Broken::catching_up), "a range with no majority answered a commit");
 }
 
 }  // namespace
