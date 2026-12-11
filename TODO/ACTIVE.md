@@ -79,6 +79,29 @@ it. What landed, and how, is in `TODO/COMPLETED.md`; this file is the plan.
        7. A derived NULL (`told_as`) has 31 decimals in arithmetic, SUM and
           ABS: DOUBLE(23); a bare NULL none: -NULL is DOUBLE(17)
           (`real_decimals`, the unary minus, ABS).
+       More, probed 2026-12-11 (`build/m5.out`, `m6.out`):
+       a. Once a statement warn: any constant string read as a number (a
+          literal, CONCAT('1','x'), DATABASE(), a constant subquery of one
+          row), in = < >, IN of one or several, IN (SELECT), NULLIF; BETWEEN
+          beside a DOUBLE column warns for each row, as it does now. The 1525's
+          warnings come twice because `compare_temporal` (`cast.cpp`) gives
+          them in its SqlError and `WarningsOfAFailure` adds them again.
+       b. A DECIMAL column refuses a number's text of more than 81 whole
+          digits, its exponent counted (1e81 is 1366, 1e80 1264); IGNORE
+          stores the limit with 1264 either way. In `exec/store.cpp`,
+          `exact_decimal` and `store_decimal`. A DOUBLE 1e100 is 1264.
+       c. A set operation's DOUBLE has the most decimals of its parts (an
+          integer's or NULL's none) and the widest whole part plus them: (10,2)
+          with INT is (13,2), with BIGINT (22,2), with DECIMAL(8,4) (12,4),
+          FLOAT(7,3) with itself FLOAT(7,3); 31 and 23 if one has none fixed.
+          Joined with a string, or a DOUBLE of none fixed, its values are
+          whole: d/3 is 0.4166666666666667 and a DOUBLE(10,2)'s 1.5 is 1.5,
+          where the parts' rows reach `as_joined` as text already rounded.
+       d. NULLIF of a constant string beside a BIGINT column is also so in
+          CONCAT ('abc' is "0": `text_of` reads the first argument's text) and
+          for '1e1'; '5.4' stays text.
+       Seen, not for this branch: DATE BETWEEN 'abc' AND 'abd' is 0 with
+       warnings 1292 in MySQL, not 1525; r = IFNULL(NULL, '1x') does not warn.
        8. Statements to alter, not code: those using SQRT, GREATEST and FORMAT,
           which Kvasir has not, are split so the rest is still tested; one
           without ORDER BY gets one.
