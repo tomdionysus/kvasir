@@ -629,6 +629,16 @@ The maintainer's, on the date given; relayed ones say who relayed them.
   Lir's and Lugh's do, since no build node is x86-64. The RSA gap stays out of
   the patch, because closing it needs a later Dannan.
 
+### A test runs once (2026-12-11, the maintainer's order, relayed)
+
+No loop over seeds, no repeated run, no soak. A race or fault is found by
+reading and forced by a test, red without the mend and green with it; where it
+cannot be forced, the missing seam is the work. Against it today: the four
+tests of `txn_commit_sim_test.cpp`, 40 seeds each. Each becomes named
+schedules, written down and run once, that force what the seeds searched for;
+the four names stay. Not settled: the hosted fuzz step, a minute a target on
+each push, kept at the maintainer's word of 2026-12-07.
+
 ### Signed `char` is part of the gate (2026-12-11, the coordinator's)
 
 A gate is not passed until the hosted x86-64 jobs pass and are read: the Pis'
