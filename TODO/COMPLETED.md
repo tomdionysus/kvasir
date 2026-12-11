@@ -2,6 +2,32 @@
 
 The record, newest first. Each entry says what landed, with its gate counts.
 
+## 2026-12-11: the syntax gaps, and PREPARE as SQL
+
+Gate: release and clang on node-b at 2843eaf, each 502 tests and 2922 of 2922
+differential statements. MySQL's answers are in
+`TODO/2026-12-11-syntax-gaps-notes.md`, the choices in ACTIVE.md's Decisions.
+
+- The BINARY operator (434f1e4); SHOW CREATE DATABASE and SHOW CREATE TABLE
+  (8e41a25); GROUP_FLAG on what a temporary table groups by, and a number's
+  length as BINARY (7e36fb7).
+- ALTER DATABASE and the options CREATE DATABASE shares, read left to right
+  with MySQL's conflicts and warnings; CHAR SET, SET CHARACTER SET (5e92d14).
+- PREPARE, EXECUTE and DEALLOCATE PREPARE as SQL, each parameter keeping its
+  type from one EXECUTE to the next (8de369e).
+- The protocol's prepared statements follow the same rule, dates and times
+  included, and run in the database current at their prepare. A parameter
+  beside an integer column of any joined or derived table is an integer
+  (a04f480).
+- Seen failing first: `ExecSessionPrepared.AParameterKeepsItsTypeFromOneExecuteToTheNext`
+  and `AStatementKeepsItsDatabase`, and four differential statements on a
+  derived table's column.
+- Three differential statements were first recorded with information_schema
+  current, so MySQL answered only 1109; they now run in a database of their own.
+- Branch deleted, merged: `feature/syntax-gaps`,
+  2843eaf42255a517909b51b43d55af39bfbad996 (forge and local; it was never on
+  GitHub).
+
 ## 2026-12-11: a dropped database is flagged
 
 Gate: release and clang on node-c, each 488 tests and 2454 of 2454
