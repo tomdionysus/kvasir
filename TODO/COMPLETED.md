@@ -29,6 +29,10 @@ Gate: release on node-c, 485 tests, 2454 of 2454 differential statements.
 - Branch deleted, merged: `feature/session-charsets`,
   1783e3835976a61c229ef885363f23cd642023e7 (forge and local; it was never on
   GitHub).
+- Hosted CI of the merge, b15c4cf (run 48676665131): eight jobs passed; clang
+  refused a constant nothing used any more (`exec/cast.cpp`), which g++ does
+  not warn of. Removed. A step's gate now runs `tools/ci.sh clang` beside
+  `release`.
 
 ## 2026-12-10: columns and databases in latin1 and ascii
 
