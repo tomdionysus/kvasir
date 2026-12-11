@@ -30,45 +30,46 @@ it. What landed, and how, is in `TODO/COMPLETED.md`; this file is the plan.
   Step 1 waits on Dannan 0.15.0, not tagged yet; it goes first when it lands.
   The syntax gaps (BINARY, SHOW CREATE, ALTER DATABASE, PREPARE as SQL) and
   INSERT ... SELECT with parameters are done and merged (COMPLETED.md). Next, in order:
-  1. **In progress, first: release 0.1.1's packages, then its mends into
-     `develop`.**
-     - Done 2026-12-11: `main` and the annotated tag 0.1.1 are 394788f on
-       GitHub and the forge. The release suite on that commit: 383 of 383
-       tests, 1186 of 1186 statements, no warnings. Its record is `main`'s
-       COMPLETED.md. On the unmended code a release build aborted on the new
-       statements and the new unit test ran without end.
-     - Running: the hosted runs (`build/wt-0.1.1/build/hosted.log`): CI and
-       CodeQL on `main`, CI on `develop` (d26d02e, the packaging workflow
-       cherry-picked so that GitHub offers it), and `deb.yml` for 0.1.1, run
-       48781339589, whose artifact `deb-amd64-0.1.1` is the x86-64 package.
-     - Running since 2026-12-11 12:26Z on a build machine (2 cores claimed):
-       the arm64 package, `sh build/deb-arm64.txt <ip>` from `build/wt-0.1.1`
-       (log `build/deb-arm64.log`, packages to `build/staged/`). Release the
-       claim after it.
-     - Then: both architectures' packages into
-       `../tomcully-apt/incoming/kvasir/0.1.1/` (staged, never published), the
-       sha256s to the coordinator, and to the maintainer: sign and publish,
-       and what 0.1.1 leaves unmended (in the tag's notes; RSA first).
-     - The mends into `develop`: branch `feature/merge-0.1.1` in the main
-       checkout, `git merge --no-commit --no-ff main` done, uncommitted. The
-       code conflicts under `kvasir/exec/` are resolved (`build/merge_code.py`
-       there, applied; do not rerun), not built. How: a side of a comparison
-       is converted to the collation as it is made (`Evaluator::side`), and
-       `compare_sides` serves =, NULLIF, IN, IN ( query ) and BETWEEN; CASE
-       and ANY/ALL stay as they were. A subquery of no table is a constant,
-       an outer query's column a field (`Evaluator::stands`).
-     - Left in that merge, in order: review the automatic merges of
-       `functions.cpp`, `session.cpp`, `value.h` and the unit tests for
-       doubles, and that no `*Decimal::parse` is unasked; the version stays
-       develop's; LLMS.yaml (develop's, with what 0.1.1 adds), README.md (apt
-       has the 0.1 releases; one pointer to LLMS.yaml), COMPLETED.md (both
-       entries); `session.sql` (both sides' statements and the cases of
-       `build/merge-probe.sql`), then record `session.expected` from the
-       reference server, never by hand; the gate, release and clang, before
-       GitHub.
-     - Not in that merge, for later: a row beside a row of constants (`=` is
-       exact, IN answers otherwise in MySQL); = ANY of a constant query was not
-       probed there.
+  1. **In progress, first: 0.1.1's mends into `develop`.**
+     - Release 0.1.1 is done but for the maintainer's part, 2026-12-11: `main`
+       and the annotated tag 0.1.1 are 394788f on GitHub and the forge; hosted
+       CI and CodeQL on `main`, CI on `develop` and `deb.yml` (48781339589)
+       passed. Both architectures' packages, built from the tag, 383 of 383
+       tests and lintian clean on each, are staged in
+       `../tomcully-apt/incoming/kvasir/0.1.1/`; the coordinator has the
+       sha256s. **Waits on the maintainer: sign and publish** (decided). They
+       were told what 0.1.1 leaves unmended, RSA first.
+     - The merge: branch `feature/merge-0.1.1` in the main checkout, `git
+       merge --no-commit --no-ff main`, uncommitted, every conflict resolved
+       and staged; README, LLMS.yaml, COMPLETED.md and the statements done
+       (3937 recorded; no old answer changed). The scripts `build/merge_*.py`
+       there are applied; do not rerun.
+     - First gate on a build machine, 2026-12-11 (`sh build/merge-gate.txt
+       <ip>` there; it syncs, formats and runs release and clang): no
+       warnings, 553 of 554 tests and 3929 of 3937 statements on each. The
+       eight (`build/merge-release.log`), in order:
+       1. Five of `kv_temporal`: a DATE, DATETIME or TIMESTAMP column beside a
+          quoted date. A regression of the merge: a temporal type's domain is
+          `integer`, so `taken_beside` reads '2024-02-29' as 2024, and BETWEEN
+          makes a DOUBLE of the column. To mend (`exec/expression.cpp`):
+          `taken_beside` gives nothing when either side `is_temporal_type`;
+          in BETWEEN, `beside_integer` is false and `exact` true when any of
+          the three is temporal.
+       2. q13: a merged derived table's `b + 0` is no field (DOUBLE in MySQL);
+          one that is materialised is (q14 passes). To mend: the column's
+          `field` (`ColumnSource::Found`, `exec/expression.h` 87) follows the
+          item's kind when the table is merged; `exec/session.cpp` near 2366
+          knows which it is.
+       3. q17 and q18, rows beside rows of constants, are left for later: take
+          both out of `session.sql` (never committed), record again, and say
+          so in `docs/mysql-compatibility.md`. MySQL's `(b, 1) = ('...993',
+          1)` is exact; its IN reads the string as a DOUBLE and so answers
+          with the neighbour alone. Kvasir answers both rows to each.
+     - Then: README's statement count (3937 twice, less two); the gate again,
+       after which the formatted `expression.cpp` is staged; commit; fast
+       forward `develop`; push to GitHub and then the forge; watch the hosted
+       run.
+     - Also for later: = ANY of a constant query was not probed there.
      - Then into this branch: 41e1415 takes the patch's `taken_beside`,
        BETWEEN and `once`; 1dc076d its `written_literal` rule for zeros;
        `store.cpp` the mend; ROUND's carry digit and length (item d of what is
