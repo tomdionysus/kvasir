@@ -173,6 +173,25 @@ Third round, 2026-12-11:
   it answers with 30 decimals.
 - Deprecation warnings of the text (1287 for `||`) are PREPARE's.
 
+The type a parameter has, `SELECT ?` with every pair of values (2026-12-11):
+
+- A statement keeps each parameter's type from one EXECUTE to the next. The
+  order is string, integer, DECIMAL, DOUBLE. A value of a later class than
+  the type kept, or an integer of the other signedness where an integer is
+  kept, has the statement prepared again; any other value is converted to
+  the type kept.
+- So after a DOUBLE everything is DOUBLE, and 'abc' then answers 0; after an
+  integer a string is read as an integer ('3x' is 3); NULL changes nothing.
+- A DECIMAL kept does not change a value's text: 7 shows as 7, and a string
+  comes through as it is ('3x', typed NEWDECIMAL).
+- Prepared again, every parameter takes its new value's type, not only the
+  one that asked for it (three integers, then 'abc', 1.50, 'abc': the first
+  answers 'abc').
+- The first type is the one inferred at PREPARE: `SELECT ? AS x, a = ?` given
+  a string for the first answers as the statement was last typed.
+- Kvasir types each protocol EXECUTE by its values alone. To be probed
+  through the C client before it is changed.
+
 Shape chosen:
 
 - The parser gives `Kind::prepare` (name; text or user variable),
