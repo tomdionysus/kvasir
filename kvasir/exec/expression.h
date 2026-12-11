@@ -275,6 +275,8 @@ class Evaluator {
   struct Typed {
     Value value;
     ResultType type;
+    // Text after the number was left out.
+    bool rest = false;
   };
   // An unread integer parameter compared with a DECIMAL or a DOUBLE: its text
   // read again as that (observed: '1.5' IN (1, 1.5) is 1); none when its own
@@ -343,27 +345,27 @@ class Evaluator {
   // `collation`. A quiet operand read as a number gives no warning.
   std::optional<int> compare_values(const Value& x, const ResultType& tx, const Value& y, const ResultType& ty, std::optional<uint16_t> collation,
                                     bool quiet_x = false, bool quiet_y = false);
-  // What a side of a comparison is to MySQL's choice of how to compare: the
-  // same for the whole statement, a column held in a table's field, or any
-  // other expression.
+  // How an operand stands in a comparison, by which MySQL chooses what a
+  // quoted number beside it is read as: the same throughout the statement, a
+  // table's column, or anything else.
   enum class Stands : uint8_t { constant, field, varying };
   Stands stands(const sql::Expr& e) const;
   Stands stands_afresh(const sql::Expr& e) const;
-  // One side of a comparison.
+  // One side of a comparison; a quiet one has given its warnings already.
   struct Side {
+    const sql::Expr* expr;
     Value value;
     ResultType type;
-    Stands stands;
-    // Read as a number without a warning: it has been warned of.
     bool quiet = false;
   };
-  Side side(const sql::Expr& e, const ResultType& t, std::optional<uint16_t> collation);
-  // A constant as the DECIMAL or the integer column beside it takes it
-  // (observed): a string as a DECIMAL beside any DECIMAL, a string or a DOUBLE
-  // as an integer beside a field when it is one exactly. Nothing when the two
-  // compare as their types say, which for these is as DOUBLEs.
+  // An operand as a side, a string as `collation` compares it.
+  Side side(const sql::Expr& e, std::optional<uint16_t> collation);
+  // A constant as the other side's exact type (observed): a string beside a
+  // DECIMAL as a DECIMAL; a string or a DOUBLE beside an integer column as the
+  // nearest integer, when that is in the column's range and the same DOUBLE.
+  // Nothing when the two compare as they are.
   std::optional<Typed> taken_beside(const Side& constant, const Side& other);
-  // compare_values, a constant taken as the other side has it.
+  // Two sides as =, < and > compare them.
   std::optional<int> compare_sides(const Side& x, const Side& y, std::optional<uint16_t> collation);
 
   // The flow control functions (IFNULL, COALESCE, NULLIF, IF and CASE):

@@ -34,31 +34,12 @@ it. What landed, and how, is in `TODO/COMPLETED.md`; this file is the plan.
      - 0.1.1 is tagged (394788f) and its packages are staged in
        `../tomcully-apt/incoming/kvasir/0.1.1/`. **Waits on the maintainer:
        sign and publish** (decided).
-     - Its mends are on `develop` (177fbf6, 2026-12-11; GitHub and the forge):
-       554 tests and 3941 of 3941 statements with release and clang. The
-       hosted run is 48785634075 (the main checkout's
-       `build/run-48785634075.log`).
-     - **In progress: `develop` merged into this branch** (`git merge --no-ff
-       develop`; conflicts in README.md, `exec/expression.cpp` and `.h`,
-       `exec/information_schema.h`, `exec/session.cpp` and the statements).
-       How to settle them:
-       - 41e1415 and 177fbf6 are two versions of one mend. This branch's
-         `taken_beside`, which leaves dates and times alone already, is
-         compared with develop's, gated against MySQL; where they differ
-         develop's `taken_beside`, BETWEEN and `once` stand.
-       - develop's `Column::field`, `View::fields` and `field_at` come in
-         beside this branch's own fields for coercibility.
-       - 1dc076d takes develop's `written_literal` rule for zeros;
-         `store.cpp` is develop's; ROUND's carry digit and length are
-         develop's (item d below is settled so): a literal counts all its
-         digits, any other argument at most 65, and ROUND adds one when it
-         drops decimals or rounds to a whole number.
-       - `session.sql` keeps this branch's statements, then develop's;
-         record again; README's count follows.
-     - Record in COMPLETED.md, then delete on both servers and here:
-       `fix/quoted-number-comparison` (394788f) and `feature/merge-0.1.1`
-       (177fbf6), both in `develop` on both. Remove the worktree
-       `build/wt-0.1.1`.
+     - Its mends are on `develop` (177fbf6; GitHub and the forge). Hosted run
+       48785634075: every job passed but the fuzz, still running when last
+       looked at.
+     - **`develop` is merged into this branch, not built yet.** Both servers'
+       merged branches are recorded in COMPLETED.md and deleted with it. The
+       statements are 4707, recorded again; both sides' answers are unchanged.
      - Rows beside rows of constants past 2^53 are left for later
        (docs/mysql-compatibility.md): MySQL's `(b, 1) = ('...993', 1)` is
        exact, its IN reads the string as a DOUBLE and answers with the
@@ -163,47 +144,11 @@ it. What landed, and how, is in `TODO/COMPLETED.md`; this file is the plan.
            b. INSERT of '-1e100' and its kin into a DECIMAL(10,2) under
               sql_mode '' is refused with 1264 (MySQL: clamped, warned); two
               SELECTs and their warnings after it fail for want of its rows.
-           c. **A wrong answer, first** (found by reading `compare_values`, not
-              yet seen failing; check 0.1.0 by blame): a BIGINT or DECIMAL
-              beside a quoted number is compared as DOUBLE, so
-              `WHERE id = '9007199254740992'` would match ...993. The missing
-              1292 of a DECIMAL column beside a string past 81 digits is the
-              same cause. MySQL's rules (`build/p35.out`, `p36.out`):
-              - A DECIMAL that is not constant (a column or any expression)
-                beside a constant string (a literal, a function of constants, a
-                subquery with no table): DECIMAL, with DECIMAL's 1292, once a
-                statement for each literal. DOUBLE still: a string column, a
-                user variable, USER(), a subquery that reads a table, a DOUBLE
-                literal, and two constants.
-              - A BIGINT column itself (a table's, a derived table's, a HAVING
-                alias of one, a group key) beside a constant string or DOUBLE
-                that converts to an integer exactly ('+9', '9e15', '9.0',
-                blanks either side): integers. One that does not (a fraction,
-                out of range, text after it): DOUBLE, warned only for the text.
-                DOUBLE for anything over the column (b + 0, -b, IFNULL(b),
-                CAST, MAX) and for a variable or a subquery that reads a table.
-              - Every comparison operator, either side first, NULLIF,
-                = ANY, > ALL and IN of (SELECT 'lit'), rows and IN of rows,
-                CASE WHEN: as above. CASE x WHEN '...': DOUBLE for both.
-              - IN of one element: as `=`. Of more: a DECIMAL is DOUBLE; a
-                BIGINT column exact only when every element is a constant
-                string. `'...' IN (b, 1)`: DOUBLE.
-              - BETWEEN: a DECIMAL with two strings is DECIMAL, with a string
-                and a number DOUBLE; a BIGINT column exact when both bounds
-                convert. `'...' BETWEEN b AND b`: DOUBLE.
-              - The same in UPDATE, DELETE (text after the number is error
-                1292), HAVING and over an index.
-              `key_range` (`exec/session.cpp`) reads integer constants only, so
-              a quoted one locks every key: wide, not wrong. A subquery of no
-              table is constant even with WHERE or LIMIT; a HAVING alias of
-              MAX(b) is DOUBLE; a string parameter beside either column is
-              exact (`p37.out`). The statements are in `session.sql`
-              (4425); the mend is written (`Evaluator::compare_sides`,
-              `taken_beside`, `stands`) and waits for its first build. Seen
-              failing (`build/tests-cmp-before.log`), a DELETE of the wrong row
-              among it; 0.1.0 has it (blame: `compare_values` is 5d295da).
-           d. The length of ROUND and TRUNCATE to a negative place of a DECIMAL
-              wider than 65 digits is capped at 66 (MySQL: 83, 72, 82, 67).
+           c. Settled by the merge: a BIGINT or DECIMAL beside a quoted number
+              (`compare_sides`, `taken_beside`, `stands`; `build/p35.out` to
+              `p37.out`). Left: `b IN (SELECT '...' HAVING 1)` is compared as
+              DOUBLE by MySQL and exactly here.
+           d. Settled by the merge: ROUND and TRUNCATE's length.
            e. A DOUBLE of 0 decimals (`-x'01'`) in arithmetic, ABS and unary
               minus stays 17 long with 0 decimals; Kvasir gives 23 and 31. And
               `-x''`, `-b'0'`.
@@ -400,6 +345,12 @@ The maintainer's, on the date given; relayed ones say who relayed them.
 
 ### Kvasir's own, not the maintainer's
 
+- **One mark says a result is a table's own column, `TextOperand::field`**
+  (2026-12-11, the merge of 0.1.1's mend): develop's `Column::field` and
+  `View::fields` went, as two marks of one fact could disagree.
+- **A subquery that reads no table is a constant with WHERE, LIMIT, HAVING or
+  UNION too** (2026-12-11), as MySQL answers; elsewhere in that merge
+  develop's comparison stands, as it had passed its gate.
 - **A fault a client can reach is mended where it is found** (2026-12-11), as
   a commit of its own on the branch in hand, before its gate: decimals past 81
   digits go in with the collation branch and do not wait for a step of theirs.

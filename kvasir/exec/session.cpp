@@ -4676,7 +4676,7 @@ Outcome Session::change_rows(const sql::Statement& statement) {
       const bool b = holds(evaluator, *c.where);
       if (strict)
         for (size_t k = held; k < evaluator.warnings().size(); ++k)
-          if (evaluator.warnings()[k].code == er_truncated_wrong_value) {
+          if (evaluator.warnings()[k].code == er_truncated_wrong_value && !evaluator.warnings()[k].of_literal) {
             // It is the error now, and no warning as well.
             const std::vector<Warning> before(evaluator.warnings().begin(), evaluator.warnings().begin() + static_cast<std::ptrdiff_t>(k));
             const std::string message = evaluator.warnings()[k].message;
