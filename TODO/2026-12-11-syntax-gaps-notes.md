@@ -187,6 +187,12 @@ The type a parameter has, `SELECT ?` with every pair of values (2026-12-11):
 - Prepared again, every parameter takes its new value's type, not only the
   one that asked for it (three integers, then 'abc', 1.50, 'abc': the first
   answers 'abc').
+- Prepared again, a NULL's parameter goes back to the type inferred for its
+  place (`SELECT ?, ?`: 7, NULL, then NULL, 2.5: the first is VAR_STRING).
+- A string's length is 65532 as inferred at PREPARE (and after a NULL), and
+  262140 when a string's value typed it on being prepared again.
+- `? + 1` is LONGLONG with '3x' first (4), NEWDECIMAL(68,30) after 1.50, and
+  DOUBLE after 2.5e0.
 - The first type is the one inferred at PREPARE: `SELECT ? AS x, a = ?` given
   a string for the first answers as the statement was last typed.
 - Kvasir types each protocol EXECUTE by its values alone. To be probed
@@ -204,6 +210,12 @@ Shape chosen:
   the protocol's prepared statements should do the same.
 - PREPARE drops a statement of the same name first, whether or not the new
   one is good (observed: 1243 after a failed PREPARE).
+- `PreparedStatement` keeps the inferred types, the types in force and the
+  database. One function, given the values' types, either converts each value
+  to the type in force or, when one is of a later class, replaces them all;
+  EXECUTE uses it first, the protocol's execute once probed.
+- 1295 is the session's to raise, after the text is parsed and before the
+  prepare's own checks, for the kinds listed above.
 - EXECUTE answers in the text protocol, as any statement sent as a query; a
   lock wait runs the EXECUTE again from its text, as it does any query.
 
