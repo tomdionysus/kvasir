@@ -28,21 +28,21 @@ it. What landed, and how, is in `TODO/COMPLETED.md`; this file is the plan.
 - **No push to the forge** until the coordinator says so (its nodes are being
   measured, since 13:18Z on 2026-12-11). Commits stay local; GitHub still waits
   for a passed gate. Then bring the forge level: every branch, never forced.
-- **The release run of 14:40Z, 2026-12-11** (a build machine;
-  `build/merge-release.log`): 582 tests pass and 2 fail, 4923 of 4937
-  statements. The cores are given back. The decimal mends, their tests, the
-  recording, the sign-in test change and the simulator test's formatting are
-  still not committed: separate commits, once green. What is left:
-  1. UNION does not hold its DECIMALs as fields: `as_joined` in session.cpp
-     shows 40 decimals where MySQL rounds to 30 (the one unit test failing,
-     `ATemporaryTablesDecimalsAreFields`).
-  2. A number of exactly 31 decimals counts all its digits as whole ones where
-     IF, IFNULL, COALESCE, CASE or GREATEST join it with another, to 65 digits
-     in all: `IF(c, <40 decimals>, <31>)` is told as 67 long, not 42
-     (`build/s7.sql`). In joined_type.cpp; two statements.
-  3. Statements written with index hints, which Kvasir does not parse: they are
-     to use a table without an index instead. One is of a table that WHERE makes
-     one row by its key, and goes.
+- **The release run of 15:11Z, 2026-12-11** (a build machine;
+  `build/merge-release.log`): 582 tests pass and 2 fail, 4946 of 4956
+  statements. The cores are given back. All ten left had two causes, both mended
+  since and waiting for one more release run over 4993 statements:
+  1. A number of exactly 31 decimals counts all its digits as whole ones beside
+     another. IF and its like work their type out in `Evaluator::merged`, not in
+     `joined_type`, so the rule is in both.
+  2. A temporary table's field holds a value to its own digits, not always to
+     65: past them, as many nines as it has. `held_decimal` (value.h) is now the
+     one rule for a field's type, its values and a UNION's column; a literal
+     loses its decimals past 30 before its digits are held to 65, anything else
+     after.
+  The decimal mends, their tests, the recording, the sign-in test change and the
+  simulator test's formatting are still not committed: separate commits, once
+  green.
   What the mends do, all of it seen on the reference server (`build/s1.sql` to
   `s6.sql`): leading zeros are not counted among 81 digits; a remainder keeps 72
   decimals unless its first nine are zeros; DISTINCT, GROUP BY and UNION tell
@@ -58,7 +58,8 @@ it. What landed, and how, is in `TODO/COMPLETED.md`; this file is the plan.
   Found, not in this branch: index hints (USE, IGNORE, FORCE INDEX) and
   SQL_BIG_RESULT are refused with 1064.
 - **The forge push of 14:48Z, 2026-12-11**: the coordinator released the hold
-  for that one push, of this branch. The hold stands again after it.
+  for that one push, of this branch: c3b040c..1f2e68a, no error. The hold
+  stands again.
   Next, in order: two cores on any of the four build machines (waited for in
   the background, `build/wait.log`) and `sh build/gate.txt <ip> release`, whose
   format list names every file changed; then, all green, the clang job and the
