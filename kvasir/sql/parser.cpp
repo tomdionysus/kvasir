@@ -762,7 +762,9 @@ class Parser {
         c.primary = true;
       } else if (accept_word("COMMENT")) {
         c.comment = quoted_string();
-      } else if (accept_word("COLLATE")) {
+      } else if (word("COLLATE")) {
+        if (!c.type.collation.empty()) throw SyntaxError(_text, peek().offset, peek().line, "Multiple COLLATE clauses");
+        take();
         c.type.collation = charset_name();
       } else if (accept_word("SERIAL")) {
         expect_word("DEFAULT");
@@ -854,20 +856,25 @@ class Parser {
     }
   }
 
+  // One character set, which NATIONAL has given already, and one BINARY, in
+  // either order.
   void string_attributes(DataType& t) {
-    for (;;) {
+    using From = DataType::CharsetFrom;
+    t.binary_attribute = accept_word("BINARY");
+    if (t.charset_from != From::national) {
       if (accept_character_set()) {
         t.charset = charset_name();
-      } else if (accept_word("BINARY")) {
-        t.binary_attribute = true;
       } else if (accept_word("ASCII")) {
         t.charset = "latin1";
+        t.charset_from = From::ascii;
+        t.binary_first = t.binary_attribute;
       } else if (accept_word("UNICODE")) {
         t.charset = "ucs2";
-      } else {
-        return;
+        t.charset_from = From::unicode;
+        t.binary_first = t.binary_attribute;
       }
     }
+    if (!t.binary_attribute) t.binary_attribute = accept_word("BINARY");
   }
 
   // The manual's data types; the ones Kvasir does not yet hold are marked.
@@ -931,6 +938,7 @@ class Parser {
     if (w == "NATIONAL" || w == "NCHAR" || w == "NVARCHAR") {
       take();
       t.charset = "utf8mb3";
+      t.charset_from = DataType::CharsetFrom::national;
       if (w == "NVARCHAR") return text("VARCHAR", true);
       if (w == "NATIONAL") {
         if (accept_word("VARCHAR")) return text("VARCHAR", true);
@@ -1062,10 +1070,10 @@ class Parser {
       const bool given_default = accept_word("DEFAULT");
       if (accept_character_set()) {
         accept_equals();
-        t.charset = charset_name();
+        t.charset_options.push_back({DatabaseOption::Kind::charset, charset_name()});
       } else if (accept_word("COLLATE")) {
         accept_equals();
-        t.collation = charset_name();
+        t.charset_options.push_back({DatabaseOption::Kind::collation, charset_name()});
       } else if (!given_default && peek().kind == TokenKind::word && one_of(peek().value, later)) {
         return unsupported(s, "table option " + upper(peek().value));
       } else {

@@ -91,7 +91,7 @@ std::string column_text(const Column& column, const catalog::Table& table) {
   const auto& type = column.type;
   std::string out = quoted_name(column.name) + " " + column_type(type);
   if (catalog::is_text(type.kind)) {
-    if (type.collation != table.collation) {
+    if (type.states_charset || type.collation != table.collation) {
       out += " CHARACTER SET " + type.charset + " COLLATE " + type.collation;
     } else if (const auto* usual = default_collation(type.charset); !usual || usual->name != type.collation) {
       out += " COLLATE " + type.collation;

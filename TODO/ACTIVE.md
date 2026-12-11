@@ -47,10 +47,10 @@ it. What landed, and how, is in `TODO/COMPLETED.md`; this file is the plan.
   5. **In progress, branch `feature/create-table-charset`** (from 63de2eb):
      CREATE TABLE takes `CHARSET utf8` and `utf8_*` collations as utf8mb3, as
      SET and CREATE DATABASE do, and gives MySQL's warnings for them. The
-     differential statements (database kv_u8, 3509 in all) are recorded, and
-     fail with the parser's test on the unchanged code (2 of 542 tests); the
-     code is written in the worktree `build/wt-upsert`, its first build and
-     suite running (`build/run2.log` there), not yet committed. How
+     differential statements (database kv_u8, 3513 in all) were recorded and
+     failed with the parser's test on the unchanged code; with the code all
+     542 tests pass but one SHOW CREATE TABLE, whose rule (below) was then
+     written. The gate is running (`build/gate.log` in the worktree). How
      MySQL reads them (observed 2026-12-11, `build/charset-utf8*.out`, main
      checkout):
      - Each name is checked, and warns, as it is read, in text order, ahead of
@@ -66,8 +66,10 @@ it. What landed, and how, is in `TODO/COMPLETED.md`; this file is the plan.
        (1064 else), then one COLLATE ("Multiple COLLATE clauses").
      - BINARY holds over a COLLATE: `BINARY COLLATE utf8_general_ci` makes a
        utf8mb3_bin column. Kvasir let the COLLATE win until now.
-     Left, in order: the suite with the code, commit, the gate, the record,
-     the merge.
+     - SHOW CREATE TABLE states the character set and collation of a column
+       that named either itself, though they are the table's; BINARY alone
+       names neither (`build/explicit.out` in the worktree).
+     Left, in order: the gate, the record, the merge.
      Found on the way, for later: an expression's `COLLATE utf8_bin` is
      refused in the name written, where MySQL takes it as utf8mb3's.
 - Probing a collation: a literal with an introducer (`_utf8mb4 0x...`) has

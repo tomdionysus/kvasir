@@ -61,6 +61,10 @@ struct ColumnType {
   // A text type's character set and collation; empty for the rest.
   std::string charset;
   std::string collation;
+  // Whether the column itself named its character set or collation, which SHOW
+  // CREATE TABLE then states though they are the table's. BINARY alone names
+  // neither (observed).
+  bool states_charset = false;
 };
 
 bool is_integer(TypeKind kind) noexcept;

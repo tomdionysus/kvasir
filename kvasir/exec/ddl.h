@@ -12,6 +12,7 @@
 
 #include "kvasir/catalog/table.h"
 #include "kvasir/exec/expression.h"
+#include "kvasir/exec/variables.h"
 #include "kvasir/sql/ast.h"
 
 // CREATE TABLE's checks and what a table's columns report, as MySQL 8.4.13
@@ -38,13 +39,25 @@ struct TableContext {
 // for an empty one or one ending in a space.
 void check_table_name(const std::string& name);
 
-// The warnings MySQL gives as it reads the column types (1681), which come
-// whether or not the table is then made.
-void type_warnings(const sql::CreateTable& spec, std::vector<Warning>& warnings);
+// 1302, two options of CREATE that cannot both hold.
+SqlError conflicting(const std::string& first, const std::string& second);
 
-// The table the definition makes, its warnings and notes added. Throws
-// SqlError for a definition MySQL refuses.
-catalog::Table define_table(const sql::CreateTable& spec, const TableContext& context, std::vector<Warning>& warnings);
+// Reads one CHARACTER SET or COLLATE option of CREATE DATABASE, ALTER DATABASE
+// or CREATE TABLE as MySQL does (observed): its warning added, held against
+// `chosen`, what the options before it gave (null for none), which it then
+// replaces. Throws SqlError for one unknown (1115, 1273) or in conflict (1302,
+// 1253).
+void read_charset_option(const sql::DatabaseOption& option, const CollationInfo*& chosen, std::vector<Warning>& warnings);
+
+// What MySQL does as it reads the columns' types and the table's options,
+// whether or not the table is then made: their deprecations, and the character
+// sets and collations they name looked up. Returns the collation the table's
+// options give, null for none. Throws SqlError as read_charset_option does.
+const CollationInfo* read_definition(const sql::CreateTable& spec, std::vector<Warning>& warnings);
+
+// The table the definition makes, its warnings and notes added; `given` is what
+// read_definition returned. Throws SqlError for a definition MySQL refuses.
+catalog::Table define_table(const sql::CreateTable& spec, const CollationInfo* given, const TableContext& context, std::vector<Warning>& warnings);
 
 // What a table's column reports as a result column, its keys in its flags:
 // text in the results' collation, at `result_max_bytes` a character.

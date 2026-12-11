@@ -189,6 +189,15 @@ struct Assignment {
   bool use_default = false;
 };
 
+// One option of CREATE DATABASE or ALTER DATABASE, or a table's
+// character set or collation.
+struct DatabaseOption {
+  enum class Kind : uint8_t { charset, collation, encryption, read_only };
+  Kind kind = Kind::charset;
+  // As written; READ ONLY's is "0" (DEFAULT too) or "1".
+  std::string value;
+};
+
 // A column's data type as written: `name` the type's canonical upper-case
 // name (INT for INTEGER, DECIMAL for NUMERIC, DEC and FIXED, DOUBLE for REAL
 // and DOUBLE PRECISION, CHAR for NCHAR, VARCHAR for NVARCHAR, BOOL for
@@ -199,10 +208,15 @@ struct DataType {
   std::optional<uint64_t> scale;   // D of (M,D)
   bool is_unsigned = false;
   bool zerofill = false;
-  // CHARACTER SET, NATIONAL (utf8mb3), the BINARY attribute (the character
-  // set's _bin collation) and COLLATE.
+  // CHARACTER SET, or what stands for one: NATIONAL (utf8mb3), ASCII (latin1)
+  // or UNICODE (ucs2).
+  enum class CharsetFrom : uint8_t { named, national, ascii, unicode };
   std::string charset;
+  CharsetFrom charset_from = CharsetFrom::named;
+  // The BINARY attribute (the character set's _bin collation), and whether it
+  // came ahead of ASCII or UNICODE; then COLLATE.
   bool binary_attribute = false;
+  bool binary_first = false;
   std::string collation;
 };
 
@@ -246,8 +260,8 @@ struct CreateTable {
   std::vector<ColumnSpec> columns;
   std::vector<KeySpec> keys;
   std::string engine;
-  std::string charset;
-  std::string collation;
+  // CHARACTER SET and COLLATE, in the order written.
+  std::vector<DatabaseOption> charset_options;
   std::optional<uint64_t> auto_increment;
   std::string comment;
 };
@@ -294,14 +308,6 @@ struct Change {
   ExprPtr where;
   std::vector<OrderItem> order;
   ExprPtr limit;
-};
-
-// One option of CREATE DATABASE or ALTER DATABASE.
-struct DatabaseOption {
-  enum class Kind : uint8_t { charset, collation, encryption, read_only };
-  Kind kind = Kind::charset;
-  // As written; READ ONLY's is "0" (DEFAULT too) or "1".
-  std::string value;
 };
 
 struct Statement {

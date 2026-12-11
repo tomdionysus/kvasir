@@ -31,11 +31,12 @@ a syntax error (1064).
   and temporal types.
 - **Functions.** The aggregate, flow control, string and date functions, and the
   basic arithmetic ones.
-- **Character sets.** utf8mb4, utf8mb3, latin1, ascii and binary, for columns,
-  tables and databases, for what a session sends and is sent (SET NAMES, SET
-  CHARACTER SET, the handshake and the character set variables), and before a
-  literal (`_latin1'...'`, `N'...'`). Text is converted between them, with
-  MySQL's warnings where a set lacks a character.
+- **Character sets.** utf8mb4, utf8mb3 (and its older name utf8, with MySQL's
+  warnings), latin1, ascii and binary, for columns, tables and databases, for
+  what a session sends and is sent (SET NAMES, SET CHARACTER SET, the handshake
+  and the character set variables), and before a literal (`_latin1'...'`,
+  `N'...'`). Text is converted between them, with MySQL's warnings where a set
+  lacks a character.
 - **Collations.** utf8mb4_0900_ai_ci and utf8mb4_0900_as_cs, from Unicode's UCA
   9.0.0 table with every character weighed; utf8mb4_unicode_ci and
   utf8mb3_unicode_ci, from the UCA 4.0.0 table; the general_ci collations;

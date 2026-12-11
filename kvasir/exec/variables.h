@@ -134,10 +134,10 @@ const CollationInfo* default_collation(std::string_view charset);
 // By id. Nothing for an id Kvasir does not know.
 const CollationInfo* find_collation(uint16_t id);
 // Whether MySQL has this character set and Kvasir does not yet convert it;
-// and utf8, which CREATE refuses.
+// and utf8, which an expression's COLLATE does not yet take.
 bool charset_not_converted(std::string_view charset);
 // `utf8` as the set it names, utf8mb3, and `utf8_...` as `utf8mb3_...`; any
-// other name as it is. For SET, introducers, CAST and CONVERT.
+// other name as it is. For SET, CREATE, introducers, CAST and CONVERT.
 std::string without_utf8_alias(std::string_view name);
 // The warning naming a character set earns: 3719 for utf8, 1287 for utf8mb3.
 std::optional<Warning> charset_warning(std::string_view name);
