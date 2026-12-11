@@ -55,9 +55,31 @@ it. What landed, and how, is in `TODO/COMPLETED.md`; this file is the plan.
      the TRUNCATE runs (`build/truncate-ro.out`, main checkout).
      On `feature/truncate-table`, in the worktree `build/wt-upsert`: written,
      its tests seen failing first, the suite passing (541 tests, 3454 of 3454).
-     Left: both gates (`build/gate.txt`), the record, the merge.
-  5. CREATE TABLE refuses `CHARSET utf8` (1235), which SET and CREATE DATABASE
-     take as utf8mb3; older dumps use it.
+     At 63de2eb; both gates started there 2026-12-11 08:00Z (`build/gate.log`
+     in the worktree). Left: their result, the
+     record, the merge.
+  5. **Next, branch `feature/create-table-charset`** (from 63de2eb, nothing
+     written yet): CREATE TABLE refuses `CHARSET utf8` (1235) and `utf8_*`
+     collations, which SET and CREATE DATABASE take as utf8mb3; older dumps
+     use them. It also gives none of MySQL's warnings for utf8mb3. Probed
+     2026-12-11 (`build/charset-utf8.out`, `build/charset-utf8-2.out`, main
+     checkout). Each name is checked, and warns, as it is read, in text order,
+     ahead of whether the table exists:
+     - 3719 for `utf8`, 1287 for `utf8mb3`, 3778 for a utf8mb3 collation, 3720
+       for NATIONAL, NCHAR and NVARCHAR, 1287 for the BINARY attribute; one
+       for each mention, and they stay beside a later error.
+     - 1115 and 1273 are raised there, naming the collation as written
+       (`utf8_nope`); 1253 names it as utf8mb3's. A column's 1253 comes after
+       every mention has warned.
+     - Table options: the same set twice is taken, two sets are 1302, COLLATE
+       before CHARSET holds. COLLATE twice on a column is 1064 ("Multiple
+       COLLATE clauses"). COLLATE on an INT column is taken, and warns.
+     The way: the parser keeps the table's options in order as `DatabaseOption`
+     does, and marks NATIONAL apart from a written utf8mb3; `type_warnings`
+     (`exec/ddl.cpp`) checks and warns, for it already runs ahead of the
+     table's lookup; `read_database_options`' rules (`exec/session.cpp`) are
+     shared, not copied; `resolve` goes through `without_utf8_alias`.
+     Tests first: differential statements (database kv_u8), then the parser's.
 - Probing a collation: a literal with an introducer (`_utf8mb4 0x...`) has
   the character set's default collation, not the connection's; state COLLATE
   on every operand. This misled the first LOCATE probes.
