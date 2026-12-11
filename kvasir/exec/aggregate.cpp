@@ -8,7 +8,6 @@
 #include "kvasir/exec/aggregate.h"
 
 #include <algorithm>
-#include <array>
 #include <cmath>
 #include <limits>
 
@@ -69,10 +68,7 @@ AggregateSpec::AggregateSpec(const sql::Expr& call, std::vector<ResultType> args
   const ResultType* a = _args.empty() ? nullptr : &_args[0];
   const bool exact = a && a->field_type != f::null && (is_integer_type(*a) || a->field_type == f::newdecimal);
   const int scale = a && a->field_type == f::newdecimal ? a->decimals : 0;
-  // A hex or bit literal's digits are its largest value's (observed: SUM of
-  // a one-byte literal has precision 3 + 22, AVG of two bytes 5 + 4).
-  static constexpr std::array<int, 9> literal_digits = {1, 3, 5, 8, 10, 13, 15, 17, 20};
-  const int precision = a && a->number_string ? literal_digits[std::min<size_t>(a->length, 8)] : a ? a->precision : 0;
+  const int precision = a ? a->precision : 0;
   switch (_kind) {
     case Kind::count:
       _type = integer_type(20, false, true);

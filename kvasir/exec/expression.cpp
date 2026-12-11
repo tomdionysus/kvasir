@@ -382,7 +382,10 @@ ResultType Evaluator::typed(const Expr& e) const {
       t.field_type = f::var_string;
       t.collation = binary_collation;
       t.length = static_cast<uint32_t>(e.value.size());
-      t.precision = static_cast<int>(e.value.size());
+      // Its digits are its largest value's (observed: SUM of a one-byte
+      // literal has precision 3 + 22, AVG of two bytes 5 + 4).
+      static constexpr std::array<int, 9> literal_digits = {1, 3, 5, 8, 10, 13, 15, 17, 20};
+      t.precision = literal_digits[std::min<size_t>(e.value.size(), literal_digits.size() - 1)];
       t.number_string = true;
       t.flags = static_cast<uint16_t>(c::not_null | c::binary | (e.kind == ExprKind::hex ? c::unsigned_ : 0));
       return t;
@@ -934,6 +937,12 @@ Int as_int(const Value& v) {
   return 0;
 }
 
+// A number's text as a DECIMAL with every digit arithmetic can carry.
+Decimal carried(const Leading& n) {
+  const auto text = n.decimal();
+  return text.size() <= static_cast<size_t>(decimal_max_digits) ? *Decimal::parse(text) : read_decimal(n);
+}
+
 Decimal as_decimal(const Value& v) {
   if (const auto* d = std::get_if<Decimal>(&v)) return *d;
   if (const auto* i = std::get_if<int64_t>(&v)) return Decimal::from_int(*i);
@@ -1183,6 +1192,18 @@ Value Evaluator::value(const Expr& e) {
         if (op == ">=") result = r >= 0;
         return int64_t{result ? 1 : 0};
       }
+      // DIV is worked in DECIMAL whatever its operands are (observed:
+      // '9007199254740993' DIV 1 keeps every digit).
+      const auto exact = [&](const Value& v, const ResultType& t) -> Decimal {
+        if (const auto* d = std::get_if<double>(&v)) return carried(leading(format_double(*d), true));
+        const auto* text = std::get_if<std::string>(&v);
+        if (!text || t.number_string) return as_decimal(v);
+        const auto n = leading(*text, true);
+        if (n.rest) _warnings.push_back({"Warning", er_truncated_wrong_value, "Truncated incorrect DECIMAL value: '" + *text + "'"});
+        return carried(n);
+      };
+      // The left string is read, and warned of, before the right one's NULL.
+      if (op == "DIV" && is_null(b) && !is_null(a) && !is_temporal_type(ta)) exact(a, ta);
       if (is_null(a) || is_null(b)) return {};
       // A DATE, TIME or DATETIME is reckoned with as its number.
       a = temporal_number(a, ta);
@@ -1198,31 +1219,34 @@ Value Evaluator::value(const Expr& e) {
       const auto t = type(e);
       const auto da = domain_of(ta), db = domain_of(tb);
       if (op == "DIV") {
-        if (da == Domain::real || db == Domain::real) {
-          const double y = to_double(b, tb);
-          if (y == 0) return division_by_zero();
-          const double q = std::trunc(to_double(a, ta) / y);
-          if (!(q >= -9223372036854775808.0 && q < 9223372036854775808.0)) throw out_of_range("BIGINT");
-          return static_cast<int64_t>(q);
-        }
+        const char* range = t.is_unsigned() ? "BIGINT UNSIGNED" : "BIGINT";
         Int q = 0;
-        if (da == Domain::decimal || db == Domain::decimal) {
-          const auto exact = Decimal::divide(as_decimal(a), as_decimal(b), 0);
-          if (!exact) return division_by_zero();
-          const auto whole = exact->truncated(0);
-          const auto fits = whole.to_int();
-          if (!fits) throw out_of_range("BIGINT");
-          q = *fits;
+        if (da != Domain::integer || db != Domain::integer) {
+          // The left first: its warning comes first.
+          const auto x = exact(a, ta);
+          const auto y = exact(b, tb);
+          std::optional<Decimal> quotient;
+          try {
+            quotient = Decimal::divide(x, y, 0);
+          } catch (const std::overflow_error&) {
+            throw out_of_range(range);
+          }
+          if (!quotient) return division_by_zero();
+          const auto digits = quotient->truncated(0).to_string();
+          const bool negative = digits[0] == '-';
+          const auto magnitude = parse_uint(std::string_view(digits).substr(negative ? 1 : 0));
+          if (!magnitude) throw out_of_range(range);
+          q = negative ? -static_cast<Int>(*magnitude) : static_cast<Int>(*magnitude);
         } else {
           const Int y = as_int(b);
           if (y == 0) return division_by_zero();
           q = as_int(a) / y;
         }
         if (t.is_unsigned()) {
-          if (q < 0 || q > std::numeric_limits<uint64_t>::max()) throw out_of_range("BIGINT UNSIGNED");
+          if (q < 0 || q > std::numeric_limits<uint64_t>::max()) throw out_of_range(range);
           return static_cast<uint64_t>(q);
         }
-        if (q < std::numeric_limits<int64_t>::min() || q > std::numeric_limits<int64_t>::max()) throw out_of_range("BIGINT");
+        if (q < std::numeric_limits<int64_t>::min() || q > std::numeric_limits<int64_t>::max()) throw out_of_range(range);
         return static_cast<int64_t>(q);
       }
       if (t.field_type == f::double_) {

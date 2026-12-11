@@ -87,15 +87,24 @@ it. What landed, and how, is in `TODO/COMPLETED.md`; this file is the plan.
      a to c. (Done: the statements, the functions, the derived column.)
      d. Mend the ten, each probed (`collation-fn7.out`). All the edits are
         written (2026-12-11), with unit tests for the two older defects, and
-        `session.sql` has the statements of fn7 to fn9, recorded (4083).
-        The last run on a build machine: 558 of 559 tests, 4073 of 4074
-        statements. The one left is the length of `NULL DIV 1` (`p17.out`,
-        `p18.out`): DIV's digits are the left side's whole digits and the
-        right side's decimals, where a string counts all its characters on
-        either side and NULL none, at most 21; a DOUBLE or FLOAT on either
-        side gives 21. Mended in the code, its statements added. Next:
-        build and run until all match, then step e. The
-        record's entry is drafted in `build/completed-entry.md`.
+        `session.sql` has the statements of fn7 to fn9, recorded (4117).
+        The last run on a build machine: 558 of 559 tests, 4081 of 4083
+        statements. The two left (`p19.out` to `p22.out`) and what the
+        probes of them showed, all mended in the code (2026-12-11):
+        - DIV is worked in DECIMAL whatever its operands are, where Kvasir
+          used doubles: a string past 2^53 lost digits (in 0.1.0 too), the
+          warning is 1292 of a DECIMAL, and an unsigned side makes the range
+          BIGINT UNSIGNED's. Its length is the left's whole digits and the
+          right's decimals; a string counts its characters, NULL none, a
+          DOUBLE 21, at most 21.
+        - A hex or bit literal's digits are its largest value's in all
+          arithmetic, not its bytes.
+        - A quotient of more than 81 whole digits is 1690; `Decimal::divide`
+          gave it a negative scale (in 0.1.0 too).
+        - Not mended: what MySQL warns of for a string past a DECIMAL's range
+          ('1e100' DIV 1), a "1" of its own making.
+        Next: build and run until all match, then step e. The record's
+        entry is drafted in `build/completed-entry.md`.
         - **An older defect, on `develop`, not in 0.1.0** (no TIME there):
           TIME values sorted, and MIN and MAX chose, as text, so a negative
           one or one of 100 hours and more went wrong.

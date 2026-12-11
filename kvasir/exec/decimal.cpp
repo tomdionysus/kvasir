@@ -296,6 +296,8 @@ std::optional<Decimal> Decimal::divide(const Decimal& a, const Decimal& b, int i
   // Within the digits arithmetic carries: the fraction gives way.
   const auto whole = divide_magnitudes(scale_up(a._words, b._frac), scale_up(b._words, a._frac)).first;
   const int whole_digits = whole.empty() ? 0 : static_cast<int>(digit_count(whole));
+  // A quotient whose whole digits alone are past them has no place to go.
+  if (whole_digits > decimal_max_digits) throw std::overflow_error("DECIMAL value is out of range");
   frac = std::min(frac, decimal_max_digits - whole_digits);
   Decimal out;
   out._words = divide_magnitudes(scale_up(a._words, frac - a._frac + b._frac), b._words).first;
