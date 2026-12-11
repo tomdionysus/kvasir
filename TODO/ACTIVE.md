@@ -39,9 +39,24 @@ it. What landed, and how, is in `TODO/COMPLETED.md`; this file is the plan.
        `build/release-0.1.1`.
      - **`develop` is merged into this branch (10c3a92).** The first build
        stopped at `compare_elements`: a row side now carries its elements'
-       expressions (`RowSide::exprs`). bdb0e8e is building on node-a since
-       13:06Z (`build/merge-release.log`; release only; `clang` at the last
-       gate).
+       expressions (`RowSide::exprs`). bdb0e8e built: 561 tests pass and 3
+       fail, 4769 of 4794 statements (`build/merge-release.log`, 2026-12-11).
+       Causes f to h are written since (bd63a9d), not built. The other
+       failures, to mend next, in this order:
+       1. Broken by the merge or this branch: `b = '9007199254740992x'` is 0
+          where develop has 1 (`AQuotedNumberIsComparedExactly`); `d > ALL
+          (SELECT '9007199254740992')` is 1, not 0; `b IN (SELECT '...' UNION
+          SELECT '1')` is 0, not 1; a compared string's 1292 is given twice;
+          '-1e100' stored in a DECIMAL is 1264, not 1366; NULLIF('...', b) is
+          typed as text, not BIGINT(22).
+       2. Fixed-decimals DOUBLEs: a set operation's column does not take them;
+          a large one is written with its exact digits where MySQL pads the
+          shortest with zeros; its text's length in CONCAT is 22 characters;
+          two are compared within a tolerance (to probe); DIV's length is 21.
+       3. A derived NULL in arithmetic or SUM is DOUBLE(23) of 31 decimals.
+       4. Statements to alter, not code: those using SQRT, GREATEST and FORMAT,
+          which Kvasir has not, are split so the rest is still tested; one
+          without ORDER BY gets one.
      - Rows beside rows of constants past 2^53 are left for later
        (docs/mysql-compatibility.md): MySQL's `(b, 1) = ('...993', 1)` is
        exact, its IN reads the string as a DOUBLE and answers with the
