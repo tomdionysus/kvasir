@@ -5,7 +5,8 @@ The record, newest first. Each entry says what landed, with its gate counts.
 ## 2026-12-11: INSERT ... SELECT with parameters
 
 Gate: release and clang on a build machine at 64ec33e, each 517 tests and 3152
-of 3152 differential statements. MySQL's answers are in
+of 3152 differential statements; the hosted run of `develop` at 2f2b481 passed.
+MySQL's answers are in
 `TODO/2026-12-11-parameter-types-notes.md`, the choices in ACTIVE.md's
 Decisions, what still differs in `docs/mysql-compatibility.md`.
 

@@ -30,16 +30,20 @@ it. What landed, and how, is in `TODO/COMPLETED.md`; this file is the plan.
   Step 1 waits on Dannan 0.15.0, not tagged yet; it goes first when it lands.
   The syntax gaps (BINARY, SHOW CREATE, ALTER DATABASE, PREPARE as SQL) and
   INSERT ... SELECT with parameters are done and merged (COMPLETED.md). Next, in order:
-  1. In progress on `feature/upsert-source-columns`, nothing written but this
-     plan and the notes ("ON DUPLICATE KEY UPDATE over a SELECT" and "A FLOAT
-     between queries", `TODO/2026-12-11-parameter-types-notes.md`):
-     a. **A defect, first, in a commit of its own**: a FLOAT goes from one
-        query to another (INSERT ... SELECT, a derived table, a subquery, a
-        set operation) by its six-digit text, so 16777216 is stored as
-        16777200 and nothing says so. Every SELECT is to hand its rows on with
-        the whole float, shortened only where a result leaves for the client
-        (`execute` and the binary protocol's `send_columns` callers).
-     b. ON DUPLICATE KEY UPDATE reading the source's columns.
+  1. In progress on `feature/upsert-source-columns` (the notes' last sections,
+     `TODO/2026-12-11-parameter-types-notes.md`):
+     a. **A defect, first, in a commit of its own**: a FLOAT went from one
+        query to another by its six-digit text. Tests written and seen to
+        fail (three tests, 3168 of 3182 statements); the fix is in the tree,
+        not yet built: results hold the whole float (`held_text`,
+        `result_text`), `execute` shortens it (`show_floats`), and
+        `execute_prepared` leaves it whole, as a binary row sends four bytes.
+        Then: build, clang-format, the gate, the compatibility notes' FLOAT
+        line removed, and CONCAT((SELECT MAX(f))) noted as shown in six digits.
+     b. ON DUPLICATE KEY UPDATE reading the source's columns: not written but
+        for its statements, `build/upsert-block.txt`, to be appended to
+        `session.sql`. Order of errors: the source's own (1136 too), then the
+        assignments'.
   2. TRUNCATE TABLE, which the parser refuses (1064). Probed 2026-12-11
      (`build/truncate.out`): `TRUNCATE [TABLE] t`, one table, no IF EXISTS;
      `truncate` stays a name. It commits first as DDL does, affects 0 rows,
@@ -148,11 +152,16 @@ The maintainer's, on the date given; relayed ones say who relayed them.
 
 ### Kvasir's own, not the maintainer's
 
-- **The source SELECT carries what ON DUPLICATE KEY UPDATE reads**
-  (2026-12-11): the columns its values name go along as outputs of the SELECT
-  after the items, added once ORDER BY is read and left out of DISTINCT's
-  comparison. Why: each row then keeps its own through WHERE, ORDER BY and
-  LIMIT, and names resolve where the SELECT's tables are in scope.
+- **The source SELECT keeps what ON DUPLICATE KEY UPDATE reads** (2026-12-11):
+  the SELECT calls back once its tables are in scope, where the assignments are
+  typed and the source's names they read noted, and once for each row it gives,
+  keeping those names' values beside the row. Grouped, aggregate, set operation
+  and FROM-less sources have no names in scope. Why: each row keeps its own
+  values through WHERE, DISTINCT, ORDER BY and LIMIT, and nothing is added to
+  the SELECT's columns for those to step around.
+- **A result holds a FLOAT whole** (2026-12-11), and only `execute` shortens it
+  for text. Why: everything a result feeds (INSERT, a derived table, a
+  subquery, a set operation, a binary row) reads the float itself.
 - **A date held as text keeps its own type** (2026-12-11): what a client is
   told of it is carried beside the type (`ResultType::told_as`) and applied
   as the columns are sent, since computing over it needs the date's own type
