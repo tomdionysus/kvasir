@@ -440,7 +440,17 @@ ResultType Evaluator::typed(const Expr& e) const {
       const int pa = a.precision, pb = b.precision;
       const int sa = da == Domain::decimal ? a.decimals : 0, sb = db == Domain::decimal ? b.decimals : 0;
       if (op == "DIV") {
-        if (real) return integer_type(21, false, false);
+        // The left's whole digits and the right's decimals; a string counts
+        // its characters on either side, and NULL none (observed).
+        if (real) {
+          constexpr int most = 21;
+          const auto digits = [&](const ResultType& t, int own) {
+            if (t.field_type == f::null) return 0;
+            if (is_string(t) && !t.number_string) return static_cast<int>(std::min<uint32_t>(t.length / widest_character(t.collation), most));
+            return domain_of(t) == Domain::real ? most : own;
+          };
+          return integer_type(std::min(digits(a, pa - sa) + digits(b, sb), most), a.is_unsigned() || b.is_unsigned(), false);
+        }
         return integer_type(pa - sa + sb, a.is_unsigned() || b.is_unsigned(), false);
       }
       if (real) return double_type(double_length, result_not_null);

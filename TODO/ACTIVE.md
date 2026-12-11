@@ -87,16 +87,14 @@ it. What landed, and how, is in `TODO/COMPLETED.md`; this file is the plan.
      a to c. (Done: the statements, the functions, the derived column.)
      d. Mend the ten, each probed (`collation-fn7.out`). All the edits are
         written (2026-12-11), with unit tests for the two older defects, and
-        `session.sql` has the statements of fn7 to fn9, recorded (4074).
+        `session.sql` has the statements of fn7 to fn9, recorded (4083).
         The last run on a build machine: 558 of 559 tests, 4073 of 4074
         statements. The one left is the length of `NULL DIV 1` (`p17.out`,
         `p18.out`): DIV's digits are the left side's whole digits and the
         right side's decimals, where a string counts all its characters on
         either side and NULL none, at most 21; a DOUBLE or FLOAT on either
-        side gives 21. Kvasir gives 21 to strings and NULL too
-        (`Evaluator::type`, the binary operators, `exec/expression.cpp`).
-        Next: mend it, add p17 and p18 (but NOW() and RAND()) to
-        `session.sql`, build and run until all match, then step e. The
+        side gives 21. Mended in the code, its statements added. Next:
+        build and run until all match, then step e. The
         record's entry is drafted in `build/completed-entry.md`.
         - **An older defect, on `develop`, not in 0.1.0** (no TIME there):
           TIME values sorted, and MIN and MAX chose, as text, so a negative
