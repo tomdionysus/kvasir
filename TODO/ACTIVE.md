@@ -19,7 +19,8 @@ it. What landed, and how, is in `TODO/COMPLETED.md`; this file is the plan.
    Dagda's AcceptorStore design (`../dagda/TODO/2026-12-01-acceptor-store.md`).
 7. The SQL notes: `TODO/2026-11-23-temporal-notes.md`,
    `TODO/2026-11-24-set-operations-notes.md`, `TODO/2026-11-24-subquery-notes.md`,
-   `TODO/2026-12-10-character-sets-notes.md`.
+   `TODO/2026-12-10-character-sets-notes.md`,
+   `TODO/2026-12-11-syntax-gaps-notes.md`.
 
 ## Resume here (2026-12-11)
 
@@ -39,10 +40,11 @@ it. What landed, and how, is in `TODO/COMPLETED.md`; this file is the plan.
      Committed (72f5aac): 488 tests and 2454 of 2454 statements on node-c;
      `ServerCommands.ADroppedDatabaseIsFlagged` seen failing first. Left:
      the two-step gate (`build/gate-flags.log`), merge and record.
-  2. Syntax found missing, to plan: PREPARE, EXECUTE and DEALLOCATE PREPARE
-     as SQL (found 2026-12-11; the protocol's prepared statements work); the BINARY operator
-     (`BINARY c`, which clients do send), SHOW CREATE TABLE and SHOW CREATE
-     DATABASE (mysqldump needs both), and ALTER DATABASE.
+  2. Syntax found missing: the BINARY operator (`BINARY c`, which clients
+     do send), SHOW CREATE DATABASE and SHOW CREATE TABLE (mysqldump needs
+     both), ALTER DATABASE, then PREPARE, EXECUTE and DEALLOCATE PREPARE as
+     SQL (the protocol's prepared statements work). MySQL's answers are in
+     `TODO/2026-12-11-syntax-gaps-notes.md`.
 - **Where the work is**: `feature/status-flags`, off `develop` at e52c4f7,
   whose hosted CI passed.
 - Probing a collation: a literal with an introducer (`_utf8mb4 0x...`) has
