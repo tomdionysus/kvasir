@@ -1473,6 +1473,42 @@ TEST(ExecSessionRows, UpdateAndDelete) {
   EXPECT_EQ(rows_of(run(b.s, "SELECT * FROM n")), (Rows{{"2", "2"}, {"2", "2"}}));
 }
 
+// Arithmetic carries 81 digits. A literal past them is held as MySQL holds it,
+// never read beyond what was parsed (observed on MySQL 8.4.13, 2026-12-11).
+TEST(ExecSessionRows, ALiteralPastTheDigitsCarriedIsHeldNotMisread) {
+  TableBed b;
+  const std::string long_whole(90, '9');
+  const std::string largest(65, '9');
+  EXPECT_EQ(rows_of(run(b.s, "SELECT " + long_whole)), (Rows{{largest}}));
+  const auto warnings = rows_of(run(b.s, "SHOW WARNINGS"));
+  ASSERT_EQ(warnings.size(), 1u);
+  EXPECT_EQ(warnings[0][2], "Truncated incorrect DECIMAL value: '" + std::string(81, '9') + "'");
+  EXPECT_EQ(rows_of(run(b.s, "SELECT -" + long_whole + ".5")), (Rows{{"-" + largest}}));
+  // Nine words of nine digits: a written 0 takes one of them; cut, not rounded.
+  EXPECT_EQ(rows_of(run(b.s, "SELECT 0." + std::string(90, '6'))), (Rows{{"0." + std::string(72, '6')}}));
+  EXPECT_EQ(rows_of(run(b.s, "SELECT " + std::string(90, '0') + "7.5")), (Rows{{"7.5"}}));
+
+  run(b.s, "CREATE TABLE t (id INT PRIMARY KEY, d DECIMAL(10,2))");
+  run(b.s, "INSERT INTO t VALUES (1, 0." + std::string(90, '3') + "), (2, 5)");
+  EXPECT_EQ(rows_of(run(b.s, "SELECT id, d FROM t WHERE d < " + long_whole)), (Rows{{"1", "0.33"}, {"2", "5.00"}}));
+  EXPECT_EQ(rows_of(run(b.s, "SHOW WARNINGS")).size(), 1u);
+
+  // A string stored in a column of numbers is bounded too: 60 digits, a point
+  // and 22 more are ten words.
+  run(b.s, "CREATE TABLE h (id INT PRIMARY KEY, a DECIMAL(65,0), b BIGINT)");
+  const std::string fours(60, '4');
+  EXPECT_EQ(refusal(b.s, "INSERT INTO h (id, a) VALUES (1, '" + fours + "." + std::string(22, '5') + "')").code, 1366);
+  EXPECT_EQ(refusal(b.s, "INSERT INTO h (id, b) VALUES (1, '" + fours + "." + std::string(22, '5') + "')").code, 1264);
+  run(b.s, "INSERT INTO h (id, a) VALUES (1, '" + fours + "." + std::string(18, '5') + "')");
+  run(b.s, "INSERT INTO h (id, b) VALUES (2, '-1." + std::string(90, '6') + "')");
+  EXPECT_EQ(rows_of(run(b.s, "SELECT a FROM h WHERE id = 1")), (Rows{{fours.substr(1) + "5"}}));
+  EXPECT_EQ(rows_of(run(b.s, "SELECT b FROM h WHERE id = 2")), (Rows{{"-2"}}));
+
+  // ROUND past them is NULL, and no error.
+  const std::string widest(81, '9');
+  EXPECT_EQ(rows_of(run(b.s, "SELECT ROUND(" + widest + ", -1) IS NULL, ROUND(" + widest + ", -82)")), (Rows{{"1", "0"}}));
+}
+
 // A quoted number beside a BIGINT or DECIMAL column is compared exactly, not
 // as a DOUBLE, whose 53 bits hold 9007199254740992 and not the number after
 // it (observed on MySQL 8.4.13, 2026-12-11). A statement that matched the

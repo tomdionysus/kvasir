@@ -1899,7 +1899,8 @@ Outcome Session::change_rows(const sql::Statement& statement) {
       const bool b = holds(evaluator, *c.where);
       if (strict)
         for (size_t k = held; k < evaluator.warnings().size(); ++k)
-          if (evaluator.warnings()[k].code == er_truncated_wrong_value) throw SqlError(er_truncated_wrong_value, "22007", evaluator.warnings()[k].message);
+          if (evaluator.warnings()[k].code == er_truncated_wrong_value && !evaluator.warnings()[k].of_literal)
+            throw SqlError(er_truncated_wrong_value, "22007", evaluator.warnings()[k].message);
       return b;
     };
     std::optional<bool> constant_where;

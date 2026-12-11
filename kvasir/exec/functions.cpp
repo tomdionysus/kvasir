@@ -511,8 +511,8 @@ bool is_integer_field(const ResultType& t) {
 }
 
 // A DECIMAL rounded (half away from zero) or truncated to a multiple of
-// 10^k, k > 0.
-Decimal to_tens(const Decimal& x, int64_t k, bool round) {
+// 10^k, k > 0; nothing past the digits arithmetic carries.
+std::optional<Decimal> to_tens(const Decimal& x, int64_t k, bool round) {
   std::string digits = x.truncated(0).to_string();
   const bool negative = !digits.empty() && digits[0] == '-';
   if (negative) digits.erase(0, 1);
@@ -530,7 +530,7 @@ Decimal to_tens(const Decimal& x, int64_t k, bool round) {
     }
   }
   if (keep.empty()) return Decimal::from_int(0);
-  return *Decimal::parse((negative ? "-" : "") + keep + std::string(static_cast<size_t>(k), '0'));
+  return Decimal::parse((negative ? "-" : "") + keep + std::string(static_cast<size_t>(k), '0'));
 }
 
 // No negative zero.
@@ -593,10 +593,15 @@ std::optional<ResultType> Evaluator::number_function(const Expr& e) const {
   // Decimals that are not a constant: the argument's own scale.
   if (!places) return decimal_type(a.precision, a.decimals, not_null);
   const int scale = *places ? static_cast<int>(std::clamp<int64_t>(**places, 0, a.decimals)) : 0;
-  // ROUND keeps a digit for its carry, when it drops any (observed).
-  const bool drops = !*places || **places < a.decimals;
-  const int whole = a.precision - a.decimals + (name == "ROUND" && drops ? 1 : 0);
-  return decimal_type(std::min(whole + scale, static_cast<int>(decimal_max_precision)), scale, not_null);
+  // ROUND keeps a digit for its carry, when it drops any or rounds to a whole
+  // number (observed: ROUND(d) of a DECIMAL(5,0) has six).
+  const bool drops = !*places || **places <= 0 || **places < a.decimals;
+  // A literal counts every digit it carries, any other argument no more than
+  // a DECIMAL has; the carry's digit comes on top of either (observed).
+  const bool written = e.args[0]->kind == sql::ExprKind::integer || e.args[0]->kind == sql::ExprKind::decimal;
+  const int precision = written ? a.precision : std::min(a.precision, static_cast<int>(decimal_max_precision));
+  const int whole = precision - a.decimals + (name == "ROUND" && drops ? 1 : 0);
+  return decimal_type(whole + scale, scale, not_null);
 }
 
 Value Evaluator::number_function_value(const Expr& e) {
@@ -675,7 +680,11 @@ Value Evaluator::number_function_value(const Expr& e) {
     return q * ip;
   }
   const Decimal x = exact ? *exact : Decimal::from_int(0);
-  if (places < 0) return unsigned_zero(to_tens(x, -places, round));
+  if (places < 0) {
+    // NULL past them, and no error (observed).
+    const auto tens = to_tens(x, -places, round);
+    return tens ? unsigned_zero(*tens) : Value{};
+  }
   const int scale = static_cast<int>(std::min<int64_t>(places, decimal_max_scale));
   return unsigned_zero(round ? x.rounded(scale) : x.truncated(scale));
 }
