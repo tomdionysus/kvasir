@@ -431,6 +431,22 @@ TEST(ExecSessionPrepared, ASelectWithParameters) {
   EXPECT_EQ(values(o), (std::vector<std::optional<std::string>>{"2", "y"}));
 }
 
+// Drivers send a number past 2^53 as a string: it names its own row only.
+TEST(ExecSessionPrepared, AStringParameterIsComparedExactly) {
+  PreparedBed b;
+  run(b.s, "CREATE TABLE w (id INT PRIMARY KEY, b BIGINT, d DECIMAL(30,2))");
+  run(b.s, "INSERT INTO w VALUES (1, 9007199254740992, 9007199254740992), (2, 9007199254740993, 9007199254740993)");
+  for (const std::string column : {"b", "d"}) {
+    SCOPED_TRACE(column);
+    const auto p = prepare(b.s, "SELECT id FROM w WHERE " + column + " = ?");
+    const auto o = b.s.execute_prepared(p.id, b.s.bind(p.id, {bound(f::string, std::string("9007199254740993"))}));
+    ASSERT_EQ(o.result->rows.size(), 1u);
+    EXPECT_EQ(values(o), (std::vector<std::optional<std::string>>{"2"}));
+  }
+  const auto p = prepare(b.s, "DELETE FROM w WHERE b = ?");
+  EXPECT_EQ(b.s.execute_prepared(p.id, b.s.bind(p.id, {bound(f::string, std::string("9007199254740992"))})).affected_rows, 1u);
+}
+
 TEST(ExecSessionPrepared, EachParameterTypeAsBound) {
   PreparedBed b(45);
   const auto p = prepare(b.s, "SELECT ?, ? + 1, CONCAT(?, 'x'), ?");
@@ -1455,6 +1471,44 @@ TEST(ExecSessionRows, UpdateAndDelete) {
   EXPECT_EQ(rows_of(run(b.s, "SELECT * FROM n")), (Rows{{"2", "10"}, {"2", "30"}}));
   run(b.s, "UPDATE n SET b = a, a = b");
   EXPECT_EQ(rows_of(run(b.s, "SELECT * FROM n")), (Rows{{"2", "2"}, {"2", "2"}}));
+}
+
+// A quoted number beside a BIGINT or DECIMAL column is compared exactly, not
+// as a DOUBLE, whose 53 bits hold 9007199254740992 and not the number after
+// it (observed on MySQL 8.4.13, 2026-12-11). A statement that matched the
+// neighbour too would change or delete a row it does not name.
+TEST(ExecSessionRows, AQuotedNumberNamesItsOwnRowOnly) {
+  TableBed b;
+  run(b.s, "CREATE TABLE t (id INT PRIMARY KEY, b BIGINT, u BIGINT UNSIGNED, d DECIMAL(30,2), n INT DEFAULT 0)");
+  run(b.s,
+      "INSERT INTO t (id, b, u, d) VALUES (1, 9007199254740992, 18446744073709551614, 9007199254740992), "
+      "(2, 9007199254740993, 18446744073709551615, 9007199254740993)");
+  const auto ids = [&](const std::string& where) { return rows_of(run(b.s, "SELECT id FROM t WHERE " + where)); };
+  for (const std::string column : {"b", "d"}) {
+    SCOPED_TRACE(column);
+    EXPECT_EQ(ids(column + " = '9007199254740992'"), (Rows{{"1"}}));
+    EXPECT_EQ(ids("'9007199254740993' = " + column), (Rows{{"2"}}));
+    EXPECT_EQ(ids(column + " > '9007199254740992'"), (Rows{{"2"}}));
+    EXPECT_EQ(ids(column + " != '9007199254740993'"), (Rows{{"1"}}));
+    EXPECT_EQ(ids(column + " IN ('9007199254740993')"), (Rows{{"2"}}));
+    EXPECT_EQ(ids(column + " BETWEEN '9007199254740993' AND '9007199254740993'"), (Rows{{"2"}}));
+    EXPECT_EQ(ids("NULLIF(" + column + ", '9007199254740993') IS NULL"), (Rows{{"2"}}));
+  }
+  EXPECT_EQ(ids("u = '18446744073709551615'"), (Rows{{"2"}}));
+  EXPECT_EQ(ids("b BETWEEN '9007199254740993' AND '9007199254740994'"), (Rows{{"2"}}));
+  // MySQL compares these as DOUBLE: a computed BIGINT, and a DECIMAL beside
+  // more than one element or between two unlike strings.
+  EXPECT_EQ(ids("d BETWEEN '9007199254740993' AND '9007199254740994'"), (Rows{{"1"}, {"2"}}));
+  EXPECT_EQ(ids("b + 0 = '9007199254740992'"), (Rows{{"1"}, {"2"}}));
+  EXPECT_EQ(ids("d IN ('9007199254740992', '1')"), (Rows{{"1"}, {"2"}}));
+
+  EXPECT_EQ(run(b.s, "UPDATE t SET n = n + 1 WHERE b = '9007199254740993'").affected_rows, 1u);
+  EXPECT_EQ(run(b.s, "UPDATE t SET n = n + 1 WHERE d = '9007199254740993'").affected_rows, 1u);
+  EXPECT_EQ(rows_of(run(b.s, "SELECT id, n FROM t")), (Rows{{"1", "0"}, {"2", "2"}}));
+  EXPECT_EQ(run(b.s, "DELETE FROM t WHERE d = '9007199254740992.5'").affected_rows, 0u);
+  EXPECT_EQ(run(b.s, "DELETE FROM t WHERE b = '9007199254740993'").affected_rows, 1u);
+  EXPECT_EQ(rows_of(run(b.s, "SELECT id FROM t")), (Rows{{"1"}}));
+  EXPECT_EQ(run(b.s, "DELETE FROM t WHERE d = '9007199254740993'").affected_rows, 0u);
 }
 
 // UPDATE and DELETE in transactions: they build on the latest commit, not

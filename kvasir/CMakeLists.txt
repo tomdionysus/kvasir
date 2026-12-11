@@ -64,6 +64,7 @@ add_library(kvasir ${kvasir_library_type}
   exec/ddl.cpp
   exec/like.cpp
   exec/decimal.cpp
+  exec/number_text.cpp
   exec/expression.cpp
   exec/functions.cpp
   exec/information_schema.cpp

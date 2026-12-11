@@ -96,10 +96,10 @@ node.
 
 Kvasir is "MySQL compatible, not MySQL based": the MySQL 8.4 Reference Manual and its
 client/server protocol are the specification, and nothing of MySQL is copied. Each
-behaviour is tested, and a differential gate replays 962 statements, among them what
+behaviour is tested, and a differential gate replays 1048 statements, among them what
 Connector/J, Python's and Go's drivers send as they connect, and compares every
 column's type, length, flags, value and error with what a MySQL 8.4.13 server
-answered: all 962 match.
+answered: all 1048 match.
 
 - **Connections.** The MySQL client/server protocol over TLS, `caching_sha2_password`
   only, accounts from the settings with Argon2id credentials, and a back-off on

@@ -1110,7 +1110,7 @@ class HavingColumns : public ColumnSource {
     if (!e) return std::nullopt;
     if (!*e) return _table->find_column(path);
     const auto type = _items.type(**e);
-    return Found{type, key_collation(**e, type, _table, _results)};
+    return Found{type, key_collation(**e, type, _table, _results), (*e)->kind == sql::ExprKind::column};
   }
   Value column_value(const std::vector<std::string>& path) const override {
     const auto e = resolve(path);
