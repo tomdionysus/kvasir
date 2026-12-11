@@ -236,10 +236,7 @@ ResultType told(const ResultType& type, uint16_t collation) {
   ResultType t = type;
   t.told_as = 0;
   t.field_type = type.told_as;
-  if (type.field_type == f::null) {
-    t.flags = static_cast<uint16_t>((t.flags & ~c::num) | c::binary);
-    return t;
-  }
+  if (type.field_type == f::null) return t;
   t.collation = collation;
   t.length = type.length * widest_character(collation);
   if (is_string(t)) t.decimals = any_decimals;
@@ -264,7 +261,11 @@ ResultType column_as_expression(const ResultType& column) {
     t.collation = binary_collation;
   }
   // A derived table's NULL, told as a string.
-  if (column.field_type == f::null && column.told_as) t.decimals = any_decimals;
+  if (column.field_type == f::null && column.told_as) {
+    t.decimals = any_decimals;
+    t.flags = c::binary;
+    return t;
+  }
   const bool unsigned_ = column.is_unsigned();
   if (is_string(column)) {
     t.decimals = any_decimals;

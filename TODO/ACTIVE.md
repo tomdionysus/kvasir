@@ -132,6 +132,11 @@ it. What landed, and how, is in `TODO/COMPLETED.md`; this file is the plan.
         the gate (release and clang); the record, which names both defects as
         in 0.1.0; merge to `develop`, push, watch the hosted run, delete the
         branch. (`docs/mysql-compatibility.md` no longer lists the three.)
+- A merged derived table's constant items are constants to the outer query
+  (found 2026-12-11; `build/p15.out`, `p16.out`): `SELECT MAX(x), x FROM
+  (SELECT 1 x FROM t) q` is no 1140, x stays NOT NULL and is 1 even of no rows,
+  through nesting and joins (NULL where an outer join finds nothing). One that
+  is materialised (no FROM, LIMIT) is 1140 as now. Kvasir refuses them all.
 - Not in Kvasir's grammar (found 2026-12-11): `SELECT ... INTO @x`. It sets
   the variable's type as SET does, and INTO a NULL keeps the earlier one.
 - The reference server once answered 1146 for `SHOW CREATE TABLE

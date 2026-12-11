@@ -168,5 +168,8 @@ tests do not check which is chosen. Certificates and sign-in are not changed by 
   loses the date.
 - A value that cannot be read as the date or time its parameter keeps answers
   NULL. MySQL sends its text inside a binary date, which no client can read.
+- A constant in a derived table MySQL merges into the outer query, selected
+  beside an aggregate with no GROUP BY, is refused with 1140. MySQL takes it
+  for the constant it is, and gives its value even when no row is found.
 - IFNULL and COALESCE of a derived table's NULL and a DATETIME show the DATETIME
   with the digits it has. MySQL shows 31 zeros after the point.
