@@ -3496,3 +3496,40 @@ INSERT INTO kv_zf.w (i) VALUES (42)
 UPDATE kv_zf.w SET t = i, v = CONCAT(i)
 SELECT * FROM kv_zf.w
 DROP DATABASE kv_zf
+CREATE DATABASE kv_tt
+CREATE TABLE kv_tt.n (k INT AUTO_INCREMENT PRIMARY KEY, i INT, UNIQUE KEY (i)) AUTO_INCREMENT = 50 COMMENT 'kept'
+INSERT INTO kv_tt.n (i) VALUES (1), (2)
+TRUNCATE TABLE kv_tt.n
+SELECT ROW_COUNT()
+SELECT COUNT(*) FROM kv_tt.n
+SHOW CREATE TABLE kv_tt.n
+INSERT INTO kv_tt.n (i) VALUES (2)
+SELECT * FROM kv_tt.n
+truncate kv_tt.n
+SELECT * FROM kv_tt.n
+TRUNCATE kv_tt.nope
+TRUNCATE kv_nodb.n
+TRUNCATE kv_tt.n, kv_tt.n
+TRUNCATE kv_tt.n WHERE i = 1
+TRUNCATE TABLE IF EXISTS kv_tt.n
+TRUNCATE
+TRUNCATE TABLE
+SELECT 1 AS truncate
+CREATE TABLE kv_tt.truncate (truncate INT)
+INSERT INTO kv_tt.truncate VALUES (1)
+TRUNCATE kv_tt.truncate
+SELECT truncate FROM kv_tt.truncate
+START TRANSACTION
+INSERT INTO kv_tt.truncate VALUES (5)
+TRUNCATE kv_tt.n
+ROLLBACK
+SELECT * FROM kv_tt.truncate
+START TRANSACTION READ ONLY
+TRUNCATE kv_tt.truncate
+ROLLBACK
+SELECT * FROM kv_tt.truncate
+PREPARE kv_tt_p FROM 'TRUNCATE TABLE kv_tt.truncate'
+EXECUTE kv_tt_p
+DEALLOCATE PREPARE kv_tt_p
+SELECT COUNT(*) FROM kv_tt.truncate
+DROP DATABASE kv_tt

@@ -75,8 +75,12 @@ it. What landed, and how, is in `TODO/COMPLETED.md`; this file is the plan.
      (`build/truncate.out`): `TRUNCATE [TABLE] t`, one table, no IF EXISTS;
      `truncate` stays a name. It commits first as DDL does, affects 0 rows,
      and sets AUTO_INCREMENT back to 1, whatever CREATE gave. 1146 for no such
-     table, database or a view; 1044 for information_schema; 1792 in a READ
-     ONLY transaction, or with one set for the session.
+     table, database or a view; 1044 for information_schema; 1792 only where
+     the session is READ ONLY: a READ ONLY transaction is committed first, and
+     the TRUNCATE runs (`build/truncate-ro.out`, main checkout).
+     On `feature/truncate-table`, from `feature/changed-tables`: its tests
+     written and MySQL's answers recorded; the code is `build/tr.py` in the
+     worktree, to apply once they are seen to fail.
   5. CREATE TABLE refuses `CHARSET utf8` (1235), which SET and CREATE DATABASE
      take as utf8mb3; older dumps use it.
 - Probing a collation: a literal with an introducer (`_utf8mb4 0x...`) has
