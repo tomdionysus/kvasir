@@ -16718,3 +16718,856 @@ error 1295|HY000|This command is not supported in the prepared statement protoco
 end
 statement DROP DATABASE kv_sp
 end
+statement CREATE DATABASE kv_cf
+end
+statement USE kv_cf
+end
+statement CREATE TABLE t (a VARCHAR(5), b VARCHAR(5) COLLATE utf8mb4_bin, c VARCHAR(5) CHARACTER SET latin1, d VARBINARY(5), i INT, n DECIMAL(5,2), dt DATETIME, bl BLOB, tx TEXT)
+end
+statement INSERT INTO t VALUES ('a', 'b', 'c', 'd', 1, 2, '2026-01-01', 'x', 'y')
+end
+statement SELECT COLLATION('a'), CHARSET('a'), COERCIBILITY('a')
+column COLLATION('a')|VAR_STRING|255|256|31|
+column CHARSET('a')|VAR_STRING|255|256|31|
+column COERCIBILITY('a')|LONGLONG|63|10|0|NOT_NULL BINARY NUM
+row utf8mb4_0900_ai_ci	utf8mb4	4
+end
+statement SELECT COLLATION(a), CHARSET(a), COERCIBILITY(a), COLLATION(b), COERCIBILITY(b), COLLATION(c), CHARSET(c), COLLATION(d), CHARSET(d), COERCIBILITY(d) FROM t
+column COLLATION(a)|VAR_STRING|255|256|31|
+column CHARSET(a)|VAR_STRING|255|256|31|
+column COERCIBILITY(a)|LONGLONG|63|10|0|NOT_NULL BINARY NUM
+column COLLATION(b)|VAR_STRING|255|256|31|
+column COERCIBILITY(b)|LONGLONG|63|10|0|NOT_NULL BINARY NUM
+column COLLATION(c)|VAR_STRING|255|256|31|
+column CHARSET(c)|VAR_STRING|255|256|31|
+column COLLATION(d)|VAR_STRING|255|256|31|
+column CHARSET(d)|VAR_STRING|255|256|31|
+column COERCIBILITY(d)|LONGLONG|63|10|0|NOT_NULL BINARY NUM
+row utf8mb4_0900_ai_ci	utf8mb4	2	utf8mb4_bin	2	latin1_swedish_ci	latin1	binary	binary	2
+end
+statement SELECT COLLATION(i), CHARSET(i), COERCIBILITY(i), COLLATION(n), COERCIBILITY(n), COLLATION(dt), CHARSET(dt), COERCIBILITY(dt), COLLATION(bl), CHARSET(tx) FROM t
+column COLLATION(i)|VAR_STRING|255|256|31|
+column CHARSET(i)|VAR_STRING|255|256|31|
+column COERCIBILITY(i)|LONGLONG|63|10|0|NOT_NULL BINARY NUM
+column COLLATION(n)|VAR_STRING|255|256|31|
+column COERCIBILITY(n)|LONGLONG|63|10|0|NOT_NULL BINARY NUM
+column COLLATION(dt)|VAR_STRING|255|256|31|
+column CHARSET(dt)|VAR_STRING|255|256|31|
+column COERCIBILITY(dt)|LONGLONG|63|10|0|NOT_NULL BINARY NUM
+column COLLATION(bl)|VAR_STRING|255|256|31|
+column CHARSET(tx)|VAR_STRING|255|256|31|
+row binary	binary	5	binary	5	binary	binary	5	binary	utf8mb4
+end
+statement SELECT COLLATION(NULL), CHARSET(NULL), COERCIBILITY(NULL)
+column COLLATION(NULL)|VAR_STRING|255|256|31|
+column CHARSET(NULL)|VAR_STRING|255|256|31|
+column COERCIBILITY(NULL)|LONGLONG|63|10|0|NOT_NULL BINARY NUM
+row binary	binary	6
+end
+statement SELECT COLLATION(1), CHARSET(1), COERCIBILITY(1), COERCIBILITY(1.5), COERCIBILITY(1e0)
+column COLLATION(1)|VAR_STRING|255|256|31|
+column CHARSET(1)|VAR_STRING|255|256|31|
+column COERCIBILITY(1)|LONGLONG|63|10|0|NOT_NULL BINARY NUM
+column COERCIBILITY(1.5)|LONGLONG|63|10|0|NOT_NULL BINARY NUM
+column COERCIBILITY(1e0)|LONGLONG|63|10|0|NOT_NULL BINARY NUM
+row binary	binary	5	5	5
+end
+statement SELECT COLLATION('a' COLLATE utf8mb4_bin), COERCIBILITY('a' COLLATE utf8mb4_bin), COERCIBILITY(a COLLATE utf8mb4_bin) FROM t
+column COLLATION('a' COLLATE utf8mb4_bin)|VAR_STRING|255|256|31|
+column COERCIBILITY('a' COLLATE utf8mb4_bin)|LONGLONG|63|10|0|NOT_NULL BINARY NUM
+column COERCIBILITY(a COLLATE utf8mb4_bin)|LONGLONG|63|10|0|NOT_NULL BINARY NUM
+row utf8mb4_bin	0	0
+end
+statement SELECT COLLATION(USER()), CHARSET(USER()), COERCIBILITY(USER()), COERCIBILITY(VERSION()), COERCIBILITY(DATABASE())
+column COLLATION(USER())|VAR_STRING|255|256|31|
+column CHARSET(USER())|VAR_STRING|255|256|31|
+column COERCIBILITY(USER())|LONGLONG|63|10|0|NOT_NULL BINARY NUM
+column COERCIBILITY(VERSION())|LONGLONG|63|10|0|NOT_NULL BINARY NUM
+column COERCIBILITY(DATABASE())|LONGLONG|63|10|0|NOT_NULL BINARY NUM
+row utf8mb3_general_ci	utf8mb3	3	3	3
+end
+statement SELECT COLLATION(CONCAT(a, 'x')), COERCIBILITY(CONCAT(a, 'x')), COLLATION(CONCAT(a, b)), COERCIBILITY(CONCAT(a, b)), COERCIBILITY(CONCAT('a', 'b')) FROM t
+column COLLATION(CONCAT(a, 'x'))|VAR_STRING|255|256|31|
+column COERCIBILITY(CONCAT(a, 'x'))|LONGLONG|63|10|0|NOT_NULL BINARY NUM
+column COLLATION(CONCAT(a, b))|VAR_STRING|255|256|31|
+column COERCIBILITY(CONCAT(a, b))|LONGLONG|63|10|0|NOT_NULL BINARY NUM
+column COERCIBILITY(CONCAT('a', 'b'))|LONGLONG|63|10|0|NOT_NULL BINARY NUM
+row utf8mb4_0900_ai_ci	2	utf8mb4_bin	2	4
+end
+statement SELECT COLLATION(CONCAT(i, 1)), COERCIBILITY(CONCAT(i, 1)), COLLATION(CAST(i AS CHAR)), COERCIBILITY(CAST(i AS CHAR)), COLLATION(CONVERT(a USING latin1)), COERCIBILITY(CONVERT(a USING latin1)) FROM t
+column COLLATION(CONCAT(i, 1))|VAR_STRING|255|256|31|
+column COERCIBILITY(CONCAT(i, 1))|LONGLONG|63|10|0|NOT_NULL BINARY NUM
+column COLLATION(CAST(i AS CHAR))|VAR_STRING|255|256|31|
+column COERCIBILITY(CAST(i AS CHAR))|LONGLONG|63|10|0|NOT_NULL BINARY NUM
+column COLLATION(CONVERT(a USING latin1))|VAR_STRING|255|256|31|
+column COERCIBILITY(CONVERT(a USING latin1))|LONGLONG|63|10|0|NOT_NULL BINARY NUM
+row utf8mb4_0900_ai_ci	4	utf8mb4_0900_ai_ci	2	latin1_swedish_ci	2
+end
+statement SELECT COLLATION(_latin1'a'), CHARSET(_latin1'a'), COERCIBILITY(_latin1'a'), COLLATION(X'41'), COERCIBILITY(X'41'), COLLATION(N'a')
+column COLLATION(_latin1'a')|VAR_STRING|255|256|31|
+column CHARSET(_latin1'a')|VAR_STRING|255|256|31|
+column COERCIBILITY(_latin1'a')|LONGLONG|63|10|0|NOT_NULL BINARY NUM
+column COLLATION(X'41')|VAR_STRING|255|256|31|
+column COERCIBILITY(X'41')|LONGLONG|63|10|0|NOT_NULL BINARY NUM
+column COLLATION(N'a')|VAR_STRING|255|256|31|
+row latin1_swedish_ci	latin1	4	binary	4	utf8mb3_general_ci
+end
+statement SELECT COLLATION(@@version), COERCIBILITY(@@version), COLLATION(@@sql_mode), COERCIBILITY(@@autocommit)
+column COLLATION(@@version)|VAR_STRING|255|256|31|
+column COERCIBILITY(@@version)|LONGLONG|63|10|0|NOT_NULL BINARY NUM
+column COLLATION(@@sql_mode)|VAR_STRING|255|256|31|
+column COERCIBILITY(@@autocommit)|LONGLONG|63|10|0|NOT_NULL BINARY NUM
+row utf8mb3_general_ci	3	utf8mb3_general_ci	5
+end
+statement SET @s = 'a', @n = 1
+end
+statement SELECT COLLATION(@s), COERCIBILITY(@s), COLLATION(@n), COERCIBILITY(@n), COLLATION(@unset), COERCIBILITY(@unset)
+column COLLATION(@s)|VAR_STRING|255|256|31|
+column COERCIBILITY(@s)|LONGLONG|63|10|0|NOT_NULL BINARY NUM
+column COLLATION(@n)|VAR_STRING|255|256|31|
+column COERCIBILITY(@n)|LONGLONG|63|10|0|NOT_NULL BINARY NUM
+column COLLATION(@unset)|VAR_STRING|255|256|31|
+column COERCIBILITY(@unset)|LONGLONG|63|10|0|NOT_NULL BINARY NUM
+row utf8mb4_0900_ai_ci	2	binary	2	binary	2
+end
+statement SELECT COLLATION(NOW()), COERCIBILITY(NOW()), COLLATION(a = 'a'), COERCIBILITY(a = 'a'), COLLATION(COUNT(*)), COLLATION(MAX(a)), COERCIBILITY(MAX(a)) FROM t GROUP BY a
+column COLLATION(NOW())|VAR_STRING|255|256|31|
+column COERCIBILITY(NOW())|LONGLONG|63|10|0|NOT_NULL BINARY NUM
+column COLLATION(a = 'a')|VAR_STRING|255|256|0|
+column COERCIBILITY(a = 'a')|LONGLONG|63|10|0|NOT_NULL NUM
+column COLLATION(COUNT(*))|VAR_STRING|255|256|31|
+column COLLATION(MAX(a))|VAR_STRING|255|256|31|
+column COERCIBILITY(MAX(a))|LONGLONG|63|10|0|NOT_NULL BINARY NUM
+row binary	5	binary	5	binary	utf8mb4_0900_ai_ci	2
+end
+statement SELECT COLLATION(COLLATION('a')), COERCIBILITY(COLLATION('a')), COLLATION(CHARSET('a'))
+column COLLATION(COLLATION('a'))|VAR_STRING|255|256|31|
+column COERCIBILITY(COLLATION('a'))|LONGLONG|63|10|0|NOT_NULL BINARY NUM
+column COLLATION(CHARSET('a'))|VAR_STRING|255|256|31|
+row utf8mb3_general_ci	4	utf8mb3_general_ci
+end
+statement SELECT COLLATION((SELECT a FROM t)), COERCIBILITY((SELECT a FROM t)), COLLATION(IF(1, a, 'x')), COERCIBILITY(IF(1, a, 'x')), COERCIBILITY(IFNULL(a, 'x')) FROM t
+column COLLATION((SELECT a FROM t))|VAR_STRING|255|256|31|
+column COERCIBILITY((SELECT a FROM t))|LONGLONG|63|10|0|NOT_NULL BINARY NUM
+column COLLATION(IF(1, a, 'x'))|VAR_STRING|255|256|31|
+column COERCIBILITY(IF(1, a, 'x'))|LONGLONG|63|10|0|NOT_NULL BINARY NUM
+column COERCIBILITY(IFNULL(a, 'x'))|LONGLONG|63|10|0|NOT_NULL BINARY NUM
+row utf8mb4_0900_ai_ci	2	utf8mb4_0900_ai_ci	2	2
+end
+statement SELECT COERCIBILITY(x), COLLATION(x) FROM (SELECT 'a' x) q
+column COERCIBILITY(x)|LONGLONG|63|10|0|NOT_NULL BINARY NUM
+column COLLATION(x)|VAR_STRING|255|256|31|
+row 4	utf8mb4_0900_ai_ci
+end
+statement SELECT COLLATION(), CHARSET('a', 'b')
+error 1064|42000|You have an error in your SQL syntax; check the manual that corresponds to your MySQL server version for the right syntax to use near '), CHARSET('a', 'b')' at line 1
+end
+statement SELECT COERCIBILITY()
+error 1582|42000|Incorrect parameter count in the call to native function 'COERCIBILITY'
+end
+statement SELECT COLLATION(nope)
+error 1054|42S22|Unknown column 'nope' in 'field list'
+end
+statement SELECT COLLATION(a) FROM t WHERE 0
+column COLLATION(a)|VAR_STRING|255|256|31|
+end
+statement SELECT 'a' = 'A' AND COLLATION('a') = 'UTF8MB4_0900_AI_CI'
+column 'a' = 'A' AND COLLATION('a') = 'UTF8MB4_0900_AI_CI'|LONGLONG|63|1|0|BINARY NUM
+row 1
+end
+statement SELECT charset FROM (SELECT 1 charset) q
+column charset|LONG|63|2|0|NOT_NULL NUM
+row 1
+end
+statement SELECT collation, coercibility FROM (SELECT 1 collation, 2 coercibility) q
+column collation|LONG|63|2|0|NOT_NULL NUM
+column coercibility|LONG|63|2|0|NOT_NULL NUM
+row 1	2
+end
+statement SELECT COLLATION ('a'), CHARSET ('a'), COERCIBILITY ('a')
+column COLLATION ('a')|VAR_STRING|255|256|31|
+column CHARSET ('a')|VAR_STRING|255|256|31|
+column COERCIBILITY ('a')|LONGLONG|63|10|0|NOT_NULL BINARY NUM
+row utf8mb4_0900_ai_ci	utf8mb4	4
+end
+statement PREPARE p FROM 'SELECT COLLATION(?), CHARSET(?), COERCIBILITY(?)'
+end
+statement SET @x = 1
+end
+statement EXECUTE p USING @s, @x, @s
+column COLLATION(?)|VAR_STRING|255|256|31|
+column CHARSET(?)|VAR_STRING|255|256|31|
+column COERCIBILITY(?)|LONGLONG|63|10|0|NOT_NULL BINARY NUM
+row utf8mb4_0900_ai_ci	binary	4
+end
+statement DROP DATABASE kv_cf
+end
+statement CREATE DATABASE kv_cf
+end
+statement USE kv_cf
+end
+statement CREATE TABLE t (a VARCHAR(5), b VARCHAR(5) COLLATE utf8mb4_bin, i INT)
+end
+statement INSERT INTO t VALUES ('a', 'b', 1), ('c', 'd', 2)
+end
+statement SELECT COERCIBILITY(x), COLLATION(x) FROM (SELECT a x FROM t LIMIT 1) q
+column COERCIBILITY(x)|LONGLONG|63|10|0|NOT_NULL BINARY NUM
+column COLLATION(x)|VAR_STRING|255|256|31|
+row 2	utf8mb4_0900_ai_ci
+end
+statement SELECT COERCIBILITY(x), COLLATION(x) FROM (SELECT 'a' x FROM t LIMIT 1) q
+column COERCIBILITY(x)|LONGLONG|63|10|0|NOT_NULL BINARY NUM
+column COLLATION(x)|VAR_STRING|255|256|31|
+row 4	utf8mb4_0900_ai_ci
+end
+statement SELECT COERCIBILITY(x), COLLATION(x) FROM (SELECT DISTINCT 'a' x FROM t) q
+column COERCIBILITY(x)|LONGLONG|63|10|0|NOT_NULL BINARY NUM
+column COLLATION(x)|VAR_STRING|255|256|31|
+row 4	utf8mb4_0900_ai_ci
+end
+statement SELECT COERCIBILITY(x), COLLATION(x) FROM (SELECT 'a' x UNION SELECT 'b') q
+column COERCIBILITY(x)|LONGLONG|63|10|0|NOT_NULL BINARY NUM
+column COLLATION(x)|VAR_STRING|255|256|31|
+row 4	utf8mb4_0900_ai_ci
+row 4	utf8mb4_0900_ai_ci
+end
+statement SELECT COERCIBILITY(x), COLLATION(x) FROM (SELECT 'a' x FROM t) q
+column COERCIBILITY(x)|LONGLONG|63|10|0|NOT_NULL BINARY NUM
+column COLLATION(x)|VAR_STRING|255|256|31|
+row 4	utf8mb4_0900_ai_ci
+row 4	utf8mb4_0900_ai_ci
+end
+statement SELECT COERCIBILITY(x), COLLATION(x) FROM (SELECT y x FROM (SELECT 'a' y) p) q
+column COERCIBILITY(x)|LONGLONG|63|10|0|NOT_NULL BINARY NUM
+column COLLATION(x)|VAR_STRING|255|256|31|
+row 4	utf8mb4_0900_ai_ci
+end
+statement SELECT COERCIBILITY(x), COLLATION(x) FROM (SELECT 'a' COLLATE utf8mb4_bin x) q
+column COERCIBILITY(x)|LONGLONG|63|10|0|NOT_NULL BINARY NUM
+column COLLATION(x)|VAR_STRING|255|256|31|
+row 0	utf8mb4_bin
+end
+statement SELECT COERCIBILITY(x), COLLATION(x) FROM (SELECT USER() x) q
+column COERCIBILITY(x)|LONGLONG|63|10|0|NOT_NULL BINARY NUM
+column COLLATION(x)|VAR_STRING|255|256|31|
+row 3	utf8mb3_general_ci
+end
+statement SELECT COERCIBILITY(x), COLLATION(x) FROM (SELECT 1 x) q
+column COERCIBILITY(x)|LONGLONG|63|10|0|NOT_NULL BINARY NUM
+column COLLATION(x)|VAR_STRING|255|256|31|
+row 5	binary
+end
+statement SELECT COERCIBILITY(x), COLLATION(x) FROM (SELECT NULL x) q
+column COERCIBILITY(x)|LONGLONG|63|10|0|NOT_NULL BINARY NUM
+column COLLATION(x)|VAR_STRING|255|256|31|
+row 6	binary
+end
+statement SELECT COERCIBILITY(x), COLLATION(x) FROM (SELECT CONCAT(a, 'z') x FROM t) q
+column COERCIBILITY(x)|LONGLONG|63|10|0|NOT_NULL BINARY NUM
+column COLLATION(x)|VAR_STRING|255|256|31|
+row 2	utf8mb4_0900_ai_ci
+row 2	utf8mb4_0900_ai_ci
+end
+statement SELECT COERCIBILITY(x), COLLATION(x) FROM (SELECT MAX(a) x FROM t) q
+column COERCIBILITY(x)|LONGLONG|63|10|0|NOT_NULL BINARY NUM
+column COLLATION(x)|VAR_STRING|255|256|31|
+row 2	utf8mb4_0900_ai_ci
+end
+statement SELECT COERCIBILITY(x), COLLATION(x) FROM (SELECT MAX('a') x FROM t) q
+column COERCIBILITY(x)|LONGLONG|63|10|0|NOT_NULL BINARY NUM
+column COLLATION(x)|VAR_STRING|255|256|31|
+row 2	utf8mb4_0900_ai_ci
+end
+statement SELECT COERCIBILITY(x) FROM (SELECT 'a' x) q WHERE x = 'a' COLLATE utf8mb4_bin
+column COERCIBILITY(x)|LONGLONG|63|10|0|NOT_NULL BINARY NUM
+row 4
+end
+statement SELECT COERCIBILITY((SELECT 'a')), COERCIBILITY((SELECT 1)), COERCIBILITY((SELECT NULL)), COLLATION((SELECT 1)), COLLATION((SELECT 'a' UNION SELECT 'b')), COERCIBILITY((SELECT 'a' UNION SELECT 'a'))
+column COERCIBILITY((SELECT 'a'))|LONGLONG|63|10|0|NOT_NULL BINARY NUM
+column COERCIBILITY((SELECT 1))|LONGLONG|63|10|0|NOT_NULL BINARY NUM
+column COERCIBILITY((SELECT NULL))|LONGLONG|63|10|0|NOT_NULL BINARY NUM
+column COLLATION((SELECT 1))|VAR_STRING|255|256|31|
+column COLLATION((SELECT 'a' UNION SELECT 'b'))|VAR_STRING|255|256|31|
+column COERCIBILITY((SELECT 'a' UNION SELECT 'a'))|LONGLONG|63|10|0|NOT_NULL BINARY NUM
+row 4	5	6	binary	utf8mb4_0900_ai_ci	4
+end
+statement SELECT COERCIBILITY((SELECT x)) FROM (SELECT 'a' x) q
+column COERCIBILITY((SELECT x))|LONGLONG|63|10|0|NOT_NULL BINARY NUM
+row 4
+end
+statement SELECT COLLATION(table_name), COERCIBILITY(table_name) FROM information_schema.tables WHERE table_schema = 'kv_cf'
+column COLLATION(table_name)|VAR_STRING|255|256|31|
+column COERCIBILITY(table_name)|LONGLONG|63|10|0|NOT_NULL BINARY NUM
+row utf8mb3_bin	2
+end
+statement SELECT COLLATION(CAST('x' AS SIGNED)), COERCIBILITY(CAST('x' AS SIGNED))
+column COLLATION(CAST('x' AS SIGNED))|VAR_STRING|255|256|31|
+column COERCIBILITY(CAST('x' AS SIGNED))|LONGLONG|63|10|0|NOT_NULL BINARY NUM
+row binary	5
+end
+statement SHOW WARNINGS
+column Level|VAR_STRING|255|28|31|NOT_NULL
+column Code|LONG|63|5|0|NOT_NULL UNSIGNED BINARY NUM
+column Message|VAR_STRING|255|2048|31|NOT_NULL
+end
+statement SELECT COLLATION(1/0), CHARSET(DATE('nope'))
+column COLLATION(1/0)|VAR_STRING|255|256|31|
+column CHARSET(DATE('nope'))|VAR_STRING|255|256|31|
+row binary	binary
+end
+statement SHOW WARNINGS
+column Level|VAR_STRING|255|28|31|NOT_NULL
+column Code|LONG|63|5|0|NOT_NULL UNSIGNED BINARY NUM
+column Message|VAR_STRING|255|2048|31|NOT_NULL
+end
+statement SELECT COLLATION(CAST(i + 'x' AS CHAR)) FROM t LIMIT 1
+column COLLATION(CAST(i + 'x' AS CHAR))|VAR_STRING|255|256|31|
+row utf8mb4_0900_ai_ci
+end
+statement SHOW WARNINGS
+column Level|VAR_STRING|255|28|31|NOT_NULL
+column Code|LONG|63|5|0|NOT_NULL UNSIGNED BINARY NUM
+column Message|VAR_STRING|255|2048|31|NOT_NULL
+end
+statement SELECT COLLATION((SELECT a FROM t))
+column COLLATION((SELECT a FROM t))|VAR_STRING|255|256|31|
+row utf8mb4_0900_ai_ci
+end
+statement SELECT COLLATION((1, 2))
+error 1241|21000|Operand should contain 1 column(s)
+end
+statement SELECT CHARSET((1, 2))
+error 1241|21000|Operand should contain 1 column(s)
+end
+statement SELECT COERCIBILITY((1, 2))
+error 1241|21000|Operand should contain 1 column(s)
+end
+statement SELECT COERCIBILITY('a', 'b')
+error 1582|42000|Incorrect parameter count in the call to native function 'COERCIBILITY'
+end
+statement SELECT COERCIBILITY(*)
+error 1064|42000|You have an error in your SQL syntax; check the manual that corresponds to your MySQL server version for the right syntax to use near '*)' at line 1
+end
+statement SELECT COLLATION(*)
+error 1064|42000|You have an error in your SQL syntax; check the manual that corresponds to your MySQL server version for the right syntax to use near '*)' at line 1
+end
+statement SELECT COLLATION('a', 'b')
+error 1064|42000|You have an error in your SQL syntax; check the manual that corresponds to your MySQL server version for the right syntax to use near ', 'b')' at line 1
+end
+statement SELECT COLLATION(DISTINCT a) FROM t
+error 1064|42000|You have an error in your SQL syntax; check the manual that corresponds to your MySQL server version for the right syntax to use near 'DISTINCT a) FROM t' at line 1
+end
+statement SELECT CHARSET()
+error 1064|42000|You have an error in your SQL syntax; check the manual that corresponds to your MySQL server version for the right syntax to use near ')' at line 1
+end
+statement SELECT COERCIBILITY(a = b COLLATE utf8mb4_bin), COLLATION(a IN ('x')), COERCIBILITY(CONCAT(a, b COLLATE utf8mb4_bin)) FROM t LIMIT 1
+column COERCIBILITY(a = b COLLATE utf8mb4_bin)|LONGLONG|63|10|0|NOT_NULL BINARY NUM
+column COLLATION(a IN ('x'))|VAR_STRING|255|256|31|
+column COERCIBILITY(CONCAT(a, b COLLATE utf8mb4_bin))|LONGLONG|63|10|0|NOT_NULL BINARY NUM
+row 5	binary	0
+end
+statement SELECT COLLATION(CONCAT(a COLLATE utf8mb4_0900_ai_ci, b COLLATE utf8mb4_bin)) FROM t
+error 1267|HY000|Illegal mix of collations (utf8mb4_0900_ai_ci,EXPLICIT) and (utf8mb4_bin,EXPLICIT) for operation 'concat'
+end
+statement SELECT a FROM t WHERE COLLATION(a) = 'utf8mb4_0900_ai_ci' ORDER BY COERCIBILITY(a), a
+column a|VAR_STRING|255|20|0|
+row a
+row c
+end
+statement SELECT COLLATION(a) c, COUNT(*) FROM t GROUP BY c
+column c|VAR_STRING|255|256|0|NUM
+column COUNT(*)|LONGLONG|63|21|0|NOT_NULL NUM
+row utf8mb4_0900_ai_ci	2
+end
+statement SELECT COLLATION(a), COUNT(*) FROM t GROUP BY COLLATION(a)
+column COLLATION(a)|VAR_STRING|255|256|0|NUM
+column COUNT(*)|LONGLONG|63|21|0|NOT_NULL NUM
+row utf8mb4_0900_ai_ci	2
+end
+statement SELECT COLLATION(a), COUNT(*) FROM t
+error 1140|42000|In aggregated query without GROUP BY, expression #1 of SELECT list contains nonaggregated column 'kv_cf.t.a'; this is incompatible with sql_mode=only_full_group_by
+end
+statement SELECT COERCIBILITY(CASE WHEN 1 THEN a ELSE 'x' END), COERCIBILITY(NULLIF(a, 'x')), COERCIBILITY(COALESCE(NULL, 'x')), COERCIBILITY(IF(1, 1, 'x')), COLLATION(IF(1, 1, 'x')), COERCIBILITY(IF(1, 1, 2)), COERCIBILITY(IF(1, NULL, NULL)) FROM t LIMIT 1
+column COERCIBILITY(CASE WHEN 1 THEN a ELSE 'x' END)|LONGLONG|63|10|0|NOT_NULL BINARY NUM
+column COERCIBILITY(NULLIF(a, 'x'))|LONGLONG|63|10|0|NOT_NULL BINARY NUM
+column COERCIBILITY(COALESCE(NULL, 'x'))|LONGLONG|63|10|0|NOT_NULL BINARY NUM
+column COERCIBILITY(IF(1, 1, 'x'))|LONGLONG|63|10|0|NOT_NULL BINARY NUM
+column COLLATION(IF(1, 1, 'x'))|VAR_STRING|255|256|31|
+column COERCIBILITY(IF(1, 1, 2))|LONGLONG|63|10|0|NOT_NULL BINARY NUM
+column COERCIBILITY(IF(1, NULL, NULL))|LONGLONG|63|10|0|NOT_NULL BINARY NUM
+row 2	2	4	4	utf8mb4_0900_ai_ci	5	6
+end
+statement SELECT COERCIBILITY(HEX('a')), COERCIBILITY(DATE_FORMAT(NOW(), '%Y')), COERCIBILITY(MONTHNAME('2026-01-01')), COERCIBILITY(UPPER(a)), COERCIBILITY(LENGTH(a)), COERCIBILITY(REPEAT('a', 2)), COERCIBILITY(TRIM(a)) FROM t LIMIT 1
+column COERCIBILITY(HEX('a'))|LONGLONG|63|10|0|NOT_NULL BINARY NUM
+column COERCIBILITY(DATE_FORMAT(NOW(), '%Y'))|LONGLONG|63|10|0|NOT_NULL BINARY NUM
+column COERCIBILITY(MONTHNAME('2026-01-01'))|LONGLONG|63|10|0|NOT_NULL BINARY NUM
+column COERCIBILITY(UPPER(a))|LONGLONG|63|10|0|NOT_NULL BINARY NUM
+column COERCIBILITY(LENGTH(a))|LONGLONG|63|10|0|NOT_NULL BINARY NUM
+column COERCIBILITY(REPEAT('a', 2))|LONGLONG|63|10|0|NOT_NULL BINARY NUM
+column COERCIBILITY(TRIM(a))|LONGLONG|63|10|0|NOT_NULL BINARY NUM
+row 4	4	4	2	5	4	2
+end
+statement SELECT COERCIBILITY(CONCAT_WS(',', a, 1)), COERCIBILITY(REPLACE(a, 'a', b)), COERCIBILITY(CONCAT(1, 2)), COERCIBILITY(CONCAT(NULL, NULL)), COLLATION(CONCAT(NULL, NULL)), COERCIBILITY(DATE_ADD('2026-01-01', INTERVAL 1 DAY)), COLLATION(DATE_ADD('2026-01-01', INTERVAL 1 DAY)) FROM t LIMIT 1
+column COERCIBILITY(CONCAT_WS(',', a, 1))|LONGLONG|63|10|0|NOT_NULL BINARY NUM
+column COERCIBILITY(REPLACE(a, 'a', b))|LONGLONG|63|10|0|NOT_NULL BINARY NUM
+column COERCIBILITY(CONCAT(1, 2))|LONGLONG|63|10|0|NOT_NULL BINARY NUM
+column COERCIBILITY(CONCAT(NULL, NULL))|LONGLONG|63|10|0|NOT_NULL BINARY NUM
+column COLLATION(CONCAT(NULL, NULL))|VAR_STRING|255|256|31|
+column COERCIBILITY(DATE_ADD('2026-01-01', INTERVAL 1 DAY))|LONGLONG|63|10|0|NOT_NULL BINARY NUM
+column COLLATION(DATE_ADD('2026-01-01', INTERVAL 1 DAY))|VAR_STRING|255|256|31|
+row 2	2	4	6	binary	4	utf8mb4_0900_ai_ci
+end
+statement SELECT COERCIBILITY(BINARY 'a'), COLLATION(BINARY a), COERCIBILITY(TRUE), COERCIBILITY(-'a'), COERCIBILITY(b'01'), COLLATION(b'01'), COERCIBILITY(DATE'2026-01-01'), COERCIBILITY(CURRENT_USER()), COLLATION(CURRENT_USER) FROM t LIMIT 1
+column COERCIBILITY(BINARY 'a')|LONGLONG|63|10|0|NOT_NULL BINARY NUM
+column COLLATION(BINARY a)|VAR_STRING|255|256|31|
+column COERCIBILITY(TRUE)|LONGLONG|63|10|0|NOT_NULL BINARY NUM
+column COERCIBILITY(-'a')|LONGLONG|63|10|0|NOT_NULL BINARY NUM
+column COERCIBILITY(b'01')|LONGLONG|63|10|0|NOT_NULL BINARY NUM
+column COLLATION(b'01')|VAR_STRING|255|256|31|
+column COERCIBILITY(DATE'2026-01-01')|LONGLONG|63|10|0|NOT_NULL BINARY NUM
+column COERCIBILITY(CURRENT_USER())|LONGLONG|63|10|0|NOT_NULL BINARY NUM
+column COLLATION(CURRENT_USER)|VAR_STRING|255|256|31|
+row 2	binary	5	5	4	binary	5	3	utf8mb3_general_ci
+end
+statement SELECT COERCIBILITY(CHARSET('a')), CHARSET(COERCIBILITY('a')), COERCIBILITY(COERCIBILITY('a')), CONCAT(COLLATION(a), '!') FROM t LIMIT 1
+column COERCIBILITY(CHARSET('a'))|LONGLONG|63|10|0|NOT_NULL BINARY NUM
+column CHARSET(COERCIBILITY('a'))|VAR_STRING|255|256|31|
+column COERCIBILITY(COERCIBILITY('a'))|LONGLONG|63|10|0|NOT_NULL BINARY NUM
+column CONCAT(COLLATION(a), '!')|VAR_STRING|255|260|31|
+row 4	binary	5	utf8mb4_0900_ai_ci!
+end
+statement SELECT COLLATION(CONCAT(COLLATION('a'), 'x')), COLLATION(CONCAT(COLLATION('a'), a)) FROM t LIMIT 1
+column COLLATION(CONCAT(COLLATION('a'), 'x'))|VAR_STRING|255|256|31|
+column COLLATION(CONCAT(COLLATION('a'), a))|VAR_STRING|255|256|31|
+row utf8mb4_0900_ai_ci	utf8mb4_0900_ai_ci
+end
+statement SELECT collation('a') = charset('a'), collation('a') LIKE 'utf8%', LENGTH(COLLATION('a')), UPPER(CHARSET('a'))
+column collation('a') = charset('a')|LONGLONG|63|1|0|BINARY NUM
+column collation('a') LIKE 'utf8%'|LONGLONG|63|1|0|BINARY NUM
+column LENGTH(COLLATION('a'))|LONGLONG|63|10|0|BINARY NUM
+column UPPER(CHARSET('a'))|VAR_STRING|255|256|31|
+row 0	1	18	UTF8MB4
+end
+statement SET @d = NULL, @f = 1.5
+end
+statement SELECT COERCIBILITY(@d), COLLATION(@d), COERCIBILITY(@f), COERCIBILITY(@q := 'a')
+column COERCIBILITY(@d)|LONGLONG|63|10|0|NOT_NULL BINARY NUM
+column COLLATION(@d)|VAR_STRING|255|256|31|
+column COERCIBILITY(@f)|LONGLONG|63|10|0|NOT_NULL BINARY NUM
+column COERCIBILITY(@q := 'a')|LONGLONG|63|10|0|NOT_NULL BINARY NUM
+row 2	utf8mb4_0900_ai_ci	2	2
+end
+statement PREPARE p FROM 'SELECT COLLATION(?), COERCIBILITY(?)'
+end
+statement SET @x = 1
+end
+statement EXECUTE p USING @x, @x
+column COLLATION(?)|VAR_STRING|255|256|31|
+column COERCIBILITY(?)|LONGLONG|63|10|0|NOT_NULL BINARY NUM
+row binary	5
+end
+statement EXECUTE p USING @d, @d
+column COLLATION(?)|VAR_STRING|255|256|31|
+column COERCIBILITY(?)|LONGLONG|63|10|0|NOT_NULL BINARY NUM
+row binary	5
+end
+statement SET @c = COLLATION('a'), @k = COERCIBILITY('a')
+end
+statement SELECT @c, @k, COLLATION(@c)
+column @c|LONG_BLOB|255|201326580|31|
+column @k|LONGLONG|63|21|0|BINARY NUM
+column COLLATION(@c)|VAR_STRING|255|256|31|
+row utf8mb4_0900_ai_ci	4	utf8mb3_general_ci
+end
+statement INSERT INTO t VALUES (CHARSET('a'), 'x', COERCIBILITY('a'))
+error 1406|22001|Data too long for column 'a' at row 1
+end
+statement INSERT INTO t VALUES ('q', CHARSET(1), COERCIBILITY(1))
+error 1406|22001|Data too long for column 'b' at row 1
+end
+statement SELECT * FROM t ORDER BY i, a
+column a|VAR_STRING|255|20|0|
+column b|VAR_STRING|255|20|0|BINARY
+column i|LONG|63|11|0|NUM
+row a	b	1
+row c	d	2
+end
+statement UPDATE t SET i = COERCIBILITY(a) + 10
+end
+statement SELECT i FROM t
+column i|LONG|63|11|0|NUM
+row 12
+row 12
+end
+statement SELECT COLLATION('a') UNION SELECT 'x'
+column COLLATION('a')|VAR_STRING|255|256|0|
+row utf8mb4_0900_ai_ci
+row x
+end
+statement SELECT COERCIBILITY('a') UNION SELECT 'x'
+column COERCIBILITY('a')|VAR_STRING|255|40|0|NOT_NULL
+row 4
+row x
+end
+statement SELECT COLLATION(x) FROM (SELECT COLLATION('a') x) q
+column COLLATION(x)|VAR_STRING|255|256|31|
+row utf8mb3_general_ci
+end
+statement SELECT COERCIBILITY(x) FROM (SELECT COLLATION('a') x) q
+column COERCIBILITY(x)|LONGLONG|63|10|0|NOT_NULL BINARY NUM
+row 4
+end
+statement SET NAMES latin1
+end
+statement SELECT COLLATION('a'), CHARSET('a'), COERCIBILITY('a'), COLLATION(CAST(1 AS CHAR)), COLLATION(CONCAT(1, 2))
+column COLLATION('a')|VAR_STRING|8|64|31|
+column CHARSET('a')|VAR_STRING|8|64|31|
+column COERCIBILITY('a')|LONGLONG|63|10|0|NOT_NULL BINARY NUM
+column COLLATION(CAST(1 AS CHAR))|VAR_STRING|8|64|31|
+column COLLATION(CONCAT(1, 2))|VAR_STRING|8|64|31|
+row latin1_swedish_ci	latin1	4	latin1_swedish_ci	latin1_swedish_ci
+end
+statement SET NAMES binary
+end
+statement SELECT COLLATION('a'), CHARSET('a'), COERCIBILITY('a')
+column COLLATION('a')|VAR_STRING|63|64|31|
+column CHARSET('a')|VAR_STRING|63|64|31|
+column COERCIBILITY('a')|LONGLONG|63|10|0|NOT_NULL BINARY NUM
+row binary	binary	4
+end
+statement SET NAMES utf8mb3
+end
+statement SELECT COLLATION('a'), CHARSET('a')
+column COLLATION('a')|VAR_STRING|33|192|31|
+column CHARSET('a')|VAR_STRING|33|192|31|
+row utf8mb3_general_ci	utf8mb3
+end
+statement SET NAMES utf8mb4 COLLATE utf8mb4_bin
+end
+statement SELECT COLLATION('a'), COLLATION(NULL), COLLATION(CONCAT(1))
+column COLLATION('a')|VAR_STRING|46|256|31|
+column COLLATION(NULL)|VAR_STRING|46|256|31|
+column COLLATION(CONCAT(1))|VAR_STRING|46|256|31|
+row utf8mb4_bin	binary	utf8mb4_bin
+end
+statement SET NAMES utf8mb4
+end
+statement SELECT COUNT(*) charset, 1 coercibility, 2 collation FROM t
+column charset|LONGLONG|63|21|0|NOT_NULL BINARY NUM
+column coercibility|LONGLONG|63|2|0|NOT_NULL BINARY NUM
+column collation|LONGLONG|63|2|0|NOT_NULL BINARY NUM
+row 2	1	2
+end
+statement DROP DATABASE kv_cf
+end
+statement CREATE DATABASE kv_cf
+end
+statement USE kv_cf
+end
+statement CREATE TABLE t (a VARCHAR(5), b VARCHAR(5) COLLATE utf8mb4_bin, l VARCHAR(5) CHARACTER SET latin1, i INT)
+end
+statement INSERT INTO t VALUES ('a', 'A', 'a', 1)
+end
+statement SELECT COERCIBILITY(MAX('a')), COERCIBILITY(MIN(a)), COERCIBILITY(MAX(1)), COERCIBILITY(MAX('a' COLLATE utf8mb4_bin)), COLLATION(MAX(i)) FROM t
+column COERCIBILITY(MAX('a'))|LONGLONG|63|10|0|NOT_NULL BINARY NUM
+column COERCIBILITY(MIN(a))|LONGLONG|63|10|0|NOT_NULL BINARY NUM
+column COERCIBILITY(MAX(1))|LONGLONG|63|10|0|NOT_NULL BINARY NUM
+column COERCIBILITY(MAX('a' COLLATE utf8mb4_bin))|LONGLONG|63|10|0|NOT_NULL BINARY NUM
+column COLLATION(MAX(i))|VAR_STRING|255|256|31|
+row 4	2	5	0	binary
+end
+statement SELECT COERCIBILITY(x) FROM (SELECT MAX('a' COLLATE utf8mb4_bin) x FROM t) q
+column COERCIBILITY(x)|LONGLONG|63|10|0|NOT_NULL BINARY NUM
+row 2
+end
+statement SELECT COERCIBILITY(x) FROM (SELECT MAX(1) x FROM t) q
+column COERCIBILITY(x)|LONGLONG|63|10|0|NOT_NULL BINARY NUM
+row 5
+end
+statement SELECT COERCIBILITY(x) FROM (SELECT 'a' x FROM t GROUP BY a) q
+column COERCIBILITY(x)|LONGLONG|63|10|0|NOT_NULL BINARY NUM
+row 4
+end
+statement SELECT COERCIBILITY(x) FROM (SELECT CONCAT('a', 'b') x FROM t GROUP BY x) q
+column COERCIBILITY(x)|LONGLONG|63|10|0|NOT_NULL BINARY NUM
+row 4
+end
+statement SELECT COERCIBILITY(x) FROM (SELECT CONCAT(MAX('a'), 'b') x FROM t) q
+column COERCIBILITY(x)|LONGLONG|63|10|0|NOT_NULL BINARY NUM
+row 4
+end
+statement SELECT COERCIBILITY(x) FROM (SELECT a x FROM t UNION SELECT 'b') q
+column COERCIBILITY(x)|LONGLONG|63|10|0|NOT_NULL BINARY NUM
+row 2
+row 2
+end
+statement SELECT COERCIBILITY(x) FROM (SELECT 'b' x UNION SELECT a FROM t) q
+column COERCIBILITY(x)|LONGLONG|63|10|0|NOT_NULL BINARY NUM
+row 2
+row 2
+end
+statement SELECT COERCIBILITY(x) FROM (SELECT 'b' x UNION ALL SELECT 'a' COLLATE utf8mb4_bin) q
+column COERCIBILITY(x)|LONGLONG|63|10|0|NOT_NULL BINARY NUM
+row 0
+row 0
+end
+statement SELECT COERCIBILITY(x), COLLATION(x) FROM (SELECT 'b' x UNION SELECT 1) q
+column COERCIBILITY(x)|LONGLONG|63|10|0|NOT_NULL BINARY NUM
+column COLLATION(x)|VAR_STRING|255|256|31|
+row 4	utf8mb4_0900_ai_ci
+row 4	utf8mb4_0900_ai_ci
+end
+statement SELECT COERCIBILITY(x), COLLATION(x) FROM (SELECT 2 x UNION SELECT 1) q
+column COERCIBILITY(x)|LONGLONG|63|10|0|NOT_NULL BINARY NUM
+column COLLATION(x)|VAR_STRING|255|256|31|
+row 5	binary
+row 5	binary
+end
+statement SELECT COERCIBILITY(x), COLLATION(x) FROM (SELECT NULL x UNION SELECT 'a') q
+column COERCIBILITY(x)|LONGLONG|63|10|0|NOT_NULL BINARY NUM
+column COLLATION(x)|VAR_STRING|255|256|31|
+row 4	utf8mb4_0900_ai_ci
+row 4	utf8mb4_0900_ai_ci
+end
+statement SELECT COERCIBILITY(x), COLLATION(x) FROM (SELECT NULL x UNION SELECT NULL) q
+column COERCIBILITY(x)|LONGLONG|63|10|0|NOT_NULL BINARY NUM
+column COLLATION(x)|VAR_STRING|255|256|31|
+row 6	binary
+end
+statement SELECT COERCIBILITY(x), COLLATION(x) FROM (SELECT NULL x UNION SELECT 1) q
+column COERCIBILITY(x)|LONGLONG|63|10|0|NOT_NULL BINARY NUM
+column COLLATION(x)|VAR_STRING|255|256|31|
+row 5	binary
+row 5	binary
+end
+statement SELECT COERCIBILITY(x), COLLATION(x) FROM (SELECT USER() x UNION SELECT 'a') q
+column COERCIBILITY(x)|LONGLONG|63|10|0|NOT_NULL BINARY NUM
+column COLLATION(x)|VAR_STRING|255|256|31|
+row 3	utf8mb3_general_ci
+row 3	utf8mb3_general_ci
+end
+statement SELECT COERCIBILITY(x) FROM (SELECT 'a' x INTERSECT SELECT 'a') q
+column COERCIBILITY(x)|LONGLONG|63|10|0|NOT_NULL BINARY NUM
+row 4
+end
+statement SELECT COERCIBILITY(x) FROM (SELECT 'a' x EXCEPT SELECT 'b') q
+column COERCIBILITY(x)|LONGLONG|63|10|0|NOT_NULL BINARY NUM
+row 4
+end
+statement SELECT COERCIBILITY(x) FROM ((SELECT 'a' x) UNION (SELECT 'b') LIMIT 1) q
+column COERCIBILITY(x)|LONGLONG|63|10|0|NOT_NULL BINARY NUM
+row 4
+end
+statement SELECT COERCIBILITY((SELECT a FROM t UNION SELECT 'a')) 
+column COERCIBILITY((SELECT a FROM t UNION SELECT 'a'))|LONGLONG|63|10|0|NOT_NULL BINARY NUM
+row 2
+end
+statement SELECT COERCIBILITY((SELECT MAX('a') FROM t))
+column COERCIBILITY((SELECT MAX('a') FROM t))|LONGLONG|63|10|0|NOT_NULL BINARY NUM
+row 4
+end
+statement SELECT COLLATION(CONCAT(x, b)), CONCAT(x, b) FROM (SELECT 'a' x) q, t
+column COLLATION(CONCAT(x, b))|VAR_STRING|255|256|31|
+column CONCAT(x, b)|VAR_STRING|255|24|31|BINARY
+row utf8mb4_bin	aA
+end
+statement SELECT COLLATION(CONCAT(x, a)), COLLATION(CONCAT(x, l)) FROM (SELECT 'a' COLLATE utf8mb4_bin x) q, t
+column COLLATION(CONCAT(x, a))|VAR_STRING|255|256|31|
+column COLLATION(CONCAT(x, l))|VAR_STRING|255|256|31|
+row utf8mb4_bin	utf8mb4_bin
+end
+statement SELECT x = b, b = x FROM (SELECT 'a' x) q, t
+column x = b|LONGLONG|63|1|0|BINARY NUM
+column b = x|LONGLONG|63|1|0|BINARY NUM
+row 0	0
+end
+statement SELECT x = b FROM (SELECT a x FROM t) q, t
+column x = b|LONGLONG|63|1|0|BINARY NUM
+row 0
+end
+statement SELECT x = b FROM (SELECT 'a' x UNION SELECT 'b') q, t
+column x = b|LONGLONG|63|1|0|BINARY NUM
+row 0
+row 0
+end
+statement SELECT x = b FROM (SELECT MAX('a') x FROM t) q, t
+column x = b|LONGLONG|63|1|0|BINARY NUM
+row 0
+end
+statement SELECT x = 'A' COLLATE utf8mb4_0900_ai_ci FROM (SELECT 'a' COLLATE utf8mb4_bin x) q
+error 1267|HY000|Illegal mix of collations (utf8mb4_bin,EXPLICIT) and (utf8mb4_0900_ai_ci,EXPLICIT) for operation '='
+end
+statement SELECT x = y FROM (SELECT 'a' COLLATE utf8mb4_bin x) q, (SELECT 'A' COLLATE utf8mb4_0900_ai_ci y) r
+error 1267|HY000|Illegal mix of collations (utf8mb4_bin,EXPLICIT) and (utf8mb4_0900_ai_ci,EXPLICIT) for operation '='
+end
+statement SELECT COERCIBILITY(x) FROM t LEFT JOIN (SELECT 'a' x) q ON 0
+column COERCIBILITY(x)|LONGLONG|63|10|0|NOT_NULL BINARY NUM
+row 4
+end
+statement SELECT (SELECT COERCIBILITY(x)) FROM (SELECT 'a' x) q
+column (SELECT COERCIBILITY(x))|LONGLONG|63|10|0|NOT_NULL BINARY NUM
+row 4
+end
+statement SELECT COERCIBILITY(x) FROM (SELECT 'a' x) q GROUP BY x
+column COERCIBILITY(x)|LONGLONG|63|10|0|NOT_NULL BINARY NUM
+row 4
+end
+statement SELECT COERCIBILITY(MAX(x)) FROM (SELECT 'a' x) q
+column COERCIBILITY(MAX(x))|LONGLONG|63|10|0|NOT_NULL BINARY NUM
+row 4
+end
+statement SELECT COERCIBILITY(x) FROM (SELECT (SELECT 'a') x) q
+column COERCIBILITY(x)|LONGLONG|63|10|0|NOT_NULL BINARY NUM
+row 4
+end
+statement SELECT COERCIBILITY(x), COERCIBILITY(y) FROM (SELECT IF(1, 'a', 'b') x, IFNULL(a, 'b') y FROM t) q
+column COERCIBILITY(x)|LONGLONG|63|10|0|NOT_NULL BINARY NUM
+column COERCIBILITY(y)|LONGLONG|63|10|0|NOT_NULL BINARY NUM
+row 4	2
+end
+statement SELECT COERCIBILITY(x), COERCIBILITY(y), COLLATION(y) FROM (SELECT NOW() x, 1.5 y) q
+column COERCIBILITY(x)|LONGLONG|63|10|0|NOT_NULL BINARY NUM
+column COERCIBILITY(y)|LONGLONG|63|10|0|NOT_NULL BINARY NUM
+column COLLATION(y)|VAR_STRING|255|256|31|
+row 5	5	binary
+end
+statement SET @s = 'a', @n = NULL
+end
+statement SELECT COERCIBILITY(x) FROM (SELECT @s x) q
+column COERCIBILITY(x)|LONGLONG|63|10|0|NOT_NULL BINARY NUM
+row 2
+end
+statement PREPARE p FROM 'SELECT COLLATION(?), COERCIBILITY(?), CHARSET(?)'
+end
+statement EXECUTE p USING @n, @n, @n
+column COLLATION(?)|VAR_STRING|255|256|31|
+column COERCIBILITY(?)|LONGLONG|63|10|0|NOT_NULL BINARY NUM
+column CHARSET(?)|VAR_STRING|255|256|31|
+row utf8mb4_0900_ai_ci	4	utf8mb4
+end
+statement EXECUTE p USING @s, @s, @s
+column COLLATION(?)|VAR_STRING|255|256|31|
+column COERCIBILITY(?)|LONGLONG|63|10|0|NOT_NULL BINARY NUM
+column CHARSET(?)|VAR_STRING|255|256|31|
+row utf8mb4_0900_ai_ci	4	utf8mb4
+end
+statement PREPARE p FROM 'SELECT COERCIBILITY(x), COLLATION(x) FROM (SELECT ? x) q'
+end
+statement EXECUTE p USING @s
+column COERCIBILITY(x)|LONGLONG|63|10|0|NOT_NULL BINARY NUM
+column COLLATION(x)|VAR_STRING|255|256|31|
+row 4	utf8mb4_0900_ai_ci
+end
+statement SELECT COERCIBILITY(x) c FROM (SELECT 'a' x) q ORDER BY COERCIBILITY(x)
+column c|LONGLONG|63|10|0|NOT_NULL BINARY NUM
+row 4
+end
+statement SELECT COERCIBILITY(VALUES(a)) FROM t
+column COERCIBILITY(VALUES(a))|LONGLONG|63|10|0|NOT_NULL BINARY NUM
+row 6
+end
+statement INSERT INTO t (a, i) SELECT x, COERCIBILITY(x) FROM (SELECT 'z' x) q
+end
+statement SELECT a, i FROM t ORDER BY i
+column a|VAR_STRING|255|20|0|
+column i|LONG|63|11|0|NUM
+row a	1
+row z	4
+end
+statement DROP DATABASE kv_cf
+end
+statement CREATE DATABASE kv_cf
+end
+statement USE kv_cf
+end
+statement CREATE TABLE t (a VARCHAR(5), b VARCHAR(5) COLLATE utf8mb4_bin, l VARCHAR(5) CHARACTER SET latin1, i INT)
+end
+statement INSERT INTO t VALUES ('a', 'A', 'a', 1)
+end
+statement SELECT CONCAT(x, l), COLLATION(CONCAT(x, l)), x = l FROM (SELECT 'a' x) q, t
+error 1267|HY000|Illegal mix of collations (utf8mb4_0900_ai_ci,COERCIBLE) and (latin1_swedish_ci,IMPLICIT) for operation 'concat'
+end
+statement SELECT CONCAT(x, l) FROM (SELECT _utf8mb4 0xE6B189 x) q, t
+error 1267|HY000|Illegal mix of collations (utf8mb4_0900_ai_ci,COERCIBLE) and (latin1_swedish_ci,IMPLICIT) for operation 'concat'
+end
+statement SELECT x = l FROM (SELECT _utf8mb4 0xE6B189 x) q, t
+error 3854|HY000|Cannot convert string '\xE6\xB1\x89' from utf8mb4 to latin1
+end
+statement SELECT CONCAT(_utf8mb4 0xE6B189, l) FROM t
+error 1267|HY000|Illegal mix of collations (utf8mb4_0900_ai_ci,COERCIBLE) and (latin1_swedish_ci,IMPLICIT) for operation 'concat'
+end
+statement SELECT CONCAT(x, l) FROM (SELECT 'a' x LIMIT 1) q, t
+error 1267|HY000|Illegal mix of collations (utf8mb4_0900_ai_ci,COERCIBLE) and (latin1_swedish_ci,IMPLICIT) for operation 'concat'
+end
+statement SELECT CONCAT(x, l) FROM (SELECT 'a' x UNION SELECT 'b') q, t
+error 1267|HY000|Illegal mix of collations (utf8mb4_0900_ai_ci,COERCIBLE) and (latin1_swedish_ci,IMPLICIT) for operation 'concat'
+end
+statement SELECT x = l FROM (SELECT 'a' x UNION SELECT 'b') q, t
+column x = l|LONGLONG|63|1|0|BINARY NUM
+row 1
+row 0
+end
+statement SELECT CONCAT(x, l) FROM (SELECT 'a' x FROM t) q, t
+column CONCAT(x, l)|VAR_STRING|255|24|31|
+row aa
+end
+statement SELECT x = l FROM (SELECT 'a' x FROM t) q, t
+column x = l|LONGLONG|63|1|0|BINARY NUM
+row 1
+end
+statement SELECT CONCAT(x, l), COLLATION(CONCAT(x, l)) FROM (SELECT a x FROM t) q, t
+column CONCAT(x, l)|VAR_STRING|255|40|31|
+column COLLATION(CONCAT(x, l))|VAR_STRING|255|256|31|
+row aa	utf8mb4_0900_ai_ci
+end
+statement SELECT CONCAT(x, l), COLLATION(CONCAT(x, l)) FROM (SELECT MAX('a') x FROM t) q, t
+column CONCAT(x, l)|VAR_STRING|255|24|31|
+column COLLATION(CONCAT(x, l))|VAR_STRING|255|256|31|
+row aa	utf8mb4_0900_ai_ci
+end
+statement SELECT CONCAT(x, l), COLLATION(CONCAT(x, l)) FROM (SELECT USER() x) q, t
+error 1267|HY000|Illegal mix of collations (utf8mb3_general_ci,SYSCONST) and (latin1_swedish_ci,IMPLICIT) for operation 'concat'
+end
+statement SELECT CONCAT(x, a), COLLATION(CONCAT(x, a)) FROM (SELECT _latin1 0xE9 x) q, t
+column CONCAT(x, a)|VAR_STRING|255|24|31|
+column COLLATION(CONCAT(x, a))|VAR_STRING|255|256|31|
+row éa	utf8mb4_0900_ai_ci
+end
+statement SELECT CONCAT(x, 'a'), COLLATION(CONCAT(x, 'a')) FROM (SELECT _latin1 0xE9 x) q
+column CONCAT(x, 'a')|VAR_STRING|255|8|31|
+column COLLATION(CONCAT(x, 'a'))|VAR_STRING|255|256|31|
+row éa	utf8mb4_0900_ai_ci
+end
+statement SELECT x = 'a' COLLATE utf8mb4_bin FROM (SELECT _latin1 'A' x) q
+column x = 'a' COLLATE utf8mb4_bin|LONGLONG|63|1|0|BINARY NUM
+row 0
+end
+statement SELECT COLLATION(CONCAT(x, y)) FROM (SELECT 'a' x, _utf8mb4'b' COLLATE utf8mb4_general_ci y) q
+column COLLATION(CONCAT(x, y))|VAR_STRING|255|256|31|
+row utf8mb4_general_ci
+end
+statement SELECT CONCAT(x, y) FROM (SELECT _utf8mb4'a' x) q, (SELECT CAST('b' AS CHAR) COLLATE utf8mb4_bin y) r
+column CONCAT(x, y)|VAR_STRING|255|8|31|BINARY
+row ab
+end
+statement SELECT x FROM (SELECT 'a' x) q UNION SELECT l FROM t
+error 1267|HY000|Illegal mix of collations (utf8mb4_0900_ai_ci,COERCIBLE) and (latin1_swedish_ci,IMPLICIT) for operation 'UNION'
+end
+statement SELECT x = 'A' FROM (SELECT 'a' COLLATE utf8mb4_bin x) q
+column x = 'A'|LONGLONG|63|1|0|BINARY NUM
+row 0
+end
+statement SELECT x IN ('A', 'b') FROM (SELECT 'a' COLLATE utf8mb4_bin x) q
+column x IN ('A', 'b')|LONGLONG|63|1|0|BINARY NUM
+row 0
+end
+statement SELECT x LIKE 'A' FROM (SELECT 'a' COLLATE utf8mb4_bin x) q
+column x LIKE 'A'|LONGLONG|63|1|0|BINARY NUM
+row 0
+end
+statement SELECT COUNT(DISTINCT x) FROM (SELECT 'a' COLLATE utf8mb4_bin x UNION ALL SELECT 'A') q
+column COUNT(DISTINCT x)|LONGLONG|63|21|0|NOT_NULL BINARY NUM
+row 2
+end
+statement DROP DATABASE kv_cf
+end

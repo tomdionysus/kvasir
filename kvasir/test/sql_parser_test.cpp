@@ -410,6 +410,23 @@ TEST(SqlParser, TrimPositionReplaceAndRepeatArguments) {
   EXPECT_EQ(error_at("SELECT POSITION('a')"), 19u);
 }
 
+// COLLATION and CHARSET take one expression in the grammar, COERCIBILITY any
+// list but `*`; none is reserved, and a space may come before the parenthesis
+// (observed on MySQL 8.4.13, 2026-12-11).
+TEST(SqlParser, CollationFunctions) {
+  const auto text = [](const std::string& sql) { return to_string(*one(sql).select.items[0].expr); };
+  EXPECT_EQ(text("SELECT COLLATION(a)"), "(COLLATION a)");
+  EXPECT_EQ(text("SELECT CHARSET ('a')"), "(CHARSET 'a')");
+  EXPECT_EQ(text("SELECT COERCIBILITY (a)"), "(COERCIBILITY a)");
+  EXPECT_EQ(one("SELECT collation, charset, coercibility FROM t").select.items.size(), 3u);
+  EXPECT_EQ(error_at("SELECT COLLATION()"), 17u);
+  EXPECT_EQ(error_at("SELECT CHARSET()"), 15u);
+  EXPECT_EQ(error_at("SELECT COLLATION('a', 'b')"), 20u);
+  EXPECT_EQ(error_at("SELECT COLLATION(*)"), 17u);
+  EXPECT_EQ(error_at("SELECT COLLATION(DISTINCT a)"), 17u);
+  EXPECT_EQ(error_at("SELECT COERCIBILITY(*)"), 20u);
+}
+
 // MOD(a, b) is the % operator, with exactly two arguments (MySQL's grammar).
 TEST(SqlParser, ModFunction) {
   EXPECT_EQ(to_string(*one("SELECT MOD(a, 3)").select.items[0].expr), "(% a 3)");

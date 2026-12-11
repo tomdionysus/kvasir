@@ -1429,6 +1429,61 @@ TEST(ExecSession, AnErrorsRowCount) {
   EXPECT_EQ(row(run(s, "SELECT ROW_COUNT(), FOUND_ROWS()")), (std::vector<std::string>{"-1", "1"}));
 }
 
+// COLLATION(), CHARSET() and COERCIBILITY() (the manual, "Information
+// Functions"; observed on MySQL 8.4.13, 2026-12-11).
+TEST(ExecSession, CollationFunctions) {
+  using V = std::vector<std::string>;
+  auto s = make();
+  auto o = run(s, "SELECT COLLATION('a'), CHARSET('a'), COERCIBILITY('a')");
+  EXPECT_EQ(row(o), (V{"utf8mb4_0900_ai_ci", "utf8mb4", "4"}));
+  const auto& cols = o.result->columns;
+  EXPECT_EQ(cols[0].type.field_type, f::var_string);
+  EXPECT_EQ(cols[0].type.length, 256u);
+  EXPECT_EQ(cols[0].type.decimals, 31);
+  EXPECT_EQ(cols[0].type.flags, 0);
+  EXPECT_EQ(cols[2].type.field_type, f::longlong);
+  EXPECT_EQ(cols[2].type.length, 10u);
+  EXPECT_EQ(cols[2].type.flags, c::not_null | c::binary | c::num);
+  EXPECT_EQ(row(run(s, "SELECT COLLATION(NULL), COERCIBILITY(NULL), CHARSET(1), COERCIBILITY(1)")), (V{"binary", "6", "binary", "5"}));
+  EXPECT_EQ(row(run(s, "SELECT COERCIBILITY('a' COLLATE utf8mb4_bin), COERCIBILITY(USER()), COERCIBILITY(CAST(1 AS CHAR))")), (V{"0", "3", "2"}));
+  run(s, "SET @s = 'a', @n = 1");
+  EXPECT_EQ(row(run(s, "SELECT COLLATION(@s), COERCIBILITY(@s), COLLATION(@n), COERCIBILITY(@n)")), (V{"utf8mb4_0900_ai_ci", "2", "binary", "2"}));
+  EXPECT_EQ(row(run(s, "SELECT COLLATION(COLLATION('a')), COERCIBILITY(CHARSET('a')), COERCIBILITY(COERCIBILITY('a'))")), (V{"utf8mb3_general_ci", "4", "5"}));
+  EXPECT_EQ(refusal(s, "SELECT COERCIBILITY()").code, 1582);
+  EXPECT_EQ(refusal(s, "SELECT COLLATION((1, 2))").code, 1241);
+  EXPECT_EQ(refusal(s, "SELECT COLLATION(nope)").code, 1054);
+}
+
+// The argument is typed and never evaluated: no warnings, and a subquery of
+// two rows is no error.
+TEST(ExecSession, CollationFunctionsDoNotEvaluate) {
+  using V = std::vector<std::string>;
+  auto s = make();
+  EXPECT_EQ(row(run(s, "SELECT COLLATION(CAST('x' AS SIGNED)), COERCIBILITY(1 / 0)")), (V{"binary", "5"}));
+  EXPECT_TRUE(run(s, "SHOW WARNINGS").result->rows.empty());
+  EXPECT_EQ(row(run(s, "SELECT COLLATION((SELECT 'a' UNION SELECT 'b'))")), (V{"utf8mb4_0900_ai_ci"}));
+}
+
+// A derived table's column is as coercible as the expression it selects,
+// save a MIN or MAX of a string selected bare, which is a column's.
+TEST(ExecSession, ADerivedColumnKeepsItsCoercibility) {
+  using V = std::vector<std::string>;
+  auto s = make();
+  const auto coercibility = [&](const std::string& query) { return row(run(s, "SELECT COERCIBILITY(x) FROM (" + query + ") q"))[0]; };
+  EXPECT_EQ(coercibility("SELECT 'a' x"), "4");
+  EXPECT_EQ(coercibility("SELECT 'a' COLLATE utf8mb4_bin x"), "0");
+  EXPECT_EQ(coercibility("SELECT USER() x"), "3");
+  EXPECT_EQ(coercibility("SELECT 1 x"), "5");
+  EXPECT_EQ(coercibility("SELECT NULL x"), "6");
+  EXPECT_EQ(coercibility("SELECT y x FROM (SELECT 'a' y) p"), "4");
+  EXPECT_EQ(coercibility("SELECT 'a' x UNION SELECT 'a' COLLATE utf8mb4_bin"), "0");
+  EXPECT_EQ(coercibility("SELECT USER() x UNION SELECT 'a' LIMIT 1"), "3");
+  EXPECT_EQ(coercibility("SELECT MAX('a') x"), "2");
+  EXPECT_EQ(coercibility("SELECT CONCAT(MAX('a'), 'b') x"), "4");
+  EXPECT_EQ(row(run(s, "SELECT x = 'A' FROM (SELECT 'a' COLLATE utf8mb4_bin x) q")), (V{"0"}));
+  EXPECT_EQ(refusal(s, "SELECT x = 'A' COLLATE utf8mb4_0900_ai_ci FROM (SELECT 'a' COLLATE utf8mb4_bin x) q").code, 1267);
+}
+
 TEST(ExecSession, SessionFunctions) {
   auto s = make();
   run(s, "SET @x = 1");
