@@ -61,6 +61,10 @@ struct View {
   // A derived table's columns that are the same in every row, which GROUP BY
   // need not name under ONLY_FULL_GROUP_BY.
   std::vector<size_t> constants;
+  // MySQL reads a derived table as part of the query around it, and knows its
+  // constants whatever that groups by; one it holds as a table gives them only
+  // beside a column of its own that is grouped (observed).
+  bool merged = false;
 };
 
 // The view `name` names (in any case), built from `catalog` now. Throws

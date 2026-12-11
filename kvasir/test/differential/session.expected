@@ -19210,6 +19210,96 @@ end
 statement SELECT 9223372036854775807 + ('a\\nb' = 'a\\nb')
 error 1690|22003|BIGINT value is out of range in '(9223372036854775807 + ('a\\nb' = 'a\\nb'))'
 end
+statement CREATE DATABASE kv_gb
+end
+statement USE kv_gb
+end
+statement CREATE TABLE t (a INT, b INT)
+end
+statement INSERT INTO t VALUES (1, 1), (2, 2)
+end
+statement SELECT a FROM (SELECT 1 AS a, b FROM t) AS t GROUP BY 1.5
+column a|LONGLONG|63|2|0|NOT_NULL BINARY NUM
+row 1
+end
+statement SELECT a FROM (SELECT 1 AS a, b FROM t) AS t GROUP BY b
+column a|LONGLONG|63|2|0|NOT_NULL BINARY NUM
+row 1
+row 1
+end
+statement SELECT a FROM (SELECT 1 AS a, 2 AS b) AS t GROUP BY 1.5
+error 1055|42000|Expression #1 of SELECT list is not in GROUP BY clause and contains nonaggregated column 't.a' which is not functionally dependent on columns in GROUP BY clause; this is incompatible with sql_mode=only_full_group_by
+end
+statement SELECT a FROM (SELECT 1 AS a, 2 AS b) AS t GROUP BY b
+column a|LONG|63|2|0|NOT_NULL NUM
+row 1
+end
+statement SELECT a FROM (SELECT 1 AS a, b FROM t LIMIT 5) AS t GROUP BY 1.5
+error 1055|42000|Expression #1 of SELECT list is not in GROUP BY clause and contains nonaggregated column 't.a' which is not functionally dependent on columns in GROUP BY clause; this is incompatible with sql_mode=only_full_group_by
+end
+statement SELECT a FROM (SELECT 1 AS a, b FROM t LIMIT 5) AS t GROUP BY b
+column a|LONG|63|2|0|NOT_NULL NUM
+row 1
+row 1
+end
+statement SELECT a FROM (SELECT DISTINCT 1 AS a, b FROM t) AS t GROUP BY 1.5
+error 1055|42000|Expression #1 of SELECT list is not in GROUP BY clause and contains nonaggregated column 't.a' which is not functionally dependent on columns in GROUP BY clause; this is incompatible with sql_mode=only_full_group_by
+end
+statement SELECT a FROM (SELECT DISTINCT 1 AS a, b FROM t) AS t GROUP BY b
+column a|LONG|63|2|0|NOT_NULL NUM
+row 1
+row 1
+end
+statement SELECT a FROM (SELECT 1 AS a, MAX(b) AS b FROM t) AS t GROUP BY 1.5
+error 1055|42000|Expression #1 of SELECT list is not in GROUP BY clause and contains nonaggregated column 't.a' which is not functionally dependent on columns in GROUP BY clause; this is incompatible with sql_mode=only_full_group_by
+end
+statement SELECT a FROM (SELECT 1 AS a, MAX(b) AS b FROM t) AS t GROUP BY b
+column a|LONG|63|2|0|NOT_NULL NUM
+row 1
+end
+statement SELECT a FROM (SELECT 1 AS a, 2 AS b FROM DUAL WHERE 1) AS t GROUP BY 1.5
+error 1055|42000|Expression #1 of SELECT list is not in GROUP BY clause and contains nonaggregated column 't.a' which is not functionally dependent on columns in GROUP BY clause; this is incompatible with sql_mode=only_full_group_by
+end
+statement SELECT a FROM (SELECT 1 AS a, 2 AS b FROM DUAL WHERE 1) AS t GROUP BY b
+column a|LONG|63|2|0|NOT_NULL NUM
+row 1
+end
+statement SELECT a FROM (SELECT 1 AS a, 2 AS b UNION SELECT 1, 3) AS t GROUP BY 1.5
+error 1055|42000|Expression #1 of SELECT list is not in GROUP BY clause and contains nonaggregated column 't.a' which is not functionally dependent on columns in GROUP BY clause; this is incompatible with sql_mode=only_full_group_by
+end
+statement SELECT a FROM (SELECT 1 AS a, 2 AS b UNION SELECT 1, 3) AS t GROUP BY b
+error 1055|42000|Expression #1 of SELECT list is not in GROUP BY clause and contains nonaggregated column 't.a' which is not functionally dependent on columns in GROUP BY clause; this is incompatible with sql_mode=only_full_group_by
+end
+statement SELECT a FROM (SELECT 1 AS a, a AS b FROM (SELECT 1 AS a) q) AS t GROUP BY 1.5
+column a|LONGLONG|63|2|0|NOT_NULL BINARY NUM
+row 1
+end
+statement SELECT a FROM (SELECT 1 AS a, a AS b FROM (SELECT 1 AS a) q) AS t GROUP BY b
+column a|LONGLONG|63|2|0|NOT_NULL BINARY NUM
+row 1
+end
+statement SELECT a FROM (SELECT 1 AS a) AS t GROUP BY a
+column a|LONG|63|2|0|NOT_NULL NUM
+row 1
+end
+statement SELECT a FROM (SELECT 1 AS a) AS t GROUP BY a + 1
+error 1055|42000|Expression #1 of SELECT list is not in GROUP BY clause and contains nonaggregated column 't.a' which is not functionally dependent on columns in GROUP BY clause; this is incompatible with sql_mode=only_full_group_by
+end
+statement SELECT a FROM (SELECT 1 AS a) AS t GROUP BY NULL
+error 1055|42000|Expression #1 of SELECT list is not in GROUP BY clause and contains nonaggregated column 't.a' which is not functionally dependent on columns in GROUP BY clause; this is incompatible with sql_mode=only_full_group_by
+end
+statement SELECT a FROM (SELECT 1 AS a) AS t GROUP BY 'x'
+error 1055|42000|Expression #1 of SELECT list is not in GROUP BY clause and contains nonaggregated column 't.a' which is not functionally dependent on columns in GROUP BY clause; this is incompatible with sql_mode=only_full_group_by
+end
+statement SELECT a FROM t WHERE a = 1 GROUP BY 'x'
+column a|LONG|63|11|0|NUM
+row 1
+end
+statement SELECT a FROM t GROUP BY 99999999999999999999
+error 1055|42000|Expression #1 of SELECT list is not in GROUP BY clause and contains nonaggregated column 'kv_gb.t.a' which is not functionally dependent on columns in GROUP BY clause; this is incompatible with sql_mode=only_full_group_by
+end
+statement DROP DATABASE kv_gb
+end
 statement CREATE DATABASE kv_held
 end
 statement USE kv_held

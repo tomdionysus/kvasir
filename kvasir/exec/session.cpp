@@ -2425,6 +2425,7 @@ View Session::derived_view(const sql::TableRef& from) {
   const bool whole = !query.set && (query.from.empty() || (grouped && query.group_by.empty()));
   // A parameter's LIMIT is not known while a statement is prepared.
   const bool limited = !query.set && query.limit && !(_describing && query.limit->kind == sql::ExprKind::placeholder);
+  view.merged = merged;
   view.one_row = whole || (limited && limit_of(*query.limit) <= 1);
   for (size_t i = 0; i < result.columns.size(); ++i) {
     auto type = result.columns[i].type;
@@ -3800,7 +3801,7 @@ Outcome Session::select_groups(const sql::Select& select, const catalog::Table* 
     // fixes its row).
     auto known = grouped;
     known.insert(known.end(), fixed.begin(), fixed.end());
-    if (_view && !groups_by.empty()) known.insert(known.end(), _view->constants.begin(), _view->constants.end());
+    if (_view && !groups_by.empty() && (_view->merged || !grouped.empty())) known.insert(known.end(), _view->constants.begin(), _view->constants.end());
     const auto determined = groups_by.empty() ? known : columns->determined(known);
     const auto dependent = [&](size_t i) { return has(determined, i); };
     const auto named = [&](size_t i) { return columns->named(i); };

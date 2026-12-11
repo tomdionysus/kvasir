@@ -156,11 +156,11 @@ it. What landed, and how, is in `TODO/COMPLETED.md`; this file is the plan.
            g. `.666...` (81 digits) `+ 0` keeps 72: a sum's fraction has the
               words its whole part leaves of nine.
            h. `_latin1'...'` in an error shows the bytes as they were given.
-           i. GROUP BY a constant that is no position: 1055 for a column of a
-              derived table of one row under ONLY_FULL_GROUP_BY, for 1.5, 'x'
-              and 99999999999999999999 alike, but not for NULL
-              (`build/gb.sql`); Kvasir takes the column as fixed
-              (`exec/session.cpp`, the 1055 near 3823).
+           i. Mended, not built (`View::merged`; `build/gb2.out`, `gb3.out`): a
+              derived table MySQL merges has its constants fixed whatever is
+              grouped; one it holds (no FROM, LIMIT, DISTINCT, an aggregate)
+              only where a column of it is grouped, so GROUP BY 1.5, 'x' or
+              NULL is 1055. 27 statements added (4743).
            j. Settled: the CAST AS YEAR statement is out of `session.sql`.
            A wrong value is mended; a warning or a length only may go to
            `docs/mysql-compatibility.md` if it is not cheap.
