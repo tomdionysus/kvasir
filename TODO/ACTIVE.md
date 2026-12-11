@@ -95,11 +95,23 @@ it. What landed, and how, is in `TODO/COMPLETED.md`; this file is the plan.
           with INT is (13,2), with BIGINT (22,2), with DECIMAL(8,4) (12,4),
           FLOAT(7,3) with itself FLOAT(7,3); 31 and 23 if one has none fixed.
           Joined with a string, or a DOUBLE of none fixed, its values are
-          whole: d/3 is 0.4166666666666667 and a DOUBLE(10,2)'s 1.5 is 1.5,
-          where the parts' rows reach `as_joined` as text already rounded.
+          whole: d/3 is 0.4166666666666667 and a DOUBLE(10,2)'s 1.5 is 1.5.
+          A computed DOUBLE reaches `as_joined` (`session.cpp`) whole already
+          (`held_text`), a column's padded: its default case writes a DOUBLE
+          afresh with `format_double`, fitted to the part's length (14 for
+          d/3) beside a binary string as a FLOAT is. A part's whole digits
+          are its length less its decimals, a DECIMAL's too; a FLOAT(7,3)
+          beside a string counts 7, not 12 (`text_chars`, `joined_type.cpp`).
        d. NULLIF of a constant string beside a BIGINT column is also so in
           CONCAT ('abc' is "0": `text_of` reads the first argument's text) and
           for '1e1'; '5.4' stays text.
+       How b is to be written: a new `Parse` and `Stored::Result` value for a
+       number past what MySQL reads, which `checked` in `session.cpp` (the
+       switch on `stored.result`) refuses with 1366 and, ignoring errors,
+       stores as 1264; integer columns and DOUBLE values keep 1264. How a is:
+       only `compare_temporal` gives up its SqlError's warnings, as every
+       evaluator in `session.cpp` that runs a statement has the guard (the two
+       near 5484 only type parameters).
        Seen, not for this branch: DATE BETWEEN 'abc' AND 'abd' is 0 with
        warnings 1292 in MySQL, not 1525; r = IFNULL(NULL, '1x') does not warn.
        8. Statements to alter, not code: those using SQRT, GREATEST and FORMAT,
