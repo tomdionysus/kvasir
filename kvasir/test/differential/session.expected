@@ -18345,9 +18345,9 @@ statement CREATE DATABASE kv_ut
 end
 statement USE kv_ut
 end
-statement CREATE TABLE t (a VARCHAR(5), n INT, b TIME(1), v VARBINARY(9), u BIT(8))
+statement CREATE TABLE t (a VARCHAR(5), n INT, b TIME(1), v VARBINARY(9))
 end
-statement INSERT INTO t VALUES ('b', 1, '-01:00:00', '-02', 58), ('B', 2, '-02:00:00', '-1', 3), ('a', 3, '100:00:00.5', '9', 200), ('a', 4, '99:00:00', '10', 1)
+statement INSERT INTO t VALUES ('b', 1, '-01:00:00', '-02'), ('B', 2, '-02:00:00', '-1'), ('a', 3, '100:00:00.5', '9'), ('a', 4, '99:00:00', '10')
 end
 statement SELECT DISTINCT x FROM (SELECT a x FROM t LIMIT 1) q
 column x|VAR_STRING|255|20|0|
@@ -18415,4 +18415,76 @@ row b
 row a
 end
 statement DROP DATABASE kv_ut
+end
+statement SELECT x FROM (SELECT NULL x) q
+column x|VAR_STRING|63|0|0|BINARY
+row \N
+end
+statement SELECT DISTINCT x FROM (SELECT NULL x) q
+column x|VAR_STRING|63|0|0|BINARY
+row \N
+end
+statement SELECT DISTINCT NULL
+column NULL|NULL|63|0|0|BINARY NUM
+row \N
+end
+statement SELECT DISTINCT NULL x, 1
+column x|NULL|63|0|0|BINARY NUM
+column 1|LONGLONG|63|2|0|NOT_NULL BINARY NUM
+row \N	1
+end
+statement SELECT DISTINCT x FROM (SELECT NULL x LIMIT 1) q
+column x|VAR_STRING|63|0|0|BINARY
+row \N
+end
+statement SELECT x FROM (SELECT NULL x LIMIT 1) q
+column x|VAR_STRING|63|0|0|BINARY
+row \N
+end
+statement SELECT x FROM (SELECT NULL x) q GROUP BY x
+column x|VAR_STRING|63|0|0|BINARY
+row \N
+end
+statement SELECT x FROM (SELECT NULL x) q ORDER BY x
+column x|VAR_STRING|63|0|0|BINARY
+row \N
+end
+statement SELECT DISTINCT x FROM (SELECT NULL x) q, (SELECT 1 y) r
+column x|VAR_STRING|63|0|0|BINARY
+row \N
+end
+statement SELECT DISTINCT x FROM (SELECT NULL x FROM (SELECT 1 UNION SELECT 2) p) q
+column x|NULL|63|0|0|BINARY NUM
+row \N
+end
+statement SELECT x FROM (SELECT NULL x FROM (SELECT 1 UNION SELECT 2) p) q
+column x|NULL|63|0|0|BINARY NUM
+row \N
+row \N
+end
+statement SELECT IFNULL(x, 1), COALESCE(x, 'a'), x = 1, x IS NULL, SUM(x), MAX(x) FROM (SELECT NULL x) q GROUP BY x
+column IFNULL(x, 1)|LONGLONG|63|2|0|NOT_NULL BINARY NUM
+column COALESCE(x, 'a')|VAR_STRING|255|4|31|NOT_NULL
+column x = 1|LONGLONG|63|1|0|BINARY NUM
+column x IS NULL|LONGLONG|63|1|0|NOT_NULL BINARY NUM
+column SUM(x)|DOUBLE|63|23|31|BINARY NUM
+column MAX(x)|VAR_STRING|63|0|31|BINARY
+row 1	a	\N	1	\N	\N
+end
+statement SELECT COERCIBILITY(x), CONCAT(x, 'a'), UPPER(x), IF(1, x, 2) FROM (SELECT NULL x LIMIT 1) q
+column COERCIBILITY(x)|LONGLONG|63|10|0|NOT_NULL BINARY NUM
+column CONCAT(x, 'a')|VAR_STRING|255|4|31|
+column UPPER(x)|VAR_STRING|63|0|31|BINARY
+column IF(1, x, 2)|LONGLONG|63|2|0|BINARY NUM
+row 6	\N	\N	\N
+end
+statement SELECT x FROM (SELECT NULL x) q UNION SELECT 1
+column x|LONGLONG|63|2|0|NUM
+row \N
+row 1
+end
+statement SELECT x = 'a', x = 'a' COLLATE utf8mb4_bin FROM (SELECT NULL x) q
+column x = 'a'|LONGLONG|63|1|0|BINARY NUM
+column x = 'a' COLLATE utf8mb4_bin|LONGLONG|63|1|0|BINARY NUM
+row \N	\N
 end
