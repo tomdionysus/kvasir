@@ -53,16 +53,14 @@ it. What landed, and how, is in `TODO/COMPLETED.md`; this file is the plan.
      (`build/set-transaction2.out` to `5.out`.) Found on the way: START
      TRANSACTION READ ONLY is read today but refuses no write, and SET
      SESSION's level changes the transaction under way.
-     The shape, settled (2026-12-11). Written, not committed: the parser, every
-     test (parser, variables, session) and 87 differential statements, whose
-     answers from MySQL are in `build/session.expected.new` (3345 statements,
-     no earlier answer changed), not yet copied over `session.expected`. The
-     tests are being run to see them fail. Still to write, in this order: the
-     subquery's leaked transaction (its own commit), SessionVariables, the
-     session, the 0x2000 status flag; then `session.expected`, README's
-     statement count and `docs/mysql-compatibility.md` (it says SET
-     TRANSACTION is not read):
-     - Parser (written): `SET [scope] TRANSACTION` (TRANSACTION not followed by = or :=)
+     All of it is written in the worktree, not committed and not yet built:
+     the code, the tests, 87 differential statements with MySQL's answers
+     (3345 statements), README's count and `docs/mysql-compatibility.md`.
+     Next: build and run the suite, clang-format, then two commits (the
+     subquery's leaked transaction, `end_statement` in `execute_whole` with
+     its test, apart from the rest), the release and clang gate, the merge,
+     and the branch and worktree removed. The shape, settled (2026-12-11):
+     - Parser: `SET [scope] TRANSACTION` (TRANSACTION not followed by = or :=)
        becomes one or two Assignments to `transaction_isolation` and
        `transaction_read_only`, with a flag `next_transaction` when no scope
        is given, which a bare `@@name` sets too. Statement::read_only becomes
@@ -83,8 +81,10 @@ it. What landed, and how, is in `TODO/COMPLETED.md`; this file is the plan.
        FROM t)`, `SET @x = (SELECT ...)`) leaves its transaction open, and the
        next statement reads the old snapshot. The end of every statement is
        to end it; its own commit.
-     - Recorded: a DELETE naming a table with no current database is 1046
-       ahead of 1792.
+     - Probed (`build/settx7.out` in the main checkout): a multiple-table
+       DELETE whose target names no database, an alias too, is 1046 with no
+       current one, in any transaction. SHOW TABLES from a database that is
+       not there does not use up the next transaction's setting.
      - Probed (`build/set-transaction6.out`): DDL refused by 1792 has already
        committed what came before. FOR UPDATE on information_schema is 1142
        in any transaction; Kvasir does not refuse it, left for later.
