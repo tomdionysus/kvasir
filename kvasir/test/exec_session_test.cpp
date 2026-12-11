@@ -2779,6 +2779,55 @@ TEST(ExecSessionRows, InsertsKvasirDoesNotYetCarryOut) {
 using Shapes = std::vector<Shape>;
 constexpr uint16_t group_flag = 32768;  // GROUP_FLAG, NUM's bit
 
+// Observed on MySQL 8.4.13, 2026-12-11.
+struct ToldBed : TableBed {
+  ToldBed() {
+    run(s, "CREATE TABLE m (i INT, dt DATE, e DATE NOT NULL)");
+    run(s, "INSERT INTO m VALUES (7, '2026-01-02', '2026-01-05'), (8, '2026-01-03', '2026-01-05')");
+  }
+  Shapes shapes_of(const std::string& sql) { return shapes(run(s, sql)); }
+};
+
+// A date an expression holds as text is told in the connection's character
+// set; one a temporary table holds is a date, and arithmetic reads the date.
+TEST(ExecSessionTold, ADateHeldAsText) {
+  ToldBed b;
+  const Shape text{f::date, ai, 40, 0, 0}, date{f::date, bin, 10, 0, binflag};
+  for (const std::string e : {"IF(1, dt, NULL)", "IFNULL(dt, dt)", "COALESCE(dt, NULL)", "CASE WHEN 1 THEN dt END", "(SELECT MAX(dt) FROM m)"}) {
+    SCOPED_TRACE(e);
+    EXPECT_EQ(b.shapes_of("SELECT " + e + " FROM m"), (Shapes{text}));
+  }
+  EXPECT_EQ(b.shapes_of("SELECT MAX(dt), MAX(IFNULL(dt, e)), NULLIF(MAX(dt), 1) FROM m"), (Shapes{text, text, {f::var_string, ai, 40, 31, 0}}));
+  EXPECT_EQ(b.shapes_of("SELECT IFNULL(dt, e) FROM m"), (Shapes{{f::date, ai, 40, 0, nn}}));
+  EXPECT_EQ(b.shapes_of("SELECT NULLIF(dt, e) FROM m"), (Shapes{{f::var_string, ai, 40, 31, 0}}));
+  EXPECT_EQ(b.shapes_of("SELECT MAX(dt) FROM m GROUP BY i"), (Shapes{date}));
+  EXPECT_EQ(b.shapes_of("SELECT IFNULL(dt, dt) + 0 FROM m"), (Shapes{{f::longlong, bin, 10, 0, binflag | num}}));
+  run(b.s, "SET character_set_results = latin1");
+  EXPECT_EQ(b.shapes_of("SELECT IFNULL(dt, dt) FROM m"), (Shapes{{f::date, 8, 10, 0, 0}}));
+}
+
+// ORDER BY over a derived table sorts rows; it makes no temporary table's
+// fields of its expressions.
+TEST(ExecSessionTold, OrderingADerivedTableKeepsItsTypes) {
+  ToldBed b;
+  EXPECT_EQ(b.shapes_of("SELECT CONCAT(a, 'x'), a + 0 c FROM (SELECT dt a FROM m) q ORDER BY c"),
+            (Shapes{{f::var_string, ai, 44, 31, 0}, {f::longlong, bin, 10, 0, binflag | num}}));
+}
+
+// AND and OR do not read their right where the left decides; a constant right
+// is read once all the same, and NULL decides nothing.
+TEST(ExecSessionTold, AndAndOrStopWhereTheLeftDecides) {
+  ToldBed b;
+  const Warning divided{"Warning", 1365, "Division by 0"};
+  for (const std::string e : {"i = 9 AND 1 / (i - i)", "i > 1 OR 1 / (i - i)", "0 AND 1 / 0", "1 OR 1 / 0"}) {
+    SCOPED_TRACE(e);
+    run(b.s, "SELECT " + e + " FROM m");
+    b.expect_warnings({});
+  }
+  EXPECT_EQ(rows_of(run(b.s, "SELECT NULL AND 1 / 0, NULL OR 1 / 0")).size(), 1u);
+  b.expect_warnings({divided, divided});
+}
+
 // The tables the aggregate probes ran over (MySQL 8.4.13, 2026-11-17).
 struct GroupBed : TableBed {
   GroupBed() {
