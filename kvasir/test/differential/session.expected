@@ -16278,11 +16278,11 @@ more   `f` char(5) CHARACTER SET utf8mb3 COLLATE utf8mb3_general_ci DEFAULT NULL
 more   `g` varbinary(5) DEFAULT NULL
 more ) ENGINE=InnoDB DEFAULT CHARSET=latin1
 end
-statement SELECT _utf8mb3'a' COLLATE utf8_bin AS x, COLLATION(_utf8mb3'a' COLLATE utf8_unicode_ci) AS y, _utf8mb3'a' COLLATE UTF8_General_CI = 'A' AS z
+statement SELECT _utf8mb3'a' COLLATE utf8_bin AS x, _utf8mb3'ß' COLLATE utf8_unicode_ci = 'ss' AS y, _utf8mb3'a' COLLATE UTF8_General_CI = 'A' AS z
 column x|VAR_STRING|255|4|31|BINARY
-column y|VAR_STRING|255|256|31|
+column y|LONGLONG|63|1|0|BINARY NUM
 column z|LONGLONG|63|1|0|BINARY NUM
-row a	utf8mb3_unicode_ci	1
+row a	1	1
 end
 statement SHOW WARNINGS
 column Level|VAR_STRING|255|28|31|NOT_NULL
@@ -16292,11 +16292,11 @@ row Warning	1287	'utf8mb3' is deprecated and will be removed in a future release
 row Warning	1287	'utf8mb3' is deprecated and will be removed in a future release. Please use utf8mb4 instead
 row Warning	1287	'utf8mb3' is deprecated and will be removed in a future release. Please use utf8mb4 instead
 end
-statement SELECT c COLLATE utf8_bin = 'É' AS x, c COLLATE utf8_general_ci = 'É' AS y, COLLATION(c COLLATE utf8_bin) AS z FROM kv_u8.b
+statement SELECT c COLLATE utf8_bin = 'É' AS x, c COLLATE utf8_general_ci = 'É' AS y, 'É' = c COLLATE utf8_bin AS z FROM kv_u8.b
 column x|LONGLONG|63|1|0|BINARY NUM
 column y|LONGLONG|63|1|0|BINARY NUM
-column z|VAR_STRING|255|256|31|
-row 0	1	utf8mb3_bin
+column z|LONGLONG|63|1|0|BINARY NUM
+row 0	1	0
 end
 statement SHOW WARNINGS
 column Level|VAR_STRING|255|28|31|NOT_NULL
