@@ -27,39 +27,7 @@ it. What landed, and how, is in `TODO/COMPLETED.md`; this file is the plan.
   ascii and binary, in tables and sessions (COMPLETED.md); others by demand.
   Step 1 waits on Dannan 0.15.0, not tagged yet; it goes first when it lands.
   Next, in order:
-  1. **In progress: typing is exponential in nesting** (branch
-     `feature/type-once`). It goes before the flags because any client can
-     tie up a node with one statement, while the flags are cosmetic.
-     Measured 2026-12-11 by `ExecExpression.NestingCostsNoMoreThanItsDepth`,
-     which counts how often the innermost operand is typed at 4 deep and at
-     8, and fails on the code as it is: evaluating, COALESCE, IFNULL, IF and
-     CASE go from 30 to 510, NULLIF 80 to 6,560, CONCAT, CONCAT_WS and
-     REPLACE 213 to 17,493, UPPER and LEFT 187 to 15,307, HEX 133 to 10,933,
-     TRIM 107 to 8,747, ABS, ROUND and DATE_ADD double a level, COLLATE 75
-     to 3,570. The parser allows 200 deep. The fix: each evaluator
-     remembers, by expression, what it has typed (`Evaluator::_known`:
-     types, derivations, merged types, a subquery's columns), and shares it
-     with the scratch evaluators of constants. No evaluator outlives its
-     statement or has types changed under it (checked by reading).
-     A subquery's types and texts, once asked for apart, come from one
-     `QuerySource::query_columns`; a text that cannot be told carries its
-     error (`TextOperand::refused`), thrown only by what reads it.
-     Seen 2026-12-11 on node-b: with the first half alone every call shape
-     passes and only the six subquery shapes fail (typing 32 to 512, 55 to
-     2,584 for CONCAT), the other 485 tests passing. With the whole of it
-     486 tests pass and 2454 of 2454 statements answer as MySQL 8.4 does.
-     Grouped queries, measured the same night with real sessions:
-     `(SELECT MAX(...))` still doubled a level (275, 995 and 3,781 us at 5,
-     7 and 9 deep), because `items` typed an aggregate's argument again
-     after `rows` had. HAVING, GROUP BY, WHERE, ORDER BY, derived, joined,
-     UNION and row IN forms grow no faster than the depth squared. The fix:
-     an aggregate's argument is asked of the evaluator that reads its rows
-     (`AggregateSource::row_evaluator`), which has typed it already.
-     `ExecSession.SubqueriesNestDeeply` holds twelve shapes 24 deep. Both
-     are written and being built on node-b.
-     Left: that run's result, clang-format, the commit, the two-step gate,
-     the merge, and the record.
-  2. The status flags of a reply (found 2026-12-10 by capturing the
+  1. The status flags of a reply (found 2026-12-10 by capturing the
      reference server's packets; not built): MySQL sets 0x0020, no index
      used, on a statement that scans a whole table (SELECT, UPDATE and
      DELETE; not one that scans a secondary index, nor COUNT(*), nor a range
@@ -67,11 +35,11 @@ it. What landed, and how, is in `TODO/COMPLETED.md`; this file is the plan.
      chosen; to probe with one chosen). Kvasir sends only autocommit and
      in-transaction. To settle: Kvasir uses an index's range only to lock,
      so whether 0x0020 tells its own scan or what MySQL would have done.
-  3. Syntax found missing 2026-12-10, to plan: the BINARY operator
+  2. Syntax found missing 2026-12-10, to plan: the BINARY operator
      (`BINARY c`, which clients do send), SHOW CREATE TABLE and SHOW CREATE
      DATABASE (mysqldump needs both), and ALTER DATABASE.
-- **Where the work is**: `feature/type-once`, off `develop` at f4ddd97,
-  whose hosted CI passed.
+- **Where the work is**: `develop`. Typing no longer multiplies with
+  nesting (COMPLETED.md, 2026-12-11); its hosted CI run is to be read.
 - Probing a collation: a literal with an introducer (`_utf8mb4 0x...`) has
   the character set's default collation, not the connection's; state COLLATE
   on every operand. This misled the first LOCATE probes.
@@ -83,8 +51,8 @@ it. What landed, and how, is in `TODO/COMPLETED.md`; this file is the plan.
   2026-12-07 links libdannan-dev 0.14.1 from the apt repository and drives
   its client tests with Debian's MariaDB client (step 1, done;
   COMPLETED.md), which found and fixed the OK packet's info encoding. Last
-  gate: release and clang, **485 tests, 2454 of 2454** differential
-  statements each, on node-c (2026-12-10); ASan and TSan last at 449 tests, before step 4.
+  gate: release and clang, **487 tests, 2454 of 2454** differential
+  statements each (2026-12-11); ASan and TSan last at 449 tests, before step 4.
 - **Waits on Dannan**: 0.15.0 on apt, which brings P0 crypto (step 3); it
   goes ahead of everything else the day it lands.
 - **Lugh** 0.8.0 is on apt for arm64, with lugh-dev and lugh-topics-dev
