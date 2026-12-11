@@ -58,8 +58,11 @@ it. What landed, and how, is in `TODO/COMPLETED.md`; this file is the plan.
   expression of aggregates under GROUP BY is held (length 57).
   Found, for later: index hints (USE, IGNORE, FORCE INDEX) and SQL_BIG_RESULT
   are refused with 1064; `b IN (SELECT '...' HAVING 1)` is a DOUBLE comparison
-  in MySQL and exact here; ROUND of a BIGINT near its limits to a negative
-  place multiplies past 64 bits; `0.5` written with its 0 counts one whole word
+  in MySQL and exact here; ROUND and TRUNCATE of a BIGINT near its limits to a
+  negative place give wrapped numbers, or undefined ones, where MySQL answers
+  1690 (`build/t1.out`, `t2.out`; the mend is written and not applied,
+  `build/edit37-after-merge.txt`: the first step after the merge, its
+  statements seen failing before it); `0.5` written with its 0 counts one whole word
   in a sum (`.1..1 + 0.5` keeps 72 decimals); beside an unmarked string MySQL
   drops an introducer in an error's text; arithmetic with a bare NULL is as long
   as its other operand (`build/p29.out`).
@@ -498,6 +501,13 @@ A gate is not passed until the hosted x86-64 jobs pass and are read: the Pis'
   a field's digits came out longer than its type.
 - Literals of exactly 31 decimals, and lengths with them, are followed, not
   documented as a difference: the rule is one line in each of two places.
+
+### TRUNCATE of a BIGINT at place -19 is 0 (2026-12-11, Kvasir's own)
+
+- MySQL answers 8446744073709551616 for `TRUNCATE(b, -19)` of a signed column
+  holding 9223372036854775804: 2^64 less 10^19, a wrapped divisor. The manual's
+  rule gives 0, and so will Kvasir, with a line in
+  `docs/mysql-compatibility.md`. Why: a wrong number is not copied.
 
 ### clang joins a step's gate (2026-12-11, Kvasir's own)
 
