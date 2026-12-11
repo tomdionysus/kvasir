@@ -30,21 +30,23 @@ it. What landed, and how, is in `TODO/COMPLETED.md`; this file is the plan.
   Step 1 waits on Dannan 0.15.0, not tagged yet; it goes first when it lands.
   The syntax gaps (BINARY, SHOW CREATE, ALTER DATABASE, PREPARE as SQL) are
   done and merged (COMPLETED.md). Next, in order:
-  1. In progress, `feature/parameter-types`, on the forge, tests only: a
+  1. In progress, `feature/parameter-types`, on the forge, not on GitHub: a
      parameter takes the type of the first operand beside it whose type is
-     known, as in MySQL; Kvasir does so for integer columns and literals only.
-     MySQL's answers, whole, and the proposed shape are in
-     `TODO/2026-12-11-parameter-types-notes.md`. The probes are done and
-     the design decided (there, "The shape for Kvasir"): settled inside
-     `Evaluator::type()`. The tests are in
-     `exec_session_test.cpp` (d146a94), each of their 121 statements checked
-     against the reference server (`build/param_verify.py` prints what
-     differs), but not yet built or seen failing: two cores are waited for.
-     Next: see them fail; the code, `kvasir/exec/parameter_type.cpp` (the
-     notes, "The code"); PREPARE lines in `session.sql` in a database of their
-     own, and `session.expected` recorded again; remove the entry in
+     known, as in MySQL. MySQL's answers and the design are in
+     `TODO/2026-12-11-parameter-types-notes.md`. The seven tests in
+     `exec_session_test.cpp` were seen to fail without the code
+     (`build/pi-red.sh`). The code is written, not yet compiled:
+     `kvasir/exec/parameter_type.cpp` (what types what), `settle()` in
+     `Evaluator::type()`, and in the session `settle_parameters()` (INSERT,
+     UPDATE, DELETE, SET), `counts_of()` (a LIMIT's parameters) and
+     `add_prepared()`.
+     Next: build it and see them pass (`build/pi-build.sh <ip>`); PREPARE
+     lines in `session.sql` in a database of their own, and
+     `session.expected` recorded again; remove the entry in
      `docs/mysql-compatibility.md` on a DECIMAL neighbour and add the one on
-     IN of a subquery; README's count; the gate.
+     IN of a subquery; README's count; clang-format; the gate; merge.
+     After it, INSERT ... SELECT with parameters (refused at the prepare,
+     1235) has what it lacked.
   2. CREATE TABLE refuses `CHARSET utf8` (1235), which SET and CREATE DATABASE
      take as utf8mb3; older dumps use it.
 - Probing a collation: a literal with an introducer (`_utf8mb4 0x...`) has

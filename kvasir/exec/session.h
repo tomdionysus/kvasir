@@ -330,8 +330,10 @@ class Session : private VariableSource {
   uint64_t limit_of(const sql::Expr& e) const;
   // The table a [schema.]name names: 1046, 1049 or 1146 when there is none.
   std::optional<catalog::Table> named_table(const std::vector<std::string>& name) const;
-  // A statement's parameters' types as MySQL infers them at prepare.
-  std::vector<ResultType> infer_parameters(const sql::Statement& statement);
+  // The types of the parameters of a statement that is not a SELECT, settled
+  // into `_typing`: 1046, 1049, 1146 or 1054 for what it names that is not
+  // there.
+  void settle_parameters(const sql::Statement& statement);
   // The collation results are reported in: character_set_results' default,
   // or the one SET NAMES ... COLLATE named; nothing when it is NULL.
   std::optional<uint16_t> results_collation() const;
@@ -356,12 +358,13 @@ class Session : private VariableSource {
   std::map<std::string, UserVariable> _user;
   std::optional<std::string> _database;
   // The prepared statements, by id: each statement, its parameters' types as
-  // prepared and as the last EXECUTE left them, and the database current when
-  // it was prepared.
+  // prepared and as the last EXECUTE left them, which of them are a LIMIT's
+  // count, and the database current when it was prepared.
   struct PreparedStatement {
     sql::Statement statement;
     std::vector<ResultType> params;
     std::vector<ResultType> types;
+    std::vector<bool> counts;
     std::optional<std::string> database;
   };
   std::map<uint32_t, PreparedStatement> _prepared;
@@ -378,6 +381,8 @@ class Session : private VariableSource {
   // While a statement is prepared: SELECT types its result and stops before
   // reading any row.
   bool _describing = false;
+  // With it, where its parameters' types are settled.
+  ParameterTyping* _typing = nullptr;
   // Whether the SELECT at hand is to fill each column's `text`: a set
   // operation's part, INSERT ... SELECT's source, a subquery being typed.
   bool _wants_text = false;
