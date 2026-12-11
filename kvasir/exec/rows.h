@@ -25,9 +25,10 @@ namespace kvasir::exec {
 // FLOAT as the float it holds), or the string.
 Value value_of(const catalog::ColumnType& type, const std::string& text);
 
-// The text a client is sent for a stored value: ZEROFILL pads with zeros to
-// `display_length`.
-std::string display_text(const catalog::ColumnType& type, const std::string& text, uint32_t display_length);
+// The text a query's result holds for a stored value: ZEROFILL pads with zeros
+// to `display_length`. A FLOAT's is the whole float, shortened and padded only
+// as a client is sent it (Session::execute).
+std::string result_text(const catalog::ColumnType& type, const std::string& text, uint32_t display_length);
 
 // Whether any of the key's columns is NULL in the row (a unique key does not
 // hold such a row).

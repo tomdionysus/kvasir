@@ -666,7 +666,7 @@ Outcome Session::execute_prepared(uint32_t id, const std::vector<Parameter>& par
     _warnings = {{"Error", unknown.code(), unknown.what()}};
     throw unknown;
   }
-  return run_prepared(it->second, parameters, &Session::execute);
+  return run_prepared(it->second, parameters, &Session::execute_whole);
 }
 
 Outcome Session::run_prepared(const PreparedStatement& prepared, const std::vector<Parameter>& parameters, Outcome (Session::*runs)(const sql::Statement&)) {
@@ -879,6 +879,20 @@ ResultType bigint_type(bool is_unsigned, bool not_null) {
   return t;
 }
 
+// Each FLOAT as text shows it: to six significant digits, or a FLOAT(M,D)'s D
+// decimals, with ZEROFILL's zeros.
+void show_floats(ResultSet& result) {
+  for (size_t i = 0; i < result.columns.size(); ++i) {
+    const auto& type = result.columns[i].type;
+    if (type.field_type != f::float_) continue;
+    for (auto& row : result.rows) {
+      if (!row[i]) continue;
+      row[i] = to_text(Value{std::strtod(row[i]->c_str(), nullptr)}, type);
+      if ((type.flags & c::zerofill) && row[i]->size() < type.length) row[i]->insert(0, type.length - row[i]->size(), '0');
+    }
+  }
+}
+
 size_t characters(const std::string& s) {
   size_t n = 0;
   for (const char ch : s)
@@ -963,6 +977,12 @@ Outcome Session::show_warnings(const sql::Statement& statement) {
 }
 
 Outcome Session::execute(const sql::Statement& statement) {
+  auto outcome = execute_whole(statement);
+  if (outcome.result) show_floats(*outcome.result);
+  return outcome;
+}
+
+Outcome Session::execute_whole(const sql::Statement& statement) {
   // The statement before's diagnostics stay readable (SHOW WARNINGS,
   // @@warning_count) while this one runs; then this one's replace them, an
   // error among them.
@@ -1238,11 +1258,11 @@ class TableColumns : public IndexedColumns {
     return false;
   }
 
-  // A column's value as a client is sent it.
+  // A column's value as a result holds it.
   std::optional<std::string> text(size_t i) const override {
     if (!_row || !(*_row)[i]) return std::nullopt;
     if (_view) return (*_row)[i];
-    return display_text(_table.columns[i].type, held(i), column_result_type(_table, i, _eval).length);
+    return result_text(_table.columns[i].type, held(i), column_result_type(_table, i, _eval).length);
   }
 
   // A column's stored text as the session reads it: a TIMESTAMP, held in
@@ -1769,9 +1789,17 @@ bool holds_a_key(const catalog::Table& table, const std::vector<size_t>& listed)
   return false;
 }
 
-// A value's text, with ZEROFILL's zeros when its column says so.
+// A value's text as a result holds it: a FLOAT's is the whole float, whatever
+// reads the result next, and is shortened as a client is sent it.
+std::optional<std::string> held_text(const Value& v, const ResultType& type) {
+  if (const auto* d = std::get_if<double>(&v); d && type.field_type == f::float_) return format_double(*d);
+  return to_text(v, type);
+}
+
+// The same, with ZEROFILL's zeros when its column says so.
 std::optional<std::string> padded_text(const Value& v, const ResultType& type) {
-  auto text = to_text(v, type);
+  auto text = held_text(v, type);
+  if (type.field_type == f::float_) return text;
   if (text && (type.flags & protocol::column_flag::zerofill) && text->size() < type.length) text->insert(0, type.length - text->size(), '0');
   return text;
 }
@@ -2411,7 +2439,7 @@ Outcome Session::select_from_table(const sql::Select& select) {
       if (i < offset || i - offset >= limit) continue;
       columns.set_row(chosen[i].row);
       std::vector<std::optional<std::string>> out;
-      for (const auto& o : outputs) out.push_back(o.column ? columns.text(*o.column) : to_text(item_value(evaluator, *o.expr), o.type));
+      for (const auto& o : outputs) out.push_back(o.column ? columns.text(*o.column) : held_text(item_value(evaluator, *o.expr), o.type));
       result.rows.push_back(std::move(out));
     }
     columns.set_row(nullptr);
@@ -3253,7 +3281,7 @@ Outcome Session::select_joined(const sql::Select& select) {
       set_joined(&chosen[i].row);
       std::vector<std::optional<std::string>> out;
       for (const auto& o : outputs)
-        out.push_back(o.column ? leaves[o.column->leaf]->columns->text(o.column->column) : to_text(item_value(evaluator, *o.expr), o.type));
+        out.push_back(o.column ? leaves[o.column->leaf]->columns->text(o.column->column) : held_text(item_value(evaluator, *o.expr), o.type));
       result.rows.push_back(std::move(out));
     }
     set_joined(nullptr);
@@ -4514,7 +4542,7 @@ Outcome Session::select_set(const sql::Select& query) {
         return text;
       case f::float_:
       case f::double_:
-        return to_text(Value{std::strtod(text->c_str(), nullptr)}, to);
+        return held_text(Value{std::strtod(text->c_str(), nullptr)}, to);
       case f::date:
       case f::time:
       case f::datetime:
@@ -4529,6 +4557,18 @@ Outcome Session::select_set(const sql::Select& query) {
         return temporal::text(m, to_kind, to.decimals);
       }
       default:
+        // To as many digits as the FLOAT's own length holds (observed: 0.1 is
+        // 0.1000000015).
+        if (from.field_type == f::float_ && is_string_type(to)) {
+          const double v = std::strtod(text->c_str(), nullptr);
+          auto fitted = format_double(v);
+          for (int digits = 17; fitted.size() > from.length && digits > 1; --digits) {
+            char buffer[32];
+            std::snprintf(buffer, sizeof buffer, "%.*g", digits, v);
+            fitted = format_double(std::strtod(buffer, nullptr));
+          }
+          return fitted;
+        }
         return text;
     }
   };
@@ -4732,7 +4772,7 @@ Outcome Session::select(const sql::Select& select) {
   const bool passes = !select.where || holds(evaluator, *select.where);
   if (passes && offset == 0 && limit > 0) {
     std::vector<std::optional<std::string>> row;
-    for (size_t i = 0; i < select.items.size(); ++i) row.push_back(to_text(item_value(evaluator, *select.items[i].expr), result.columns[i].type));
+    for (size_t i = 0; i < select.items.size(); ++i) row.push_back(held_text(item_value(evaluator, *select.items[i].expr), result.columns[i].type));
     result.rows.push_back(std::move(row));
   }
   _warnings = evaluator.warnings();
