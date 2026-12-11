@@ -27,55 +27,15 @@ it. What landed, and how, is in `TODO/COMPLETED.md`; this file is the plan.
 - **Step 4, SQL character sets, is done** for utf8mb4, utf8mb3, latin1,
   ascii and binary, in tables and sessions (COMPLETED.md); others by demand.
   Step 1 waits on Dannan 0.15.0, not tagged yet; it goes first when it lands.
-  Next, in order:
-  1. In progress, `feature/syntax-gaps`, on the forge. MySQL's answers are
-     in `TODO/2026-12-11-syntax-gaps-notes.md`; each part is tested first.
-     - Passed the gate, release and clang, 489 tests and 2556 of 2556
-       statements: the BINARY operator (434f1e4), SHOW CREATE DATABASE and
-       TABLE (8e41a25), GROUP_FLAG and a number's length as BINARY (7e36fb7).
-     - Built, the full gate still to run: ALTER DATABASE and its options, CHAR
-       SET, SET CHARACTER SET (5e92d14; node-c, 491 tests, 2670 of 2670).
-     - Built, the full gate still to run: PREPARE, EXECUTE and DEALLOCATE
-       PREPARE as SQL (8de369e), and the protocol's parameters keeping their
-       types and their statement's database (a04f480). On a build machine,
-       2026-12-11, release: 502 tests, 2922 of 2922 statements.
-     - Next: the gate, `tools/ci.sh release` and `clang`, at `KVASIR_CI_JOBS=2`
-       (two cores queued, log `build/wait.log`).
-     - Then merge to `develop`, push origin and the forge, record it in
-       COMPLETED.md with the counts and the branch's name and tip, README's
-       count of matching statements, and delete the branch from both servers.
-     - After it: a parameter beside an operand that is not an integer column or
-       literal takes that operand's type in MySQL too (probed 2026-12-11:
-       `d + ?` and `1.5 + ?` are DECIMAL; `(i + 1) + ?`, `(1 + 1) + ?` and
-       `COUNT(*) + ?` integers; a string column's a DOUBLE). Kvasir types those
-       as strings, so '12x' there answers a DOUBLE.
-  Decided 2026-12-11: a derived table's columns are typed at the prepare by
-  describing its query, not by reading its syntax, so `*`, unions and
-  expressions come out as they run; a DECIMAL's and an expression's neighbour
-  wait for the item above, as they differed before this branch.
-  Decided 2026-12-11: a LIMIT's parameter that is not a whole number is
-  refused at every EXECUTE (1210, or 1690 below 0). MySQL stops checking once
-  another parameter's type has changed, and then reads -1 as no limit: what it
-  takes would depend on the EXECUTEs before.
-  Decided 2026-12-11: a protocol parameter that met a DATETIME takes a TIME's
-  own type, and the reverse. MySQL keeps the earlier type and loses the date.
-  Decided 2026-12-11: a value that cannot be read as the DATE a protocol
-  parameter keeps is NULL in the row. MySQL sends its text inside a binary
-  DATE, which no client can read.
-  Decided 2026-12-11: CREATE and ALTER DATABASE's options are checked before
-  the open transaction is committed, as MySQL checks them while parsing; a
-  refused statement then leaves the transaction to be rolled back.
-  Decided 2026-12-11: ENCRYPTION 'Y' and READ ONLY = 1 are refused (1235),
-  as Kvasir does neither and must not seem to; ENCRYPTION 'N' is accepted, so
-  that SHOW CREATE DATABASE's text can be run.
-  Decided 2026-12-11: a string a numeric parameter cannot hold whole stays
-  text in the parameter and is read as a number where it is used, as MySQL
-  does: converting it at EXECUTE would lose the text INSERT and CONCAT need.
-  Known: CREATE TABLE refuses `CHARSET utf8` (1235), which SET and CREATE
-  DATABASE take as utf8mb3; older dumps use it. To be put right after this.
-  Decided 2026-12-11: status flag 0x0020, no index used, is not sent until
-  Kvasir reads through indexes. MySQL's answer tells which index its
-  optimiser chose, so giving it would report what MySQL would have done.
+  The syntax gaps (BINARY, SHOW CREATE, ALTER DATABASE, PREPARE as SQL) are
+  done and merged (COMPLETED.md). Next, in order:
+  1. A parameter beside an operand that is not an integer column or literal
+     takes that operand's type, as in MySQL (probed 2026-12-11: `d + ?` and
+     `1.5 + ?` are DECIMAL; `(i + 1) + ?`, `(1 + 1) + ?` and `COUNT(*) + ?`
+     integers; a string column's a DOUBLE). Kvasir types those as strings, so
+     '12x' there answers a DOUBLE.
+  2. CREATE TABLE refuses `CHARSET utf8` (1235), which SET and CREATE DATABASE
+     take as utf8mb3; older dumps use it.
 - Probing a collation: a literal with an introducer (`_utf8mb4 0x...`) has
   the character set's default collation, not the connection's; state COLLATE
   on every operand. This misled the first LOCATE probes.
@@ -87,7 +47,7 @@ it. What landed, and how, is in `TODO/COMPLETED.md`; this file is the plan.
   2026-12-07 links libdannan-dev 0.14.1 from the apt repository and drives
   its client tests with Debian's MariaDB client (step 1, done;
   COMPLETED.md), which found and fixed the OK packet's info encoding. Last
-  gate: release and clang, **488 tests, 2454 of 2454** differential
+  gate: release and clang, **502 tests, 2922 of 2922** differential
   statements each (2026-12-11); ASan and TSan last at 449 tests, before step 4.
 - **Waits on Dannan**: 0.15.0 on apt, which brings P0 crypto (step 3); it
   goes ahead of everything else the day it lands.
@@ -97,7 +57,7 @@ it. What landed, and how, is in `TODO/COMPLETED.md`; this file is the plan.
   item 2.
 - **Dagda**: link 0.8.5 or later, over fresh stores only, and never 0.8.4
   (on apt for amd64 by accident, the coordinator, 2026-12-11).
-- Nothing waits on the maintainer for this branch.
+- Nothing in progress waits on the maintainer.
 - **Dependency audit** (the coordinator's order, 2026-12-07, read only):
   the table is in "With the other sessions"; the plan below is corrected
   to it.
@@ -300,6 +260,34 @@ The maintainer's, on the date given; relayed ones say who relayed them.
 - `kvasir/test/ioc_check_test.cpp` enforces it. Exempt: the composition
   root, the `system_entropy` files, and the three table generators in
   `tools/`, which are not the service.
+
+### Syntax gaps and prepared statements (2026-12-11, Kvasir's own)
+
+- A derived table's columns are typed at the prepare by
+  describing its query, not by reading its syntax, so `*`, unions and
+  expressions come out as they run; a DECIMAL's and an expression's neighbour
+  are item 1 of "Resume here", as they differed before that branch.
+- A LIMIT's parameter that is not a whole number is
+  refused at every EXECUTE (1210, or 1690 below 0). MySQL stops checking once
+  another parameter's type has changed, and then reads -1 as no limit: what it
+  takes would depend on the EXECUTEs before.
+- A protocol parameter that met a DATETIME takes a TIME's
+  own type, and the reverse. MySQL keeps the earlier type and loses the date.
+- A value that cannot be read as the DATE a protocol
+  parameter keeps is NULL in the row. MySQL sends its text inside a binary
+  DATE, which no client can read.
+- CREATE and ALTER DATABASE's options are checked before
+  the open transaction is committed, as MySQL checks them while parsing; a
+  refused statement then leaves the transaction to be rolled back.
+- ENCRYPTION 'Y' and READ ONLY = 1 are refused (1235),
+  as Kvasir does neither and must not seem to; ENCRYPTION 'N' is accepted, so
+  that SHOW CREATE DATABASE's text can be run.
+- A string a numeric parameter cannot hold whole stays
+  text in the parameter and is read as a number where it is used, as MySQL
+  does: converting it at EXECUTE would lose the text INSERT and CONCAT need.
+- Status flag 0x0020, no index used, is not sent until
+  Kvasir reads through indexes. MySQL's answer tells which index its
+  optimiser chose, so giving it would report what MySQL would have done.
 
 ### Strings in latin1 and ascii (2026-12-10, Kvasir's own)
 
