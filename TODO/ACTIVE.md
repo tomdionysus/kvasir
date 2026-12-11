@@ -30,61 +30,45 @@ it. What landed, and how, is in `TODO/COMPLETED.md`; this file is the plan.
   Step 1 waits on Dannan 0.15.0, not tagged yet; it goes first when it lands.
   The syntax gaps (BINARY, SHOW CREATE, ALTER DATABASE, PREPARE as SQL) and
   INSERT ... SELECT with parameters are done and merged (COMPLETED.md). Next, in order:
-  1. **In progress, first: 0.1.1's mends into `develop`.**
-     - Release 0.1.1 is done but for the maintainer's part, 2026-12-11: `main`
-       and the annotated tag 0.1.1 are 394788f on GitHub and the forge; hosted
-       CI and CodeQL on `main`, CI on `develop` and `deb.yml` (48781339589)
-       passed. Both architectures' packages, built from the tag, 383 of 383
-       tests and lintian clean on each, are staged in
-       `../tomcully-apt/incoming/kvasir/0.1.1/`; the coordinator has the
-       sha256s. **Waits on the maintainer: sign and publish** (decided). They
-       were told what 0.1.1 leaves unmended, RSA first.
-     - The merge: branch `feature/merge-0.1.1` in the main checkout, `git
-       merge --no-commit --no-ff main`, uncommitted, every conflict resolved
-       and staged; README, LLMS.yaml, COMPLETED.md and the statements done
-       (3937 recorded; no old answer changed). The scripts `build/merge_*.py`
-       there are applied; do not rerun.
-     - First gate on a build machine, 2026-12-11 (`sh build/merge-gate.txt
-       <ip>` there; it syncs, formats and runs release and clang): no
-       warnings, 553 of 554 tests and 3929 of 3937 statements on each. The
-       eight (`build/merge-release.log`), in order:
-       1. Five of `kv_temporal`: a DATE, DATETIME or TIMESTAMP column beside a
-          quoted date. A regression of the merge: a temporal type's domain is
-          `integer`, so `taken_beside` reads '2024-02-29' as 2024, and BETWEEN
-          makes a DOUBLE of the column. To mend (`exec/expression.cpp`):
-          `taken_beside` gives nothing when either side `is_temporal_type`;
-          in BETWEEN, `beside_integer` is false and `exact` true when any of
-          the three is temporal.
-       2. q13: a merged derived table's `b + 0` is no field (DOUBLE in MySQL);
-          one that is materialised is (q14 passes). To mend: the column's
-          `field` (`ColumnSource::Found`, `exec/expression.h` 87) follows the
-          item's kind when the table is merged; `exec/session.cpp` near 2366
-          knows which it is.
-       3. q17 and q18, rows beside rows of constants, are left for later: take
-          both out of `session.sql` (never committed), record again, and say
-          so in `docs/mysql-compatibility.md`. MySQL's `(b, 1) = ('...993',
-          1)` is exact; its IN reads the string as a DOUBLE and so answers
-          with the neighbour alone. Kvasir answers both rows to each.
-     - Then: README's statement count (3937 twice, less two); the gate again,
-       after which the formatted `expression.cpp` is staged; commit; fast
-       forward `develop`; push to GitHub and then the forge; watch the hosted
-       run.
-     - Also for later: = ANY of a constant query was not probed there.
-     - Then into this branch: 41e1415 takes the patch's `taken_beside`,
-       BETWEEN and `once`; 1dc076d its `written_literal` rule for zeros;
-       `store.cpp` the mend; ROUND's carry digit and length (item d of what is
-       left of the 29) are settled by the patch: a literal counts all its
-       digits, any other argument at most 65, and ROUND adds one when it drops
-       decimals or rounds to a whole number.
+  1. **Release 0.1.1 and its mends.**
+     - 0.1.1 is tagged (394788f) and its packages are staged in
+       `../tomcully-apt/incoming/kvasir/0.1.1/`. **Waits on the maintainer:
+       sign and publish** (decided).
+     - Its mends are on `develop` (177fbf6, 2026-12-11; GitHub and the forge):
+       554 tests and 3941 of 3941 statements with release and clang. The
+       hosted run is 48785634075 (the main checkout's
+       `build/run-48785634075.log`).
+     - **In progress: `develop` merged into this branch** (`git merge --no-ff
+       develop`; conflicts in README.md, `exec/expression.cpp` and `.h`,
+       `exec/information_schema.h`, `exec/session.cpp` and the statements).
+       How to settle them:
+       - 41e1415 and 177fbf6 are two versions of one mend. This branch's
+         `taken_beside`, which leaves dates and times alone already, is
+         compared with develop's, gated against MySQL; where they differ
+         develop's `taken_beside`, BETWEEN and `once` stand.
+       - develop's `Column::field`, `View::fields` and `field_at` come in
+         beside this branch's own fields for coercibility.
+       - 1dc076d takes develop's `written_literal` rule for zeros;
+         `store.cpp` is develop's; ROUND's carry digit and length are
+         develop's (item d below is settled so): a literal counts all its
+         digits, any other argument at most 65, and ROUND adds one when it
+         drops decimals or rounds to a whole number.
+       - `session.sql` keeps this branch's statements, then develop's;
+         record again; README's count follows.
+     - Record in COMPLETED.md, then delete on both servers and here:
+       `fix/quoted-number-comparison` (394788f) and `feature/merge-0.1.1`
+       (177fbf6), both in `develop` on both. Remove the worktree
+       `build/wt-0.1.1`.
+     - Rows beside rows of constants past 2^53 are left for later
+       (docs/mysql-compatibility.md): MySQL's `(b, 1) = ('...993', 1)` is
+       exact, its IN reads the string as a DOUBLE and answers with the
+       neighbour alone. = ANY of a constant query was not probed there.
      - The rule of comparison, as the reference server answers: a constant
        beside a BIGINT column is taken as the nearest integer when that is in
        the column's range and the same DOUBLE, else all is DOUBLE; a DECIMAL
        column BETWEEN two strings is DOUBLE unless they are one string.
      - A cut literal's warning 1292 is never made an error by strict mode:
        MySQL cuts it as it reads the statement (`Warning::of_literal`).
-     - After the merge: delete `fix/quoted-number-comparison` (394788f, on the
-       forge only) and `feature/merge-0.1.1`, recorded first; remove the
-       worktree `build/wt-0.1.1`.
   2. Done and merged (COMPLETED.md): the upsert over a SELECT's columns, SET
      TRANSACTION and READ ONLY, ZEROFILL as text, a transaction beside a DROP
      or CREATE, TRUNCATE TABLE, the utf8 names, savepoints. 0.1.0 has three of
@@ -174,8 +158,8 @@ it. What landed, and how, is in `TODO/COMPLETED.md`; this file is the plan.
         2. Mend the 29, by cause:
            a. Eleven SHOW WARNINGS after a 1690: a statement that fails loses
               the warnings its evaluator gave before the error.
-              Mended in the tree, uncommitted, not built
-              (`WarningsOfAFailure`, `exec/session.cpp`).
+              Mended, not built (9ed203c, `WarningsOfAFailure`,
+              `exec/session.cpp`).
            b. INSERT of '-1e100' and its kin into a DECIMAL(10,2) under
               sql_mode '' is refused with 1264 (MySQL: clamped, warned); two
               SELECTs and their warnings after it fail for want of its rows.
