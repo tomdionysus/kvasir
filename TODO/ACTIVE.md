@@ -40,7 +40,7 @@ it. What landed, and how, is in `TODO/COMPLETED.md`; this file is the plan.
      change it (put back 2026-12-11).
   3. **In progress** on `feature/zerofill-text`, checked out in the worktree
      `build/wt-upsert` (kept from the branches before; remove it when no
-     branch uses it). No code yet: the tests come first.
+     branch uses it).
      A ZEROFILL number read as text. MySQL's answers: `build/zerofill-text.out`
      and `build/zerofill2.out` to `4.out` in the main checkout (2026-12-11).
      - Zeros kept: a column, through a derived table too, NULLIF of one, MAX
@@ -58,10 +58,17 @@ it. What landed, and how, is in `TODO/COMPLETED.md`; this file is the plan.
        a TEXT loses them too.
      - CONCAT and CAST AS CHAR count a FLOAT as 12 characters, not 22; a
        FLOAT(7,3) as 7.
+     - IF, CASE and NULLIF read as text give the text of the argument they
+       take, not of their merged type: CONCAT(IF(1, 1, 1.5)) is 1, where
+       CONCAT(IFNULL(1, 1.5)) is 1.0.
      - The shape: ResultType carries the width to fill to, as it does
-       `own_scale`; grouped MAX and MIN, NULLIF, IF and CASE pass it on; the evaluator's reading
-       of an argument as text pads by it. to_text, which shows results, does
-       not change.
+       `own_scale`, set from a ZEROFILL column and passed on by grouped MAX
+       and MIN. One `Evaluator` method reads an expression as text: for IF,
+       CASE and NULLIF the chosen argument's, else to_text padded by that
+       width; the string functions, CAST AS CHAR, LIKE, REGEXP and
+       GROUP_CONCAT call it. to_text, which shows results, does not change.
+     - Written, not committed: 46 differential statements (3406 in all) with
+       MySQL's answers, to be seen failing first; then README's count.
   4. TRUNCATE TABLE, which the parser refuses (1064). Probed 2026-12-11
      (`build/truncate.out`): `TRUNCATE [TABLE] t`, one table, no IF EXISTS;
      `truncate` stays a name. It commits first as DDL does, affects 0 rows,
