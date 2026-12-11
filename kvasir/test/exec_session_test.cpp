@@ -2229,6 +2229,80 @@ std::vector<std::string> column_of(const Outcome& o, size_t column = 0) {
   return out;
 }
 
+// The design's DDL: a commit is refused when a table it wrote, or locked rows
+// of, was dropped since, so that no part of the transaction is kept without
+// the rest. MySQL makes the DDL wait instead.
+TEST(ExecSessionTables, ACommitIsRefusedWhenItsTableIsGone) {
+  TableBed b;
+  auto other = b.other();
+  run(b.s, "CREATE TABLE t (i INT)");
+  run(b.s, "CREATE TABLE kept (i INT)");
+  const auto remake = [&] {
+    run(other, "DROP TABLE t");
+    run(other, "CREATE TABLE t (i INT)");
+  };
+  // Written before and after: neither row stays, nor the other table's.
+  run(b.s, "START TRANSACTION");
+  run(b.s, "INSERT INTO kept VALUES (1)");
+  run(b.s, "INSERT INTO t VALUES (1)");
+  remake();
+  run(b.s, "INSERT INTO t VALUES (2)");
+  b.expect_refused("COMMIT", 1213, "40001", "Table definition has changed; try restarting transaction");
+  EXPECT_EQ(rows_of(run(b.s, "SELECT COUNT(*) FROM t")), (Rows{{"0"}}));
+  EXPECT_EQ(rows_of(run(b.s, "SELECT COUNT(*) FROM kept")), (Rows{{"0"}}));
+  // The transaction is over, its locks free, and the next one commits.
+  run(b.s, "INSERT INTO t VALUES (3)");
+  EXPECT_EQ(rows_of(run(other, "SELECT i FROM t")), (Rows{{"3"}}));
+  // Rows it only locked.
+  run(b.s, "START TRANSACTION");
+  run(b.s, "SELECT * FROM t FOR SHARE");
+  run(b.s, "INSERT INTO kept VALUES (4)");
+  remake();
+  b.expect_refused("COMMIT", 1213, "40001", "Table definition has changed; try restarting transaction");
+  // A commit another statement makes is refused too, and that statement not
+  // run.
+  run(b.s, "START TRANSACTION");
+  run(b.s, "INSERT INTO t VALUES (5)");
+  remake();
+  b.expect_refused("CREATE TABLE unmade (i INT)", 1213, "40001", "Table definition has changed; try restarting transaction");
+  b.expect_refused("SELECT * FROM unmade", 1146, "42S02", "Table 'pt.unmade' doesn't exist");
+  // Rolled back, there is nothing to refuse; and a database's tables go alike.
+  run(b.s, "START TRANSACTION");
+  run(b.s, "INSERT INTO t VALUES (6)");
+  remake();
+  run(b.s, "ROLLBACK");
+  run(b.s, "START TRANSACTION");
+  run(b.s, "INSERT INTO t VALUES (7)");
+  run(other, "DROP DATABASE pt");
+  b.expect_refused("COMMIT", 1213, "40001", "Table definition has changed; try restarting transaction");
+}
+
+// A snapshot older than a table cannot read it (observed: 1412, locking reads
+// and UPDATE too); INSERT can write it, and READ COMMITTED reads it.
+TEST(ExecSessionTables, ASnapshotOlderThanATableCannotReadIt) {
+  TableBed b;
+  auto other = b.other();
+  run(b.s, "CREATE TABLE a (i INT)");
+  run(b.s, "INSERT INTO a VALUES (1)");
+  run(b.s, "START TRANSACTION");
+  run(b.s, "SELECT * FROM a");
+  run(other, "CREATE TABLE n (i INT)");
+  for (const char* sql : {"SELECT * FROM n", "SELECT COUNT(*) FROM n", "SELECT * FROM n FOR SHARE", "SELECT * FROM a, n", "INSERT INTO a SELECT i FROM n",
+                          "UPDATE n SET i = 10", "DELETE FROM n", "SELECT * FROM a WHERE i IN (SELECT i FROM n)"})
+    b.expect_refused(sql, 1412, "HY000", "Table definition has changed, please retry transaction");
+  run(b.s, "INSERT INTO n VALUES (9)");
+  run(b.s, "COMMIT");
+  EXPECT_EQ(rows_of(run(b.s, "SELECT i FROM n")), (Rows{{"9"}}));
+  EXPECT_EQ(rows_of(run(b.s, "SELECT i FROM a")), (Rows{{"1"}}));
+  run(b.s, "SET TRANSACTION ISOLATION LEVEL READ COMMITTED");
+  run(b.s, "START TRANSACTION");
+  run(b.s, "SELECT * FROM a");
+  run(other, "CREATE TABLE m (i INT)");
+  EXPECT_EQ(rows_of(run(b.s, "SELECT * FROM m")), Rows{});
+  run(b.s, "UPDATE m SET i = 10");
+  run(b.s, "COMMIT");
+}
+
 TEST(ExecSessionTables, ShowAndDropTables) {
   TableBed b;
   for (const char* name : {"t1", "T1", "t10", "t2", "t3", "t4"}) run(b.s, std::string("CREATE TABLE ") + name + " (a INT)");
