@@ -40,11 +40,12 @@ it. What landed, and how, is in `TODO/COMPLETED.md`; this file is the plan.
      being run on node-c without the code (`build/red.log`), and the code
      (`Outcome::status`, added to the session's flags by `CommandPhase::ok`).
      Left: the red and green runs, the two-step gate, merge and record.
-  2. Syntax found missing 2026-12-10, to plan: the BINARY operator
+  2. Syntax found missing, to plan: PREPARE, EXECUTE and DEALLOCATE PREPARE
+     as SQL (found 2026-12-11; the protocol's prepared statements work); the BINARY operator
      (`BINARY c`, which clients do send), SHOW CREATE TABLE and SHOW CREATE
      DATABASE (mysqldump needs both), and ALTER DATABASE.
-- **Where the work is**: `feature/status-flags`, off `develop` at e52c4f7.
-  Hosted CI of that commit, run 48683903048, is to be read and recorded.
+- **Where the work is**: `feature/status-flags`, off `develop` at e52c4f7,
+  whose hosted CI passed.
 - Probing a collation: a literal with an introducer (`_utf8mb4 0x...`) has
   the character set's default collation, not the connection's; state COLLATE
   on every operand. This misled the first LOCATE probes.
