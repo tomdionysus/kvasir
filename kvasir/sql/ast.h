@@ -308,6 +308,8 @@ struct Statement {
     create_table,
     drop_table,
     show_tables,
+    show_create_database,
+    show_create_table,
     insert,
     update,
     delete_,
@@ -318,18 +320,18 @@ struct Statement {
   CreateTable create_table;
   Insert insert;
   Change change;
-  // DROP TABLE's tables, each [schema.]table.
+  // DROP TABLE's tables, or SHOW CREATE TABLE's one, each [schema.]table.
   std::vector<std::vector<std::string>> tables;
   // SHOW FULL TABLES.
   bool full = false;
   // Valid MySQL that Kvasir does not yet carry out, as its 1235 refusal names
   // it ("CREATE TABLE ... LIKE"); the rest of the statement is not read.
   std::string unsupported;
-  // USE, CREATE DATABASE and DROP DATABASE: the database named; SHOW TABLES
-  // FROM or IN: the one given, else empty.
+  // USE, CREATE DATABASE, DROP DATABASE and SHOW CREATE DATABASE: the
+  // database named; SHOW TABLES FROM or IN: the one given, else empty.
   std::string database;
-  // CREATE DATABASE IF NOT EXISTS, DROP DATABASE IF EXISTS, DROP TABLE IF
-  // EXISTS.
+  // CREATE DATABASE IF NOT EXISTS, SHOW CREATE DATABASE IF NOT EXISTS, DROP
+  // DATABASE IF EXISTS, DROP TABLE IF EXISTS.
   bool if_exists = false;
   // CREATE DATABASE's character set and collation, empty for none given.
   std::string charset;

@@ -18,6 +18,8 @@ a syntax error (1064).
   UPDATE and DELETE over one table or several.
 - **Definitions.** Creating and dropping databases and tables, with primary,
   unique and secondary keys.
+- **Descriptions.** SHOW DATABASES, SHOW TABLES, SHOW CREATE DATABASE and SHOW
+  CREATE TABLE.
 - **Transactions.** READ COMMITTED, REPEATABLE READ and SERIALIZABLE, row locks,
   locking reads, the lock wait timeout and deadlock detection. READ UNCOMMITTED
   is served as READ COMMITTED.
@@ -42,7 +44,7 @@ a syntax error (1064).
 - ALTER TABLE, ALTER DATABASE, CREATE INDEX, TRUNCATE TABLE and temporary
   tables.
 - The SQL statements PREPARE, EXECUTE and DEALLOCATE PREPARE.
-- SHOW CREATE TABLE and SHOW CREATE DATABASE.
+- SHOW CREATE TABLE of one of information_schema's views.
 - Foreign keys, CHECK constraints, generated columns and partitioning.
 - Common table expressions, window functions, GROUP_CONCAT, the JSON aggregates,
   WITH ROLLUP and regular expressions.

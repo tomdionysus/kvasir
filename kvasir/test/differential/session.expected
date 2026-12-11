@@ -12226,3 +12226,321 @@ error 1064|42000|You have an error in your SQL syntax; check the manual that cor
 end
 statement DROP DATABASE kv_binary
 end
+statement CREATE DATABASE kv_show
+end
+statement USE kv_show
+end
+statement SHOW CREATE DATABASE kv_show
+column Database|VAR_STRING|255|256|31|NOT_NULL
+column Create Database|VAR_STRING|255|4096|31|NOT_NULL
+row kv_show	CREATE DATABASE `kv_show` /*!40100 DEFAULT CHARACTER SET utf8mb4 COLLATE utf8mb4_0900_ai_ci */ /*!80016 DEFAULT ENCRYPTION='N' */
+end
+statement SHOW CREATE SCHEMA kv_show
+column Database|VAR_STRING|255|256|31|NOT_NULL
+column Create Database|VAR_STRING|255|4096|31|NOT_NULL
+row kv_show	CREATE DATABASE `kv_show` /*!40100 DEFAULT CHARACTER SET utf8mb4 COLLATE utf8mb4_0900_ai_ci */ /*!80016 DEFAULT ENCRYPTION='N' */
+end
+statement SHOW CREATE DATABASE IF NOT EXISTS kv_show
+column Database|VAR_STRING|255|256|31|NOT_NULL
+column Create Database|VAR_STRING|255|4096|31|NOT_NULL
+row kv_show	CREATE DATABASE /*!32312 IF NOT EXISTS*/ `kv_show` /*!40100 DEFAULT CHARACTER SET utf8mb4 COLLATE utf8mb4_0900_ai_ci */ /*!80016 DEFAULT ENCRYPTION='N' */
+end
+statement CREATE DATABASE `kv ``show` CHARACTER SET latin1
+end
+statement SHOW CREATE DATABASE `kv ``show`
+column Database|VAR_STRING|255|256|31|NOT_NULL
+column Create Database|VAR_STRING|255|4096|31|NOT_NULL
+row kv `show	CREATE DATABASE `kv ``show` /*!40100 DEFAULT CHARACTER SET latin1 */ /*!80016 DEFAULT ENCRYPTION='N' */
+end
+statement DROP DATABASE `kv ``show`
+end
+statement CREATE DATABASE kv_show2 COLLATE utf8mb4_bin
+end
+statement SHOW CREATE DATABASE kv_show2
+column Database|VAR_STRING|255|256|31|NOT_NULL
+column Create Database|VAR_STRING|255|4096|31|NOT_NULL
+row kv_show2	CREATE DATABASE `kv_show2` /*!40100 DEFAULT CHARACTER SET utf8mb4 COLLATE utf8mb4_bin */ /*!80016 DEFAULT ENCRYPTION='N' */
+end
+statement CREATE TABLE kv_show2.b (a VARCHAR(3), b VARCHAR(3) COLLATE utf8mb4_0900_ai_ci, c VARCHAR(3) CHARACTER SET latin1)
+end
+statement SHOW CREATE TABLE kv_show2.b
+column Table|VAR_STRING|255|256|31|NOT_NULL
+column Create Table|VAR_STRING|255|4096|31|NOT_NULL
+row b	CREATE TABLE `b` (
+more   `a` varchar(3) COLLATE utf8mb4_bin DEFAULT NULL,
+more   `b` varchar(3) CHARACTER SET utf8mb4 COLLATE utf8mb4_0900_ai_ci DEFAULT NULL,
+more   `c` varchar(3) CHARACTER SET latin1 COLLATE latin1_swedish_ci DEFAULT NULL
+more ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_bin
+end
+statement DROP DATABASE kv_show2
+end
+statement CREATE DATABASE kv_show2 COLLATE latin1_bin
+end
+statement SHOW CREATE DATABASE kv_show2
+column Database|VAR_STRING|255|256|31|NOT_NULL
+column Create Database|VAR_STRING|255|4096|31|NOT_NULL
+row kv_show2	CREATE DATABASE `kv_show2` /*!40100 DEFAULT CHARACTER SET latin1 COLLATE latin1_bin */ /*!80016 DEFAULT ENCRYPTION='N' */
+end
+statement DROP DATABASE kv_show2
+end
+statement CREATE DATABASE kv_show2 CHARACTER SET utf8mb3
+end
+statement SHOW CREATE DATABASE kv_show2
+column Database|VAR_STRING|255|256|31|NOT_NULL
+column Create Database|VAR_STRING|255|4096|31|NOT_NULL
+row kv_show2	CREATE DATABASE `kv_show2` /*!40100 DEFAULT CHARACTER SET utf8mb3 */ /*!80016 DEFAULT ENCRYPTION='N' */
+end
+statement DROP DATABASE kv_show2
+end
+statement SHOW CREATE DATABASE nope
+error 1049|42000|Unknown database 'nope'
+end
+statement SHOW CREATE DATABASE KV_SHOW
+error 1049|42000|Unknown database 'KV_SHOW'
+end
+statement SHOW CREATE DATABASE
+error 1064|42000|You have an error in your SQL syntax; check the manual that corresponds to your MySQL server version for the right syntax to use near '' at line 1
+end
+statement SHOW CREATE TABLE
+error 1064|42000|You have an error in your SQL syntax; check the manual that corresponds to your MySQL server version for the right syntax to use near '' at line 1
+end
+statement SHOW CREATE TABLE nope
+error 1146|42S02|Table 'kv_show.nope' doesn't exist
+end
+statement SHOW CREATE TABLE nope.t
+error 1049|42000|Unknown database 'nope'
+end
+statement SHOW CREATE DATABASE information_schema
+column Database|VAR_STRING|255|256|31|NOT_NULL
+column Create Database|VAR_STRING|255|4096|31|NOT_NULL
+row information_schema	CREATE DATABASE `information_schema` /*!40100 DEFAULT CHARACTER SET utf8mb3 */ /*!80016 DEFAULT ENCRYPTION='N' */
+end
+statement CREATE TABLE n (a TINYINT, b TINYINT(1), c SMALLINT UNSIGNED, d MEDIUMINT ZEROFILL, e INT(5), f BIGINT UNSIGNED NOT NULL DEFAULT 7, g DECIMAL(10,2) DEFAULT 1.5, h DECIMAL, i FLOAT DEFAULT 1.5, j DOUBLE, k FLOAT(7,3), l BOOL DEFAULT TRUE, m INT DEFAULT -3, n DECIMAL(5,1) UNSIGNED)
+end
+statement SHOW CREATE TABLE n
+column Table|VAR_STRING|255|256|31|NOT_NULL
+column Create Table|VAR_STRING|255|4096|31|NOT_NULL
+row n	CREATE TABLE `n` (
+more   `a` tinyint DEFAULT NULL,
+more   `b` tinyint(1) DEFAULT NULL,
+more   `c` smallint unsigned DEFAULT NULL,
+more   `d` mediumint(8) unsigned zerofill DEFAULT NULL,
+more   `e` int DEFAULT NULL,
+more   `f` bigint unsigned NOT NULL DEFAULT '7',
+more   `g` decimal(10,2) DEFAULT '1.50',
+more   `h` decimal(10,0) DEFAULT NULL,
+more   `i` float DEFAULT '1.5',
+more   `j` double DEFAULT NULL,
+more   `k` float(7,3) DEFAULT NULL,
+more   `l` tinyint(1) DEFAULT '1',
+more   `m` int DEFAULT '-3',
+more   `n` decimal(5,1) unsigned DEFAULT NULL
+more ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_0900_ai_ci
+end
+statement CREATE TABLE s (a CHAR, b CHAR(3) CHARACTER SET latin1 COLLATE latin1_bin, c VARCHAR(20) NOT NULL DEFAULT 'x''y', d VARCHAR(9) COLLATE utf8mb4_bin COMMENT 'it''s', e BINARY(4), f VARBINARY(5) DEFAULT 'ab', g TEXT, h TINYTEXT NOT NULL, i LONGTEXT CHARACTER SET latin1, j BLOB, k MEDIUMBLOB, l VARCHAR(9) DEFAULT '', m VARCHAR(9) CHARACTER SET utf8mb3, n VARCHAR(20) DEFAULT 'a\\b\nc"d')
+end
+statement SHOW CREATE TABLE s
+column Table|VAR_STRING|255|256|31|NOT_NULL
+column Create Table|VAR_STRING|255|4096|31|NOT_NULL
+row s	CREATE TABLE `s` (
+more   `a` char(1) DEFAULT NULL,
+more   `b` char(3) CHARACTER SET latin1 COLLATE latin1_bin DEFAULT NULL,
+more   `c` varchar(20) NOT NULL DEFAULT 'x''y',
+more   `d` varchar(9) CHARACTER SET utf8mb4 COLLATE utf8mb4_bin DEFAULT NULL COMMENT 'it''s',
+more   `e` binary(4) DEFAULT NULL,
+more   `f` varbinary(5) DEFAULT 'ab',
+more   `g` text,
+more   `h` tinytext NOT NULL,
+more   `i` longtext CHARACTER SET latin1 COLLATE latin1_swedish_ci,
+more   `j` blob,
+more   `k` mediumblob,
+more   `l` varchar(9) DEFAULT '',
+more   `m` varchar(9) CHARACTER SET utf8mb3 COLLATE utf8mb3_general_ci DEFAULT NULL,
+more   `n` varchar(20) DEFAULT 'a\\b\nc"d'
+more ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_0900_ai_ci
+end
+statement CREATE TABLE d (a DATE, b TIME, c TIME(3) DEFAULT '01:02:03', d DATETIME(3) DEFAULT CURRENT_TIMESTAMP(3) ON UPDATE CURRENT_TIMESTAMP(3), e DATETIME DEFAULT '2024-01-02 03:04:05', f TIMESTAMP NULL, g TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP, h YEAR DEFAULT 2024, i TIMESTAMP NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP, j DATETIME ON UPDATE CURRENT_TIMESTAMP, k DATE NOT NULL DEFAULT '2024-01-02')
+end
+statement SHOW CREATE TABLE d
+column Table|VAR_STRING|255|256|31|NOT_NULL
+column Create Table|VAR_STRING|255|4096|31|NOT_NULL
+row d	CREATE TABLE `d` (
+more   `a` date DEFAULT NULL,
+more   `b` time DEFAULT NULL,
+more   `c` time(3) DEFAULT '01:02:03.000',
+more   `d` datetime(3) DEFAULT CURRENT_TIMESTAMP(3) ON UPDATE CURRENT_TIMESTAMP(3),
+more   `e` datetime DEFAULT '2024-01-02 03:04:05',
+more   `f` timestamp NULL DEFAULT NULL,
+more   `g` timestamp NOT NULL DEFAULT CURRENT_TIMESTAMP,
+more   `h` year DEFAULT '2024',
+more   `i` timestamp NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
+more   `j` datetime DEFAULT NULL ON UPDATE CURRENT_TIMESTAMP,
+more   `k` date NOT NULL DEFAULT '2024-01-02'
+more ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_0900_ai_ci
+end
+statement CREATE TABLE k (a INT, b INT NOT NULL, c VARCHAR(20), d INT, KEY (a), KEY k2 (a, d DESC) COMMENT 'it''s', UNIQUE (d), KEY p (c(5)), UNIQUE u (b), PRIMARY KEY (b, a))
+end
+statement SHOW CREATE TABLE k
+column Table|VAR_STRING|255|256|31|NOT_NULL
+column Create Table|VAR_STRING|255|4096|31|NOT_NULL
+row k	CREATE TABLE `k` (
+more   `a` int NOT NULL,
+more   `b` int NOT NULL,
+more   `c` varchar(20) DEFAULT NULL,
+more   `d` int DEFAULT NULL,
+more   PRIMARY KEY (`b`,`a`),
+more   UNIQUE KEY `u` (`b`),
+more   UNIQUE KEY `d` (`d`),
+more   KEY `a` (`a`),
+more   KEY `k2` (`a`,`d` DESC) COMMENT 'it''s',
+more   KEY `p` (`c`(5))
+more ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_0900_ai_ci
+end
+statement CREATE TABLE q (a INT UNIQUE, b INT NOT NULL UNIQUE, c INT, KEY (c), UNIQUE (c, a))
+end
+statement SHOW CREATE TABLE q
+column Table|VAR_STRING|255|256|31|NOT_NULL
+column Create Table|VAR_STRING|255|4096|31|NOT_NULL
+row q	CREATE TABLE `q` (
+more   `a` int DEFAULT NULL,
+more   `b` int NOT NULL,
+more   `c` int DEFAULT NULL,
+more   UNIQUE KEY `b` (`b`),
+more   UNIQUE KEY `a` (`a`),
+more   UNIQUE KEY `c_2` (`c`,`a`),
+more   KEY `c` (`c`)
+more ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_0900_ai_ci
+end
+statement CREATE TABLE `a ``b` (`c ``d` INT COMMENT '', `select` INT, KEY `k ``e` (`c ``d`)) COMMENT='it''s'
+end
+statement SHOW CREATE TABLE `a ``b`
+column Table|VAR_STRING|255|256|31|NOT_NULL
+column Create Table|VAR_STRING|255|4096|31|NOT_NULL
+row a `b	CREATE TABLE `a ``b` (
+more   `c ``d` int DEFAULT NULL,
+more   `select` int DEFAULT NULL,
+more   KEY `k ``e` (`c ``d`)
+more ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_0900_ai_ci COMMENT='it''s'
+end
+statement CREATE TABLE l (a INT, b VARCHAR(3)) DEFAULT CHARSET=latin1
+end
+statement SHOW CREATE TABLE l
+column Table|VAR_STRING|255|256|31|NOT_NULL
+column Create Table|VAR_STRING|255|4096|31|NOT_NULL
+row l	CREATE TABLE `l` (
+more   `a` int DEFAULT NULL,
+more   `b` varchar(3) DEFAULT NULL
+more ) ENGINE=InnoDB DEFAULT CHARSET=latin1
+end
+statement CREATE TABLE l2 (a VARCHAR(3), b VARCHAR(3) CHARACTER SET latin1) COLLATE=latin1_bin
+end
+statement SHOW CREATE TABLE l2
+column Table|VAR_STRING|255|256|31|NOT_NULL
+column Create Table|VAR_STRING|255|4096|31|NOT_NULL
+row l2	CREATE TABLE `l2` (
+more   `a` varchar(3) COLLATE latin1_bin DEFAULT NULL,
+more   `b` varchar(3) CHARACTER SET latin1 COLLATE latin1_swedish_ci DEFAULT NULL
+more ) ENGINE=InnoDB DEFAULT CHARSET=latin1 COLLATE=latin1_bin
+end
+statement CREATE TABLE ai (id BIGINT UNSIGNED NOT NULL AUTO_INCREMENT, v INT, PRIMARY KEY (id))
+end
+statement SHOW CREATE TABLE ai
+column Table|VAR_STRING|255|256|31|NOT_NULL
+column Create Table|VAR_STRING|255|4096|31|NOT_NULL
+row ai	CREATE TABLE `ai` (
+more   `id` bigint unsigned NOT NULL AUTO_INCREMENT,
+more   `v` int DEFAULT NULL,
+more   PRIMARY KEY (`id`)
+more ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_0900_ai_ci
+end
+statement INSERT INTO ai (v) VALUES (1), (2)
+end
+statement SHOW CREATE TABLE ai
+column Table|VAR_STRING|255|256|31|NOT_NULL
+column Create Table|VAR_STRING|255|4096|31|NOT_NULL
+row ai	CREATE TABLE `ai` (
+more   `id` bigint unsigned NOT NULL AUTO_INCREMENT,
+more   `v` int DEFAULT NULL,
+more   PRIMARY KEY (`id`)
+more ) ENGINE=InnoDB AUTO_INCREMENT=3 DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_0900_ai_ci
+end
+statement DELETE FROM ai
+end
+statement SHOW CREATE TABLE kv_show.ai
+column Table|VAR_STRING|255|256|31|NOT_NULL
+column Create Table|VAR_STRING|255|4096|31|NOT_NULL
+row ai	CREATE TABLE `ai` (
+more   `id` bigint unsigned NOT NULL AUTO_INCREMENT,
+more   `v` int DEFAULT NULL,
+more   PRIMARY KEY (`id`)
+more ) ENGINE=InnoDB AUTO_INCREMENT=3 DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_0900_ai_ci
+end
+statement CREATE TABLE ai2 (id INT AUTO_INCREMENT PRIMARY KEY) AUTO_INCREMENT=10
+end
+statement SHOW CREATE TABLE ai2
+column Table|VAR_STRING|255|256|31|NOT_NULL
+column Create Table|VAR_STRING|255|4096|31|NOT_NULL
+row ai2	CREATE TABLE `ai2` (
+more   `id` int NOT NULL AUTO_INCREMENT,
+more   PRIMARY KEY (`id`)
+more ) ENGINE=InnoDB AUTO_INCREMENT=10 DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_0900_ai_ci
+end
+statement CREATE TABLE ai3 (id INT) AUTO_INCREMENT=10
+end
+statement SHOW CREATE TABLE ai3
+column Table|VAR_STRING|255|256|31|NOT_NULL
+column Create Table|VAR_STRING|255|4096|31|NOT_NULL
+row ai3	CREATE TABLE `ai3` (
+more   `id` int DEFAULT NULL
+more ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_0900_ai_ci
+end
+statement CREATE TABLE esc (a VARCHAR(9) DEFAULT 'a\rb\0c\Zd\te', c INT COMMENT 'x\ny\\z"w\0', e VARCHAR(5) CHARACTER SET latin1 DEFAULT 'é', KEY (a) COMMENT 'p\\q\nr') COMMENT='m\nn\\o'
+end
+statement SHOW CREATE TABLE esc
+column Table|VAR_STRING|255|256|31|NOT_NULL
+column Create Table|VAR_STRING|255|4096|31|NOT_NULL
+row esc	CREATE TABLE `esc` (
+more   `a` varchar(9) DEFAULT 'a\rb\0cd	e',
+more   `c` int DEFAULT NULL COMMENT 'x\ny\\z"w\0',
+more   `e` varchar(5) CHARACTER SET latin1 COLLATE latin1_swedish_ci DEFAULT 'é',
+more   KEY `a` (`a`) COMMENT 'p\\q\nr'
+more ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_0900_ai_ci COMMENT='m\nn\\o'
+end
+statement CREATE TABLE bytes (a VARBINARY(5) DEFAULT x'c3a9', b VARBINARY(5) DEFAULT x'ff', c VARBINARY(5) DEFAULT '', d BINARY(4) DEFAULT x'ff', e BINARY(3) DEFAULT 'a', f VARBINARY(6) DEFAULT 0xf09f9880)
+end
+statement SHOW CREATE TABLE bytes
+column Table|VAR_STRING|255|256|31|NOT_NULL
+column Create Table|VAR_STRING|255|4096|31|NOT_NULL
+row bytes	CREATE TABLE `bytes` (
+more   `a` varbinary(5) DEFAULT 'é',
+more   `b` varbinary(5) DEFAULT 0xFF,
+more   `c` varbinary(5) DEFAULT '',
+more   `d` binary(4) DEFAULT 0xFF000000,
+more   `e` binary(3) DEFAULT 'a\0\0',
+more   `f` varbinary(6) DEFAULT 0xF09F9880
+more ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_0900_ai_ci
+end
+statement CREATE TABLE ranks (a INT NOT NULL, b VARCHAR(9) NOT NULL, c INT, UNIQUE (c), UNIQUE p (b(3)), UNIQUE w (a))
+end
+statement SHOW CREATE TABLE ranks
+column Table|VAR_STRING|255|256|31|NOT_NULL
+column Create Table|VAR_STRING|255|4096|31|NOT_NULL
+row ranks	CREATE TABLE `ranks` (
+more   `a` int NOT NULL,
+more   `b` varchar(9) NOT NULL,
+more   `c` int DEFAULT NULL,
+more   UNIQUE KEY `w` (`a`),
+more   UNIQUE KEY `p` (`b`(3)),
+more   UNIQUE KEY `c` (`c`)
+more ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_0900_ai_ci
+end
+statement SHOW CREATE TABLE information_schema.nope
+error 1109|42S02|Unknown table 'NOPE' in information_schema
+end
+statement SHOW CREATE DATABASE INFORMATION_SCHEMA
+column Database|VAR_STRING|255|256|31|NOT_NULL
+column Create Database|VAR_STRING|255|4096|31|NOT_NULL
+row INFORMATION_SCHEMA	CREATE DATABASE `INFORMATION_SCHEMA` /*!40100 DEFAULT CHARACTER SET utf8mb3 */ /*!80016 DEFAULT ENCRYPTION='N' */
+end
+statement DROP DATABASE kv_show
+end

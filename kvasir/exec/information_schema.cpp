@@ -85,50 +85,6 @@ const std::string& kind_name(TypeKind k) {
   return names[static_cast<size_t>(k)];
 }
 
-// The column's type as MySQL writes it (observed): a display width only for
-// TINYINT(1) and a ZEROFILL column, which is unsigned.
-std::string column_type(const catalog::ColumnType& t) {
-  std::string out = kind_name(t.kind);
-  const bool is_unsigned = t.is_unsigned || t.zerofill;
-  if (catalog::is_integer(t.kind)) {
-    uint32_t width = t.length;
-    if (t.zerofill && width == 0) {
-      switch (t.kind) {
-        case TypeKind::tinyint:
-          width = 3;
-          break;
-        case TypeKind::smallint:
-          width = 5;
-          break;
-        case TypeKind::mediumint:
-          width = 8;
-          break;
-        case TypeKind::int_:
-          width = 10;
-          break;
-        default:
-          width = 20;
-      }
-    }
-    if (t.zerofill || (t.kind == TypeKind::tinyint && t.length == 1)) out += "(" + std::to_string(width) + ")";
-  } else if (t.kind == TypeKind::decimal) {
-    out += "(" + std::to_string(t.length) + "," + std::to_string(t.scale) + ")";
-  } else if (t.kind == TypeKind::float_ || t.kind == TypeKind::double_) {
-    if (t.length) out += "(" + std::to_string(t.length) + "," + std::to_string(t.scale) + ")";
-  } else if (catalog::is_temporal(t.kind) || t.kind == TypeKind::year) {
-    // time(3), datetime(6); YEAR as year (observed).
-    if (t.scale) out += "(" + std::to_string(t.scale) + ")";
-    return out;
-  } else if (!catalog::is_blob(t.kind)) {
-    out += "(" + std::to_string(t.length) + ")";
-  }
-  if (catalog::is_numeric(t.kind)) {
-    if (is_unsigned) out += " unsigned";
-    if (t.zerofill) out += " zerofill";
-  }
-  return out;
-}
-
 std::optional<std::string> numeric_precision(const catalog::ColumnType& t) {
   switch (t.kind) {
     case TypeKind::tinyint:
@@ -395,6 +351,48 @@ constexpr std::array<std::string_view, 79> mysql_views = {
 
 }  // namespace
 
+std::string column_type(const catalog::ColumnType& t) {
+  std::string out = kind_name(t.kind);
+  const bool is_unsigned = t.is_unsigned || t.zerofill;
+  if (catalog::is_integer(t.kind)) {
+    uint32_t width = t.length;
+    if (t.zerofill && width == 0) {
+      switch (t.kind) {
+        case TypeKind::tinyint:
+          width = 3;
+          break;
+        case TypeKind::smallint:
+          width = 5;
+          break;
+        case TypeKind::mediumint:
+          width = 8;
+          break;
+        case TypeKind::int_:
+          width = 10;
+          break;
+        default:
+          width = 20;
+      }
+    }
+    if (t.zerofill || (t.kind == TypeKind::tinyint && t.length == 1)) out += "(" + std::to_string(width) + ")";
+  } else if (t.kind == TypeKind::decimal) {
+    out += "(" + std::to_string(t.length) + "," + std::to_string(t.scale) + ")";
+  } else if (t.kind == TypeKind::float_ || t.kind == TypeKind::double_) {
+    if (t.length) out += "(" + std::to_string(t.length) + "," + std::to_string(t.scale) + ")";
+  } else if (catalog::is_temporal(t.kind) || t.kind == TypeKind::year) {
+    // time(3), datetime(6); YEAR as year (observed).
+    if (t.scale) out += "(" + std::to_string(t.scale) + ")";
+    return out;
+  } else if (!catalog::is_blob(t.kind)) {
+    out += "(" + std::to_string(t.length) + ")";
+  }
+  if (catalog::is_numeric(t.kind)) {
+    if (is_unsigned) out += " unsigned";
+    if (t.zerofill) out += " zerofill";
+  }
+  return out;
+}
+
 bool is_information_schema(std::string_view database) { return sql::same_word(database, information_schema_name); }
 
 View information_schema_view(const std::string& name, const catalog::Catalog& catalog) {
@@ -404,7 +402,7 @@ View information_schema_view(const std::string& name, const catalog::Catalog& ca
   const auto upper = sql::upper(name);
   if (std::find(mysql_views.begin(), mysql_views.end(), upper) != mysql_views.end())
     throw SqlError(er_not_supported_yet, "42000", "This version of Kvasir doesn't yet support 'information_schema." + upper + "'");
-  throw SqlError(1109, "42S02", "Unknown table '" + name + "' in information_schema");
+  throw SqlError(1109, "42S02", "Unknown table '" + upper + "' in information_schema");
 }
 
 }  // namespace kvasir::exec

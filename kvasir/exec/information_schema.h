@@ -33,6 +33,10 @@ inline constexpr std::string_view information_schema_name = "information_schema"
 // Whether a database name is information_schema's, in any case (observed).
 bool is_information_schema(std::string_view database);
 
+// The column's type as MySQL writes it (observed): a display width only for
+// TINYINT(1) and a ZEROFILL column, which is unsigned.
+std::string column_type(const catalog::ColumnType& t);
+
 struct View {
   // Its name and columns: each column's ColumnType reads its text as a
   // value.
