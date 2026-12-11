@@ -25,51 +25,44 @@ it. What landed, and how, is in `TODO/COMPLETED.md`; this file is the plan.
 
 ## Resume here (2026-12-11)
 
-- **No push to the forge** until the coordinator says so (its nodes are being
-  measured, since 13:18Z on 2026-12-11). Commits stay local; GitHub still waits
-  for a passed gate. Then bring the forge level: every branch, never forced.
-- **The release run of 15:11Z, 2026-12-11** (a build machine;
-  `build/merge-release.log`): 582 tests pass and 2 fail, 4946 of 4956
-  statements. The cores are given back. All ten left had two causes, both mended
-  since and waiting for one more release run over 4993 statements:
-  1. A number of exactly 31 decimals counts all its digits as whole ones beside
-     another. IF and its like work their type out in `Evaluator::merged`, not in
-     `joined_type`, so the rule is in both.
-  2. A temporary table's field holds a value to its own digits, not always to
-     65: past them, as many nines as it has. `held_decimal` (value.h) is now the
-     one rule for a field's type, its values and a UNION's column; a literal
-     loses its decimals past 30 before its digits are held to 65, anything else
-     after.
-  The decimal mends, their tests, the recording, the sign-in test change and the
-  simulator test's formatting are still not committed: separate commits, once
-  green.
-  What the mends do, all of it seen on the reference server (`build/s1.sql` to
-  `s6.sql`): leading zeros are not counted among 81 digits; a remainder keeps 72
-  decimals unless its first nine are zeros; DISTINCT, GROUP BY and UNION tell
-  DECIMALs apart, show, sort and read in HAVING what a field holds (its
-  decimals, 30 at the most, and 65 digits); ORDER BY sorts by the value rounded
-  to its type's decimals; a table that groups adds up a SUM or AVG at its
-  argument's decimals, row by row, where one that only sorts or sifts does not;
-  an AVG is read whole in HAVING. 0.1.1 has these defects, ordinary quotients'
-  (`GROUP BY a / 300000`) among them.
-  Not followed: a table WHERE makes one row by its key is not held
+- **No push to the forge** until the coordinator lifts the hold for all. It
+  released one push (14:48Z, c3b040c..1f2e68a, no error). Commits stay local;
+  GitHub still waits for a passed gate. Then bring the forge level: every
+  branch, never forced.
+- **In progress: `feature/collation-functions`** (the worktree). All its code is
+  written. Uncommitted: the mends of DECIMALs in temporary tables, their tests
+  and recording, the sign-in test change, the simulator test's formatting.
+  The release run at 15:26Z, 2026-12-11: 582 tests pass, 2 fail, 4989 of 4993
+  statements. Its four had two causes, mended since: the 0 before a point was
+  counted as a digit, and a SUM of 31 decimals was not padded. The next run,
+  over 4996 statements, began 15:32Z on a build machine (two cores claimed
+  there, to be given back): `build/gate-merge.out`, `build/merge-release.log`.
+  Next, in order:
+  1. That run green: commit separately the decimal mends with their tests and
+     statements, the sign-in test change, and the simulator test's formatting.
+  2. `sh build/gate.txt <ip> clang`, and the check. No release run again
+     unless code changes.
+  3. README's 4811 (twice) becomes the final count; COMPLETED.md's entry from
+     `build/completed-entry.md`; this section shortened.
+  4. Merge to `develop`, push GitHub, read the hosted run (its x86-64 jobs have
+     a signed `char`); when the hold is lifted, the forge. Delete the merged
+     branch on both servers, recorded first.
+  5. Tell the maintainer what 0.1.0 and 0.1.1 have of these defects: a literal
+     or ROUND past 81 digits (undefined, any signed-in client can reach it);
+     DIV past 2^53; a quotient past 81 digits; a computed DOUBLE's text
+     (mended in bdb0e8e, in no tag); quotients grouped, sorted and added up by
+     digits not shown. Say too that timed fuzzing left hosted pushes.
+  6. Drop the scratch database `probe_m` from the reference server.
+  Not followed, observed: a table WHERE makes one row by its key is not held
   (`SELECT DISTINCT ... WHERE id = 1` keeps 40 decimals); DISTINCT over an
   expression of aggregates under GROUP BY is held (length 57).
-  Found, not in this branch: index hints (USE, IGNORE, FORCE INDEX) and
-  SQL_BIG_RESULT are refused with 1064.
-- **The forge push of 14:48Z, 2026-12-11**: the coordinator released the hold
-  for that one push, of this branch: c3b040c..1f2e68a, no error. The hold
-  stands again.
-  Next, in order: two cores on any of the four build machines (waited for in
-  the background, `build/wait.log`) and `sh build/gate.txt <ip> release`, whose
-  format list names every file changed; then, all green, the clang job and the
-  check; README's 4811 (twice) becomes 4882; COMPLETED.md's entry from
-  `build/completed-entry.md`; merge to `develop`, push GitHub, read the hosted
-  run; delete the merged branch on both servers, recorded first. Then tell the
-  maintainer what 0.1.0 and 0.1.1 have of these defects (the literal and ROUND
-  past 81 digits, which any signed-in client can reach; DIV; a quotient past 81
-  digits; a computed DOUBLE's text, mended in bdb0e8e and in no tag), and that
-  timed fuzzing left hosted pushes.
+  Found, for later: index hints (USE, IGNORE, FORCE INDEX) and SQL_BIG_RESULT
+  are refused with 1064; `b IN (SELECT '...' HAVING 1)` is a DOUBLE comparison
+  in MySQL and exact here; ROUND of a BIGINT near its limits to a negative
+  place multiplies past 64 bits; `0.5` written with its 0 counts one whole word
+  in a sum (`.1..1 + 0.5` keeps 72 decimals); beside an unmarked string MySQL
+  drops an introducer in an error's text; arithmetic with a bare NULL is as long
+  as its other operand (`build/p29.out`).
 - **Step 4, SQL character sets, is done** for utf8mb4, utf8mb3, latin1,
   ascii and binary, in tables and sessions (COMPLETED.md); others by demand.
   Step 1 waits on Dannan 0.15.0, not tagged yet; it goes first when it lands.
@@ -82,8 +75,7 @@ it. What landed, and how, is in `TODO/COMPLETED.md`; this file is the plan.
      - Its mends are on `develop` (177fbf6; GitHub and the forge), and every
        job of its hosted run passed. Its logs: the main checkout's
        `build/release-0.1.1`.
-     - `develop` is merged into this branch (10c3a92); the run of 14:00Z above
-       is its state. Seen, not for this branch: DATE BETWEEN 'abc' AND 'abd' is
+     - Seen, not for this branch: DATE BETWEEN 'abc' AND 'abd' is
        0 with warnings 1292 in MySQL, not 1525; r = IFNULL(NULL, '1x') does
        not warn.
      - Rows beside rows of constants past 2^53 are left for later
@@ -107,178 +99,7 @@ it. What landed, and how, is in `TODO/COMPLETED.md`; this file is the plan.
      expression (docs/mysql-compatibility.md).
      Never probe SET PERSIST or SET GLOBAL on the reference server: one did
      change it (put back 2026-12-11).
-  3. **In progress, after the patch, branch `feature/collation-functions`** (the worktree, off
-     `develop`): COLLATION(), CHARSET() and COERCIBILITY(), now 1235. The
-     tests (parser, session, 216 recorded statements; README's count is 3883)
-     were seen failing without the code. The code is committed at c69d0c7,
-     on the forge: no warnings, 554 tests pass, and 3873 of 3883 statements
-     (node-c, 2026-12-11; `build/tests2.log`). The other ten are step d.
-     MySQL's answers are in `build/collation-fn.out` and `collation-fn2.out`
-     to `collation-fn9.out` (each with its `.sql`). The rules:
-     - The first two are VAR_STRING of 64 characters in the results' collation,
-       held as utf8mb3_general_ci at coercibility 4, never NOT NULL, decimals
-       31; the third BIGINT(10) NOT NULL.
-     - COLLATION and CHARSET of a number, a time or NULL are `binary`.
-     - Coercibility: 0 a COLLATE, 2 a column, CAST or a user variable (a
-       number's or NULL's too, whose collation is `binary`), 3 a system
-       variable of text or USER(), 4 a literal or a parameter, 5 a number or a
-       time, 6 NULL; a function's is its strongest argument's. CONCAT(NULL,
-       NULL) is 6, HEX and DATE_FORMAT 4, MAX(x) its argument's.
-     - The argument is typed, never evaluated: no warnings, and a subquery of
-       two rows is no error. A row is 1241.
-     - COLLATION and CHARSET take exactly one expression in the grammar, so
-       any other number is 1064 at the `)` or the `,`; DISTINCT and `*` are
-       1064. COERCIBILITY with another number is 1582, with `*` 1064. All
-       three stay names, and take a space before the parenthesis.
-     - A parameter bound NULL first is 4 in the connection's collation; after
-       an integer it stays 5 and `binary`.
-     **A defect found with them**: a derived table's column keeps its
-     expression's coercibility (0, 3 or 4 as well as 2), materialised or not,
-     through nesting, joins, GROUP BY, subqueries and set operations (the
-     parts' aggregated one). A string aggregate selected bare becomes 2, save
-     a MIN or MAX of a plain column held in a materialised derived table's
-     field, which keeps that column's. A HAVING alias is as coercible as its
-     item. Kvasir reads all of these as 2. Steps, in order:
-     a to c. (Done: the statements, the functions, the derived column.)
-     d. Mend the ten, each probed (`collation-fn7.out`). All the edits are
-        written (2026-12-11), with unit tests for the two older defects, and
-        `session.sql` has the statements of fn7 to fn9, recorded (4323).
-        The last run on a build machine: 558 of 559 tests, 4081 of 4083
-        statements. The two left (`p19.out` to `p22.out`) and what the
-        probes of them showed, all mended in the code (2026-12-11):
-        - DIV is worked in DECIMAL whatever its operands are, where Kvasir
-          used doubles: a string past 2^53 lost digits (in 0.1.0 too), the
-          warning is 1292 of a DECIMAL, and an unsigned side makes the range
-          BIGINT UNSIGNED's. Its length is the left's whole digits and the
-          right's decimals; a string counts its characters, NULL none, a
-          DOUBLE 21, at most 21.
-        - A hex or bit literal's digits are its largest value's in all
-          arithmetic, not its bytes.
-        - A quotient of more than 81 whole digits is 1690; `Decimal::divide`
-          gave it a negative scale (in 0.1.0 too).
-        - What MySQL warns of for a number past 81 digits is its digits as
-          written, without the exponent, 81 at most, then the whole string;
-          a quotient no BIGINT holds is warned of before its 1690.
-        - **CAST of such a number to a DECIMAL was wrong** (not in 0.1.0,
-          which has no CAST): '-1e100' lost its sign and a fraction of more than 81
-          digits gave the largest value. Mended: `hold_decimal`
-          (`exec/number_text.cpp`), CAST's and DIV's one reading.
-        **A defect a client can reach, in 0.1.0 too (seen failing, and by
-        blame), mended**: `Decimal::parse` gives nothing past 81 digits and
-        two callers dereference it unasked, which is undefined and may end the
-        node: a literal of more than 81 digits (`Evaluator::value`, integer
-        and decimal, `exec/expression.cpp`), and ROUND of 81 nines to a
-        negative place (`exec/functions.cpp`, the helper that ends in
-        `*Decimal::parse`). MySQL's answers are in `p23.out` to `p25.out`:
-        - A literal is held in nine words of nine digits. The whole part takes
-          ceil(digits / 9) words (a written 0 takes one, none written none)
-          and the fraction is cut, not rounded, to the words left times nine:
-          `0.` keeps 72 digits, `.6` 81, ten whole digits 63. The type follows:
-          decimals the kept digits, precision the whole digits and those.
-        - More than 81 whole digits is 65 nines, DECIMAL(65, 0), with warning
-          1292 "Truncated incorrect DECIMAL value" of the first 81 characters,
-          once a statement however many rows.
-        - ROUND past 81 digits is NULL, no error.
-        Next, in order:
-        1. The run at bd01c7f: built, 558 of 559 tests, 4294 of 4323
-           statements (`build/tests-bd01c7f.log`); no crash past 81 digits.
-        2. Mend the 29, by cause:
-           a. Eleven SHOW WARNINGS after a 1690: a statement that fails loses
-              the warnings its evaluator gave before the error.
-              Mended, not built (9ed203c, `WarningsOfAFailure`,
-              `exec/session.cpp`).
-           b. Settled: storing under a non-strict sql_mode is not supported
-              (docs/mysql-compatibility.md), so those INSERTs run strict.
-           c. Settled by the merge: a BIGINT or DECIMAL beside a quoted number
-              (`compare_sides`, `taken_beside`, `stands`; `build/p35.out` to
-              `p37.out`). Left: `b IN (SELECT '...' HAVING 1)` is compared as
-              DOUBLE by MySQL and exactly here.
-           d. Settled by the merge: ROUND and TRUNCATE's length.
-           e. Mended, not built (`double_type_of`, `real_decimals` and
-              `whole_length` in `exec/expression.cpp`; `build/zd.out` to
-              `zd4.out`): a DOUBLE computed from operands of fixed decimals
-              has decimals itself. Its text is rounded to them and its value
-              stays whole, but for a set operation's column. 51 statements
-              added (4811 with those of f to h) and a unit test,
-              `AComputedDoubleIsRoundedOnlyAsText`, not seen failing first.
-              README's "all 4811 match" is true only once the gate passes.
-           f. Mended, not built (`build/h2.out`): an error writes a DECIMAL or integer
-              literal as it is held (`written_literal(...).text`): 65 nines past
-              81 whole digits, else its fraction cut, `.5` as 0.5, `0001.50` as
-              1.50. `mysql_text`, `exec/expression.cpp`.
-           g. Mended, not built (`build/h1.out`, `h3.out`): a DECIMAL sum has nine words of
-              nine digits. Its whole part takes the larger operand's words, and
-              one more where the two top words add past 999999998; both
-              fractions are cut, not rounded, to the words left, then added;
-              ten words is 1690. A zero has one whole word in an addition; a
-              value below 1 has none. A subtraction (signs that differ) counts
-              no word for a zero and carries none. `operator+`,
-              `exec/decimal.cpp`. Left: `0.5` written with its 0 counts one
-              (`.1..1 + 0.5` keeps 72), `F % 1` is padded with zeros past 72,
-              GREATEST(F, 1) has 72 decimals.
-           h. Mended, not built (`h2.out`): an error writes `_latin1'...'` with the bytes
-              as sent, each that is no utf8mb4 as `?`; a warning converts them
-              (`Ã©1`), as Kvasir does. `string_text`, `exec/expression.cpp`.
-              Left: beside an unmarked string MySQL drops the introducer and
-              converts; `_latin1 x'E9'` is written `_latin1'?'`.
-           i. Mended, not built (`View::merged`; `build/gb2.out`, `gb3.out`): a
-              derived table MySQL merges has its constants fixed whatever is
-              grouped; one it holds (no FROM, LIMIT, DISTINCT, an aggregate)
-              only where a column of it is grouped, so GROUP BY 1.5, 'x' or
-              NULL is 1055. 27 statements added (4743).
-           j. Settled: the CAST AS YEAR statement is out of `session.sql`.
-           A wrong value is mended; a warning or a length only may go to
-           `docs/mysql-compatibility.md` if it is not cheap.
-        3. When all match, step e. The record's entry is drafted in
-           `build/completed-entry.md`.
-        4. At the merge tell the maintainer what 0.1.0 has of these: the
-           overlong literal and ROUND (undefined, any signed-in client), DIV
-           past 2^53, the quotient past 81 digits, GROUP BY and ORDER BY under a
-           COLLATE, a variable set to NULL; and recommend a 0.1.1, whose merge
-           to `main` is theirs to say.
-        5. After the merge: ROUND of a BIGINT near its limits to a negative
-           place multiplies past 64 bits (`exec/functions.cpp`); probe it.
-           Arithmetic with a bare NULL is as long as its other operand, with
-           its decimals (`build/p29.out`): a known difference until then.
-        - **An older defect, on `develop`, not in 0.1.0** (no TIME there):
-          TIME values sorted, and MIN and MAX chose, as text, so a negative
-          one or one of 100 hours and more went wrong.
-        - **An older defect, wrong rows**: GROUP BY, DISTINCT (an aggregate's
-          too), HAVING through an alias, and ORDER BY tell an expression's
-          strings apart by the connection's collation, not by its own
-          (`a COLLATE utf8mb4_bin`). One Evaluator method in place of
-          `key_collation` and `order_collation` (`exec/session.cpp`): a
-          string's `text_derivation` collation, 0 for anything else, 1235 for
-          one Kvasir cannot compare under. 0.1.0 has the defect.
-        - **An older defect**: a user variable set to NULL keeps the type and
-          collation it had; a new one is `binary`. One set to a string takes
-          the collation the string holds (USER(): utf8mb3_general_ci), and is
-          16777215 times its set's widest character long.
-        - A string made of numbers alone (CONCAT(1, 2), IF(1, 1, NOW())) is 4
-          in the connection's collation, not 5; DATE_ADD, DATE_SUB, ADDTIME,
-          SUBTIME and FROM_UNIXTIME giving a string likewise. Only the
-          session's own functions (USER() and its kin) are 3 in
-          utf8mb3_general_ci. VALUES(a) in an upsert is the column's.
-        - A derived column's collation is its item's (COLLATION('a') and
-          USER(): utf8mb3_general_ci), not the one its type reports.
-        - VALUES(column) outside ON DUPLICATE KEY UPDATE is NULL, typed as a
-          NULL is; an unknown column 1054.
-        - Grouped by constants only, or over a materialised derived table of
-          at most one row, no temporary table: numbers keep BINARY. One row:
-          no FROM, LIMIT 0 or 1, or an aggregate with no GROUP BY, never a set
-          operation.
-        - ONLY_FULL_GROUP_BY, under a GROUP BY only, holds a derived table's
-          literal items as fixed, and every column of one with no FROM or with
-          an aggregate over the whole; LIMIT 1 and a set operation do not
-          count, and with no GROUP BY nothing does (`collation-fn9.out`).
-        - GROUP BY repeating an item with COLLATE in full, not by its alias,
-          does not set the item's GROUP_FLAG (COLLATE anywhere in it; the
-          first group that matches decides). DISTINCT over one row goes
-          through no temporary table either.
-     e. clang-format;
-        the gate (release and clang); the record, which names both defects as
-        in 0.1.0; merge to `develop`, push, watch the hosted run, delete the
-        branch. (`docs/mysql-compatibility.md` no longer lists the three.)
+  3. This branch, as above.
 - A merged derived table's constant items are constants to the outer query
   (found 2026-12-11; `build/p15.out`, `p16.out`): `SELECT MAX(x), x FROM
   (SELECT 1 x FROM t) q` is no 1140, x stays NOT NULL and is 1 even of no rows,
@@ -668,6 +489,15 @@ be told of this, and their word goes first.
 
 A gate is not passed until the hosted x86-64 jobs pass and are read: the Pis'
 `char` is unsigned, and two machines must order the same keys alike.
+
+### One rule for a temporary table's DECIMAL (2026-12-11, Kvasir's own)
+
+- `held_decimal` (`exec/value.h`) gives a field's type, `as_field_value` its
+  values, and a UNION's column, a derived table, GROUP BY, DISTINCT and a
+  grouped SUM all use them. Why: type and value had a rule each, and values past
+  a field's digits came out longer than its type.
+- Literals of exactly 31 decimals, and lengths with them, are followed, not
+  documented as a difference: the rule is one line in each of two places.
 
 ### clang joins a step's gate (2026-12-11, Kvasir's own)
 
