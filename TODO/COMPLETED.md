@@ -2,6 +2,22 @@
 
 The record, newest first. Each entry says what landed, with its gate counts.
 
+## 2026-12-11: a dropped database is flagged
+
+Gate: release and clang on node-c, each 488 tests and 2454 of 2454
+differential statements.
+
+- The reply of every DROP DATABASE that succeeds has
+  SERVER_STATUS_DB_DROPPED (0x0100), even when IF EXISTS finds none, and no
+  reply after it has. An `Outcome` carries the flags of its own reply.
+- 0x0020, no index used, is not sent until Kvasir reads through indexes:
+  MySQL's answer tells what its optimiser chose, not what Kvasir did.
+- Seen failing first: `ServerCommands.ADroppedDatabaseIsFlagged`. Its
+  prepared part goes through the protocol's commands; as first written it
+  used SQL PREPARE, which showed that Kvasir has none.
+- Branch deleted, merged: `feature/status-flags`,
+  e8772b7894ee0abf5cfc90f6eb01a1b849cefd6d (forge and local; it was never on GitHub).
+
 ## 2026-12-11: a statement's expressions are typed once, however deep
 
 Gate: release on node-b and clang on node-c, each 487 tests and 2454 of 2454
