@@ -32,12 +32,16 @@ it. What landed, and how, is in `TODO/COMPLETED.md`; this file is the plan.
   done and merged (COMPLETED.md). Next, in order:
   1. In progress, `feature/insert-select-parameters`: INSERT ... SELECT with
      parameters, and an INSERT's columns, count and source checked at the
-     prepare. Tests, differential statements (database `kv_insel`) and code
-     are written; the notes are the parameter types notes' last section. Left:
-     the build, the gate, the record. An INSERT's source's columns named in ON
-     DUPLICATE KEY UPDATE (`m.s`, and 1052 for a name both have) to be probed
-     after it.
-  2. CREATE TABLE refuses `CHARSET utf8` (1235), which SET and CREATE DATABASE
+     prepare. The code is written and the tests seen failing without it (3
+     unit tests, 47 of the 55 new statements, database `kv_insel`); with it 7
+     statements still differ. Left: those, the gate, the record. The notes are
+     the parameter types notes' last section.
+  2. ON DUPLICATE KEY UPDATE reading the source's columns (`m.s`, `w`; 1052
+     for a name both tables have; none from a DISTINCT, grouped or UNION
+     source, 1054). Probed 2026-12-11: `build/upsert-source.out`, in the same
+     notes.
+  3. TRUNCATE TABLE, which the parser refuses (1064).
+  4. CREATE TABLE refuses `CHARSET utf8` (1235), which SET and CREATE DATABASE
      take as utf8mb3; older dumps use it.
 - Probing a collation: a literal with an introducer (`_utf8mb4 0x...`) has
   the character set's default collation, not the connection's; state COLLATE
@@ -147,6 +151,11 @@ The maintainer's, on the date given; relayed ones say who relayed them.
   subquery on the right is then not read, correlated or not: MySQL reads an
   uncorrelated one early, so its 1242 is not given here (documented in
   `docs/mysql-compatibility.md`).
+
+- **A SELECT source's items are typed inside the SELECT** (2026-12-11), from
+  the columns' types the session holds while it describes that source
+  (`Session::_into`), cleared for anything nested. Why: only the SELECT knows
+  an item's place once `*` is expanded.
 
 ### Standing orders relayed by the coordinating session (2026-12-07)
 
