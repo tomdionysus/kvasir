@@ -2,6 +2,24 @@
 
 The record, newest first. Each entry says what landed, with its gate counts.
 
+## 2026-12-11: TRUNCATE TABLE
+
+Gate: release and clang on a build machine at 63de2eb, each 541 tests and 3454
+of 3454 differential statements. MySQL's answers are in `build/truncate.out`
+and `build/truncate-ro.out` (main checkout).
+
+- `TRUNCATE [TABLE] t`: one table; `truncate` stays a name elsewhere. It
+  commits first as DDL does, affects 0 rows, and AUTO_INCREMENT starts at 1
+  again, whatever CREATE gave. 1146 for no such table or database, 1044 for
+  information_schema, 1792 where the session is READ ONLY (a READ ONLY
+  transaction is committed first, and the TRUNCATE runs).
+- The catalog gives the table a new id and the store drops the old one: DROP's
+  path, so a transaction beside it is refused or cut off as one beside a DROP
+  is.
+- Seen failing first: two session tests, and the differential (3429 of 3454).
+- Branch deleted, merged: `feature/truncate-table`, its tip the commit that
+  adds this entry (forge and local; it was never on GitHub).
+
 ## 2026-12-11: a commit beside a dropped table refused, not kept in part
 
 Gate: release and clang on a build machine at 3c7c592, each 537 tests and 3417

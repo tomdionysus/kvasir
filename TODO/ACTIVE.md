@@ -43,19 +43,7 @@ it. What landed, and how, is in `TODO/COMPLETED.md`; this file is the plan.
      (A transaction beside a DROP or CREATE: done and merged, COMPLETED.md.
      0.1.0 has the defect it fixed: a transaction kept in part beside a DROP
      and CREATE. The next release carries the fix.)
-  4. **In progress**: TRUNCATE TABLE. The catalog gives the table a new id,
-     its definition kept with AUTO_INCREMENT's start at 1, and the store drops
-     the old id and creates the new: DROP's path, so the rules above cover a
-     transaction beside it. Probed 2026-12-11
-     (`build/truncate.out`): `TRUNCATE [TABLE] t`, one table, no IF EXISTS;
-     `truncate` stays a name. It commits first as DDL does, affects 0 rows,
-     and sets AUTO_INCREMENT back to 1, whatever CREATE gave. 1146 for no such
-     table, database or a view; 1044 for information_schema; 1792 only where
-     the session is READ ONLY: a READ ONLY transaction is committed first, and
-     the TRUNCATE runs (`build/truncate-ro.out`, main checkout).
-     On `feature/truncate-table`, in the worktree `build/wt-upsert`: written,
-     its tests seen failing first, the suite passing (541 tests, 3454 of 3454).
-     Left: both gates (`build/gate.txt`), the record, the merge.
+  4. (TRUNCATE TABLE: done and merged, COMPLETED.md.)
   5. CREATE TABLE refuses `CHARSET utf8` (1235), which SET and CREATE DATABASE
      take as utf8mb3; older dumps use it.
 - Probing a collation: a literal with an introducer (`_utf8mb4 0x...`) has
