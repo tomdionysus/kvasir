@@ -538,11 +538,17 @@ TEST(TxnCommitSim, AChangeWithoutTheVersionCheckIsCaught) {
   expect_caught(a_proposer_killed(Broken::version_check), "a writer from before the killed proposer's commit was not refused");
 }
 
-TEST(TxnCommitSim, AProposerThatSharesNoBatchIsCaught) { expect_caught(proposers_on_every_node(Broken::sharing), "three commits in one window were not one batch"); }
+TEST(TxnCommitSim, AProposerThatSharesNoBatchIsCaught) {
+  expect_caught(proposers_on_every_node(Broken::sharing), "three commits in one window were not one batch");
+}
 
-TEST(TxnCommitSim, ARangeThatForgetsItsCommitIdsIsCaught) { expect_caught(an_answer_lost(Broken::commit_ids), "the retried commit was not answered as it was applied"); }
+TEST(TxnCommitSim, ARangeThatForgetsItsCommitIdsIsCaught) {
+  expect_caught(an_answer_lost(Broken::commit_ids), "the retried commit was not answered as it was applied");
+}
 
-TEST(TxnCommitSim, AStoreThatLosesWhatItAnsweredAsSyncedIsCaught) { expect_caught(every_node_killed(Broken::sync), "the two nodes killed together do not hold the last commit"); }
+TEST(TxnCommitSim, AStoreThatLosesWhatItAnsweredAsSyncedIsCaught) {
+  expect_caught(every_node_killed(Broken::sync), "the two nodes killed together do not hold the last commit");
+}
 
 TEST(TxnCommitSim, ANodeThatVotesBeforeItHasCaughtUpIsCaught) {
   expect_caught(a_minority_killed_unsynced(Broken::catching_up), "the commit was lost by killing one node at a time");
