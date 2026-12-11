@@ -133,6 +133,46 @@ ErrFields err(const Packet& p) {
   return e;
 }
 
+// SERVER_STATUS_DB_DROPPED, 0x0100, is in the reply of every DROP DATABASE
+// that succeeds, whichever database is chosen and even when IF EXISTS finds
+// none, and in no reply after it. Observed on MySQL 8.4.13 (2026-12-11).
+TEST(ServerCommands, ADroppedDatabaseIsFlagged) {
+  Fixture f;
+  const auto status = [&](std::string_view sql) {
+    const auto sent = f.query(sql);
+    EXPECT_EQ(sent.at(0).payload.at(0), 0x00) << sql;
+    return ok(sent.at(0)).status;
+  };
+  EXPECT_EQ(status("DROP DATABASE IF EXISTS d"), 0x0102);
+  EXPECT_EQ(status("CREATE DATABASE d"), 0x0002);
+  EXPECT_EQ(status("DROP DATABASE d"), 0x0102);
+  EXPECT_EQ(ok(packets(f.phase.received(command(command::ping)).out).at(0)).status, 0x0002);
+
+  // The database chosen; then one that is not.
+  status("CREATE DATABASE d");
+  status("CREATE DATABASE e");
+  status("USE d");
+  EXPECT_EQ(status("DROP DATABASE e"), 0x0102);
+  EXPECT_EQ(status("DROP DATABASE d"), 0x0102);
+
+  // It ends a transaction, so only autocommit is beside it.
+  status("CREATE DATABASE d");
+  EXPECT_EQ(status("BEGIN"), 0x0003);
+  EXPECT_EQ(status("DROP DATABASE d"), 0x0102);
+
+  // Prepared, it is in the reply to COM_STMT_EXECUTE (statement 1, no
+  // cursor, once).
+  status("SET autocommit = 0");
+  EXPECT_EQ(status("CREATE DATABASE d"), 0x0000);
+  const auto prepared = packets(f.phase.received(command(command::stmt_prepare, "DROP SCHEMA d")).out);
+  EXPECT_EQ(prepared.at(0).payload.at(0), 0x00);
+  const auto dropped = packets(f.phase.received(command(command::stmt_execute, std::string("\1\0\0\0\0\1\0\0\0", 9))).out);
+  EXPECT_EQ(dropped.at(0).payload.at(0), 0x00);
+  EXPECT_EQ(ok(dropped.at(0)).status, 0x0100);
+
+  EXPECT_EQ(err(f.query("DROP DATABASE d").at(0)).code, 1008);
+}
+
 // Two clients of one node, for lock waits.
 struct TwoClients : TestNode {
   exec::Session a{registry(), node, rows, clock, exec::SessionInfo{"root", "10.0.0.1", 7}};

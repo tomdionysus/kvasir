@@ -48,6 +48,7 @@ inline constexpr uint32_t deprecate_eof = 1u << 24;
 namespace status {
 inline constexpr uint16_t in_transaction = 0x0001;
 inline constexpr uint16_t autocommit = 0x0002;
+inline constexpr uint16_t database_dropped = 0x0100;
 }  // namespace status
 
 inline constexpr size_t nonce_size = 20;

@@ -47,12 +47,12 @@ uint16_t CommandPhase::warning_count() const {
   return static_cast<uint16_t>(std::min<size_t>(_session.warnings().size(), std::numeric_limits<uint16_t>::max()));
 }
 
-void CommandPhase::ok(protocol::Bytes& out, uint64_t affected_rows, uint64_t last_insert_id, const std::string& info) {
+void CommandPhase::ok(protocol::Bytes& out, uint64_t affected_rows, uint64_t last_insert_id, const std::string& info, uint16_t status) {
   protocol::Ok ok;
   ok.affected_rows = affected_rows;
   ok.last_insert_id = last_insert_id;
   ok.info = _session.for_client(info);
-  ok.status = _session.status_flags();
+  ok.status = static_cast<uint16_t>(_session.status_flags() | status);
   ok.warnings = warning_count();
   send(out, protocol::encode(ok));
 }
@@ -164,7 +164,7 @@ void CommandPhase::definitions(protocol::Bytes& out, const std::vector<exec::Col
 
 void CommandPhase::respond(protocol::Bytes& out, const exec::Outcome& outcome, bool binary) {
   if (!outcome.result) {
-    ok(out, outcome.affected_rows, outcome.last_insert_id, outcome.info);
+    ok(out, outcome.affected_rows, outcome.last_insert_id, outcome.info, outcome.status);
     return;
   }
   const auto& result = *outcome.result;

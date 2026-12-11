@@ -19,7 +19,8 @@ it. What landed, and how, is in `TODO/COMPLETED.md`; this file is the plan.
    Dagda's AcceptorStore design (`../dagda/TODO/2026-12-01-acceptor-store.md`).
 7. The SQL notes: `TODO/2026-11-23-temporal-notes.md`,
    `TODO/2026-11-24-set-operations-notes.md`, `TODO/2026-11-24-subquery-notes.md`,
-   `TODO/2026-12-10-character-sets-notes.md`.
+   `TODO/2026-12-10-character-sets-notes.md`,
+   `TODO/2026-12-11-syntax-gaps-notes.md`.
 
 ## Resume here (2026-12-11)
 
@@ -27,19 +28,25 @@ it. What landed, and how, is in `TODO/COMPLETED.md`; this file is the plan.
   ascii and binary, in tables and sessions (COMPLETED.md); others by demand.
   Step 1 waits on Dannan 0.15.0, not tagged yet; it goes first when it lands.
   Next, in order:
-  1. The status flags of a reply (found 2026-12-10 by capturing the
-     reference server's packets; not built): MySQL sets 0x0020, no index
-     used, on a statement that scans a whole table (SELECT, UPDATE and
-     DELETE; not one that scans a secondary index, nor COUNT(*), nor a range
-     or a lookup), and 0x0100 on DROP DATABASE (seen with no database
-     chosen; to probe with one chosen). Kvasir sends only autocommit and
-     in-transaction. To settle: Kvasir uses an index's range only to lock,
-     so whether 0x0020 tells its own scan or what MySQL would have done.
-  2. Syntax found missing 2026-12-10, to plan: the BINARY operator
-     (`BINARY c`, which clients do send), SHOW CREATE TABLE and SHOW CREATE
-     DATABASE (mysqldump needs both), and ALTER DATABASE.
-- **Where the work is**: `develop`. Typing no longer multiplies with
-  nesting (COMPLETED.md, 2026-12-11); its hosted CI run is to be read.
+  1. In progress, `feature/status-flags`: 0x0100 in the reply of every DROP
+     DATABASE that succeeds, even when IF EXISTS finds none, and in no
+     reply after it (probed 2026-12-11).
+     Decided 2026-12-11: 0x0020, no index used, is not sent until Kvasir
+     reads through indexes. MySQL's answer tells which index its optimiser
+     chose (`SELECT b` scans and has it; `SELECT a`, `SELECT c` and
+     COUNT(*) read an index and have not), so giving it here would report
+     what MySQL would have done, not what was done. The probe's statements
+     are in the ignored `build/capture/flags.txt` and `.out`.
+     Committed (72f5aac): 488 tests and 2454 of 2454 statements on node-c;
+     `ServerCommands.ADroppedDatabaseIsFlagged` seen failing first. Left:
+     the two-step gate (`build/gate-flags.log`), merge and record.
+  2. Syntax found missing: the BINARY operator (`BINARY c`, which clients
+     do send), SHOW CREATE DATABASE and SHOW CREATE TABLE (mysqldump needs
+     both), ALTER DATABASE, then PREPARE, EXECUTE and DEALLOCATE PREPARE as
+     SQL (the protocol's prepared statements work). MySQL's answers are in
+     `TODO/2026-12-11-syntax-gaps-notes.md`.
+- **Where the work is**: `feature/status-flags`, off `develop` at e52c4f7,
+  whose hosted CI passed.
 - Probing a collation: a literal with an introducer (`_utf8mb4 0x...`) has
   the character set's default collation, not the connection's; state COLLATE
   on every operand. This misled the first LOCATE probes.
@@ -110,7 +117,10 @@ it. What landed, and how, is in `TODO/COMPLETED.md`; this file is the plan.
    slots run at once; failing that, eight spaces over one shared log, and no
    shared log built for Kvasir before the figures.
    Dagda 0.8.2 is on apt for arm64 and amd64 (the coordinator,
-   2026-12-11), so linking it no longer stops the amd64 builds.
+   2026-12-11), so linking it no longer stops the amd64 builds. Link 0.8.5
+   or later, and only over stores made fresh: 0.8.1 to 0.8.4 can delete live
+   data on a store 0.5.0 wrote (the coordinator, 2026-12-11; Kvasir has no
+   Dagda store, so it is not exposed).
 6. **Commits across ranges** on Dannan 0.15.0's `transact()` (its item 26,
    design at `../dannan/TODO/2026-11-29-atomic-commit.md`, confirmed
    2026-12-10). Until then such a transaction is refused (1235).
