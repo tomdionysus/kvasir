@@ -32,88 +32,51 @@ it. What landed, and how, is in `TODO/COMPLETED.md`; this file is the plan.
   INSERT ... SELECT with parameters are done and merged (COMPLETED.md). Next, in order:
   1. **In progress, first: patch 0.1.1**, branch
      `fix/quoted-number-comparison` off the tag 0.1.0 (`main`), worktree
-     `build/wt-0.1.1`: 65 statements added to its differential session and
-     two unit tests. The coordinator asked for it
-     (2026-12-11): a DELETE that can match the wrong row does not wait for a
-     feature. Its steps:
-     - Red tests on 0.1.0's code: BIGINT and DECIMAL columns beside a quoted
-       number past 2^53, two neighbours that round to one double, in SELECT,
-       UPDATE and DELETE; IN, BETWEEN, a join of a number and a string
-       column, a key's lookup beside a full scan. The statements are p35 to
-       p37's (`build/`), less what 0.1.0 does not parse.
-       0.1.0 runs UPDATE and DELETE with a WHERE, so the fault stands there;
-       it has no joins, subqueries, derived tables, CAST or row comparisons,
-       so those tests fall away. Places to mend in its `exec/expression.cpp`:
-       the comparison operators (line 780), IN (903), BETWEEN (922), NULLIF
-       (1214); CASE x WHEN stays DOUBLE, as MySQL has it. A HAVING alias
-       (`HavingColumns`, `exec/session.cpp` 1103) of anything but a plain
-       column is not a field. Tests: `exec_session_test.cpp` beside
-       `UpdateAndDelete` (1404), and `differential/session.sql` before its
-       last DROP DATABASE.
-     - Node-c, `/root/kvasir-work/kvasir-0.1.1`, warm (`sh build/pi.txt <ip>`
-       in that worktree: sync, release build, suite; `build/release.log`).
-       It fetches Dannan 0.9.2 from its tag and stays on it.
-     - Gate passed 2026-12-11 on c409e6d (the mend cdb83bf, then the
-       version), pushed to the forge: release suite 382 of 382, 1048 of 1048
-       statements. Before it, 0.1.0 unchanged gave 380 of 380, and the new
-       tests over its code 379 of 382. No clang or sanitizer build was run.
-     - The rule, as the reference server answers: a constant beside a BIGINT
-       column is taken as the nearest integer when that is in the column's
-       range and the same DOUBLE, else all is DOUBLE; a DECIMAL column
-       BETWEEN two strings is DOUBLE unless they are one string, which is =.
-       41e1415 demands a whole number and takes a DECIMAL's ends: it needs
-       the patch's form of `taken_beside` and BETWEEN.
-     - Mended with it, proven red first: a string literal was marked as
-       reported when the first row was NULL, so a strict UPDATE or DELETE by
-       '12x' went ahead where MySQL gives 1292.
-     - The maintainer's answers, 2026-12-11: release it (fast-forward
-       `main` to the release commit, push `main` and the tag 0.1.1 to GitHub
-       and the forge, never forced, and stage both packages in
-       `tomcully-apt/incoming`); the release suite alone is the patch's gate;
-       0.1.1 also carries the mend of the reads past 81 digits, as its own
-       commit with tests.
-     - Left, in order: (1) that mend, in the working tree of the patch's
-       branch: literals (`exec/expression.cpp`), ROUND (`to_tens` in
-       `exec/functions.cpp`), both written; and a third place found
-       2026-12-11, `exact_decimal` in `exec/store.cpp`: 65 whole and 31
-       fraction digits are 96, so a string such as 60 digits, a point and 22
-       more, stored in any number column, reads a value never parsed. MySQL
-       (observed): into a DECIMAL column, a string whose written whole part
-       (leading zeros but one dropped) and fraction need more than nine words
-       of nine digits is 1366, the same after a negative exponent that leaves
-       a whole part; into an integer or DOUBLE column it is read, the rest
-       cut. The tests demand exact answers at 81, 82 and 90 digits, so that
-       none passes by chance; look for the same fault on develop and on this
-       branch (`store.cpp` there too); (2) the gate
-       again; (3) LLMS.yaml for that tree (Dannan 0.9.2, no
-       compatibility document, no MySQL C client test, no simulation) with
-       `project.version` 0.1.1, the README's statement count, the record
-       entry and the release notes; (4) main, tag, pushes, both packages
-       (`tools/ci.sh deb`, as root in a clean trixie), stage, hashes to the
-       coordinator; (5) merge into develop, then into this branch.
-     - 0.1.0 is not in the apt tree, staged or published.
-     - The fix is a subset of 41e1415 (`exec/number_text`, `Stands`,
-       `taken_beside`, `compare_sides`), so the merge into the feature
-       branch keeps the feature branch's form.
-     - Nothing uses 0.1.0 that was found: no package or process on the four
-       build machines, and no sibling's plan links or runs it.
-     - Hosted CI needs no change: 0.1.0's workflow builds Dannan from its
-       tag, and develop's takes `libdannan-dev` with no version, so Dannan
-       0.14.2 on apt breaks neither (checked 2026-12-11).
-     - The mend, only that: 41e1415 on the feature branch, refitted to
-       0.1.0 (which has no `hold_decimal`). Where MySQL compares as DOUBLE,
-       so does Kvasir, and the notes say so.
-     - The gate: the release build and whole suite with the differential
-       test, once, on any free build machine.
-     - The changelog says what could go wrong, from which version, and how to
-       check for it; LLMS.yaml; the packages' version.
-     - **`main` moves only at the maintainer's word, and tags are cut from
-       `main`: ask once the gate passes**, and ask then whether 0.1.1 also
-       carries the mend (1dc076d) of 0.1.0's undefined reads past 81 digits,
-       which any signed-in client can reach.
-     - Tag, stage the packages of both architectures, send the coordinator
-       the sha256s and whether any project or live node uses 0.1.0; merge
-       into `develop`.
+     `build/wt-0.1.1`, on Dannan 0.9.2. The maintainer has authorised the
+     release (Decisions, 2026-12-11). A DELETE that can match the wrong row
+     does not wait for a feature.
+     - Committed and on the forge (c409e6d): the comparison mend (cdb83bf)
+       and the version. Its release suite passed 2026-12-11: 382 of 382
+       tests, 1048 of 1048 statements; 0.1.0 unchanged gives 380 of 380.
+     - In the working tree, not committed and not yet compiled: the mend of
+       numbers past 81 digits (copies in its `build/mend/`), in three places:
+       literals (`exec/expression.cpp`, `written_literal`), ROUND (`to_tens`,
+       `exec/functions.cpp`) and strings stored in a number column
+       (`exact_decimal`, `exec/store.cpp`, `Parse::too_long`); 123 statements
+       (1171 in all, recorded) and a unit test; LLMS.yaml (passes the
+       format's checker), the README's count and install line, and
+       `.github/workflows/deb.yml` with `docs/packaging.md`.
+     - MySQL's rule for the third (observed): into a DECIMAL column a string
+       whose written whole part (of its leading zeros one kept) and fraction
+       fill more than nine words of nine digits is 1366, also after a
+       negative exponent that leaves a whole part; into an integer or DOUBLE
+       column it is read and cut. A bare literal is cut and stored.
+     - Running: every new test on the unmended code, on a build machine
+       (`build/run-red81.log`, `build/release.log`). If the release build does
+       not show the fault for certain, the commit says so.
+     - Left, in order: (1) `sh build/pi.txt <ip>` on the mended code, all of
+       it green, clang-format, then commits of their own: the mend; the
+       packaging workflow; the notes; (2) the record's entry in that tree's
+       COMPLETED.md; the release notes are drafted (`build/tag-0.1.1.txt`,
+       the annotated tag's message); (3) the release suite once more on the
+       final commit; (4) fast-forward `main`, tag, push both to origin and
+       the forge, watch the hosted run; (5) the packages: arm64 on a build
+       node from the tag, in a clean trixie; x86-64 by `deb.yml`, which
+       GitHub offers only once it is on `develop`; stage both, send the
+       coordinator the sha256s; (6) the mends into `develop`, which has all
+       three faults past 81 digits (`expression.cpp` 1039, `functions.cpp`
+       673, `store.cpp` 108), with its own gate, then into this branch
+       (41e1415 takes the patch's `taken_beside` and BETWEEN; 1dc076d takes
+       `written_literal`'s rule for zeros; `store.cpp` here too).
+     - The rule of comparison, as the reference server answers: a constant
+       beside a BIGINT column is taken as the nearest integer when that is in
+       the column's range and the same DOUBLE, else all is DOUBLE; a DECIMAL
+       column BETWEEN two strings is DOUBLE unless they are one string.
+     - Found 2026-12-11: 0.1.x does not refuse RSA certificates or
+       handshakes (Dannan 0.9.2 has no such check), only the RSA password
+       exchange. Not mended in the patch; its LLMS.yaml and notes say so. To
+       tell the maintainer at the release, with what else 0.1.1 leaves.
+     - 0.1.0 is not in the apt tree, and nobody was found running it.
   2. Done and merged (COMPLETED.md): the upsert over a SELECT's columns, SET
      TRANSACTION and READ ONLY, ZEROFILL as text, a transaction beside a DROP
      or CREATE, TRUNCATE TABLE, the utf8 names, savepoints. 0.1.0 has three of
@@ -646,6 +609,17 @@ The maintainer's, on the date given; relayed ones say who relayed them.
   commit, without waiting for a gate, so unfinished work is not only on one
   machine. Origin still waits for a passed gate. Never forced. This
   supersedes "origin first" in the mirror answer above, for branches.
+
+### Release 0.1.1 (2026-12-11, question tool)
+
+- The maintainer: release it once its gate passes (fast-forward `main`, push
+  `main` and the tag to GitHub and the forge, never forced, stage both
+  packages, not published); the release suite alone is this patch's gate; it
+  also carries the mend of numbers past 81 digits, with its own commit and
+  tests, so that no known client input can crash it.
+- Kvasir's own: the x86-64 package comes from a workflow started by hand, as
+  Lir's and Lugh's do, since no build node is x86-64. The RSA gap stays out of
+  the patch, because closing it needs a later Dannan.
 
 ### clang joins a step's gate (2026-12-11, Kvasir's own)
 
