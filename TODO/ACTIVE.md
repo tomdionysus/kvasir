@@ -35,13 +35,17 @@ it. What landed, and how, is in `TODO/COMPLETED.md`; this file is the plan.
      known, as in MySQL. MySQL's answers and the design are in
      `TODO/2026-12-11-parameter-types-notes.md`. The seven tests in
      `exec_session_test.cpp` were seen to fail without the code. The code is
-     built (release): 507 tests pass and two fail, `bu + ?`, where the test
-     was wrong (MySQL answers 30 decimals), and `dt = ?` given a text with a
-     time, where `typed_parameters()` is (the notes, "A DATE's parameter given
-     a time").
-     Next: put both right; run `session.sql`, which has 70 new statements in
-     `kv_param`, recorded, 2992 in all, not yet run against Kvasir;
-     clang-format; the gate; merge. The docs and README's count are done.
+     built (release, with a DATE's parameter given a time): 508 tests pass and
+     2989 of 2992 statements answer as MySQL does. Left, each probed:
+     - IFNULL, COALESCE, IF and CASE over dates answer LONGLONG
+       (`Evaluator::merged`, an older defect, its own commit), which fails
+       `ADatesParameterGivenATimeIsADatetime`;
+     - `d = ?` given '1.5x' warns for each row; MySQL reads the constant once;
+     - `? IN (i, d)`, typed as an integer by `i`, must be read again from its
+       text as a DECIMAL beside `d`: 1.5 there, not 1, so a row can differ;
+     - the `kv_param` statement `i IN (SELECT i ...)` differs in key flags
+       only, a difference already documented: select `i + 0`, record again.
+     Then clang-format, the gate, the merge. The docs and README are done.
      After it, INSERT ... SELECT with parameters (refused at the prepare,
      1235) has what it lacked.
   2. CREATE TABLE refuses `CHARSET utf8` (1235), which SET and CREATE DATABASE
