@@ -1562,8 +1562,8 @@ std::string stored_text(const catalog::Column& column, const Value& value, const
                   "Incorrect string value: '" + escaped_bytes(value_text(), charset, column.type.charset) + "' for column '" + column.name + "'" + at_row);
   const auto shown = from.parameter_text ? shown_bytes(own_bytes(charset, value_text()), std::string::npos) : value_text();
   return failed("Warning", 1366, "HY000",
-                std::string("Incorrect ") + (column.type.kind == catalog::TypeKind::decimal ? "decimal" : "integer") + " value: '" + shown +
-                    "' for column '" + column.name + "'" + at_row);
+                std::string("Incorrect ") + (column.type.kind == catalog::TypeKind::decimal ? "decimal" : "integer") + " value: '" + shown + "' for column '" +
+                    column.name + "'" + at_row);
 }
 
 // A SELECT's result value read back from its text by its type: what INSERT
