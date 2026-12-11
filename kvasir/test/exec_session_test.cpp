@@ -802,9 +802,9 @@ TEST(ExecSessionPrepared, AnUnsignedParameterIsNotALimit) {
 
 TEST(ExecSessionPrepared, ValuesReadAsTheTypeInferred) {
   NeighbourBed b;
-  const auto answer = [&](const std::string& sql, const Parameter& p) {
+  const auto answer = [&](const std::string& sql, const protocol::BoundValue& given) {
     const auto prepared = prepare(b.s, sql);
-    return values(b.s.execute_prepared(prepared.id, b.s.bind(prepared.id, {p}))).at(0);
+    return values(b.s.execute_prepared(prepared.id, b.s.bind(prepared.id, {given}))).at(0);
   };
   const auto text = [](const char* v) { return bound(f::string, std::string(v)); };
   EXPECT_EQ(answer("SELECT d + ? FROM n", text("2.25")), "3.750000000000000000000000000000");
@@ -902,10 +902,9 @@ TEST(ExecSessionPrepared, LimitParameters) {
 // hold (observed on 8.4.13 through COM_STMT_EXECUTE, as under EXECUTE).
 TEST(ExecSessionPrepared, AParameterKeepsItsTypeFromOneExecuteToTheNext) {
   PreparedBed b;
-  const Typed string_param{f::var_string, ai_ci, 65532, 31, 0}, double_param{f::double_, binary_set, 23, 31, bin_flag},
-      decimal_param{f::newdecimal, binary_set, 67, 30, bin_flag},
-      unsigned_param{f::longlong, binary_set, 21, 0, static_cast<uint16_t>(bin_flag | unsigned_flag)}, date_param{f::date, binary_set, 10, 0, bin_flag},
-      datetime_param{f::datetime, binary_set, 26, 6, bin_flag}, time_param{f::time, binary_set, 17, 6, bin_flag};
+  // A date or time as a result's column, which is not as a parameter is told.
+  const Typed date_column{f::date, binary_set, 10, 0, bin_flag}, datetime_column{f::datetime, binary_set, 26, 6, bin_flag},
+      time_column{f::time, binary_set, 17, 6, bin_flag};
   const auto integer = [](int64_t v) { return bound(f::longlong, v); };
   const auto text = [](const char* v) { return bound(f::var_string, std::string(v)); };
   const auto real = [](double v) { return bound(f::double_, v); };
@@ -941,29 +940,29 @@ TEST(ExecSessionPrepared, AParameterKeepsItsTypeFromOneExecuteToTheNext) {
   follow({{text("a"), string_param, "a", ""}, {integer(1), longlong_param, "1", ""}});
   follow({{bound(f::longlong, uint64_t{5}, true), unsigned_param, "5", ""}, {integer(-1), longlong_param, "-1", ""}});
   follow({{integer(1), longlong_param, "1", ""},
-          {date, date_param, "2026-12-11", ""},
-          {text("2026-01-02"), date_param, "2026-01-02", ""},
-          {integer(20260102), date_param, "2026-01-02", ""},
-          {text("x"), date_param, std::nullopt, "Incorrect datetime value: 'x'"},
-          {real(1.5), date_param, std::nullopt, "Incorrect datetime value: '1.5'"},
-          {null, date_param, std::nullopt, ""}});
+          {date, date_column, "2026-12-11", ""},
+          {text("2026-01-02"), date_column, "2026-01-02", ""},
+          {integer(20260102), date_column, "2026-01-02", ""},
+          {text("x"), date_column, std::nullopt, "Incorrect datetime value: 'x'"},
+          {real(1.5), date_column, std::nullopt, "Incorrect datetime value: '1.5'"},
+          {null, date_column, std::nullopt, ""}});
   // MySQL keeps a DATETIME over a TIME and a TIME over a DATETIME, and loses
   // the date; a value here keeps its own type then.
-  follow({{date, date_param, "2026-12-11", ""},
-          {datetime, datetime_param, "2024-02-29 12:34:56.000000", ""},
-          {date, datetime_param, "2026-12-11 00:00:00.000000", ""},
-          {time, time_param, "02:03:04.000000", ""},
-          {integer(1), time_param, "00:00:01.000000", ""},
-          {text("x"), time_param, std::nullopt, "Truncated incorrect time value: 'x'"},
-          {datetime, datetime_param, "2024-02-29 12:34:56.000000", ""}});
+  follow({{date, date_column, "2026-12-11", ""},
+          {datetime, datetime_column, "2024-02-29 12:34:56.000000", ""},
+          {date, datetime_column, "2026-12-11 00:00:00.000000", ""},
+          {time, time_column, "02:03:04.000000", ""},
+          {integer(1), time_column, "00:00:01.000000", ""},
+          {text("x"), time_column, std::nullopt, "Truncated incorrect time value: 'x'"},
+          {datetime, datetime_column, "2024-02-29 12:34:56.000000", ""}});
 
   // Every parameter is typed again with the one that has to be.
   const auto p = prepare(b.s, "SELECT ?, ?, ?");
   const auto types = [&](std::vector<protocol::BoundValue> given) {
     return typed(b.s.execute_prepared(p.id, b.s.bind(p.id, std::move(given))).result->columns);
   };
-  EXPECT_EQ(types({integer(1), text("x"), date}), (std::vector<Typed>{longlong_param, string_param, date_param}));
-  EXPECT_EQ(types({text("2"), text("x"), null}), (std::vector<Typed>{longlong_param, string_param, date_param}));
+  EXPECT_EQ(types({integer(1), text("x"), date}), (std::vector<Typed>{longlong_param, string_param, date_column}));
+  EXPECT_EQ(types({text("2"), text("x"), null}), (std::vector<Typed>{longlong_param, string_param, date_column}));
   EXPECT_EQ(types({real(1.5), integer(1), null}), (std::vector<Typed>{double_param, longlong_param, string_param}));
 
   // A LIMIT's count is refused whatever was bound before.
