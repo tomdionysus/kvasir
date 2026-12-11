@@ -38,21 +38,33 @@ it. What landed, and how, is in `TODO/COMPLETED.md`; this file is the plan.
      Node 2 now reads last, so the reservation is dead and node 0 prepares.
   2. The runs with a rule taken out: **mended, not yet built or run.**
      `Schedule` gives every failure, and each run names the one it expects.
-  3. Statements (the reference server asked, 2026-12-11: `build/r2.out`,
-     `r3.out`, `r4.out`). What MySQL does:
+  3. Statements: **mended, not yet built or run**; 4882 recorded now. MySQL's
+     rules, from the reference server (`build/r2.out` to `r8.out`):
      - DIV's result has at most 21 digits (length 22), on either domain.
-     - `a / b` has min(digits of a + decimals of b + increment, 65) digits,
-       where Kvasir took a's whole digits and the clamped scale; the decimals
-       of b count in full, past 30 too.
+     - `a / b` has min(digits of a + decimals of b + increment, 65) digits.
      - ROUND keeps the carry's digit when the result's scale, held to 30, is
        below the argument's decimals.
-     - A derived table's DECIMAL column is held to 65 digits when it has
-       decimals; a whole SUM, negated or not, keeps its 87 (length 88).
-     - `GROUP BY ... WITH ROLLUP` is not supported (1235): that statement of
-       session.sql goes, the code does not change; then record again.
+     - A derived table that is not merged holds DECIMALs as fields, values too:
+       at most 65 digits, then at most 30 decimals, rounded, the most it holds
+       past that, no warning. A whole SUM keeps its length (88). Not followed:
+       a negated literal of 80 digits is told as 61, where Kvasir says 57.
+     - `GROUP BY ... WITH ROLLUP` is not supported (1235): its statement in
+       session.sql gave way to six of the rules above.
+  Also: two sign-in tests drew hundreds of random nonces to gain confidence;
+  each byte value goes through the rule once now.
   4. `ExecSessionTables.DoublesOfFixedDecimals` (exec_session_test.cpp:4424):
      `d / 3 = p / 3` is 1 here, and the test said 0. The reference server
      answers 1 (`build/r1.out`): the test is corrected, the code stands.
+  Next, in order: two cores on any of the four build machines (waited for in
+  the background, `build/wait.log`) and `sh build/gate.txt <ip> release`, whose
+  format list names every file changed; then, all green, the clang job and the
+  check; README's 4811 (twice) becomes 4882; COMPLETED.md's entry from
+  `build/completed-entry.md`; merge to `develop`, push GitHub, read the hosted
+  run; delete the merged branch on both servers, recorded first. Then tell the
+  maintainer what 0.1.0 and 0.1.1 have of these defects (the literal and ROUND
+  past 81 digits, which any signed-in client can reach; DIV; a quotient past 81
+  digits; a computed DOUBLE's text, mended in bdb0e8e and in no tag), and that
+  timed fuzzing left hosted pushes.
 - **Step 4, SQL character sets, is done** for utf8mb4, utf8mb3, latin1,
   ascii and binary, in tables and sessions (COMPLETED.md); others by demand.
   Step 1 waits on Dannan 0.15.0, not tagged yet; it goes first when it lands.
@@ -65,35 +77,10 @@ it. What landed, and how, is in `TODO/COMPLETED.md`; this file is the plan.
      - Its mends are on `develop` (177fbf6; GitHub and the forge), and every
        job of its hosted run passed. Its logs: the main checkout's
        `build/release-0.1.1`.
-     - **`develop` is merged into this branch (10c3a92).** The first build
-       stopped at `compare_elements`: a row side now carries its elements'
-       expressions (`RowSide::exprs`). bdb0e8e built: 561 tests pass and 3
-       fail, 4769 of 4794 statements (`build/merge-release.log`, 2026-12-11).
-       Causes f to h are written since (bd63a9d), not built. The other
-       failures are to be mended next.
-       The eight causes are mended (1132bf8, with 47 statements and three unit
-       tests more). That code, without those unit tests, built on node-c the
-       same day: 563 tests pass and 2 fail, 4849 of 4858 statements. What is
-       left is mended since (`build/m7.out` to `m10.out`), not yet built:
-       a. A DECIMAL carries the words of nine digits its whole part was given
-          where it was computed (`Decimal::text`): zeros pad its text only as
-          far as the nine words go beside them. A difference, product or
-          quotient below 1 takes none, and a sum keeps one for a carry that
-          did not come. `x - 0` and `-x + 0` are differences, and keep
-          81 decimals; `-x - 0` is a sum, and keeps 72.
-       b. SUM and AVG are not held to 65 digits, but where a temporary table
-          holds a SUM (GROUP BY, a window: 65 digits, 30 decimals). What is
-          made of any expression but a literal counts 65 of its digits at the
-          most (`counted_precision`); a quotient has 65 at the most, and ROUND
-          and TRUNCATE 30 decimals.
-       c. BETWEEN has no tolerance, but where both ends are one constant,
-          which is `=`.
-       Then: the release job again, and README's 4811 (twice) becomes 4858.
-       Seen, not for this branch: DATE BETWEEN 'abc' AND 'abd' is 0 with
-       warnings 1292 in MySQL, not 1525; r = IFNULL(NULL, '1x') does not warn.
-       8. Statements to alter, not code: those using SQRT, GREATEST and FORMAT,
-          which Kvasir has not, are split so the rest is still tested; one
-          without ORDER BY gets one.
+     - `develop` is merged into this branch (10c3a92); the run of 14:00Z above
+       is its state. Seen, not for this branch: DATE BETWEEN 'abc' AND 'abd' is
+       0 with warnings 1292 in MySQL, not 1525; r = IFNULL(NULL, '1x') does
+       not warn.
      - Rows beside rows of constants past 2^53 are left for later
        (docs/mysql-compatibility.md): MySQL's `(b, 1) = ('...993', 1)` is
        exact, its IN reads the string as a DOUBLE and answers with the
