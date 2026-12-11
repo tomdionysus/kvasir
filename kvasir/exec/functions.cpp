@@ -645,9 +645,9 @@ Value Evaluator::string_function_value(const Expr& e) {
 
 namespace {
 
+// A YEAR among them (observed).
 bool is_integer_field(const ResultType& t) {
-  return !t.number_string &&
-         (t.field_type == f::longlong || t.field_type == f::long_ || t.field_type == f::int24 || t.field_type == f::short_ || t.field_type == f::tiny);
+  return !t.number_string && is_number_type(t) && t.field_type != f::newdecimal && t.field_type != f::double_ && t.field_type != f::float_;
 }
 
 // A DECIMAL rounded (half away from zero) or truncated to a multiple of

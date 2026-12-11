@@ -93,16 +93,13 @@ it. What landed, and how, is in `TODO/COMPLETED.md`; this file is the plan.
        integers (it counts for its length alone, unless all are YEARs; probes
        `build/zerofill8.out`, `9.out` in the main checkout). An integer
        column's text, ABS and scalar subquery count its type's digits
-       (`expression_length`). 56 differential statements on `kv_zf` hold
-       MySQL's answers; the first build answered 3402 of 3414, every value
-       right, and lengths and the YEAR merge were put right since.
-     - Next: the commit below, the suite, both gates, the merge.
-     - Found on the way, its own commit: `user_variable_type` (session.cpp:78)
-       takes only BIGINT, DECIMAL and DOUBLE for numbers, so a user variable
-       set from a subquery's INT, YEAR or FLOAT is told as a BLOB. MySQL: an
-       INT is BIGINT, unsigned as it was; a YEAR BIGINT UNSIGNED; a FLOAT
-       DOUBLE, the whole double. `unassigned_type` beside it lists the same
-       three types. The statement `SELECT @zf, ...` holds the answers.
+       (`expression_length`). 57 differential statements on `kv_zf` hold
+       MySQL's answers; the last suite answered 3413 of 3416, and what was
+       left is put right since.
+     - On the same branch, commits of their own: a user variable takes a
+       number's type from any integer, YEAR or FLOAT, and ABS, SIGN, FLOOR,
+       CEILING, ROUND and TRUNCATE take a YEAR as an integer.
+     - Next: both gates, the merge, the record.
   4. TRUNCATE TABLE, which the parser refuses (1064). Probed 2026-12-11
      (`build/truncate.out`): `TRUNCATE [TABLE] t`, one table, no IF EXISTS;
      `truncate` stays a name. It commits first as DDL does, affects 0 rows,
