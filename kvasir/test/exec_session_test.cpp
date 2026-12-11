@@ -1074,7 +1074,7 @@ TEST(ExecSessionPrepared, InsertSelectParameters) {
             {"INSERT INTO n (d) SELECT x FROM (SELECT ? AS x) z", {string_param}},
             {"INSERT INTO n (i, d, s) SELECT x.*, ? FROM (SELECT 1 a, 2 b) x", {string_param}},
             {"INSERT INTO n (i, dt) SELECT x.*, ? FROM (SELECT 1 a) x GROUP BY a", {date_param}},
-            {"INSERT INTO n (i, d, dt) SELECT x.*, ? FROM (SELECT 1 a) x JOIN (SELECT 2 b) y", {decimal_param}},
+            {"INSERT INTO n (i, d) SELECT x.*, ? FROM (SELECT 1 a) x JOIN (SELECT 2 b) y", {decimal_param}},
             {"INSERT INTO n (d) SELECT ? AS x FROM n HAVING x > 1", {decimal_param}},
             {"INSERT INTO n (d) SELECT ? AS x FROM n ORDER BY x LIMIT ?", {decimal_param, unsigned_param}},
             {"INSERT INTO n (d) SELECT i FROM n WHERE dt = ?", {date_param}},
