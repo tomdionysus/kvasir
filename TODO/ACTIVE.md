@@ -55,7 +55,7 @@ it. What landed, and how, is in `TODO/COMPLETED.md`; this file is the plan.
      SESSION's level changes the transaction under way.
      All of it is written in the worktree, not committed and not yet built:
      the code, the tests, 87 differential statements with MySQL's answers
-     (3345 statements), README's count and `docs/mysql-compatibility.md`.
+     (3360 statements), README's count and `docs/mysql-compatibility.md`.
      Next: build and run the suite, clang-format, then two commits (the
      subquery's leaked transaction, `end_statement` in `execute_whole` with
      its test, apart from the rest), the release and clang gate, the merge,

@@ -204,6 +204,21 @@ TEST(ExecVariables, EnumerationsTakeTheirChoices) {
   EXPECT_EQ(refusal([&] { v.set("", "ack_level", std::string("durable"), false, w); }).code, 1231);
 }
 
+// A choice by its number, from 0 (observed on MySQL 8.4.13).
+TEST(ExecVariables, EnumerationsTakeAChoicesNumber) {
+  SessionVariables v(registry());
+  std::vector<Warning> w;
+  v.set("", "transaction_isolation", int64_t{0}, false, w);
+  EXPECT_EQ(text_of(v.get("", "transaction_isolation")), "READ-UNCOMMITTED");
+  v.set("", "transaction_isolation", int64_t{3}, false, w);
+  EXPECT_EQ(text_of(v.get("", "transaction_isolation")), "SERIALIZABLE");
+  EXPECT_EQ(refusal([&] { v.set("", "transaction_isolation", int64_t{4}, false, w); }).code, 1231);
+  EXPECT_EQ(refusal([&] { v.set("", "transaction_isolation", int64_t{-1}, false, w); }).code, 1231);
+  EXPECT_EQ(refusal([&] { v.set("", "transaction_isolation", Value{}, false, w); }).code, 1231);
+  EXPECT_EQ(refusal([&] { v.set("", "transaction_isolation", 1.5, false, w); }).code, 1232);
+  EXPECT_EQ(text_of(v.get("", "transaction_isolation")), "SERIALIZABLE");
+}
+
 // A level this release does not keep is not yet supported, and the session
 // keeps the level it had (the maintainer's ruling for 0.1.0).
 TEST(ExecVariables, AckLevelsNotKeptYetAreRefused) {

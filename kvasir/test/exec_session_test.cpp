@@ -1341,9 +1341,14 @@ TEST(ExecSession, TransactionsShowInTheStatusFlags) {
   EXPECT_EQ(s.status_flags(), in_trans | autocommit);
   run(s, "COMMIT");
   EXPECT_EQ(s.status_flags(), autocommit);
+  // SERVER_STATUS_IN_TRANS_READONLY beside SERVER_STATUS_IN_TRANS (the
+  // protocol's status flags).
+  constexpr uint16_t read_only = 0x2000;
   run(s, "START TRANSACTION READ ONLY");
   EXPECT_TRUE(s.in_transaction());
+  EXPECT_EQ(s.status_flags(), in_trans | autocommit | read_only);
   run(s, "ROLLBACK");
+  EXPECT_EQ(s.status_flags(), autocommit);
   EXPECT_FALSE(s.in_transaction());
   run(s, "SET autocommit = 0");
   EXPECT_EQ(s.status_flags(), 0);
@@ -2458,6 +2463,144 @@ TEST(ExecSessionRows, ASubquerysTransactionEndsWithItsStatement) {
     run(other, "INSERT INTO t VALUES (3)");
     EXPECT_EQ(rows_of(run(b.s, "SELECT COUNT(*) FROM t")), (Rows{{"3"}}));
   }
+}
+
+// SET TRANSACTION (the manual, "SET TRANSACTION Statement"; each answer
+// observed on MySQL 8.4.13, 2026-12-11).
+constexpr const char* read_only_refused = "Cannot execute statement in a READ ONLY transaction.";
+
+TEST(ExecSessionRows, SetTransactionIsTheNextTransactionsAlone) {
+  TableBed b;
+  auto other = b.other();
+  run(b.s, "CREATE TABLE t (a INT PRIMARY KEY)");
+  run(b.s, "SET TRANSACTION ISOLATION LEVEL READ COMMITTED, READ ONLY");
+  // Not shown.
+  EXPECT_EQ(row(run(b.s, "SELECT @@transaction_isolation, @@transaction_read_only")), (std::vector<std::string>{"REPEATABLE-READ", "0"}));
+  run(b.s, "BEGIN");
+  EXPECT_EQ(rows_of(run(b.s, "SELECT COUNT(*) FROM t")), (Rows{{"0"}}));
+  run(other, "INSERT INTO t VALUES (1)");
+  EXPECT_EQ(rows_of(run(b.s, "SELECT COUNT(*) FROM t")), (Rows{{"1"}}));
+  b.expect_refused("INSERT INTO t VALUES (2)", 1792, "25006", read_only_refused);
+  run(b.s, "COMMIT");
+  // The one after is the session's again: one snapshot, and writes.
+  run(b.s, "BEGIN");
+  EXPECT_EQ(rows_of(run(b.s, "SELECT COUNT(*) FROM t")), (Rows{{"1"}}));
+  run(other, "INSERT INTO t VALUES (2)");
+  EXPECT_EQ(rows_of(run(b.s, "SELECT COUNT(*) FROM t")), (Rows{{"1"}}));
+  run(b.s, "INSERT INTO t VALUES (3)");
+  run(b.s, "COMMIT");
+
+  // Nor inside a transaction.
+  const std::string in_progress = "Transaction characteristics can't be changed while a transaction is in progress";
+  run(b.s, "BEGIN");
+  b.expect_refused("SET TRANSACTION READ ONLY", 1568, "25001", in_progress);
+  b.expect_refused("SET @@transaction_isolation = 'SERIALIZABLE'", 1568, "25001", in_progress);
+  b.expect_refused("SET @@transaction_isolation = 'nope'", 1231, "42000", "Variable 'transaction_isolation' can't be set to the value of 'nope'");
+  // A SET with one refused assigns nothing.
+  b.expect_refused("SET @a = 5, @@transaction_read_only = 1", 1568, "25001", in_progress);
+  EXPECT_EQ(row(run(b.s, "SELECT @a")), (std::vector<std::string>{"NULL"}));
+  run(b.s, "COMMIT");
+  run(b.s, "SET autocommit = 0");
+  run(b.s, "SET TRANSACTION READ WRITE");
+  run(b.s, "SELECT * FROM t");
+  b.expect_refused("SET TRANSACTION READ ONLY", 1568, "25001", in_progress);
+}
+
+TEST(ExecSessionRows, WhatUsesUpSetTransaction) {
+  TableBed b;
+  run(b.s, "CREATE TABLE t (a INT PRIMARY KEY)");
+  run(b.s, "INSERT INTO t VALUES (0)");
+  int next = 1;
+  const auto writes = [&] { return refusal(b.s, "INSERT INTO t VALUES (" + std::to_string(next++) + ")").code == 0; };
+  for (const std::string used : {"SELECT a FROM t", "SELECT (SELECT COUNT(*) FROM t)", "SET @x = (SELECT COUNT(*) FROM t)", "SHOW TABLES", "SHOW DATABASES",
+                                 "SELECT COUNT(*) FROM information_schema.SCHEMATA", "COMMIT", "ROLLBACK", "BEGIN; COMMIT",
+                                 "SET SESSION TRANSACTION READ WRITE", "SET transaction_read_only = 0"}) {
+    SCOPED_TRACE(used);
+    run(b.s, "SET TRANSACTION READ ONLY");
+    run(b.s, used);
+    EXPECT_TRUE(writes());
+  }
+  for (const std::string kept : {"SELECT 1", "USE pt", "PREPARE p FROM 'SELECT a FROM t'", "SHOW CREATE TABLE t", "SHOW WARNINGS", "SET autocommit = 1",
+                                 "SET SESSION TRANSACTION ISOLATION LEVEL REPEATABLE READ", "SET @y = 1"}) {
+    SCOPED_TRACE(kept);
+    run(b.s, "SET TRANSACTION READ ONLY");
+    run(b.s, kept);
+    EXPECT_FALSE(writes());
+    // Nor does the refusal use it up, nor a table that is not there.
+    EXPECT_EQ(refusal(b.s, "SELECT * FROM nosuch").code, 1146);
+    EXPECT_FALSE(writes());
+    run(b.s, "COMMIT");
+  }
+  // A statement refused once its transaction is open has used it up.
+  run(b.s, "SET TRANSACTION READ ONLY");
+  EXPECT_EQ(refusal(b.s, "SELECT (SELECT a FROM t)").code, 1242);
+  EXPECT_TRUE(writes());
+}
+
+// One that waits for a lock and runs again runs as it was first to.
+TEST(ExecSessionRows, AStatementRunAgainKeepsItsSetTransaction) {
+  TableBed b;
+  auto other = b.other();
+  run(b.s, "CREATE TABLE t (a INT PRIMARY KEY)");
+  run(b.s, "INSERT INTO t VALUES (1), (5)");
+  run(other, "BEGIN");
+  run(other, "UPDATE t SET a = 2 WHERE a = 1");
+  // READ ONLY refuses no FOR SHARE, and shows that the setting stays.
+  run(b.s, "SET TRANSACTION READ ONLY");
+  EXPECT_THROW(run(b.s, "SELECT * FROM t FOR SHARE"), LockWaitNeeded);
+  EXPECT_EQ(refusal(b.s, "INSERT INTO t VALUES (9)").code, 1792);
+  run(other, "COMMIT");
+  EXPECT_EQ(run(b.s, "SELECT * FROM t FOR SHARE").result->rows.size(), 2u);
+  run(b.s, "INSERT INTO t VALUES (9)");
+}
+
+TEST(ExecSessionRows, SessionCharacteristicsLeaveTheTransactionUnderWay) {
+  TableBed b;
+  auto other = b.other();
+  run(b.s, "CREATE TABLE t (a INT PRIMARY KEY)");
+  run(b.s, "BEGIN");
+  EXPECT_EQ(rows_of(run(b.s, "SELECT COUNT(*) FROM t")), (Rows{{"0"}}));
+  run(b.s, "SET SESSION TRANSACTION ISOLATION LEVEL READ COMMITTED, READ ONLY");
+  EXPECT_EQ(row(run(b.s, "SELECT @@transaction_isolation, @@transaction_read_only")), (std::vector<std::string>{"READ-COMMITTED", "1"}));
+  run(other, "INSERT INTO t VALUES (1)");
+  EXPECT_EQ(rows_of(run(b.s, "SELECT COUNT(*) FROM t")), (Rows{{"0"}}));
+  run(b.s, "INSERT INTO t VALUES (2)");
+  run(b.s, "COMMIT");
+  // Every transaction after is READ ONLY, but one begun READ WRITE.
+  b.expect_refused("INSERT INTO t VALUES (3)", 1792, "25006", read_only_refused);
+  run(b.s, "BEGIN");
+  b.expect_refused("INSERT INTO t VALUES (3)", 1792, "25006", read_only_refused);
+  run(b.s, "START TRANSACTION READ WRITE");
+  run(b.s, "INSERT INTO t VALUES (3)");
+  // DDL commits what came before and is then refused, before it looks.
+  b.expect_refused("CREATE TABLE t (a INT)", 1792, "25006", read_only_refused);
+  EXPECT_FALSE(b.s.in_transaction());
+  EXPECT_EQ(rows_of(run(other, "SELECT COUNT(*) FROM t")), (Rows{{"3"}}));
+  for (const char* ddl : {"DROP TABLE nosuch", "CREATE DATABASE pt", "DROP DATABASE nosuch", "ALTER DATABASE pt COLLATE utf8mb4_bin"})
+    b.expect_refused(ddl, 1792, "25006", read_only_refused);
+}
+
+TEST(ExecSessionRows, AReadOnlyTransactionWritesNothing) {
+  TableBed b;
+  run(b.s, "CREATE TABLE t (a INT PRIMARY KEY)");
+  run(b.s, "INSERT INTO t VALUES (1)");
+  run(b.s, "START TRANSACTION READ ONLY");
+  for (const char* write :
+       {"INSERT INTO t VALUES (2)", "INSERT INTO t SELECT 2", "REPLACE INTO t VALUES (1)", "UPDATE t SET a = 3", "DELETE FROM t",
+        "INSERT INTO nosuch VALUES (1, 2)", "UPDATE t SET nosuch = 1", "DELETE FROM nosuch", "DELETE t FROM t JOIN nosuch", "UPDATE t, nosuch SET t.a = 1",
+        "SELECT * FROM t FOR UPDATE", "SELECT * FROM nosuch FOR UPDATE", "SELECT (SELECT a FROM t FOR UPDATE)",
+        "SELECT * FROM (SELECT * FROM t FOR UPDATE) AS d", "PREPARE p FROM 'INSERT INTO t VALUES (?)'", "PREPARE p FROM 'DELETE FROM t'"})
+    b.expect_refused(write, 1792, "25006", read_only_refused);
+  EXPECT_EQ(refusal(b.s, "INSERT INTO information_schema.SCHEMATA VALUES (1)").code, 1044);
+  EXPECT_EQ(refusal(b.s, "DELETE FROM information_schema.SCHEMATA").code, 1044);
+  EXPECT_EQ(rows_of(run(b.s, "SELECT * FROM t FOR SHARE")), (Rows{{"1"}}));
+  EXPECT_EQ(rows_of(run(b.s, "SELECT 1 FOR UPDATE")), (Rows{{"1"}}));
+  run(b.s, "PREPARE p FROM 'CREATE TABLE u (a INT)'");
+  EXPECT_TRUE(b.s.in_transaction());
+  // Its implicit commit ends the READ ONLY transaction first.
+  run(b.s, "EXECUTE p");
+  EXPECT_FALSE(b.s.in_transaction());
+  run(b.s, "INSERT INTO t VALUES (2)");
 }
 
 // The manual's "Consistent Nonlocking Reads" across two sessions of one

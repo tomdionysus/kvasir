@@ -189,7 +189,8 @@ class Session : private VariableSource {
   void record_error(uint16_t code, const std::string& message);
 
   const std::vector<Warning>& warnings() const noexcept { return _warnings; }
-  // SERVER_STATUS_IN_TRANS and SERVER_STATUS_AUTOCOMMIT as they stand.
+  // SERVER_STATUS_IN_TRANS, SERVER_STATUS_IN_TRANS_READONLY and
+  // SERVER_STATUS_AUTOCOMMIT as they stand.
   uint16_t status_flags() const;
   const std::optional<std::string>& database() const noexcept { return _database; }
   bool in_transaction() const noexcept { return _in_transaction; }
@@ -272,8 +273,20 @@ class Session : private VariableSource {
   // Ends the statement's transaction as autocommit says: committed when no
   // explicit transaction is open, or kept.
   void end_statement(bool failed);
-  // DDL commits what came before it.
-  void implicit_commit();
+  // Fixes the characteristics of the transaction opening.
+  void open_characteristics();
+  // Those of the transaction under way, or of the next one to open.
+  std::string isolation() const;
+  bool read_only() const;
+  // 1792 in a READ ONLY transaction: for a statement that writes; for a SELECT
+  // or a joined change over a base table of `from`; for an UPDATE or DELETE.
+  void refuse_read_only() const;
+  void refuse_read_only(const std::vector<sql::TableRef>& from) const;
+  void refuse_read_only(const sql::Change& change) const;
+  bool names_base_table(const sql::TableRef& ref) const;
+  // DDL commits what came before it, and is then refused when the session's
+  // transactions are READ ONLY.
+  void begin_definition();
   void rollback();
   // A statement that reads takes its snapshot as the isolation level says.
   void begin_reading(txn::Transaction& t);
@@ -461,7 +474,17 @@ class Session : private VariableSource {
   // What the literals of the statement last parsed warned of, until it runs.
   LiteralWarnings _literals;
   bool _in_transaction = false;
-  bool _read_only_transaction = false;
+  // A transaction's isolation level and access mode, where they are not the
+  // session's variables'.
+  struct Characteristics {
+    std::optional<std::string> isolation;
+    std::optional<bool> read_only;
+  };
+  // What SET TRANSACTION gave the next transaction, until one opens or a
+  // COMMIT or ROLLBACK passes.
+  Characteristics _next;
+  // The transaction under way's, fixed as it opens; empty when there is none.
+  Characteristics _current;
   std::vector<Warning> _warnings;
   // The diagnostics of the statement before the one running: what SHOW
   // WARNINGS lists and @@warning_count counts.

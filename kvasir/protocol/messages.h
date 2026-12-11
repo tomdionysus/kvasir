@@ -49,6 +49,7 @@ namespace status {
 inline constexpr uint16_t in_transaction = 0x0001;
 inline constexpr uint16_t autocommit = 0x0002;
 inline constexpr uint16_t database_dropped = 0x0100;
+inline constexpr uint16_t in_transaction_read_only = 0x2000;
 }  // namespace status
 
 inline constexpr size_t nonce_size = 20;

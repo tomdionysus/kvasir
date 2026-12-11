@@ -101,6 +101,9 @@ class SessionVariables {
   // needs agreement for. A value clamped to the variable's range gives
   // warning 1292, appended to `warnings`.
   void set(std::string_view scope, std::string_view name, const Value& value, bool use_default, std::vector<Warning>& warnings);
+  // The value set() would store, and its refusals and warnings, with nothing
+  // stored.
+  Value check(std::string_view scope, std::string_view name, const Value& value, bool use_default, std::vector<Warning>& warnings) const;
 
   // Sets a session value with no checks and no warnings, for the session's
   // own changes (USE setting character_set_database).
