@@ -5085,6 +5085,7 @@ void Session::set(const std::vector<sql::Assignment>& assignments) {
           }
           break;
         }
+        const bool was_on = _variables.number("autocommit") != 0;
         _variables.set(a.scope, a.name, p.value, p.use_default, _warnings);
         // The results' collation is then its character set's default.
         if (sql::same_word(a.name, "character_set_results")) _results_collation.clear();
@@ -5106,7 +5107,8 @@ void Session::set(const std::vector<sql::Assignment>& assignments) {
           }
           _warnings.push_back({"Warning", 1681, "Updating '" + lower(a.name) + "' is deprecated. It will be made read-only in a future release."});
         }
-        if (sql::same_word(a.name, "autocommit") && _variables.number("autocommit") && _in_transaction) commit();
+        // Autocommit turned on, not set on again, commits what is open.
+        if (!was_on && _variables.number("autocommit") && _in_transaction) commit();
         break;
       }
       case Target::names: {
