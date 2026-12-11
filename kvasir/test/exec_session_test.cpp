@@ -1417,6 +1417,18 @@ TEST(ExecSession, AnErrorIsInTheDiagnostics) {
   EXPECT_EQ(row(run(s, "SHOW ERRORS")), (std::vector<std::string>{"Error", "1064", "You have an error"}));
 }
 
+TEST(ExecSession, AnErrorsRowCount) {
+  // -1 after any failure, and FOUND_ROWS() is still the last result's.
+  auto s = make();
+  run(s, "SELECT 1 UNION ALL SELECT 2");
+  run(s, "SET @x = 1");
+  EXPECT_EQ(refusal(s, "SET @x = nope").code, 1054);
+  EXPECT_EQ(row(run(s, "SELECT ROW_COUNT(), FOUND_ROWS()")), (std::vector<std::string>{"-1", "2"}));
+  run(s, "SET @x = 1");
+  s.record_error(1064, "You have an error");
+  EXPECT_EQ(row(run(s, "SELECT ROW_COUNT(), FOUND_ROWS()")), (std::vector<std::string>{"-1", "1"}));
+}
+
 TEST(ExecSession, SessionFunctions) {
   auto s = make();
   run(s, "SET @x = 1");
