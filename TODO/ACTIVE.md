@@ -32,7 +32,9 @@ it. What landed, and how, is in `TODO/COMPLETED.md`; this file is the plan.
   INSERT ... SELECT with parameters are done and merged (COMPLETED.md). Next, in order:
   1. **In progress, first: patch 0.1.1**, branch
      `fix/quoted-number-comparison` off the tag 0.1.0 (`main`), worktree
-     `build/wt-0.1.1`, no code changed yet. The coordinator asked for it
+     `build/wt-0.1.1`: 65 statements added to its differential session and
+     answered by the reference server, uncommitted; next the unit test, the
+     red run, the mend. The coordinator asked for it
      (2026-12-11): a DELETE that can match the wrong row does not wait for a
      feature. Its steps:
      - Red tests on 0.1.0's code: BIGINT and DECIMAL columns beside a quoted
