@@ -51,18 +51,59 @@ it. What landed, and how, is in `TODO/COMPLETED.md`; this file is the plan.
   7. (Savepoints, with ROW_COUNT() after an error, SET autocommit = 1 and WITH
      CONSISTENT SNAPSHOT: done and merged, COMPLETED.md. 0.1.0 has the first
      two defects, and a ROLLBACK after the second undoes nothing. The next
-     release carries the fixes.)
-  8. **Next**: COLLATION(), CHARSET() and COERCIBILITY(), now 1235. Nothing is
-     written. MySQL's answers are in `build/collation-fn.out` (the worktree):
-     - The first two are VAR_STRING of 64 utf8mb3 characters, coercibility 4;
-       the third BIGINT(10) NOT NULL. A number, a time and NULL are `binary`.
-     - Coercibility: 0 a COLLATE, 2 a column, a user variable or CAST, 3 a
-       system variable or USER(), 4 a literal or a parameter, 5 a number or a
-       time, 6 NULL; a function's is its strongest argument's, and a derived
-       table's column keeps its expression's.
-     - COLLATION() and CHARSET() with the wrong number of arguments are 1064,
-       COERCIBILITY() is 1582. All three stay names, and take a space before
-       the parenthesis.
+     release carries the fixes. The hosted run on e9a8816 was still going when
+     this was written: `build/hosted.log` in the worktree.)
+  8. **In progress, branch `feature/collation-functions`** (the worktree, off
+     `develop`): COLLATION(), CHARSET() and COERCIBILITY(), now 1235. No code
+     or test is written; MySQL's answers are in `build/collation-fn.out`,
+     `collation-fn2.out` and `collation-fn3.out` (each with its `.sql`), which
+     are what the tests and `session.sql` take theirs from. The rules:
+     - The first two are VAR_STRING of 64 characters in the results' collation,
+       held as utf8mb3_general_ci at coercibility 4, never NOT NULL, decimals
+       31; the third BIGINT(10) NOT NULL.
+     - COLLATION and CHARSET of a number, a time or NULL are `binary`.
+     - Coercibility: 0 a COLLATE, 2 a column, CAST or a user variable (a
+       number's or NULL's too, whose collation is `binary`), 3 a system
+       variable of text or USER(), 4 a literal or a parameter, 5 a number or a
+       time, 6 NULL; a function's is its strongest argument's. CONCAT(NULL,
+       NULL) is 6, HEX and DATE_FORMAT 4, MAX(x) its argument's.
+     - The argument is typed, never evaluated: no warnings, and a subquery of
+       two rows is no error. A row is 1241.
+     - COLLATION and CHARSET take exactly one expression in the grammar, so
+       any other number is 1064 at the `)` or the `,`; DISTINCT and `*` are
+       1064. COERCIBILITY with another number is 1582, with `*` 1064. All
+       three stay names, and take a space before the parenthesis.
+     - A parameter bound NULL first is 4 in the connection's collation; after
+       an integer it stays 5 and `binary`.
+     **A defect found with them**: a derived table's column keeps its
+     expression's coercibility (0, 3 or 4 as well as 2), materialised or not,
+     through nesting, joins, LEFT JOIN, GROUP BY, scalar subqueries and set
+     operations (the parts' aggregated one); only a MIN or MAX of a string
+     selected bare becomes 2. Kvasir reads every such column as 2, so by
+     reading the code it must refuse or choose otherwise where MySQL does not
+     (x = 'A' COLLATE ... over an explicit x is 1267 in MySQL); not yet seen
+     failing. Steps, in order:
+     a. Tests first, seen failing: session and parser tests, and the
+        statements in `session.sql`, re-recorded.
+     b. The functions: the parser's two forms beside REVERSE's and COALESCE's
+        in `call_arguments` (`sql/parser.cpp`); three names in `arities` and
+        in `string_function_typed` and `string_function_value`
+        (`exec/functions.cpp`), told by one method that looks at the kind (a
+        user variable) before `derivation()`. Not `text_derivation`: it gives
+        a number the connection's collation.
+     c. The derived column: a coercibility beside the collation in
+        `ColumnSource::Found` (`exec/expression.h`), kept per column in `View`
+        (`information_schema.h`), filled by `Session::derived_view` from a
+        select run with its text (`select_with_text`); read by
+        `TableColumns::find_column` and `column()`, `JoinedColumns`,
+        `HavingColumns`, `SetColumns` and both column cases of
+        `Evaluator::derivation`; `select_set` keeps `derivation.second` in
+        place of a fixed 2.
+     d. Probe before c: a derived literal of utf8mb4 beside a latin1 column in
+        CONCAT and `=`, ASCII and not (a literal converts; whether a derived
+        one counts as constant is not known).
+     e. `docs/mysql-compatibility.md` line 58 drops them; README's statement
+        count (two places); clang-format; the gate; the record.
 - Probing a collation: a literal with an introducer (`_utf8mb4 0x...`) has
   the character set's default collation, not the connection's; state COLLATE
   on every operand. This misled the first LOCATE probes.
