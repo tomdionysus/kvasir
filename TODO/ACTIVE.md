@@ -36,20 +36,20 @@ it. What landed, and how, is in `TODO/COMPLETED.md`; this file is the plan.
      CASE go from 30 to 510, NULLIF 80 to 6,560, CONCAT, CONCAT_WS and
      REPLACE 213 to 17,493, UPPER and LEFT 187 to 15,307, HEX 133 to 10,933,
      TRIM 107 to 8,747, ABS, ROUND and DATE_ADD double a level, COLLATE 75
-     to 3,570. The parser allows 200 deep. The test is written and not yet
-     committed; it lands with the fix.
-     The fix: each evaluator remembers, by expression, what it has typed, in
-     `Evaluator::type` and `derivation` both (and what `flow_type` and
-     `string_function` work out, which both call), not `flow_type` alone.
-     To check first: that no evaluator outlives its expressions or has its
-     column, variable or aggregate types changed under it (the evaluators
-     are made in `session.cpp` and `ddl.cpp`); and the three scratch
-     evaluators of constants (`expression.cpp`, unary minus;
-     `functions.cpp`, `constant_integer` and `constant_text`), which each
-     start with nothing remembered. Expressions are built during a statement
-     in two places only, `session.cpp`'s ORDER BY positions, and live as
-     long as it does. Evaluating an operand twice is a separate cost: the
-     test covers it.
+     to 3,570. The parser allows 200 deep. The fix and the test are
+     written and not yet built: each evaluator remembers, by expression,
+     what it has typed (`Evaluator::_known`: types, derivations, merged
+     types), and shares it with the scratch evaluators of constants.
+     No evaluator outlives its statement or has types changed under it
+     (checked by reading, 2026-12-11).
+     Nested subqueries were a second source of it: a subquery's types and
+     its texts were asked for apart, each typing its whole query again. Both
+     now come from one `QuerySource::query_columns`, remembered too; a text
+     that cannot be told carries its error (`TextOperand::refused`), thrown
+     only by what reads it. `build/before-subqueries/` (untracked) holds the
+     files without that half, to see the test's subquery cases fail first.
+     To measure on a node after the build: nested subqueries that are
+     grouped, joined or derived tables, whose paths make several evaluators.
   2. The status flags of a reply (found 2026-12-10 by capturing the
      reference server's packets; not built): MySQL sets 0x0020, no index
      used, on a statement that scans a whole table (SELECT, UPDATE and
