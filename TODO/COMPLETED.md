@@ -5,6 +5,8 @@ The record, newest first. Each entry says what landed, with its gate counts.
 ## 2026-12-10: sessions that speak latin1, ascii and utf8mb3
 
 Gate: release on node-c, 485 tests, 2454 of 2454 differential statements.
+Hosted CI of `develop` at f4ddd97, which has it and the clang fix after it
+(run 48679184382): all nine jobs passed.
 
 - SET NAMES, the character set variables, the handshake (ids 8, 11 and 33)
   and introducers take latin1, ascii and utf8mb3; a reply goes out in
