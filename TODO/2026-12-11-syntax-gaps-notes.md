@@ -198,6 +198,26 @@ The type a parameter has, `SELECT ?` with every pair of values (2026-12-11):
 - Kvasir types each protocol EXECUTE by its values alone. To be probed
   through the C client before it is changed.
 
+What a string is to a type kept (2026-12-11, every case on a fresh statement;
+the probes are `build/matrix2.*` and `build/edges.out`). This replaces "any
+other value is converted to the type kept" above, for strings:
+
+- Integer kept: a string that is a whole number of it (blanks round it and a
+  `+` allowed, up to 2^63-1 signed, 2^64-1 unsigned) becomes the integer. A
+  negative one, and any other complete number ('2.7', '2.0', '1e3', 2^64), has
+  the statement prepared again with DECIMAL for it. '1e400' is the largest
+  DECIMAL.
+- DECIMAL kept: a complete number becomes the DECIMAL ('1e3' shows 1000).
+- DOUBLE kept: a complete number, or an empty string, becomes the DOUBLE.
+- Any other string stays the text it is under the type kept. A use as text
+  (CONCAT, LENGTH, a bare `?` under DECIMAL, a column INSERT or UPDATE writes)
+  reads it whole; a use as a number reads its front, and warns each time:
+  1292 `Truncated incorrect INTEGER value: ' 12x'`, or DECIMAL or DOUBLE by the
+  type kept. An empty string warns under INTEGER, not under DOUBLE. A bare `?`
+  under INTEGER is a use as a number (-5 for '-5x').
+- INSERT and UPDATE store the text itself: 1366 for 'abc' in an INT, 1265 for
+  ' 12x', as the same string written there.
+
 Edges (2026-12-11):
 
 - The text is one string token: `'SELECT' ' 1'` is 1064 at the second string,
