@@ -193,6 +193,30 @@ Parameter as_temporal(const Parameter& given, const ResultType& kept) {
   return {kept, temporal::text(*moment, kind, fsp)};
 }
 
+// A text or number beside a DATE or DATETIME, as the date it is whole: a
+// DATETIME when it has a time, midnight too (observed); none when it cannot be
+// read so.
+std::optional<Parameter> whole_date(const Value& value) {
+  using temporal::Kind;
+  constexpr int fsp = 6;
+  std::optional<temporal::Moment> moment;
+  bool has_time = false;
+  if (const auto* text = std::get_if<std::string>(&value)) {
+    const auto read = temporal::read_datetime(*text, fsp);
+    if (read.truncated || read.clamped || !read.superfluous.empty()) return std::nullopt;
+    moment = read.moment;
+    has_time = read.has_time;
+  } else {
+    const auto number = number_text(value);
+    has_time = number.substr(0, number.find('.')).size() > 8;
+    moment = temporal::from_number(number, Kind::datetime, fsp);
+  }
+  if (!moment) return std::nullopt;
+  const auto kind = has_time ? Kind::datetime : Kind::date;
+  const int shown = has_time ? fsp : 0;
+  return Parameter{temporal_result_type(kind, shown, false), temporal::text(*moment, kind, shown)};
+}
+
 // Whether a date or time is held by the type kept. MySQL 8.4.13 keeps a
 // DATETIME over a TIME and a TIME over a DATETIME too, and loses the date.
 bool holds_temporal(const ResultType& kept, const ResultType& own) {
@@ -205,8 +229,10 @@ bool holds_temporal(const ResultType& kept, const ResultType& own) {
 // signedness; then every parameter takes its value's type, a NULL's the one
 // `inferred` at PREPARE. `given` are the values by their own types, a string
 // in the connection's character set. A LIMIT's count, which `counts` marks,
-// has no part in that: an integer or NULL whatever the others are, and anything else refused before a type is changed; the
-// protocol's is left to limit_of(), which reads a string there.
+// has no part in that: an integer or NULL whatever the others are, and
+// anything else refused before a type is changed; the protocol's is left to
+// limit_of(), which reads a string there. A DATE's given a time is a DATETIME
+// from then on.
 std::vector<Parameter> typed_parameters(const std::vector<Parameter>& given, const std::vector<ResultType>& inferred, std::vector<ResultType>& kept,
                                         const std::vector<bool>& counts, const EvalSettings& eval, bool protocol) {
   const auto is_limit = [&](size_t i) { return counts[i]; };
@@ -222,6 +248,8 @@ std::vector<Parameter> typed_parameters(const std::vector<Parameter>& given, con
       out.push_back(std::move(p));
       continue;
     }
+    if (!is_limit(i) && !is_null(p.value) && class_of(p.type) != ParameterClass::temporal && (kept[i].field_type == f::date || kept[i].field_type == f::datetime))
+      if (auto date = whole_date(p.value)) p = std::move(*date);
     const auto given_class = class_of(p.type);
     if (is_limit(i) || is_null(p.value) || given_class == ParameterClass::temporal || held == ParameterClass::temporal) {
       again = again || (!is_limit(i) && !is_null(p.value) && given_class == ParameterClass::temporal && !holds_temporal(kept[i], p.type));

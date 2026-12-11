@@ -797,7 +797,35 @@ TEST(ExecSessionPrepared, AnUnsignedParameterIsNotALimit) {
   NeighbourBed b;
   run(b.s, "PREPARE k FROM 'SELECT bu = ?, bu + ? FROM n LIMIT ?'");
   run(b.s, "SET @a = '5', @b = 1.5, @n = 1");
-  EXPECT_EQ(values(run(b.s, "EXECUTE k USING @a, @b, @n")), (std::vector<std::optional<std::string>>{"1", "6.5"}));
+  EXPECT_EQ(values(run(b.s, "EXECUTE k USING @a, @b, @n")), (std::vector<std::optional<std::string>>{"1", "6.500000000000000000000000000000"}));
+}
+
+// A whole date with a time makes a DATE's parameter a DATETIME, and has every
+// type taken again, the DECIMAL's beside it too; a date alone, or a text that
+// is no whole date, does not.
+TEST(ExecSessionPrepared, ADatesParameterGivenATimeIsADatetime) {
+  const auto types = [](NeighbourBed& b, const std::string& value) {
+    run(b.s, "SET @v = " + value + ", @t = '1.5x'");
+    const auto result = run(b.s, "EXECUTE k USING @v, @t");
+    std::vector<uint8_t> out;
+    for (const auto& column : result.result->columns) out.push_back(static_cast<uint8_t>(column.type.field_type));
+    return out;
+  };
+  const std::vector<uint8_t> retyped{static_cast<uint8_t>(f::datetime), static_cast<uint8_t>(f::var_string)};
+  const std::vector<uint8_t> held{static_cast<uint8_t>(f::date), static_cast<uint8_t>(f::newdecimal)};
+  for (const std::string value : {"'2026-01-02 03:00:00'", "'2026-01-02 00:00:00'", "'20260102030000'", "20260102030000", "20260102000000"}) {
+    SCOPED_TRACE(value);
+    NeighbourBed b;
+    run(b.s, "PREPARE k FROM 'SELECT IFNULL(?, dt), IFNULL(?, d) FROM n'");
+    EXPECT_EQ(types(b, value), retyped);
+    EXPECT_EQ(types(b, "'2026-01-02'"), retyped);
+  }
+  for (const std::string value : {"'2026-01-02'", "20260102", "'20260102'", "'x'", "5", "'2026-01-02x'", "'2026-01-02 03:00:00x'", "NULL"}) {
+    SCOPED_TRACE(value);
+    NeighbourBed b;
+    run(b.s, "PREPARE k FROM 'SELECT IFNULL(?, dt), IFNULL(?, d) FROM n'");
+    EXPECT_EQ(types(b, value), held);
+  }
 }
 
 TEST(ExecSessionPrepared, ValuesReadAsTheTypeInferred) {
