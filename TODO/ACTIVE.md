@@ -30,53 +30,51 @@ it. What landed, and how, is in `TODO/COMPLETED.md`; this file is the plan.
   Step 1 waits on Dannan 0.15.0, not tagged yet; it goes first when it lands.
   The syntax gaps (BINARY, SHOW CREATE, ALTER DATABASE, PREPARE as SQL) and
   INSERT ... SELECT with parameters are done and merged (COMPLETED.md). Next, in order:
-  1. **In progress, first: patch 0.1.1**, branch
-     `fix/quoted-number-comparison` off the tag 0.1.0 (`main`), worktree
-     `build/wt-0.1.1`, on Dannan 0.9.2. The maintainer has authorised the
-     release (Decisions, 2026-12-11). A DELETE that can match the wrong row
-     does not wait for a feature.
-     - Committed and on the forge (c409e6d): the comparison mend (cdb83bf)
-       and the version. Its release suite passed 2026-12-11: 382 of 382
-       tests, 1048 of 1048 statements; 0.1.0 unchanged gives 380 of 380.
-     - In the working tree, not committed and not yet compiled: the mend of
-       numbers past 81 digits (copies in its `build/mend/`), in three places:
-       literals (`exec/expression.cpp`, `written_literal`), ROUND (`to_tens`,
-       `exec/functions.cpp`) and strings stored in a number column
-       (`exact_decimal`, `exec/store.cpp`, `Parse::too_long`); 123 statements
-       (1171 in all, recorded) and a unit test; LLMS.yaml (passes the
-       format's checker), the README's count and install line, and
-       `.github/workflows/deb.yml` with `docs/packaging.md`.
-     - MySQL's rule for the third (observed): into a DECIMAL column a string
-       whose written whole part (of its leading zeros one kept) and fraction
-       fill more than nine words of nine digits is 1366, also after a
-       negative exponent that leaves a whole part; into an integer or DOUBLE
-       column it is read and cut. A bare literal is cut and stored.
-     - Running: every new test on the unmended code, on a build machine
-       (`build/run-red81.log`, `build/release.log`). If the release build does
-       not show the fault for certain, the commit says so.
-     - Left, in order: (1) `sh build/pi.txt <ip>` on the mended code, all of
-       it green, clang-format, then commits of their own: the mend; the
-       packaging workflow; the notes; (2) the record's entry in that tree's
-       COMPLETED.md; the release notes are drafted (`build/tag-0.1.1.txt`,
-       the annotated tag's message); (3) the release suite once more on the
-       final commit; (4) fast-forward `main`, tag, push both to origin and
-       the forge, watch the hosted run; (5) the packages: arm64 on a build
-       node from the tag, in a clean trixie; x86-64 by `deb.yml`, which
-       GitHub offers only once it is on `develop`; stage both, send the
-       coordinator the sha256s; (6) the mends into `develop`, which has all
-       three faults past 81 digits (`expression.cpp` 1039, `functions.cpp`
-       673, `store.cpp` 108), with its own gate, then into this branch
-       (41e1415 takes the patch's `taken_beside` and BETWEEN; 1dc076d takes
-       `written_literal`'s rule for zeros; `store.cpp` here too).
+  1. **In progress, first: release 0.1.1's packages, then its mends into
+     `develop`.**
+     - Done 2026-12-11: `main` and the annotated tag 0.1.1 are 394788f on
+       GitHub and the forge. The release suite on that commit: 383 of 383
+       tests, 1186 of 1186 statements, no warnings. Its record is `main`'s
+       COMPLETED.md. On the unmended code a release build aborted on the new
+       statements and the new unit test ran without end.
+     - Running: the hosted runs (`build/wt-0.1.1/build/hosted.log`): CI and
+       CodeQL on `main`, CI on `develop` (d26d02e, the packaging workflow
+       cherry-picked so that GitHub offers it), and `deb.yml` for 0.1.1, run
+       48781339589, whose artifact `deb-amd64-0.1.1` is the x86-64 package.
+     - Waiting for cores (`claim-board wait`, log `build/wait-deb.log` in that
+       tree): the arm64 package. Once claimed, from `build/wt-0.1.1`:
+       `sh build/deb-arm64.txt <ip>`; it builds the tag in a `debian:trixie`
+       container (every build machine has Docker) and fetches the packages to
+       `build/staged/`. Release the claim after it.
+     - Then: both architectures' packages into
+       `../tomcully-apt/incoming/kvasir/0.1.1/` (staged, never published), the
+       sha256s to the coordinator, and to the maintainer: sign and publish,
+       and what 0.1.1 leaves unmended (in the tag's notes; RSA first).
+     - The mends into `develop`: branch `feature/merge-0.1.1` in the main
+       checkout, `git merge --no-commit --no-ff main` done and its conflicts
+       open: LLMS.yaml (take develop's, with what 0.1.1 adds), README.md,
+       COMPLETED.md (both entries), `exec/expression.cpp`,
+       `exec/number_text.{h,cpp}`, `exec/store.cpp`, `session.sql` (both
+       sides' statements; then re-record `session.expected` from the
+       reference server, never merge it by hand). The version stays
+       develop's. `develop` had all three faults past 81 digits
+       (`expression.cpp` 1039, `functions.cpp` 673, `store.cpp` 108). Its own
+       gate, release and clang, before GitHub.
+     - Then into this branch: 41e1415 takes the patch's `taken_beside`,
+       BETWEEN and `once`; 1dc076d its `written_literal` rule for zeros;
+       `store.cpp` the mend; ROUND's carry digit and length (item d of what is
+       left of the 29) are settled by the patch: a literal counts all its
+       digits, any other argument at most 65, and ROUND adds one when it drops
+       decimals or rounds to a whole number.
      - The rule of comparison, as the reference server answers: a constant
        beside a BIGINT column is taken as the nearest integer when that is in
        the column's range and the same DOUBLE, else all is DOUBLE; a DECIMAL
        column BETWEEN two strings is DOUBLE unless they are one string.
-     - Found 2026-12-11: 0.1.x does not refuse RSA certificates or
-       handshakes (Dannan 0.9.2 has no such check), only the RSA password
-       exchange. Not mended in the patch; its LLMS.yaml and notes say so. To
-       tell the maintainer at the release, with what else 0.1.1 leaves.
-     - 0.1.0 is not in the apt tree, and nobody was found running it.
+     - A cut literal's warning 1292 is never made an error by strict mode:
+       MySQL cuts it as it reads the statement (`Warning::of_literal`).
+     - After the merge: delete `fix/quoted-number-comparison` (394788f, on the
+       forge only) and `feature/merge-0.1.1`, recorded first; remove the
+       worktree `build/wt-0.1.1`.
   2. Done and merged (COMPLETED.md): the upsert over a SELECT's columns, SET
      TRANSACTION and READ ONLY, ZEROFILL as text, a transaction beside a DROP
      or CREATE, TRUNCATE TABLE, the utf8 names, savepoints. 0.1.0 has three of
