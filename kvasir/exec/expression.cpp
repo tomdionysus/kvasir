@@ -261,9 +261,20 @@ std::optional<std::string> to_text(const Value& value, const ResultType& type) {
   return std::visit(Visitor{type}, value);
 }
 
-Evaluator::Evaluator(EvalSettings settings) : _settings(settings) {}
+Evaluator::Evaluator(EvalSettings settings) : Evaluator(std::move(settings), std::make_shared<KnownByExpr>()) {}
+
+Evaluator::Evaluator(EvalSettings settings, std::shared_ptr<KnownByExpr> known) : _settings(std::move(settings)), _known(std::move(known)) {}
 
 ResultType Evaluator::type(const Expr& e) const {
+  // An operand with none of its own is as quick to ask again.
+  if (e.args.empty() && !e.operand && !e.otherwise && !e.query) return typed(e);
+  if (const auto found = _known->find(&e); found != _known->end() && found->second.type) return *found->second.type;
+  const auto t = typed(e);
+  (*_known)[&e].type = t;
+  return t;
+}
+
+ResultType Evaluator::typed(const Expr& e) const {
   switch (e.kind) {
     case ExprKind::null: {
       ResultType t;
@@ -338,7 +349,7 @@ ResultType Evaluator::type(const Expr& e) const {
       if (domain == Domain::decimal) return decimal_type(a.precision, a.decimals, not_null(a));
       // A constant at or past 2^63 as an unsigned word becomes DECIMAL, but for
       // the literal 9223372036854775808.
-      Evaluator scratch(_settings);
+      Evaluator scratch(_settings, _known);
       const auto v = scratch.value(*e.args[0]);
       uint64_t bits = 0;
       if (const auto* i = std::get_if<int64_t>(&v)) bits = static_cast<uint64_t>(*i);
@@ -548,7 +559,10 @@ std::pair<uint16_t, int> Evaluator::derivation(const Expr& e, const ResultType& 
       return {t.collation, implicit_coercibility};
     case ExprKind::call:
       // MIN and MAX hold their argument's collation.
-      if (is_aggregate(e) && !e.args.empty()) return derivation(*e.args[0], type(*e.args[0]));
+      if (is_aggregate(e) && !e.args.empty()) {
+        const auto& rows = _settings.aggregates ? _settings.aggregates->row_evaluator() : *this;
+        return rows.derivation(*e.args[0], rows.type(*e.args[0]));
+      }
       if (is_flow_control(e)) return flow_type(e).derivation;
       if (const auto m = string_function(e)) return m->derivation;
       // A cast holds its result's as a column does, and a name or a formatted
@@ -560,8 +574,11 @@ std::pair<uint16_t, int> Evaluator::derivation(const Expr& e, const ResultType& 
       return flow_type(e).derivation;
     case ExprKind::system_variable:
       return {utf8mb3_general_ci, sysconst_coercibility};
-    case ExprKind::collate:
-      return {explicit_collation(e), explicit_coercibility};
+    case ExprKind::collate: {
+      auto& known = (*_known)[&e].derivation;
+      if (!known) known = Derivation{explicit_collation(e), explicit_coercibility};
+      return *known;
+    }
     case ExprKind::column:
       if (_settings.columns)
         if (const auto found = _settings.columns->find_column(e.path)) return {found->collation, implicit_coercibility};
@@ -700,7 +717,7 @@ Evaluator::Derivation Evaluator::aggregate_texts(const std::vector<const sql::Ex
 
 Evaluator::Derivation Evaluator::aggregated_collation(const std::vector<TextOperand>& strings, const std::string& operation) const {
   std::vector<Derivation> derivations;
-  for (const auto& s : strings) derivations.push_back(s.derivation);
+  for (const auto& s : strings) derivations.push_back(s.told().derivation);
   return aggregate_collations(derivations, operation, true, [&](size_t i) { return strings[i]; });
 }
 
@@ -725,7 +742,8 @@ bool Evaluator::ascii_only(const Expr& e) const {
       break;
   }
   if (e.kind == ExprKind::call && e.value == "HEX") return true;
-  const auto each = [&](const sql::ExprPtr& a) { return !a || ascii_only(*a); };
+  const auto& reader = _settings.aggregates && is_aggregate(e) ? _settings.aggregates->row_evaluator() : *this;
+  const auto each = [&](const sql::ExprPtr& a) { return !a || reader.ascii_only(*a); };
   return !is_string(type(e)) || (std::all_of(e.args.begin(), e.args.end(), each) && each(e.otherwise));
 }
 
@@ -1380,6 +1398,12 @@ std::optional<uint16_t> Evaluator::case_collation(const Expr& e) const {
 }
 
 Evaluator::Merged Evaluator::flow_type(const Expr& e) const {
+  auto& known = (*_known)[&e].merged;
+  if (!known) known = flow_typed(e);
+  return *known;
+}
+
+Evaluator::Merged Evaluator::flow_typed(const Expr& e) const {
   const auto operand = [&](const sql::ExprPtr& a) { return Operand{a.get(), type(*a)}; };
   const auto is_not_null = [](const ResultType& t) { return (t.flags & c::not_null) != 0; };
   // IF and CASE show a DECIMAL at the chosen value's own scale (observed).
@@ -1689,10 +1713,9 @@ class Scope : public ColumnSource {
 ResultType Evaluator::subquery_type(const Expr& e) const {
   if (!_settings.queries) not_yet("subqueries here");
   if (e.value == "EXISTS") return boolean_type(true);
-  const Scope scope(_settings.columns, _settings.outer);
-  const auto types = _settings.queries->query_types(*e.query, &scope);
-  if (types.size() != 1) throw SqlError(1241, "21000", "Operand should contain 1 column(s)");
-  auto t = types[0];
+  const auto& columns = subquery_columns(e);
+  if (columns.size() != 1) throw SqlError(1241, "21000", "Operand should contain 1 column(s)");
+  auto t = columns[0].type;
   // Its column as an expression (observed: a number BINARY, a string with
   // decimals 31, a table's column as well).
   if (t.flags & c::num) t.flags = static_cast<uint16_t>(t.flags | c::binary);
@@ -1705,11 +1728,16 @@ ResultType Evaluator::subquery_type(const Expr& e) const {
   return t;
 }
 
+const std::vector<QueryColumn>& Evaluator::subquery_columns(const Expr& e) const {
+  if (const auto found = _known->find(&e); found != _known->end() && found->second.columns) return *found->second.columns;
+  const Scope scope(_settings.columns, _settings.outer);
+  auto columns = _settings.queries->query_columns(*e.query, &scope);
+  return (*_known)[&e].columns.emplace(std::move(columns));
+}
+
 TextOperand Evaluator::text_operand(const Expr& e) const {
   if (e.kind == ExprKind::subquery && e.value.empty() && _settings.queries) {
-    const Scope scope(_settings.columns, _settings.outer);
-    const auto columns = _settings.queries->query_operands(*e.query, &scope);
-    auto out = columns.at(0);
+    auto out = subquery_columns(e).at(0).text.told();
     // Only a query that must give its one row is the constant it selects.
     const auto& q = *e.query;
     if (q.set || !q.from.empty() || q.where || q.having || q.limit) out.constant.reset();
@@ -1736,10 +1764,7 @@ namespace kvasir::exec {
 
 size_t Evaluator::arity(const Expr& e) const {
   if (e.kind == ExprKind::row) return e.args.size();
-  if (e.kind == ExprKind::subquery && e.value.empty() && e.scope.empty() && _settings.queries) {
-    const Scope scope(_settings.columns, _settings.outer);
-    return _settings.queries->query_types(*e.query, &scope).size();
-  }
+  if (e.kind == ExprKind::subquery && e.value.empty() && e.scope.empty() && _settings.queries) return subquery_columns(e).size();
   return 1;
 }
 
@@ -1754,12 +1779,10 @@ ResultType Evaluator::row_type(const Expr& e) const {
     if (x.kind == ExprKind::row) {
       for (const auto& a : x.args) visit(*a);
     } else if (x.kind == ExprKind::subquery) {
-      const Scope scope(_settings.columns, _settings.outer);
-      const auto types = _settings.queries->query_types(*x.query, &scope);
       const auto& q = *x.query;
       if (q.set || !q.from.empty() || q.where || q.having || q.limit) not_null_all = false;
-      for (const auto& t : types)
-        if (!(t.flags & c::not_null)) not_null_all = false;
+      for (const auto& column : subquery_columns(x))
+        if (!(column.type.flags & c::not_null)) not_null_all = false;
     } else {
       if (!(type(x).flags & c::not_null)) not_null_all = false;
     }
@@ -1786,16 +1809,14 @@ Evaluator::RowSide Evaluator::row_side(const Expr& e) {
       return;
     }
     if (x.kind == ExprKind::subquery) {
-      const Scope scope(_settings.columns, _settings.outer);
-      const auto types = _settings.queries->query_types(*x.query, &scope);
-      const auto operands = _settings.queries->query_operands(*x.query, &scope);
+      const auto& columns = subquery_columns(x);
       const auto rows = subquery_rows(x);
       if (rows.size() > 1) throw SqlError(1242, "21000", "Subquery returns more than 1 row");
       if (rows.empty()) side.empty = true;
-      for (size_t i = 0; i < types.size(); ++i) {
+      for (size_t i = 0; i < columns.size(); ++i) {
         side.values.push_back(rows.empty() ? Value{} : rows[0][i]);
-        side.types.push_back(types[i]);
-        side.operands.push_back(operands[i]);
+        side.types.push_back(columns[i].type);
+        side.operands.push_back(columns[i].text);
       }
       return;
     }
@@ -1815,7 +1836,7 @@ std::optional<int> Evaluator::compare_elements(const RowSide& a, const RowSide& 
     if (op == " IN ") out.constant.reset();
     return out;
   };
-  const auto chosen = aggregate_collations({a.operands[i].derivation, b.operands[i].derivation}, op, false, operand).first;
+  const auto chosen = aggregate_collations({a.operands[i].told().derivation, b.operands[i].told().derivation}, op, false, operand).first;
   if (!collation_by_id(chosen)) not_yet("comparing strings under " + collation_text(chosen));
   const auto converted_to = [&](const RowSide& side) {
     const auto* info = find_collation(side.operands[i].derivation.first);
@@ -1850,16 +1871,15 @@ Value Evaluator::row_value(const Expr& e) {
       return eq && *eq;
     };
     if (e.args.size() == 2 && e.args[1]->kind == ExprKind::subquery) {
-      const Scope scope(_settings.columns, _settings.outer);
-      const auto types = _settings.queries->query_types(*e.args[1]->query, &scope);
-      const auto operands = _settings.queries->query_operands(*e.args[1]->query, &scope);
+      RowSide right;
+      for (const auto& column : subquery_columns(*e.args[1])) {
+        right.types.push_back(column.type);
+        right.operands.push_back(column.text);
+      }
       const auto rows = subquery_rows(*e.args[1]);
       if (rows.empty()) return int64_t{e.negated ? 1 : 0};
       for (const auto& row : rows) {
-        RowSide right;
         right.values = row;
-        right.types = types;
-        right.operands = operands;
         if (settle(rows_equal(left, right, " IN "))) return int64_t{e.negated ? 0 : 1};
       }
     } else {

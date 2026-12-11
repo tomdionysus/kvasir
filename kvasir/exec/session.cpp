@@ -48,7 +48,7 @@ std::string lower(std::string_view s) {
 // The character set a result column's text is in (binary for a table's
 // number or date, whose digits are ASCII in every set).
 std::string operand_charset(const TextOperand& text) {
-  const auto* info = find_collation(text.derivation.first);
+  const auto* info = find_collation(text.told().derivation.first);
   return info ? info->charset : "binary";
 }
 
@@ -329,10 +329,16 @@ ResultSet Session::select_with_text(const sql::Select& query) {
 
 TextOperand Session::item_text(const Evaluator& evaluator, const sql::Expr& item) const {
   if (!_wants_text) return {};
-  return evaluator.text_operand(item);
+  try {
+    return evaluator.text_operand(item);
+  } catch (const SqlError& e) {
+    TextOperand out;
+    out.refused = e;
+    return out;
+  }
 }
 
-Outcome Session::nested_select(const sql::Select& query, const ColumnSource* outer, bool describe, bool wants_text) {
+Outcome Session::nested_select(const sql::Select& query, const ColumnSource* outer, bool describe) {
   struct Restore {
     Session& s;
     const ColumnSource* outer;
@@ -354,23 +360,16 @@ Outcome Session::nested_select(const sql::Select& query, const ColumnSource* out
   ++_nested;
   _outer = outer;
   _describing = _describing || describe;
-  _wants_text = wants_text;
+  _wants_text = describe;
   _warnings.clear();
   return select(query);
 }
 
-std::vector<TextOperand> Session::Queries::query_operands(const sql::Select& query, const ColumnSource* outer) {
-  const auto out = _session.nested_select(query, outer, true, true);
-  std::vector<TextOperand> operands;
-  for (const auto& column : out.result->columns) operands.push_back(column.text);
-  return operands;
-}
-
-std::vector<ResultType> Session::Queries::query_types(const sql::Select& query, const ColumnSource* outer) {
+std::vector<QueryColumn> Session::Queries::query_columns(const sql::Select& query, const ColumnSource* outer) {
   const auto out = _session.nested_select(query, outer, true);
-  std::vector<ResultType> types;
-  for (const auto& column : out.result->columns) types.push_back(column.type);
-  return types;
+  std::vector<QueryColumn> columns;
+  for (const auto& column : out.result->columns) columns.push_back({column.type, column.text});
+  return columns;
 }
 
 int32_t Session::zone_seconds() const {
@@ -1652,7 +1651,7 @@ std::optional<std::string> padded_text(const Value& v, const ResultType& type) {
 // The aggregates of the group at hand.
 class GroupAggregates : public AggregateSource {
  public:
-  explicit GroupAggregates(const std::vector<AggregateSpec>& specs) : _specs(specs) {}
+  GroupAggregates(const std::vector<AggregateSpec>& specs, const Evaluator& rows) : _specs(specs), _rows(rows) {}
 
   std::optional<ResultType> aggregate_type(const sql::Expr& call) const override {
     if (const auto i = find(call)) return _specs[*i].type();
@@ -1663,6 +1662,7 @@ class GroupAggregates : public AggregateSource {
     if (!i || !_group) return {};
     return (*_group)[*i].result();
   }
+  const Evaluator& row_evaluator() const override { return _rows; }
   void set_group(const std::vector<Accumulator>* group) { _group = group; }
 
  private:
@@ -1673,6 +1673,7 @@ class GroupAggregates : public AggregateSource {
   }
 
   const std::vector<AggregateSpec>& _specs;
+  const Evaluator& _rows;
   const std::vector<Accumulator>* _group = nullptr;
 };
 
@@ -3241,7 +3242,7 @@ Outcome Session::select_groups(const sql::Select& select, const catalog::Table* 
 
   // Reads each group: the select list, ORDER BY, and through an alias,
   // HAVING.
-  GroupAggregates aggregates(specs);
+  GroupAggregates aggregates(specs, rows);
   auto group_settings = settings;
   group_settings.aggregates = &aggregates;
   Evaluator items(group_settings);
