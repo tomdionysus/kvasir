@@ -45,12 +45,19 @@ it. What landed, and how, is in `TODO/COMPLETED.md`; this file is the plan.
      and CREATE. The next release carries the fix.)
   4. (TRUNCATE TABLE: done and merged, COMPLETED.md.)
   5. (CREATE TABLE's utf8 names: done and merged, COMPLETED.md.)
-  6. **In progress, branch `feature/collate-utf8`**: an expression's `COLLATE
-     utf8_bin` names utf8mb3's collation, as in CREATE TABLE. In MySQL the
-     COLLATE itself gives no warning, and 1253 and 1273 quote the name as
-     written (`build/collate-utf8-expr.out`, main checkout). Its seven
-     differential statements are recorded (3520 in all) and run on the
-     unchanged code first; the fix is in `Evaluator::explicit_collation`.
+  6. **In progress, branch `feature/collate-utf8`** (worktree
+     `build/wt-upsert`): an expression's `COLLATE utf8_bin` names utf8mb3's
+     collation, as in CREATE TABLE. In MySQL the COLLATE itself gives no
+     warning, and 1253 and 1273 quote the name as written
+     (`build/collate-utf8-expr.out`, main checkout). Seven differential
+     statements are recorded (3520 in all); their run on the unchanged code is
+     `build/run2.log` and `build/tests2.log` in the worktree. The fix, not yet
+     built: `Evaluator::explicit_collation` reads the name through
+     `without_utf8_alias`, and `utf8` leaves `other_charsets` (variables.cpp),
+     where it stood only for this, or `utf8_nosuch` would be 1253.
+     Left, in order: the build and suite, the gate, the record, the merge.
+     After it, nothing is chosen: the next item is whatever under "Next" waits
+     on nobody, unless Dannan 0.15.0 has landed.
 - Probing a collation: a literal with an introducer (`_utf8mb4 0x...`) has
   the character set's default collation, not the connection's; state COLLATE
   on every operand. This misled the first LOCATE probes.
