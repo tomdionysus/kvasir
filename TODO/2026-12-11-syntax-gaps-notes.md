@@ -57,6 +57,10 @@ whole output are in the ignored `build/capture/show-create.*` and
   columns: `View`, `Create View`, `character_set_client`,
   `collation_connection`.
 
+Error 1109 for an unknown information_schema table gives its name with the
+ASCII letters in upper case, whatever was typed (`Nopé` is `NOPé`), in a
+SELECT as in SHOW CREATE TABLE.
+
 ## ALTER DATABASE, and the options CREATE DATABASE shares
 
 - `ALTER DATABASE|SCHEMA [name] option...`, one row affected. With no name it

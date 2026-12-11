@@ -28,18 +28,12 @@ it. What landed, and how, is in `TODO/COMPLETED.md`; this file is the plan.
   ascii and binary, in tables and sessions (COMPLETED.md); others by demand.
   Step 1 waits on Dannan 0.15.0, not tagged yet; it goes first when it lands.
   Next, in order:
-  1. In progress, `feature/syntax-gaps` (local until its first
-     part is green). MySQL's answers are in
-     `TODO/2026-12-11-syntax-gaps-notes.md`; each part is tested first.
-     - The BINARY operator (434f1e4) and two fixes after it: the length of a
-       number cast to BINARY, and GROUP_FLAG on grouped expressions. Green
-       on node-c without SHOW CREATE's code: 487 of 488 tests, 2520 of 2548
-       statements, the 28 others all SHOW CREATE. Left: formatting, the
-       commits and the gate of release and clang.
-     - SHOW CREATE DATABASE and SHOW CREATE TABLE, which mysqldump needs: the
-       code is written (`exec/show_create`, `Store::next_auto`, the parser)
-       with its tests and eight more recorded statements (2556); it waits
-       on its first build. Commit the recorder's `more` lines by themselves.
+  1. In progress, `feature/syntax-gaps`, on the forge. MySQL's answers are
+     in `TODO/2026-12-11-syntax-gaps-notes.md`; each part is tested first.
+     - Done: the BINARY operator (434f1e4), SHOW CREATE DATABASE and SHOW
+       CREATE TABLE (8e41a25), GROUP_FLAG on grouped expressions and the
+       length of a number cast to BINARY (7e36fb7). On node-c 489 tests and
+       2556 of 2556 statements; COMPLETED.md has them when the branch merges.
      - ALTER DATABASE, which needs an operation of its own in the catalog.
        With it, the options CREATE DATABASE shares: read left to right
        (1302), and ENCRYPTION 'N', without which what SHOW CREATE DATABASE
