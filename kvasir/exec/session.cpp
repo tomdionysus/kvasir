@@ -248,7 +248,8 @@ std::vector<Parameter> typed_parameters(const std::vector<Parameter>& given, con
       out.push_back(std::move(p));
       continue;
     }
-    if (!is_limit(i) && !is_null(p.value) && class_of(p.type) != ParameterClass::temporal && (kept[i].field_type == f::date || kept[i].field_type == f::datetime))
+    if (!is_limit(i) && !is_null(p.value) && class_of(p.type) != ParameterClass::temporal &&
+        (kept[i].field_type == f::date || kept[i].field_type == f::datetime))
       if (auto date = whole_date(p.value)) p = std::move(*date);
     const auto given_class = class_of(p.type);
     if (is_limit(i) || is_null(p.value) || given_class == ParameterClass::temporal || held == ParameterClass::temporal) {
@@ -2246,7 +2247,8 @@ Outcome Session::select_from_table(const sql::Select& select) {
         }
       }
   }
-  if (select.where) in_clause("where clause", [&] {
+  if (select.where)
+    in_clause("where clause", [&] {
       evaluator.settle(*select.where, true);
       evaluator.type(*select.where);
     });
@@ -3089,7 +3091,8 @@ Outcome Session::select_joined(const sql::Select& select) {
       outputs.push_back({std::nullopt, item.expr.get(), type});
     }
   }
-  if (select.where) in_clause("where clause", [&] {
+  if (select.where)
+    in_clause("where clause", [&] {
       evaluator.settle(*select.where, true);
       evaluator.type(*select.where);
     });
@@ -3278,7 +3281,8 @@ Outcome Session::select_groups(const sql::Select& select, const catalog::Table* 
   // Reads each row: WHERE, the group's values, aggregates' arguments. An
   // aggregate here is 1111.
   Evaluator rows(settings);
-  if (select.where) in_clause("where clause", [&] {
+  if (select.where)
+    in_clause("where clause", [&] {
       rows.settle(*select.where, true);
       rows.type(*select.where);
     });
@@ -3380,7 +3384,8 @@ Outcome Session::select_groups(const sql::Select& select, const catalog::Table* 
   auto having_settings = group_settings;
   having_settings.columns = &having_columns;
   Evaluator having(having_settings);
-  if (select.having) in_clause("having clause", [&] {
+  if (select.having)
+    in_clause("having clause", [&] {
       having.settle(*select.having, true);
       having.type(*select.having);
     });

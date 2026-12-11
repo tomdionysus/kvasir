@@ -1602,7 +1602,8 @@ Value Evaluator::flow_value(const Expr& e) {
       if (e.operand) {
         const auto when_type = type(when);
         const auto own = reread(*e.operand, {when_type});
-        const auto order = compare_values(own ? own->value : subject, own ? own->type : subject_type, under(value(when), when, when_type, collation), when_type, collation);
+        const auto order =
+            compare_values(own ? own->value : subject, own ? own->type : subject_type, under(value(when), when, when_type, collation), when_type, collation);
         hit = order && *order == 0;
       } else {
         const auto b = truth(value(when), type(when));
