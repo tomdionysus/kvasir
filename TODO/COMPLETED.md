@@ -2,6 +2,27 @@
 
 The record, newest first. Each entry says what landed, with its gate counts.
 
+## 2026-12-11: a ZEROFILL number read as text, and FLOAT and YEAR merged
+
+Gate: release and clang on a build machine at 9739e5b, each 533 tests and 3417
+of 3417 differential statements. MySQL's answers are in
+`build/zerofill-text.out` and `build/zerofill2.out` to `10.out` (main checkout).
+
+- A ZEROFILL number keeps its zeros where MySQL's does when read as text
+  (CONCAT, CAST AS CHAR, LIKE and the like, and a store into a TEXT), through
+  IF, CASE, NULLIF, a derived table's column, and MIN and MAX under GROUP BY.
+  IF, CASE and NULLIF read as text give the text of the argument they take
+  (3b89942).
+- A FLOAT merged with FLOATs or small integers stays a FLOAT: `IF(1, p, 1)`
+  showed 0.10000000149011612 for 0.1. A YEAR merged with integers takes their
+  type; an integer column's text counts its type's digits (3b89942).
+- A user variable takes a number's type from any integer, YEAR or FLOAT; from
+  all but a BIGINT, DECIMAL or DOUBLE it did not before (3bf6e84). ABS, SIGN, FLOOR, CEILING,
+  ROUND and TRUNCATE take a YEAR as an integer, not a DOUBLE (9739e5b).
+- NULLIF evaluates its first argument once for its value (Decisions).
+- Branch deleted, merged: `feature/zerofill-text`, its tip the commit that
+  adds this entry (forge and local; it was never on GitHub).
+
 ## 2026-12-11: SET TRANSACTION, READ ONLY transactions, and a stale read fixed
 
 Gate: release and clang on a build machine at 80ec105, each 531 tests and 3360
