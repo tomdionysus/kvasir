@@ -133,8 +133,41 @@ it. What landed, and how, is in `TODO/COMPLETED.md`; this file is the plan.
            b. INSERT of '-1e100' and its kin into a DECIMAL(10,2) under
               sql_mode '' is refused with 1264 (MySQL: clamped, warned); two
               SELECTs and their warnings after it fail for want of its rows.
-           c. A DECIMAL column compared with a string past 81 digits gives no
-              1292 (MySQL: the digits, then the string, once a statement).
+           c. **A wrong answer, first** (found by reading `compare_values`, not
+              yet seen failing; check 0.1.0 by blame): a BIGINT or DECIMAL
+              beside a quoted number is compared as DOUBLE, so
+              `WHERE id = '9007199254740992'` would match ...993. The missing
+              1292 of a DECIMAL column beside a string past 81 digits is the
+              same cause. MySQL's rules (`build/p35.out`, `p36.out`):
+              - A DECIMAL that is not constant (a column or any expression)
+                beside a constant string (a literal, a function of constants, a
+                subquery with no table): DECIMAL, with DECIMAL's 1292, once a
+                statement for each literal. DOUBLE still: a string column, a
+                user variable, USER(), a subquery that reads a table, a DOUBLE
+                literal, and two constants.
+              - A BIGINT column itself (a table's, a derived table's, a HAVING
+                alias of one, a group key) beside a constant string or DOUBLE
+                that converts to an integer exactly ('+9', '9e15', '9.0',
+                blanks either side): integers. One that does not (a fraction,
+                out of range, text after it): DOUBLE, warned only for the text.
+                DOUBLE for anything over the column (b + 0, -b, IFNULL(b),
+                CAST, MAX) and for a variable or a subquery that reads a table.
+              - Every comparison operator, either side first, NULLIF,
+                = ANY, > ALL and IN of (SELECT 'lit'), rows and IN of rows,
+                CASE WHEN: as above. CASE x WHEN '...': DOUBLE for both.
+              - IN of one element: as `=`. Of more: a DECIMAL is DOUBLE; a
+                BIGINT column exact only when every element is a constant
+                string. `'...' IN (b, 1)`: DOUBLE.
+              - BETWEEN: a DECIMAL with two strings is DECIMAL, with a string
+                and a number DOUBLE; a BIGINT column exact when both bounds
+                convert. `'...' BETWEEN b AND b`: DOUBLE.
+              - The same in UPDATE, DELETE (text after the number is error
+                1292), HAVING and over an index.
+              `key_range` (`exec/session.cpp`) reads integer constants only, so
+              a quoted one locks every key: wide, not wrong. Prepared string
+              parameters (`reread`) are still to be checked. Steps: statements
+              of both probes into `session.sql` and a unit test, seen failing;
+              the mend, as its own commit.
            d. The length of ROUND and TRUNCATE to a negative place of a DECIMAL
               wider than 65 digits is capped at 66 (MySQL: 83, 72, 82, 67).
            e. A DOUBLE of 0 decimals (`-x'01'`) in arithmetic, ABS and unary
