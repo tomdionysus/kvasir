@@ -44,34 +44,13 @@ it. What landed, and how, is in `TODO/COMPLETED.md`; this file is the plan.
      0.1.0 has the defect it fixed: a transaction kept in part beside a DROP
      and CREATE. The next release carries the fix.)
   4. (TRUNCATE TABLE: done and merged, COMPLETED.md.)
-  5. **In progress, branch `feature/create-table-charset`** (from 63de2eb):
-     CREATE TABLE takes `CHARSET utf8` and `utf8_*` collations as utf8mb3, as
-     SET and CREATE DATABASE do, and gives MySQL's warnings for them. The
-     differential statements (database kv_u8, 3513 in all) were recorded and
-     failed with the parser's test on the unchanged code; with the code all
-     542 tests pass but one SHOW CREATE TABLE, whose rule (below) was then
-     written. The gate is running (`build/gate.log` in the worktree). How
-     MySQL reads them (observed 2026-12-11, `build/charset-utf8*.out`, main
-     checkout):
-     - Each name is checked, and warns, as it is read, in text order, ahead of
-       whether the table exists; the warnings stay beside a later error. 3719
-       for `utf8`, 1287 for `utf8mb3`, 3778 for a utf8mb3 collation, 3720 for
-       NATIONAL, NCHAR and NVARCHAR, 1287 for ASCII, UNICODE and the BINARY
-       attribute. BINARY's comes after a named character set's wherever it
-       stands, ahead of NATIONAL's, and as written beside ASCII.
-     - 1115 and 1273 are raised there, naming it as written; 1253 names the
-       collation as utf8mb3's, and a column's comes with the definition.
-     - Table options: the same set twice is taken, two sets are 1302, COLLATE
-       before CHARSET holds. A column takes one character set and one BINARY
-       (1064 else), then one COLLATE ("Multiple COLLATE clauses").
-     - BINARY holds over a COLLATE: `BINARY COLLATE utf8_general_ci` makes a
-       utf8mb3_bin column. Kvasir let the COLLATE win until now.
-     - SHOW CREATE TABLE states the character set and collation of a column
-       that named either itself, though they are the table's; BINARY alone
-       names neither (`build/explicit.out` in the worktree).
-     Left, in order: the gate, the record, the merge.
-     Found on the way, for later: an expression's `COLLATE utf8_bin` is
-     refused in the name written, where MySQL takes it as utf8mb3's.
+  5. (CREATE TABLE's utf8 names: done and merged, COMPLETED.md.)
+  6. **In progress, branch `feature/collate-utf8`**: an expression's `COLLATE
+     utf8_bin` names utf8mb3's collation, as in CREATE TABLE. In MySQL the
+     COLLATE itself gives no warning, and 1253 and 1273 quote the name as
+     written (`build/collate-utf8-expr.out`, main checkout). Its seven
+     differential statements are recorded (3520 in all) and run on the
+     unchanged code first; the fix is in `Evaluator::explicit_collation`.
 - Probing a collation: a literal with an introducer (`_utf8mb4 0x...`) has
   the character set's default collation, not the connection's; state COLLATE
   on every operand. This misled the first LOCATE probes.
@@ -83,7 +62,7 @@ it. What landed, and how, is in `TODO/COMPLETED.md`; this file is the plan.
   2026-12-07 links libdannan-dev 0.14.1 from the apt repository and drives
   its client tests with Debian's MariaDB client (step 1, done;
   COMPLETED.md), which found and fixed the OK packet's info encoding. Last
-  gate: release and clang, **541 tests, 3454 of 3454** differential
+  gate: release and clang, **542 tests, 3513 of 3513** differential
   statements each (2026-12-11); ASan and TSan last at 449 tests, before step 4.
 - **Dannan 0.15.0 to read ahead of its tag** (Dannan, 2026-12-11): atomic
   commit and node admission are on its `feature/crypto-ports` at ebdc4da, not

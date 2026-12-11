@@ -2,6 +2,31 @@
 
 The record, newest first. Each entry says what landed, with its gate counts.
 
+## 2026-12-11: CREATE TABLE's utf8 names and their warnings
+
+Gate: release and clang on a build machine at 0db1b35, each 542 tests and 3513
+of 3513 differential statements. MySQL's answers are in
+`build/charset-utf8*.out` (main checkout) and `build/explicit.out` (the
+worktree `build/wt-upsert`).
+
+- `CHARSET utf8` and the `utf8_` collations are utf8mb3's for a table and a
+  column, as they were for SET and CREATE DATABASE; they were 1235.
+- MySQL's warnings, each as its name is read, in text order and ahead of
+  whether the table exists: 3719 for `utf8`, 1287 for `utf8mb3`, 3778 for a
+  utf8mb3 collation, 3720 for NATIONAL, 1287 for ASCII, UNICODE and BINARY
+  (BINARY's after a named character set's, ahead of NATIONAL's).
+- 1115 and 1273 name it as written, 1253 as utf8mb3's. A table's options
+  follow CREATE DATABASE's rules, in one function: two sets are 1302. A second
+  COLLATE on a column is 1064.
+- BINARY holds over a COLLATE beside it: `BINARY COLLATE utf8_general_ci` is
+  utf8mb3_bin. The COLLATE won before.
+- SHOW CREATE TABLE states the character set and collation of a column that
+  named either itself, though they are the table's; BINARY alone names
+  neither. It left them out before, for any character set.
+- Seen failing first: the parser's test and the differential.
+- Branch deleted, merged: `feature/create-table-charset`, its tip the commit
+  that adds this entry (forge and local; it was never on GitHub).
+
 ## 2026-12-11: TRUNCATE TABLE
 
 Gate: release and clang on a build machine at 63de2eb, each 541 tests and 3454
