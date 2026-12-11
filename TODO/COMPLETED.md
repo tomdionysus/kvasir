@@ -2,6 +2,30 @@
 
 The record, newest first. Each entry says what landed, with its gate counts.
 
+## 2026-12-11: SET TRANSACTION, READ ONLY transactions, and a stale read fixed
+
+Gate: release and clang on a build machine at 80ec105, each 531 tests and 3360
+of 3360 differential statements. MySQL's answers are in
+`build/set-transaction.out` to `6.out`, `build/settx7.out` and
+`build/unset.out` to `unset3.out` (main checkout); the choices in ACTIVE.md's
+Decisions.
+
+- A stale read fixed: with autocommit, a statement with no table of its own
+  but one in a subquery (`SELECT (SELECT COUNT(*) FROM t)`) left its
+  transaction open, and the session's next statements read its old snapshot
+  (dbe1ae5). On `develop` until this merge.
+- SET [SESSION] TRANSACTION and `SET @@transaction_isolation`: the session's
+  level and access mode, or the next transaction's alone. READ ONLY
+  transactions refuse writes, definitions and exclusive locks (1792); they
+  refused nothing before. SET GLOBAL TRANSACTION is 1235 (80ec105).
+- A SET with one value refused assigns nothing, and leaves its new user
+  variables as NULL text; an enumeration takes a choice's number (80ec105).
+- Seen failing first: 8 unit tests, the stale read among them, and
+  `SELECT @settx` of the differential file. The 15 statements on what a
+  refused SET leaves were written with their code.
+- Branch deleted, merged: `feature/set-transaction`, its tip the commit that
+  adds this entry (forge and local; it was never on GitHub).
+
 ## 2026-12-11: an upsert reads its SELECT's columns, and a crash fixed
 
 Gate: release and clang on a build machine at 788ea56, each 523 tests and 3258

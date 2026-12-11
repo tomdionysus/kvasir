@@ -31,71 +31,32 @@ it. What landed, and how, is in `TODO/COMPLETED.md`; this file is the plan.
   The syntax gaps (BINARY, SHOW CREATE, ALTER DATABASE, PREPARE as SQL) and
   INSERT ... SELECT with parameters are done and merged (COMPLETED.md). Next, in order:
   1. (The upsert over a SELECT's columns: done, COMPLETED.md.)
-  2. On `feature/set-transaction`: SET [SESSION | GLOBAL] TRANSACTION, not read
-     (1064) though JDBC drivers and mysqldump send it at connection.
-     MySQL's answers (`build/set-transaction.out`): isolation and access mode
-     once each, either order, 1064 otherwise; SESSION (LOCAL) changes the
-     session's variables, which any transaction after reads; without a scope,
-     and `SET @@transaction_isolation` too, the next transaction alone, which
-     @@transaction_isolation does not show, and 1568 inside one. `SET
-     transaction_isolation` bare is the session's. `transaction_read_only`
-     becomes settable.
-     The next transaction's setting is used up by START TRANSACTION, by a
-     statement that reads or writes a table and gets as far as opening a
-     transaction (a duplicate key counts, a refusal by 1792 or 1146 does
-     not), by SHOW TABLES, SHOW DATABASES and information_schema, and by
-     COMMIT, ROLLBACK or an implicit commit; SET SESSION of the same
-     characteristic replaces it. START TRANSACTION READ WRITE overrides the
-     session's READ ONLY. 1792 comes ahead of 1146 and 1054, at PREPARE too,
-     for every write and FOR UPDATE (not FOR SHARE); for DDL only under the
-     session's READ ONLY, after its implicit commit. The isolation variables
-     take a choice's number. A set with one refused assigns nothing.
-     (`build/set-transaction2.out` to `5.out`.) Found on the way: START
-     TRANSACTION READ ONLY is read today but refuses no write, and SET
-     SESSION's level changes the transaction under way.
-     All of it is written in the worktree, not committed and not yet built:
-     the code, the tests, 87 differential statements with MySQL's answers
-     (3360 statements), README's count and `docs/mysql-compatibility.md`.
-     Next: build and run the suite, clang-format, then two commits (the
-     subquery's leaked transaction, `end_statement` in `execute_whole` with
-     its test, apart from the rest), the release and clang gate, the merge,
-     and the branch and worktree removed. The shape, settled (2026-12-11):
-     - Parser: `SET [scope] TRANSACTION` (TRANSACTION not followed by = or :=)
-       becomes one or two Assignments to `transaction_isolation` and
-       `transaction_read_only`, with a flag `next_transaction` when no scope
-       is given, which a bare `@@name` sets too. Statement::read_only becomes
-       optional; START TRANSACTION READ ONLY, READ WRITE is 1064 near ''.
-     - SessionVariables: the check of a value split from the setting of it;
-       an enumeration takes a choice's number (1231 outside, 1232 for 1.5).
-     - Session: the next transaction's level and access, and those of the
-       transaction under way, fixed as it opens (BEGIN, or `transaction()`)
-       and gone as it ends; every reader of `transaction_isolation` reads
-       those. SET checks every system variable's value before it assigns any. A statement that must wait for a lock and is run again gets the
-       next transaction's back. `_read_only_transaction` goes.
-     - 1792: ahead of the table's lookup in INSERT, UPDATE and DELETE (1044
-       for information_schema first), in a SELECT from a table FOR UPDATE, and
-       in DDL after its implicit commit. The status flag for a read-only
-       transaction (0x2000) with it.
-     - A defect on `develop`, read in the code and to be proved by a test: a
-       subquery in a statement with no table of its own (`SELECT (SELECT ...
-       FROM t)`, `SET @x = (SELECT ...)`) leaves its transaction open, and the
-       next statement reads the old snapshot. The end of every statement is
-       to end it; its own commit.
-     - Probed (`build/settx7.out` in the main checkout): a multiple-table
-       DELETE whose target names no database, an alias too, is 1046 with no
-       current one, in any transaction. SHOW TABLES from a database that is
-       not there does not use up the next transaction's setting.
-     - Probed (`build/set-transaction6.out`): DDL refused by 1792 has already
-       committed what came before. FOR UPDATE on information_schema is 1142
-       in any transaction; Kvasir does not refuse it, left for later.
-     - The work is in the worktree `build/wt-upsert`, where
-       `feature/set-transaction` is checked out.
+  2. (SET TRANSACTION and READ ONLY transactions: done, COMPLETED.md.) Left
+     for later: FOR UPDATE on information_schema is 1142 in MySQL, in any
+     transaction (`build/set-transaction6.out`); Kvasir does not refuse it.
      Never probe SET PERSIST or SET GLOBAL on the reference server: one did
      change it (put back 2026-12-11).
-  3. A ZEROFILL number read as text (CONCAT, LIKE, CAST AS CHAR ...) keeps
-     its zeros in MySQL, and CONCAT counts a FLOAT as 12 characters, not 22.
-     Kvasir's FLOAT does neither; INT, DECIMAL and DOUBLE are to be checked.
-     MySQL's answers: `build/zerofill-text.out`.
+  3. A ZEROFILL number read as text. MySQL's answers: `build/zerofill-text.out`
+     and `build/zerofill2.out` to `4.out` in the main checkout (2026-12-11).
+     - Zeros kept: a column, through a derived table too, NULLIF of one, MAX
+       and MIN under GROUP BY, the branch IF or CASE takes, and IFNULL and COALESCE when their result is a
+       string; read by CONCAT, CAST AS CHAR, LIKE, REGEXP, GROUP_CONCAT,
+       LENGTH, ELT, INSTR, MD5, STRCMP, FIND_IN_SET and the like.
+     - Lost: MAX and MIN with no GROUP BY or WITH ROLLUP (a FLOAT is then the
+       whole double), ANY_VALUE, SUM, arithmetic, functions of numbers, IFNULL and COALESCE over numbers, GREATEST, a
+       scalar subquery (whose FLOAT is the whole double too), a set operation,
+       a user variable. HEX, BIN and FORMAT read the number. Comparing with a
+       string compares numbers.
+     - Stored by INSERT ... SELECT, INSERT VALUES or UPDATE from a plain
+       column: a TEXT or BLOB keeps them, a VARCHAR, CHAR or VARBINARY loses
+       them (a FLOAT is then the whole double). From an expression (IF, MAX)
+       a TEXT loses them too.
+     - CONCAT and CAST AS CHAR count a FLOAT as 12 characters, not 22; a
+       FLOAT(7,3) as 7.
+     - The shape: ResultType carries the width to fill to, as it does
+       `own_scale`; grouped MAX and MIN, NULLIF, IF and CASE pass it on; the evaluator's reading
+       of an argument as text pads by it. to_text, which shows results, does
+       not change.
   4. TRUNCATE TABLE, which the parser refuses (1064). Probed 2026-12-11
      (`build/truncate.out`): `TRUNCATE [TABLE] t`, one table, no IF EXISTS;
      `truncate` stays a name. It commits first as DDL does, affects 0 rows,
@@ -115,7 +76,7 @@ it. What landed, and how, is in `TODO/COMPLETED.md`; this file is the plan.
   2026-12-07 links libdannan-dev 0.14.1 from the apt repository and drives
   its client tests with Debian's MariaDB client (step 1, done;
   COMPLETED.md), which found and fixed the OK packet's info encoding. Last
-  gate: release and clang, **523 tests, 3258 of 3258** differential
+  gate: release and clang, **531 tests, 3360 of 3360** differential
   statements each (2026-12-11); ASan and TSan last at 449 tests, before step 4.
 - **Waits on Dannan**: 0.15.0 on apt, which brings P0 crypto (step 3); it
   goes ahead of everything else the day it lands.
@@ -204,6 +165,18 @@ The maintainer's, on the date given; relayed ones say who relayed them.
 
 ### Kvasir's own, not the maintainer's
 
+- **The statement's end, in one place, ends its transaction** (2026-12-11),
+  whatever opened it: `execute_whole`, at the top level, answered, refused or
+  waiting for a lock. Why: each kind of statement ending its own missed the
+  one a subquery opened, and the next statement read an old snapshot.
+- **The next transaction's characteristics are beside the session's
+  variables, not in them** (2026-12-11): the transaction fixes its own as it
+  opens, and a statement that waits for a lock and runs again gets them back.
+  Why: @@transaction_isolation shows the session's only, and a retry must run
+  as the statement first did.
+- **A refused SET leaves its new user variables as NULL text** (2026-12-11),
+  as MySQL does. Why: it is what a client sees in the column's type, and the
+  rule is short.
 - **The source SELECT keeps what ON DUPLICATE KEY UPDATE reads** (2026-12-11):
   the SELECT calls back once its tables are in scope, where the assignments are
   typed and the source's names they read noted, and once for each row it gives,
