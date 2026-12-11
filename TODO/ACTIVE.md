@@ -37,72 +37,11 @@ it. What landed, and how, is in `TODO/COMPLETED.md`; this file is the plan.
      not refuse it.
      Never probe SET PERSIST or SET GLOBAL on the reference server: one did
      change it (put back 2026-12-11).
-  3. **In progress** on `feature/zerofill-text`, checked out in the worktree
-     `build/wt-upsert` (kept from the branches before; remove it when no
-     branch uses it).
-     A ZEROFILL number read as text. MySQL's answers: `build/zerofill-text.out`
-     and `build/zerofill2.out` to `4.out` in the main checkout (2026-12-11).
-     - Zeros kept: a column, through a derived table too, NULLIF of one, MAX
-       and MIN under GROUP BY, the branch IF or CASE takes, and IFNULL and COALESCE when their result is a
-       string; read by CONCAT, CAST AS CHAR, LIKE, REGEXP, GROUP_CONCAT,
-       LENGTH, ELT, INSTR, MD5, STRCMP, FIND_IN_SET and the like.
-     - Lost: MAX and MIN with no GROUP BY or WITH ROLLUP (a FLOAT is then the
-       whole double), ANY_VALUE, SUM, arithmetic, functions of numbers, IFNULL and COALESCE over numbers, GREATEST, a
-       scalar subquery (whose FLOAT is the whole double too), a set operation,
-       a user variable. HEX, BIN and FORMAT read the number. Comparing with a
-       string compares numbers.
-     - Stored by INSERT ... SELECT, INSERT VALUES or UPDATE from a plain
-       column: a TEXT or BLOB keeps them, a VARCHAR, CHAR or VARBINARY loses
-       them (a FLOAT is then the whole double). From an expression (IF, MAX)
-       a TEXT loses them too.
-     - CONCAT and CAST AS CHAR count a FLOAT as 12 characters, not 22; a
-       FLOAT(7,3) as 7.
-     - IF, CASE and NULLIF read as text give the text of the argument they
-       take, not of their merged type: CONCAT(IF(1, 1, 1.5)) is 1, where
-       CONCAT(IFNULL(1, 1.5)) is 1.0.
-     - Probed again 2026-12-11 (`build/zerofill5.out` in the main checkout):
-       NULLIF(IF(1, i, i), 1) keeps them, so NULLIF too reads its argument's
-       own text (the manual: it evaluates it twice). MAX(p) of a FLOAT is the
-       whole double with no GROUP BY and 0.2 with one; MAX of NULLIF or IF
-       loses them, grouped too. IFNULL(IF(1, i, i), 'a') keeps, IFNULL(IFNULL(i,
-       1), 'a') and IFNULL(subquery, 'a') lose them. YEAR 0 reads as 0000. A
-       TEXT set from NULLIF(i, 1) loses them, from a YEAR column keeps them.
-       CONCAT(IF(1, f, f)) counts 23 characters, CONCAT of a DOUBLE column 22.
-     - A derived table's expression: kept when MySQL merges the derived table,
-       lost when it is materialised (LIMIT); MAX(i) in one, grouped or not, is
-       a ZEROFILL field and kept. Kvasir will lose the first, and the ungrouped
-       MAX; to be listed in docs/mysql-compatibility.md unless it comes free.
-     - A FLOAT merged (IF, CASE, IFNULL, COALESCE), probed 2026-12-11
-       (`build/zerofill6.out`, `zerofill7.out` in the main checkout): with
-       FLOATs, TINYINT to MEDIUMINT, BIGINT (a literal) or NULL it is a FLOAT;
-       with an INT, a DECIMAL or a DOUBLE, a DOUBLE. Length 23 with no fixed
-       decimals, else the most decimals plus the most of (length - decimals).
-       Kvasir makes all of them DOUBLE, so IF(1, p, 1) shows
-       0.10000000149011612 for 0.1. IFNULL's reads as text the whole double.
-       As text a FLOAT counts its own type's length (12 for a column, 23
-       merged), a DOUBLE 22. NULLIF evaluates its first argument twice, and
-       warns twice. Left for later: DOUBLE(M,D) merged or in MAX keeps its
-       D decimals (IF(1, e, e) of a 1.5 is 1.500), and a DOUBLE merged with
-       a FLOAT(M,D) or a DECIMAL has fixed decimals.
-     - A store into TEXT can tell a table's column from an expression by the
-       type alone: a number from a column has no BINARY flag.
-     - Written (2026-12-11), its gate to pass: `read_text` and
-       `ResultType::zero_fill` and `whole_float` (value.h), `Evaluator::text_of`
-       and `chosen`, MIN and MAX told of a GROUP BY, the store into a TEXT in
-       `stored_text`, a FLOAT merged as a FLOAT, and a YEAR merged with
-       integers (it counts for its length alone, unless all are YEARs; probes
-       `build/zerofill8.out`, `9.out` in the main checkout). An integer
-       column's text, ABS and scalar subquery count its type's digits
-       (`expression_length`). 57 differential statements on `kv_zf` hold
-       MySQL's answers; the last suite answered 3413 of 3416, and what was
-       left is put right since.
-     - On the same branch, commits of their own: a user variable takes a
-       number's type from any integer, YEAR or FLOAT, and ABS, SIGN, FLOOR,
-       CEILING, ROUND and TRUNCATE take a YEAR as an integer.
-     - Next: both gates (running 2026-12-11 on 9739e5b, `build/gate.log` in
-       the worktree), the merge, the record.
-     **Then, before TRUNCATE: a transaction beside a DROP or CREATE**, on
-     `feature/changed-tables` (from the branch above; same worktree). A defect
+  3. (A ZEROFILL number read as text: done and merged, COMPLETED.md.) Left for
+     later, listed in docs/mysql-compatibility.md: the decimals of a merged
+     DOUBLE(M,D), and the zeros of a derived table's expression.
+     **In progress, before TRUNCATE: a transaction beside a DROP or CREATE**, on
+     `feature/changed-tables`, in the worktree `build/wt-upsert`. A defect
      found 2026-12-11: `Store::commit_locked` passes over the writes of a table
      dropped since, and the commit succeeds. After another session's DROP and
      CREATE of `t`, a transaction keeps its later rows in `t` and loses its
@@ -151,7 +90,7 @@ it. What landed, and how, is in `TODO/COMPLETED.md`; this file is the plan.
   2026-12-07 links libdannan-dev 0.14.1 from the apt repository and drives
   its client tests with Debian's MariaDB client (step 1, done;
   COMPLETED.md), which found and fixed the OK packet's info encoding. Last
-  gate: release and clang, **531 tests, 3360 of 3360** differential
+  gate: release and clang, **533 tests, 3417 of 3417** differential
   statements each (2026-12-11); ASan and TSan last at 449 tests, before step 4.
 - **Dannan 0.15.0 to read ahead of its tag** (Dannan, 2026-12-11): atomic
   commit and node admission are on its `feature/crypto-ports` at ebdc4da, not
