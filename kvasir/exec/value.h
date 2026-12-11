@@ -51,6 +51,14 @@ struct ResultType {
   // connection's character set. Computing reads its own type above. 0 for any
   // other.
   uint8_t told_as = 0;
+  // An expression read as text is filled with zeros to this: NULLIF, or a
+  // group's MIN or MAX, of a ZEROFILL column. A column's own type has the flag
+  // and its length. 0 for any other.
+  uint32_t zero_fill = 0;
+  // A FLOAT read as text as the whole double it is (observed: a scalar
+  // subquery, IFNULL, MAX with no GROUP BY), where a column's is shown in six
+  // digits.
+  bool whole_float = false;
 
   bool nullable() const noexcept;
   bool is_unsigned() const noexcept;
@@ -59,6 +67,11 @@ struct ResultType {
 // A value as the text protocol carries it for a column of `type`: a decimal
 // at the column's scale, a double as MySQL shows it. Nothing for NULL.
 std::optional<std::string> to_text(const Value& value, const ResultType& type);
+
+// A value as an expression over it reads its text (CONCAT, CAST AS CHAR, a
+// TEXT column it is copied to): with ZEROFILL's zeros, and a FLOAT whole where
+// the type says.
+std::optional<std::string> read_text(const Value& value, const ResultType& type);
 
 // What SHOW WARNINGS lists.
 struct Warning {

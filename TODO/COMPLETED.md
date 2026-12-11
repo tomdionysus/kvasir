@@ -5,7 +5,8 @@ The record, newest first. Each entry says what landed, with its gate counts.
 ## 2026-12-11: SET TRANSACTION, READ ONLY transactions, and a stale read fixed
 
 Gate: release and clang on a build machine at 80ec105, each 531 tests and 3360
-of 3360 differential statements. MySQL's answers are in
+of 3360 differential statements; the hosted run of `develop` at ccf78f9 passed.
+MySQL's answers are in
 `build/set-transaction.out` to `6.out`, `build/settx7.out` and
 `build/unset.out` to `unset3.out` (main checkout); the choices in ACTIVE.md's
 Decisions.

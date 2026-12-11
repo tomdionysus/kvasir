@@ -37,9 +37,9 @@ namespace kvasir::exec {
 class AggregateSpec {
  public:
   // `args` are the argument's types; `column` whether the one argument is a
-  // table's column; `collations` what each argument compares under (0 for
+  // table's column; `grouped` whether the query has a GROUP BY; `collations` what each argument compares under (0 for
   // a number). Throws SqlError for a function not yet supported.
-  AggregateSpec(const sql::Expr& call, std::vector<ResultType> args, std::vector<uint16_t> collations, bool column, const EvalSettings& settings);
+  AggregateSpec(const sql::Expr& call, std::vector<ResultType> args, std::vector<uint16_t> collations, bool column, bool grouped, const EvalSettings& settings);
 
   enum class Kind : uint8_t { count, sum, avg, min, max, bit_and, bit_or, bit_xor, var_pop, var_samp, std_pop, std_samp };
 

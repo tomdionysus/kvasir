@@ -338,12 +338,12 @@ ResultType Evaluator::cast_type(const Expr& e) const {
       length = from.length;
     } else if (is_string_type(from) && from.collation != binary_collation) {
       length = from.length / widest_character(from.collation);
-    } else if (!binary && (from.field_type == f::double_ || from.field_type == f::float_)) {
+    } else if (!binary && from.field_type == f::double_) {
       // A DOUBLE's text, as a string result counts it (observed: 22); as
       // BINARY, as long as the number (observed: 1e0 is 3, -'1' is 23).
       length = 22;
     } else {
-      length = from.length;
+      length = expression_length(from);
     }
     ResultType t;
     t.field_type = f::var_string;
@@ -417,7 +417,12 @@ Value Evaluator::cast_value(const Expr& e) {
   const auto from = type(*e.args[0]);
   const auto& to = e.scope;
   const bool as_text = to == "CHAR" || to == "BINARY" || to == "DATE" || to == "TIME" || to == "DATETIME";
-  const auto v = as_text ? given(*e.args[0]) : value(*e.args[0]);
+  const bool number = (to == "CHAR" || to == "BINARY") && is_number_type(from) && e.args[0]->kind != sql::ExprKind::placeholder;
+  const auto v = [&]() -> Value {
+    if (!number) return as_text ? given(*e.args[0]) : value(*e.args[0]);
+    const auto read = text_of(*e.args[0]);
+    return read ? Value(*read) : Value{};
+  }();
   if (is_null(v)) return v;
   const auto* text = std::get_if<std::string>(&v);
   const bool string = text && !from.number_string;
@@ -513,7 +518,7 @@ Value Evaluator::cast_value(const Expr& e) {
   // warning 1292 (observed: "Truncated incorrect CHAR(2) value: '123'"). As
   // binary, text is its own set's bytes.
   std::string out = text ? *text : *to_text(v, from);
-  const std::string held = text ? text_charset(*e.args[0]) : "ascii";
+  const std::string held = text && !number ? text_charset(*e.args[0]) : "ascii";
   const auto* info = find_collation(t.collation);
   const std::string wanted = info ? info->charset : "binary";
   if (wanted == "binary") {

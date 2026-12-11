@@ -32,8 +32,7 @@ it. What landed, and how, is in `TODO/COMPLETED.md`; this file is the plan.
   INSERT ... SELECT with parameters are done and merged (COMPLETED.md). Next, in order:
   1. (The upsert over a SELECT's columns: done, COMPLETED.md.)
   2. (SET TRANSACTION and READ ONLY transactions: done and merged,
-     COMPLETED.md; the hosted run of `develop` at ccf78f9 is to be checked and
-     recorded there.) Left for later: FOR UPDATE on information_schema is 1142
+     COMPLETED.md.) Left for later: FOR UPDATE on information_schema is 1142
      in MySQL, in any transaction (`build/set-transaction6.out`); Kvasir does
      not refuse it.
      Never probe SET PERSIST or SET GLOBAL on the reference server: one did
@@ -87,38 +86,17 @@ it. What landed, and how, is in `TODO/COMPLETED.md`; this file is the plan.
        a FLOAT(M,D) or a DECIMAL has fixed decimals.
      - A store into TEXT can tell a table's column from an expression by the
        type alone: a number from a column has no BINARY flag.
-     - The shape, settled, no code yet:
-       - `value.h`, `ResultType`: `uint32_t zero_fill` (an expression's width,
-         where the flag is gone) and `bool whole_float` (a FLOAT read as its
-         whole double). A function beside to_text, `read_text(value, type)`:
-         to_text, or format_double when `whole_float`, filled with zeros to
-         `length` when the type has the zerofill flag, else to `zero_fill`; a
-         string as it is. to_text, which shows results, does not change.
-       - `expression.cpp`: column_as_expression sets `zero_fill` from the
-         flag (`merged` builds fresh types, so IFNULL over numbers loses it
-         by itself); subquery_type drops the flag and `zero_fill` and sets
-         `whole_float` for a FLOAT. flow_value is split: a method gives the
-         argument IF, CASE or NULLIF takes, or none, and
-         `Evaluator::text_of(e, collation)` reads that argument's text in its
-         turn where e is a number from one of them, else read_text of
-         under(given(e)). LIKE, COLLATE, `converted` to a string, and
-         flow_value's own string results use it.
-       - `functions.cpp`: `text` and `text_under` in string_function_value call
-         text_of; `longest` and cast_type count a FLOAT as 12, not 22.
-       - `cast.cpp` cast_value: CHAR and BINARY of a number call text_of.
-       - `aggregate.cpp`, MIN and MAX: the spec is told whether there is a
-         GROUP BY (session.cpp, `specs.emplace_back`); with one, a column's
-         `zero_fill` stays; with none it goes and a FLOAT is `whole_float`.
-       - Stores, `session.cpp`: where the source is a table's column (`field`
-         in INSERT ... SELECT, a column expression in `assign` and the upsert)
-         and the target a TEXT or BLOB, the number is stored as its read_text;
-         anything else as now. `stored_text`'s `field` also chooses 1265 over
-         1406, so the conversion is made before the call, not by that flag.
-     - Written, not committed: the differential statements on `kv_zf` with
-       MySQL's answers, seen failing at 80ec105's code (26 of 46, some of
-       them naming what Kvasir does not have, taken out since: BIN, FIELD,
-       GREATEST, ANY_VALUE, GROUP_CONCAT, REGEXP, a column in VALUES).
-       README's count follows.
+     - Written (2026-12-11), its gate to pass: `read_text` and
+       `ResultType::zero_fill` and `whole_float` (value.h), `Evaluator::text_of`
+       and `chosen`, MIN and MAX told of a GROUP BY, the store into a TEXT in
+       `stored_text`, a FLOAT merged as a FLOAT, and a YEAR merged with
+       integers (it counts for its length alone, unless all are YEARs; probes
+       `build/zerofill8.out`, `9.out` in the main checkout). An integer
+       column's text, ABS and scalar subquery count its type's digits
+       (`expression_length`). 56 differential statements on `kv_zf` hold
+       MySQL's answers; the first build answered 3402 of 3414, every value
+       right, and lengths and the YEAR merge were put right since.
+     - Next: the commit below, the suite, both gates, the merge.
      - Found on the way, its own commit: `user_variable_type` (session.cpp:78)
        takes only BIGINT, DECIMAL and DOUBLE for numbers, so a user variable
        set from a subquery's INT, YEAR or FLOAT is told as a BLOB. MySQL: an
@@ -150,8 +128,10 @@ it. What landed, and how, is in `TODO/COMPLETED.md`; this file is the plan.
   commit and node admission are on its `feature/crypto-ports` at ebdc4da, not
   to be pinned. TxnId begins with the begin stamp, and a hosted resolver is
   called for every part given, one whose lay never arrived included. Keep
-  `AcceptorState::set_version` with a state (one stored before 0.15.0 takes
-  its slot's `served` version); a value that comes with `replaces` replaces
+  `AcceptorState::set_version` with a state (one stored before 0.15.0 is
+  given its slot's `served` version once, durably, for every name of the slot,
+  in one pass when 0.15.0 first opens the store and before it answers: never
+  worked out again at a load, or a forgotten name can come back); a value that comes with `replaces` replaces
   what is held, and `replaces` is never stored. Call `txn_sweep()`, or dead
   owners' records are kept. `HlcClock::now()` can refuse (ClockOutOfBounds)
   past 5 s ahead of the machine's clock. Design: its
@@ -243,6 +223,11 @@ The maintainer's, on the date given; relayed ones say who relayed them.
 
 ### Kvasir's own, not the maintainer's
 
+- **NULLIF evaluates its first argument once for its value** (2026-12-11),
+  and again only where the argument's own text is read. MySQL evaluates it
+  twice always, which doubles the work at each level of a nest: SQL text is
+  untrusted input, and forty NULLIFs in one another would never finish. The
+  cost is a warning given once where MySQL gives it twice.
 - **Reading a number as text is apart from showing it** (2026-12-11): one
   `Evaluator` method for CONCAT, CAST AS CHAR, LIKE and the rest, beside
   to_text, which shows results. MySQL's answers differ: a result shows IF(1,

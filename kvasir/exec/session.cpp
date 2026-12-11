@@ -1631,6 +1631,17 @@ std::string escaped_bytes(const std::string& text, const std::string& charset, c
 // `charset` is the character set the value's text is in.
 std::string stored_text(const catalog::Column& column, const Value& value, const ResultType& from, const std::string& charset, size_t row_number,
                         std::vector<Warning>& warnings, bool ignore = false, bool field = false, int32_t zone_seconds = 0) {
+  // A number from a table's column (one from an expression is flagged BINARY)
+  // is copied to a TEXT or BLOB as it is shown (observed: with ZEROFILL's
+  // zeros, a FLOAT in six digits).
+  if (catalog::is_blob(column.type.kind) && is_number_type(from) && !std::holds_alternative<std::string>(value) && !(from.flags & c::binary)) {
+    if (const auto shown = read_text(value, from)) {
+      ResultType text;
+      text.field_type = f::var_string;
+      text.collation = protocol::collation::binary;
+      return stored_text(column, *shown, text, "ascii", row_number, warnings, ignore, field, zone_seconds);
+    }
+  }
   const std::string at_row = " at row " + std::to_string(row_number);
   const auto stored = store(column.type, value, from, charset, zone_seconds);
   // A DATETIME is worded in whole seconds, rounded; a string as it is
@@ -3538,7 +3549,7 @@ Outcome Session::select_groups(const sql::Select& select, const catalog::Table* 
       collations.push_back(key_collation(*arg, types.back(), columns, settings.result_collation));
     }
     const bool of_column = call->args.size() == 1 && call->args[0]->kind == sql::ExprKind::column;
-    specs.emplace_back(*call, std::move(types), std::move(collations), of_column, settings);
+    specs.emplace_back(*call, std::move(types), std::move(collations), of_column, !groups_by.empty(), settings);
   }
 
   // Reads each group: the select list, ORDER BY, and through an alias,

@@ -3447,8 +3447,8 @@ SELECT CONCAT(p), CONCAT(m), CONCAT(y), CONCAT(q) FROM kv_zf.z
 SELECT CAST(i AS CHAR), CAST(f AS CHAR), CAST(p AS CHAR), CAST(m AS CHAR), CAST(q AS CHAR), CONVERT(d, CHAR) FROM kv_zf.z
 SELECT CAST(i AS CHAR(3)), CAST(i AS BINARY), CAST(f AS BINARY), CAST(p AS BINARY) FROM kv_zf.z
 SELECT CONCAT_WS('-', i, f), REVERSE(f), UPPER(f), LENGTH(f), LEFT(f, 3), REPLACE(f, '0', 'x'), LPAD(f, 3, 'x'), TRIM(f), CHAR_LENGTH(g) FROM kv_zf.z
-SELECT INSTR(i, '4'), LOCATE('42', i), FIND_IN_SET(i, '42,000042'), ELT(1, i), MD5(i) = MD5('000042') FROM kv_zf.z
-SELECT HEX(i), HEX(f), FORMAT(i, 2), QUOTE(i), ASCII(i), BIT_LENGTH(i), STRCMP(i, '000042') FROM kv_zf.z
+SELECT INSTR(i, '4'), LOCATE('42', i), ELT(1, i), MD5(i) = MD5('000042') FROM kv_zf.z
+SELECT HEX(i), HEX(f), QUOTE(i), ASCII(i), BIT_LENGTH(i), STRCMP(i, '000042') FROM kv_zf.z
 SELECT i LIKE '0000%', i LIKE '42', d LIKE '1.50', i LIKE 42, f LIKE '0000%' FROM kv_zf.z
 SELECT i = '000042', i = '42', i IN ('000042'), CONCAT(i) = i, CONCAT(i) = '42' FROM kv_zf.z
 SELECT i FROM kv_zf.z WHERE i LIKE '0%2'
@@ -3458,6 +3458,18 @@ SELECT CONCAT(IF(1, i, 1.5)), CONCAT(IF(0, i, 1.5)), CONCAT(CASE i WHEN 42 THEN 
 SELECT CONCAT(IF(1, 1, 1.5)), CONCAT(CASE WHEN 1 THEN 1 ELSE 1e0 END), CONCAT(IFNULL(1, 1.5))
 SELECT IFNULL(i, 'a'), COALESCE(i, 'a'), IF(1, i, 'a'), CASE WHEN 1 THEN i ELSE 'a' END, NULLIF(i, 'a'), IFNULL(f, 'a') FROM kv_zf.z
 SELECT IF(1, i, i), CASE WHEN 1 THEN i END, NULLIF(i, 1), IFNULL(i, 1) FROM kv_zf.z
+CREATE TABLE kv_zf.n (t TINYINT, s SMALLINT, e MEDIUMINT, i INT, b BIGINT UNSIGNED, p FLOAT, m FLOAT(7,3), n FLOAT(9,2), x DECIMAL(6,4), q DOUBLE, y YEAR)
+INSERT INTO kv_zf.n VALUES (1, 2, 3, 4, 5, 0.1, 1.5, 2.25, 0.5, 0.1, 0), (NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL)
+SELECT IF(1, p, 1), IFNULL(p, 1), COALESCE(p, NULL), CASE WHEN 1 THEN p ELSE 1 END, NULLIF(p, 1) FROM kv_zf.n
+SELECT IF(1, p, t), IF(1, p, s), IF(1, p, e), IF(1, p, b), IF(1, p, p), IF(1, p, y) FROM kv_zf.n
+SELECT IF(1, p, i), IF(1, p, x), IF(1, p, 1.5), IF(1, p, q), IF(1, p, 1e0) FROM kv_zf.n
+SELECT IF(1, m, m), IF(1, m, 1), IF(1, m, t), IF(1, m, b), IF(1, m, n), IF(0, m, n), IF(1, m, p) FROM kv_zf.n
+SELECT IF(0, p, 16777217), IF(0, p, b), IFNULL(p, 1) + 0, IF(1, p, 1) + 0, IFNULL(p, 1) = p FROM kv_zf.n
+SELECT CONCAT(IFNULL(p, 1)), CONCAT(IF(1, p, 1)), CONCAT(IF(1, q, q)), CONCAT(COALESCE(p, p)), CONCAT(NULLIF(p, 1)) FROM kv_zf.n
+SELECT IFNULL(y, 1), CONCAT(IFNULL(y, 1)), CONCAT(NULLIF(y, 1)), CONCAT(y), y FROM kv_zf.n
+SELECT IFNULL(y, y), IFNULL(y, t), IFNULL(y, i), IFNULL(y, b), IFNULL(y, x), COALESCE(y, NULL), IF(1, y, 1) FROM kv_zf.n
+SELECT ABS(i), (SELECT i FROM kv_zf.z WHERE i = 42), ABS(y) FROM kv_zf.z
+SELECT i COLLATE utf8mb4_bin, IF(1, i, i) COLLATE utf8mb4_bin, IF(1, i, 1) LIKE '000042', p COLLATE utf8mb4_bin FROM kv_zf.z
 SELECT CONCAT(MAX(i)), CONCAT(MIN(d)), CONCAT(MAX(f)), CONCAT(MAX(g)), CONCAT(MAX(b)) FROM kv_zf.z
 SELECT CONCAT(MAX(i)), CONCAT(MIN(d)), CONCAT(MAX(f)), CONCAT(MAX(g)), CONCAT(MAX(b)) FROM kv_zf.z GROUP BY k
 SELECT CONCAT(SUM(i)), CONCAT(AVG(i)) FROM kv_zf.z

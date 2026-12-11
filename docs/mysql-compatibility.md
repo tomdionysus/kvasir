@@ -92,8 +92,15 @@ tests do not check which is chosen. Certificates and sign-in are not changed by 
   another table first, key flags of a sorted join may differ; a one-row
   table MySQL reads as a constant may differ; with no ORDER BY the row
   order is the plan's.
-- Not yet checked on the reference server: FLOAT operands of the flow
-  control functions; LPAD or RPAD with a NULL length.
+- Not yet checked on the reference server: LPAD or RPAD with a NULL length.
+- IF, CASE, IFNULL, COALESCE and MAX over a DOUBLE(M,D) lose its D decimals
+  (`IF(1, e, e)` of 1.5 in a DOUBLE(8,3) is 1.5; in MySQL 1.500), as does a
+  FLOAT(M,D) beside a DECIMAL or an INT.
+- ZEROFILL's zeros, read as text from a derived table's expression: kept for
+  NULLIF and lost for IF and an ungrouped MAX. MySQL keeps them where it
+  merges the derived table or the expression is a MAX, else loses them.
+- NULLIF evaluates its first argument once for its value, so a warning in it
+  is given once; MySQL evaluates it twice.
 - A handshake asking for a character set Kvasir does not convert leaves
   utf8mb4; character set and collation variables refuse one (1235), and
   collation ids (1232).
@@ -122,8 +129,6 @@ tests do not check which is chosen. Certificates and sign-in are not changed by 
   locks; MySQL keeps them.
 - Locking reads lock the rows WHERE keeps; only a single-column integer
   primary key's bounds narrow a range lock.
-- CONCAT over an uncorrelated subquery's FLOAT, `CONCAT((SELECT MAX(f) FROM
-  t))`, reads it to six significant digits; MySQL reads the whole float.
 - TRUNCATE TABLE is not read (1064).
 - SET GLOBAL TRANSACTION, as every SET GLOBAL, is refused (1235).
 - FOR UPDATE on an information_schema view is read; MySQL refuses it (1142).
