@@ -293,6 +293,14 @@ struct Change {
   ExprPtr limit;
 };
 
+// One option of CREATE DATABASE or ALTER DATABASE.
+struct DatabaseOption {
+  enum class Kind : uint8_t { charset, collation, encryption, read_only };
+  Kind kind = Kind::charset;
+  // As written; READ ONLY's is "0" (DEFAULT too) or "1".
+  std::string value;
+};
+
 struct Statement {
   enum class Kind : uint8_t {
     select,
@@ -303,6 +311,7 @@ struct Statement {
     rollback,
     show_warnings,
     create_database,
+    alter_database,
     drop_database,
     show_databases,
     create_table,
@@ -327,15 +336,18 @@ struct Statement {
   // Valid MySQL that Kvasir does not yet carry out, as its 1235 refusal names
   // it ("CREATE TABLE ... LIKE"); the rest of the statement is not read.
   std::string unsupported;
-  // USE, CREATE DATABASE, DROP DATABASE and SHOW CREATE DATABASE: the
+  // USE, CREATE, ALTER and DROP DATABASE and SHOW CREATE DATABASE: the
   // database named; SHOW TABLES FROM or IN: the one given, else empty.
   std::string database;
   // CREATE DATABASE IF NOT EXISTS, SHOW CREATE DATABASE IF NOT EXISTS, DROP
   // DATABASE IF EXISTS, DROP TABLE IF EXISTS.
   bool if_exists = false;
-  // CREATE DATABASE's character set and collation, empty for none given.
-  std::string charset;
-  std::string collation;
+  // ALTER DATABASE without a name, which is the current database. (An empty
+  // quoted name is a wrong one.)
+  bool unnamed = false;
+  // CREATE DATABASE's and ALTER DATABASE's options in the order written,
+  // which decides what each means.
+  std::vector<DatabaseOption> database_options;
   // SHOW DATABASES LIKE and SHOW TABLES LIKE: the pattern.
   std::optional<std::string> like;
   // START TRANSACTION READ ONLY.

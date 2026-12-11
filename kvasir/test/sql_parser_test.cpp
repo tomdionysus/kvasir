@@ -459,6 +459,9 @@ TEST(SqlParser, SetNamesAndCharacterSet) {
   EXPECT_EQ(one("SET NAMES binary").assignments[0].charset, "binary");
   EXPECT_EQ(one("SET CHARACTER SET BINARY").assignments[0].charset, "binary");
   EXPECT_TRUE(one("SET CHARSET DEFAULT").assignments[0].use_default);
+  EXPECT_EQ(one("SET CHAR SET latin1").assignments[0].charset, "latin1");
+  EXPECT_THROW(one("SET CHARACTER = latin1"), SyntaxError);
+  EXPECT_THROW(one("SET CHAR latin1"), SyntaxError);
   s = one("SET NAMES utf8mb4, autocommit = 0");
   ASSERT_EQ(s.assignments.size(), 2u);
   EXPECT_EQ(s.assignments[1].name, "autocommit");
@@ -573,22 +576,46 @@ TEST(SqlParser, TheErrorQuotesTheRestOfTheText) {
   }
 }
 
+// CREATE or ALTER DATABASE's options, in the order written.
+std::string options(const Statement& s) {
+  std::string out;
+  for (const auto& o : s.database_options) {
+    if (!out.empty()) out += ' ';
+    switch (o.kind) {
+      case DatabaseOption::Kind::charset:
+        out += "charset=";
+        break;
+      case DatabaseOption::Kind::collation:
+        out += "collation=";
+        break;
+      case DatabaseOption::Kind::encryption:
+        out += "encryption=";
+        break;
+      case DatabaseOption::Kind::read_only:
+        out += "read_only=";
+        break;
+    }
+    out += o.value;
+  }
+  return out;
+}
+
 // The manual's CREATE DATABASE, DROP DATABASE and SHOW DATABASES.
 TEST(SqlParser, DatabaseStatements) {
   auto s = one("CREATE DATABASE d");
   EXPECT_EQ(s.kind, Kind::create_database);
   EXPECT_EQ(s.database, "d");
   EXPECT_FALSE(s.if_exists);
-  EXPECT_TRUE(s.charset.empty());
+  EXPECT_EQ(options(s), "");
   s = one("CREATE SCHEMA IF NOT EXISTS `a b` DEFAULT CHARACTER SET = utf8mb4 DEFAULT COLLATE = utf8mb4_bin");
   EXPECT_EQ(s.kind, Kind::create_database);
   EXPECT_EQ(s.database, "a b");
   EXPECT_TRUE(s.if_exists);
-  EXPECT_EQ(s.charset, "utf8mb4");
-  EXPECT_EQ(s.collation, "utf8mb4_bin");
+  EXPECT_EQ(options(s), "charset=utf8mb4 collation=utf8mb4_bin");
   s = one("CREATE DATABASE d CHARSET latin1 COLLATE 'x'");
-  EXPECT_EQ(s.charset, "latin1");
-  EXPECT_EQ(s.collation, "x");
+  EXPECT_EQ(options(s), "charset=latin1 collation=x");
+  s = one("CREATE DATABASE d COLLATE a CHAR SET b DEFAULT ENCRYPTION = 'N' COLLATE c ENCRYPTION \"y\"");
+  EXPECT_EQ(options(s), "collation=a charset=b encryption=N collation=c encryption=y");
   s = one("DROP DATABASE IF EXISTS d");
   EXPECT_EQ(s.kind, Kind::drop_database);
   EXPECT_TRUE(s.if_exists);
@@ -605,6 +632,36 @@ TEST(SqlParser, DatabaseStatements) {
   EXPECT_EQ(error_at("DROP DATABASE IF d"), 17u);
   EXPECT_EQ(error_at("SHOW DATABASES LIKE 1"), 20u);
   EXPECT_EQ(error_at("CREATE DATABASE d NOPE"), 18u);
+  EXPECT_EQ(error_at("CREATE DATABASE d ENCRYPTION N"), 29u);
+  EXPECT_EQ(error_at("CREATE DATABASE d READ ONLY = 0"), 18u);
+}
+
+// The manual's ALTER DATABASE: the name may be left out, an option may not.
+TEST(SqlParser, AlterDatabase) {
+  auto s = one("ALTER DATABASE d COLLATE utf8mb4_bin");
+  EXPECT_EQ(s.kind, Kind::alter_database);
+  EXPECT_EQ(s.database, "d");
+  EXPECT_FALSE(s.unnamed);
+  EXPECT_EQ(options(s), "collation=utf8mb4_bin");
+  s = one("alter schema default character set = latin1 read only 0 read only = 1 read only = default");
+  EXPECT_EQ(s.kind, Kind::alter_database);
+  EXPECT_TRUE(s.unnamed);
+  EXPECT_EQ(options(s), "charset=latin1 read_only=0 read_only=1 read_only=0");
+  s = one("ALTER DATABASE `` ENCRYPTION 'N'");
+  EXPECT_EQ(s.database, "");
+  EXPECT_FALSE(s.unnamed);
+  // An unreserved word is the name, an option's word too.
+  s = one("ALTER DATABASE charset charset latin1");
+  EXPECT_EQ(s.database, "charset");
+  EXPECT_EQ(error_at("ALTER DATABASE charset latin1"), 23u);
+  EXPECT_EQ(error_at("ALTER DATABASE encryption 'N'"), 26u);
+  EXPECT_EQ(error_at("ALTER DATABASE"), 14u);
+  EXPECT_EQ(error_at("ALTER DATABASE d"), 16u);
+  EXPECT_EQ(error_at("ALTER DATABASE d COLLATE DEFAULT"), 25u);
+  EXPECT_EQ(error_at("ALTER DATABASE d DEFAULT READ ONLY = 0"), 25u);
+  EXPECT_EQ(error_at("ALTER DATABASE d READ ONLY = 2"), 29u);
+  EXPECT_EQ(error_at("ALTER DATABASE d READ ONLY = '0'"), 29u);
+  EXPECT_EQ(error_at("ALTER DATABASE d, COLLATE latin1_bin"), 16u);
 }
 
 // The manual's CREATE TABLE ("CREATE TABLE Statement", "Data Type Syntax"):

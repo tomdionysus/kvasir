@@ -219,6 +219,7 @@ class Session : private VariableSource {
   void set(const std::vector<sql::Assignment>& assignments);
   void commit();
   Outcome create_database(const sql::Statement& statement);
+  Outcome alter_database(const sql::Statement& statement);
   Outcome drop_database(const sql::Statement& statement);
   Outcome show_databases(const sql::Statement& statement);
   Outcome create_table(const sql::Statement& statement);

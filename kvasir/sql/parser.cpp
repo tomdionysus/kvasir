@@ -162,6 +162,14 @@ class Parser {
     fail(peek());
   }
 
+  // CHARACTER SET, CHAR SET or CHARSET.
+  bool accept_character_set() {
+    if (accept_word("CHARSET")) return true;
+    if (!accept_word("CHARACTER") && !accept_word("CHAR")) return false;
+    expect_word("SET");
+    return true;
+  }
+
   Statement parse_statement() {
     Statement s;
     if (word("SELECT") || symbol("(")) {
@@ -226,6 +234,18 @@ class Parser {
         s.if_exists = true;
       }
       s.database = name();
+      parse_database_options(s);
+    } else if (word("ALTER") && (word("DATABASE", 1) || word("SCHEMA", 1))) {
+      take();
+      take();
+      s.kind = Statement::Kind::alter_database;
+      // Any unreserved word is the name, CHARSET and ENCRYPTION too.
+      if (name_token()) {
+        s.database = name();
+      } else {
+        s.unnamed = true;
+      }
+      if (statement_ends()) fail(peek());
       parse_database_options(s);
     } else if (word("DROP") && (word("TABLE", 1) || word("TABLES", 1) || word("TEMPORARY", 1))) {
       take();
@@ -321,25 +341,42 @@ class Parser {
     return s;
   }
 
-  // CREATE DATABASE's [DEFAULT] CHARACTER SET | CHARSET [=] name and
-  // [DEFAULT] COLLATE [=] name, in any order.
+  // [DEFAULT] CHARACTER SET [=] name, [DEFAULT] COLLATE [=] name and [DEFAULT]
+  // ENCRYPTION [=] 'Y' | 'N', in any order and number; ALTER DATABASE's READ
+  // ONLY [=] DEFAULT | 0 | 1 too.
   void parse_database_options(Statement& s) {
+    using Option = DatabaseOption::Kind;
     while (!statement_ends()) {
-      accept_word("DEFAULT");
-      std::string* target = nullptr;
-      if (accept_word("CHARACTER")) {
-        expect_word("SET");
-        target = &s.charset;
-      } else if (accept_word("CHARSET")) {
-        target = &s.charset;
+      const bool given_default = accept_word("DEFAULT");
+      if (accept_character_set()) {
+        accept_equals();
+        s.database_options.push_back({Option::charset, charset_name()});
       } else if (accept_word("COLLATE")) {
-        target = &s.collation;
+        accept_equals();
+        s.database_options.push_back({Option::collation, charset_name()});
+      } else if (accept_word("ENCRYPTION")) {
+        accept_equals();
+        if (peek().kind != TokenKind::string) fail(peek());
+        s.database_options.push_back({Option::encryption, take().value});
+      } else if (!given_default && s.kind == Statement::Kind::alter_database && accept_word("READ")) {
+        expect_word("ONLY");
+        accept_equals();
+        s.database_options.push_back({Option::read_only, read_only_value()});
       } else {
         fail(peek());
       }
-      if (symbol("=")) take();
-      *target = charset_name();
     }
+  }
+
+  std::string read_only_value() {
+    if (accept_word("DEFAULT")) return "0";
+    if (peek().kind != TokenKind::integer) fail(peek());
+    const auto& digits = peek().value;
+    const auto first = std::min(digits.find_first_not_of('0'), digits.size());
+    const std::string value = first == digits.size() ? "0" : digits.substr(first);
+    if (value != "0" && value != "1") fail(peek());
+    take();
+    return value;
   }
 
   // Marks the statement as valid MySQL Kvasir does not yet carry out, and
@@ -775,10 +812,7 @@ class Parser {
 
   void string_attributes(DataType& t) {
     for (;;) {
-      if (accept_word("CHARACTER")) {
-        expect_word("SET");
-        t.charset = charset_name();
-      } else if (accept_word("CHARSET")) {
+      if (accept_character_set()) {
         t.charset = charset_name();
       } else if (accept_word("BINARY")) {
         t.binary_attribute = true;
@@ -982,11 +1016,7 @@ class Parser {
         continue;
       }
       const bool given_default = accept_word("DEFAULT");
-      if (accept_word("CHARACTER")) {
-        expect_word("SET");
-        accept_equals();
-        t.charset = charset_name();
-      } else if (accept_word("CHARSET")) {
+      if (accept_character_set()) {
         accept_equals();
         t.charset = charset_name();
       } else if (accept_word("COLLATE")) {
@@ -1386,8 +1416,9 @@ class Parser {
       }
       return a;
     }
-    if ((word("CHARACTER") && word("SET", 1)) || (word("CHARSET") && !assigns)) {
-      if (take().value.size() == 9) take();  // CHARACTER SET
+    if (word("CHARACTER") || word("CHAR") || (word("CHARSET") && !assigns)) {
+      // CHARACTER and CHAR are reserved, so SET must follow.
+      accept_character_set();
       a.target = Assignment::Target::character_set;
       if (accept_word("DEFAULT")) {
         a.use_default = true;
@@ -1897,13 +1928,7 @@ class Parser {
     } else if (accept_word("CHAR") || accept_word("CHARACTER")) {
       call.scope = "CHAR";
       length(false);
-      if (word("CHARACTER") && word("SET", 1)) {
-        take();
-        take();
-        call.charset = charset_name();
-      } else if (accept_word("CHARSET")) {
-        call.charset = charset_name();
-      }
+      if (accept_character_set()) call.charset = charset_name();
     } else if (accept_word("NCHAR")) {
       call.scope = "CHAR";
       call.charset = "national";

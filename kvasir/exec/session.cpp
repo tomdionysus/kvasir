@@ -920,8 +920,9 @@ Outcome Session::run(const sql::Statement& statement) {
       follow_database();
       return {};
     case Kind::create_database:
-      implicit_commit();
       return create_database(statement);
+    case Kind::alter_database:
+      return alter_database(statement);
     case Kind::drop_database:
       implicit_commit();
       return drop_database(statement);
@@ -4574,6 +4575,10 @@ void Session::set(const std::vector<sql::Assignment>& assignments) {
     return collation;
   };
 
+  // SET CHARACTER SET takes the database's pair as it was before the
+  // statement, whatever is assigned ahead of it (observed).
+  const auto database_charset = _variables.text("character_set_database");
+  const auto database_collation = _variables.text("collation_database");
   for (size_t i = 0; i < assignments.size(); ++i) {
     const auto& a = assignments[i];
     auto& p = pending[i];
@@ -4631,8 +4636,8 @@ void Session::set(const std::vector<sql::Assignment>& assignments) {
         _variables.set("", "character_set_client", charset, false, ignored);
         _variables.assign("character_set_results", _variables.text("character_set_client"));
         _results_collation.clear();
-        _variables.assign("character_set_connection", _variables.text("character_set_server"));
-        _variables.assign("collation_connection", _variables.text("collation_server"));
+        _variables.assign("character_set_connection", database_charset);
+        _variables.assign("collation_connection", database_collation);
         break;
       }
     }
@@ -4662,6 +4667,84 @@ void Session::follow_database() {
   _variables.assign("collation_database", std::move(collation));
 }
 
+namespace {
+
+// What CREATE DATABASE's or ALTER DATABASE's options come to.
+struct DatabaseOptions {
+  // Null when neither a character set nor a collation is given.
+  const CollationInfo* collation = nullptr;
+  bool encrypted = false;
+  bool read_only = false;
+};
+
+SqlError conflicting(const std::string& first, const std::string& second) {
+  return SqlError(1302, "HY000", "Conflicting declarations: '" + first + "' and '" + second + "'");
+}
+
+// Reads the options left to right, as MySQL does (observed): each is held
+// against those before it, and the first wrong one is the statement's error.
+DatabaseOptions read_database_options(const std::vector<sql::DatabaseOption>& options, std::vector<Warning>& warnings) {
+  using Option = sql::DatabaseOption::Kind;
+  DatabaseOptions out;
+  std::optional<bool> read_only;
+  for (const auto& option : options) {
+    const auto& value = option.value;
+    switch (option.kind) {
+      case Option::charset: {
+        const std::string name = without_utf8_alias(value);
+        const auto* named = default_collation(name);
+        if (!named) {
+          if (charset_not_converted(name))
+            throw SqlError(er_not_supported_yet, "42000", "This version of Kvasir doesn't yet support 'character set " + lower(name) + "'");
+          throw SqlError(1115, "42000", "Unknown character set: '" + value + "'");
+        }
+        if (auto w = charset_warning(value)) warnings.push_back(std::move(*w));
+        // The same set again keeps the collation already given.
+        if (!out.collation) {
+          out.collation = named;
+        } else if (out.collation->charset != named->charset) {
+          throw conflicting("CHARACTER SET " + std::string(out.collation->charset), "CHARACTER SET " + std::string(named->charset));
+        }
+        break;
+      }
+      case Option::collation: {
+        const std::string name = without_utf8_alias(value);
+        const auto* named = find_collation(name);
+        const auto not_valid = [&](const std::string& collation) {
+          return SqlError(1253, "42000", "COLLATION '" + collation + "' is not valid for CHARACTER SET '" + std::string(out.collation->charset) + "'");
+        };
+        if (!named) {
+          if (!charset_not_converted(std::string_view(name).substr(0, name.find('_')))) throw SqlError(1273, "HY000", "Unknown collation: '" + value + "'");
+          if (out.collation) throw not_valid(lower(name));
+          throw SqlError(er_not_supported_yet, "42000", "This version of Kvasir doesn't yet support 'collation " + lower(name) + "'");
+        }
+        if (auto w = collation_warning(*named)) warnings.push_back(std::move(*w));
+        if (out.collation && out.collation->charset != named->charset) throw not_valid(std::string(named->name));
+        out.collation = named;
+        break;
+      }
+      case Option::encryption:
+        if (!sql::same_word(value, "Y") && !sql::same_word(value, "N"))
+          throw SqlError(1525, "HY000", "Incorrect argument (should be Y or N) value: '" + value + "'");
+        out.encrypted = sql::same_word(value, "Y");
+        break;
+      case Option::read_only: {
+        const bool wanted = value == "1";
+        // Named in this order whichever came first (observed).
+        if (read_only && *read_only != wanted) throw conflicting("READ ONLY=0", "READ ONLY=1");
+        read_only = wanted;
+        break;
+      }
+    }
+  }
+  out.read_only = read_only.value_or(false);
+  return out;
+}
+
+[[noreturn]] void refuse_encryption() { throw SqlError(er_not_supported_yet, "42000", "This version of Kvasir doesn't yet support 'ENCRYPTION = 'Y''"); }
+
+}  // namespace
+
 void Session::check_database_name(const std::string& name) const {
   size_t characters = 0;
   for (const char ch : name)
@@ -4673,51 +4756,45 @@ void Session::check_database_name(const std::string& name) const {
 }
 
 Outcome Session::create_database(const sql::Statement& statement) {
+  // MySQL reads the options as it parses: a wrong one is refused before the
+  // name is looked at, and leaves the open transaction as it was (observed).
+  const auto options = read_database_options(statement.database_options, _warnings);
+  implicit_commit();
   const auto& name = statement.database;
   check_database_name(name);
-  // The character set and collation: as given, else the server's defaults.
-  std::string charset = statement.charset;
-  std::string collation = statement.collation;
-  if (!charset.empty()) {
-    if (const auto* known = default_collation(charset)) {
-      charset = known->charset;
-    } else if (charset_not_converted(charset)) {
-      // A collation of another character set is refused first (observed:
-      // utf8 with utf8mb4_bin is 1253), naming the set by its own name.
-      const std::string named = sql::same_word(charset, "utf8") ? std::string("utf8mb3") : lower(charset);
-      if (const auto* info = collation.empty() ? nullptr : find_collation(collation); info && info->charset != named)
-        throw SqlError(1253, "42000", "COLLATION '" + collation + "' is not valid for CHARACTER SET '" + named + "'");
-      throw SqlError(er_not_supported_yet, "42000", "This version of Kvasir doesn't yet support 'character set " + lower(charset) + "'");
-    } else {
-      throw SqlError(1115, "42000", "Unknown character set: '" + charset + "'");
-    }
-  }
-  if (!collation.empty()) {
-    const auto* info = find_collation(collation);
-    const std::string against = charset.empty() ? _variables.text("character_set_server") : charset;
-    if (!info) {
-      if (charset_not_converted(std::string_view(collation).substr(0, collation.find('_'))))
-        throw SqlError(1253, "42000", "COLLATION '" + collation + "' is not valid for CHARACTER SET '" + against + "'");
-      throw SqlError(1273, "HY000", "Unknown collation: '" + collation + "'");
-    }
-    if (!charset.empty() && info->charset != charset)
-      throw SqlError(1253, "42000", "COLLATION '" + collation + "' is not valid for CHARACTER SET '" + charset + "'");
-    charset = info->charset;
-    collation = info->name;
-  } else if (!charset.empty()) {
-    collation = default_collation(charset)->name;
-  } else {
-    charset = _variables.text("character_set_server");
-    collation = _variables.text("collation_server");
+  if (options.encrypted) refuse_encryption();
+  catalog::Database database{name, _variables.text("character_set_server"), _variables.text("collation_server")};
+  if (options.collation) {
+    database.charset = options.collation->charset;
+    database.collation = options.collation->name;
   }
   // One row affected even when IF NOT EXISTS finds it there (observed).
   Outcome outcome;
   outcome.affected_rows = 1;
-  if (!_catalog.create_database({name, charset, collation})) {
+  if (!_catalog.create_database(std::move(database))) {
     const std::string message = "Can't create database '" + name + "'; database exists";
     if (!statement.if_exists) throw SqlError(1007, "HY000", message);
     _warnings.push_back({"Note", 1007, message});
   }
+  return outcome;
+}
+
+Outcome Session::alter_database(const sql::Statement& statement) {
+  const auto options = read_database_options(statement.database_options, _warnings);
+  implicit_commit();
+  if (statement.unnamed && !_database) throw SqlError(1046, "3D000", "No database selected");
+  const std::string name = statement.unnamed ? *_database : statement.database;
+  check_database_name(name);
+  const auto missing = [&] { return SqlError(3503, "42Y07", "Database '" + name + "' doesn't exist"); };
+  if (!_catalog.database(name)) throw missing();
+  if (options.encrypted) refuse_encryption();
+  if (options.read_only) throw SqlError(er_not_supported_yet, "42000", "This version of Kvasir doesn't yet support 'READ ONLY = 1'");
+  if (options.collation) {
+    if (!_catalog.alter_database({name, options.collation->charset, options.collation->name})) throw missing();
+    if (_database == name) follow_database();
+  }
+  Outcome outcome;
+  outcome.affected_rows = 1;
   return outcome;
 }
 

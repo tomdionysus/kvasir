@@ -241,6 +241,14 @@ TEST(ExecSession, SetNames) {
   EXPECT_EQ(row(run(s, "SELECT @@collation_connection")), (std::vector<std::string>{"utf8mb4_0900_ai_ci"}));
   run(s, "SET CHARACTER SET utf8mb4");
   EXPECT_EQ(row(run(s, "SELECT @@character_set_connection")), (std::vector<std::string>{"utf8mb4"}));
+  // The connection's pair is the current database's (the manual's SET
+  // CHARACTER SET).
+  run(s, "CREATE DATABASE other COLLATE latin1_bin");
+  run(s, "USE other");
+  run(s, "SET CHARACTER SET utf8mb4");
+  EXPECT_EQ(row(run(s, "SELECT @@character_set_client, @@character_set_connection, @@collation_connection")),
+            (std::vector<std::string>{"utf8mb4", "latin1", "latin1_bin"}));
+  run(s, "SET NAMES utf8mb4");
   auto r = refusal(s, "SET NAMES nope");
   EXPECT_EQ(r.code, 1115);
   EXPECT_EQ(r.message, "Unknown character set: 'nope'");
@@ -1141,6 +1149,14 @@ TEST(ExecSession, Databases) {
   expect_refused("CREATE DATABASE information_schema", 1044, "42000", "Access denied for user 'root'@'10.0.0.1' to database 'information_schema'");
   // Kvasir's own refusal: a character set it does not yet convert.
   expect_refused("CREATE DATABASE kv_probe3 DEFAULT CHARSET = latin2", 1235, "42000", "This version of Kvasir doesn't yet support 'character set latin2'");
+
+  expect_refused("CREATE DATABASE kv_probe3 COLLATE latin2_bin", 1235, "42000", "This version of Kvasir doesn't yet support 'collation latin2_bin'");
+  // Nor does it encrypt a database, or hold one read-only.
+  expect_refused("CREATE DATABASE kv_probe3 ENCRYPTION 'Y'", 1235, "42000", "This version of Kvasir doesn't yet support 'ENCRYPTION = 'Y''");
+  expect_refused("ALTER DATABASE kv_probe ENCRYPTION 'N' ENCRYPTION 'y'", 1235, "42000", "This version of Kvasir doesn't yet support 'ENCRYPTION = 'Y''");
+  expect_refused("ALTER DATABASE kv_probe COLLATE latin1_bin READ ONLY = 1", 1235, "42000", "This version of Kvasir doesn't yet support 'READ ONLY = 1'");
+  expect_refused("ALTER DATABASE kv_probe3 READ ONLY = 1", 3503, "42Y07", "Database 'kv_probe3' doesn't exist");
+  EXPECT_EQ(run(s, "ALTER DATABASE kv_probe ENCRYPTION 'Y' ENCRYPTION 'N'").affected_rows, 1u);
 
   // Another session of the node sees them.
   run(other, "USE kv_probe");

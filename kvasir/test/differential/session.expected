@@ -12631,3 +12631,370 @@ row -2.5	2.5	2.5	1	1	1	-2	-1.5
 end
 statement DROP DATABASE kv_group
 end
+statement CREATE DATABASE kv_alter
+end
+statement ALTER DATABASE kv_alter COLLATE utf8mb4_bin
+end
+statement SHOW CREATE DATABASE kv_alter
+column Database|VAR_STRING|255|256|31|NOT_NULL
+column Create Database|VAR_STRING|255|4096|31|NOT_NULL
+row kv_alter	CREATE DATABASE `kv_alter` /*!40100 DEFAULT CHARACTER SET utf8mb4 COLLATE utf8mb4_bin */ /*!80016 DEFAULT ENCRYPTION='N' */
+end
+statement ALTER SCHEMA kv_alter DEFAULT CHARACTER SET = latin1
+end
+statement SHOW CREATE DATABASE kv_alter
+column Database|VAR_STRING|255|256|31|NOT_NULL
+column Create Database|VAR_STRING|255|4096|31|NOT_NULL
+row kv_alter	CREATE DATABASE `kv_alter` /*!40100 DEFAULT CHARACTER SET latin1 */ /*!80016 DEFAULT ENCRYPTION='N' */
+end
+statement ALTER DATABASE kv_alter CHARACTER SET utf8mb3
+end
+statement SHOW WARNINGS
+column Level|VAR_STRING|255|28|31|NOT_NULL
+column Code|LONG|63|5|0|NOT_NULL UNSIGNED BINARY NUM
+column Message|VAR_STRING|255|2048|31|NOT_NULL
+row Warning	1287	'utf8mb3' is deprecated and will be removed in a future release. Please use utf8mb4 instead
+end
+statement ALTER DATABASE kv_alter CHARSET utf8 COLLATE utf8_bin
+end
+statement SHOW WARNINGS
+column Level|VAR_STRING|255|28|31|NOT_NULL
+column Code|LONG|63|5|0|NOT_NULL UNSIGNED BINARY NUM
+column Message|VAR_STRING|255|2048|31|NOT_NULL
+row Warning	3719	'utf8' is currently an alias for the character set UTF8MB3, but will be an alias for UTF8MB4 in a future release. Please consider using UTF8MB4 in order to be unambiguous.
+row Warning	3778	'utf8mb3_bin' is a collation of the deprecated character set UTF8MB3. Please consider using UTF8MB4 with an appropriate collation instead.
+end
+statement SHOW CREATE DATABASE kv_alter
+column Database|VAR_STRING|255|256|31|NOT_NULL
+column Create Database|VAR_STRING|255|4096|31|NOT_NULL
+row kv_alter	CREATE DATABASE `kv_alter` /*!40100 DEFAULT CHARACTER SET utf8mb3 COLLATE utf8mb3_bin */ /*!80016 DEFAULT ENCRYPTION='N' */
+end
+statement ALTER DATABASE kv_alter COLLATE latin1_bin CHARACTER SET latin1
+end
+statement SHOW CREATE DATABASE kv_alter
+column Database|VAR_STRING|255|256|31|NOT_NULL
+column Create Database|VAR_STRING|255|4096|31|NOT_NULL
+row kv_alter	CREATE DATABASE `kv_alter` /*!40100 DEFAULT CHARACTER SET latin1 COLLATE latin1_bin */ /*!80016 DEFAULT ENCRYPTION='N' */
+end
+statement ALTER DATABASE kv_alter CHARACTER SET binary
+end
+statement SHOW CREATE DATABASE kv_alter
+column Database|VAR_STRING|255|256|31|NOT_NULL
+column Create Database|VAR_STRING|255|4096|31|NOT_NULL
+row kv_alter	CREATE DATABASE `kv_alter` /*!40100 DEFAULT CHARACTER SET binary */ /*!80016 DEFAULT ENCRYPTION='N' */
+end
+statement ALTER DATABASE kv_alter CHAR SET latin1
+end
+statement ALTER DATABASE kv_alter COLLATE utf8mb4_bin CHARACTER SET LATIN1
+error 1302|HY000|Conflicting declarations: 'CHARACTER SET utf8mb4' and 'CHARACTER SET latin1'
+end
+statement ALTER DATABASE kv_alter CHARACTER SET LATIN1 CHARACTER SET utf8mb4
+error 1302|HY000|Conflicting declarations: 'CHARACTER SET latin1' and 'CHARACTER SET utf8mb4'
+end
+statement ALTER DATABASE kv_alter CHARACTER SET utf8 CHARACTER SET latin1
+error 1302|HY000|Conflicting declarations: 'CHARACTER SET utf8mb3' and 'CHARACTER SET latin1'
+end
+statement ALTER DATABASE kv_alter CHARACTER SET utf8 CHARACTER SET utf8mb3
+end
+statement SHOW WARNINGS
+column Level|VAR_STRING|255|28|31|NOT_NULL
+column Code|LONG|63|5|0|NOT_NULL UNSIGNED BINARY NUM
+column Message|VAR_STRING|255|2048|31|NOT_NULL
+row Warning	3719	'utf8' is currently an alias for the character set UTF8MB3, but will be an alias for UTF8MB4 in a future release. Please consider using UTF8MB4 in order to be unambiguous.
+row Warning	1287	'utf8mb3' is deprecated and will be removed in a future release. Please use utf8mb4 instead
+end
+statement ALTER DATABASE kv_alter COLLATE latin1_bin COLLATE UTF8MB4_BIN
+error 1253|42000|COLLATION 'utf8mb4_bin' is not valid for CHARACTER SET 'latin1'
+end
+statement ALTER DATABASE kv_alter CHARACTER SET utf8mb4 COLLATE utf8_bin
+error 1253|42000|COLLATION 'utf8mb3_bin' is not valid for CHARACTER SET 'utf8mb4'
+end
+statement SHOW WARNINGS
+column Level|VAR_STRING|255|28|31|NOT_NULL
+column Code|LONG|63|5|0|NOT_NULL UNSIGNED BINARY NUM
+column Message|VAR_STRING|255|2048|31|NOT_NULL
+row Warning	3778	'utf8mb3_bin' is a collation of the deprecated character set UTF8MB3. Please consider using UTF8MB4 with an appropriate collation instead.
+row Error	1253	COLLATION 'utf8mb3_bin' is not valid for CHARACTER SET 'utf8mb4'
+end
+statement ALTER DATABASE kv_alter COLLATE latin1_bin COLLATE latin1_swedish_ci
+end
+statement SHOW CREATE DATABASE kv_alter
+column Database|VAR_STRING|255|256|31|NOT_NULL
+column Create Database|VAR_STRING|255|4096|31|NOT_NULL
+row kv_alter	CREATE DATABASE `kv_alter` /*!40100 DEFAULT CHARACTER SET latin1 */ /*!80016 DEFAULT ENCRYPTION='N' */
+end
+statement ALTER DATABASE kv_alter ENCRYPTION 'N'
+end
+statement ALTER DATABASE kv_alter DEFAULT ENCRYPTION = "n" READ ONLY 0 COLLATE latin1_bin
+end
+statement SHOW CREATE DATABASE kv_alter
+column Database|VAR_STRING|255|256|31|NOT_NULL
+column Create Database|VAR_STRING|255|4096|31|NOT_NULL
+row kv_alter	CREATE DATABASE `kv_alter` /*!40100 DEFAULT CHARACTER SET latin1 COLLATE latin1_bin */ /*!80016 DEFAULT ENCRYPTION='N' */
+end
+statement ALTER DATABASE kv_alter ENCRYPTION 'X'
+error 1525|HY000|Incorrect argument (should be Y or N) value: 'X'
+end
+statement ALTER DATABASE kv_alter ENCRYPTION ''
+error 1525|HY000|Incorrect argument (should be Y or N) value: ''
+end
+statement ALTER DATABASE kv_alter ENCRYPTION N
+error 1064|42000|You have an error in your SQL syntax; check the manual that corresponds to your MySQL server version for the right syntax to use near 'N' at line 1
+end
+statement ALTER DATABASE kv_alter ENCRYPTION 'x' COLLATE nope
+error 1525|HY000|Incorrect argument (should be Y or N) value: 'x'
+end
+statement ALTER DATABASE kv_alter READ ONLY = DEFAULT READ ONLY = 00
+end
+statement ALTER DATABASE kv_alter READ ONLY = 1 READ ONLY = 0
+error 1302|HY000|Conflicting declarations: 'READ ONLY=0' and 'READ ONLY=1'
+end
+statement ALTER DATABASE kv_alter READ ONLY = 2
+error 1064|42000|You have an error in your SQL syntax; check the manual that corresponds to your MySQL server version for the right syntax to use near '2' at line 1
+end
+statement ALTER DATABASE kv_alter DEFAULT READ ONLY = 0
+error 1064|42000|You have an error in your SQL syntax; check the manual that corresponds to your MySQL server version for the right syntax to use near 'READ ONLY = 0' at line 1
+end
+statement ALTER DATABASE kv_alter COLLATE nope
+error 1273|HY000|Unknown collation: 'nope'
+end
+statement ALTER DATABASE kv_alter CHARACTER SET nope
+error 1115|42000|Unknown character set: 'nope'
+end
+statement ALTER DATABASE kv_alter CHARACTER SET DEFAULT
+error 1064|42000|You have an error in your SQL syntax; check the manual that corresponds to your MySQL server version for the right syntax to use near 'DEFAULT' at line 1
+end
+statement ALTER DATABASE kv_alter
+error 1064|42000|You have an error in your SQL syntax; check the manual that corresponds to your MySQL server version for the right syntax to use near '' at line 1
+end
+statement ALTER DATABASE kv_nope COLLATE utf8mb4_bin
+error 3503|42Y07|Database 'kv_nope' doesn't exist
+end
+statement ALTER DATABASE kv_nope COLLATE nope
+error 1273|HY000|Unknown collation: 'nope'
+end
+statement ALTER DATABASE kv_nope ENCRYPTION 'N'
+error 3503|42Y07|Database 'kv_nope' doesn't exist
+end
+statement ALTER DATABASE `` COLLATE utf8mb4_bin
+error 1102|42000|Incorrect database name ''
+end
+statement ALTER DATABASE `` COLLATE nope
+error 1273|HY000|Unknown collation: 'nope'
+end
+statement ALTER DATABASE information_schema COLLATE utf8mb4_bin
+error 1044|42000|Access denied for user 'root'@'localhost' to database 'information_schema'
+end
+statement ALTER DATABASE charset latin1
+error 1064|42000|You have an error in your SQL syntax; check the manual that corresponds to your MySQL server version for the right syntax to use near 'latin1' at line 1
+end
+statement ALTER DATABASE charset charset latin1
+error 3503|42Y07|Database 'charset' doesn't exist
+end
+statement USE kv_alter
+end
+statement CREATE TABLE t (a CHAR(1))
+end
+statement ALTER DATABASE CHARACTER SET utf8mb4
+end
+statement SELECT @@character_set_database, @@collation_database
+column @@character_set_database|VAR_STRING|255|87380|31|
+column @@collation_database|VAR_STRING|255|87380|31|
+row utf8mb4	utf8mb4_0900_ai_ci
+end
+statement ALTER DATABASE kv_alter COLLATE utf8mb4_bin
+end
+statement SELECT @@character_set_database, @@collation_database
+column @@character_set_database|VAR_STRING|255|87380|31|
+column @@collation_database|VAR_STRING|255|87380|31|
+row utf8mb4	utf8mb4_bin
+end
+statement SHOW CREATE TABLE t
+column Table|VAR_STRING|255|256|31|NOT_NULL
+column Create Table|VAR_STRING|255|4096|31|NOT_NULL
+row t	CREATE TABLE `t` (
+more   `a` char(1) COLLATE latin1_bin DEFAULT NULL
+more ) ENGINE=InnoDB DEFAULT CHARSET=latin1 COLLATE=latin1_bin
+end
+statement CREATE TABLE u (a CHAR(1))
+end
+statement SHOW CREATE TABLE u
+column Table|VAR_STRING|255|256|31|NOT_NULL
+column Create Table|VAR_STRING|255|4096|31|NOT_NULL
+row u	CREATE TABLE `u` (
+more   `a` char(1) COLLATE utf8mb4_bin DEFAULT NULL
+more ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_bin
+end
+statement START TRANSACTION
+end
+statement INSERT INTO t VALUES ('a')
+end
+statement ALTER DATABASE kv_alter COLLATE nope
+error 1273|HY000|Unknown collation: 'nope'
+end
+statement CREATE DATABASE kv_alter2 COLLATE nope
+error 1273|HY000|Unknown collation: 'nope'
+end
+statement ROLLBACK
+end
+statement SELECT COUNT(*) FROM t
+column COUNT(*)|LONGLONG|63|21|0|NOT_NULL BINARY NUM
+row 0
+end
+statement START TRANSACTION
+end
+statement INSERT INTO t VALUES ('b')
+end
+statement ALTER DATABASE COLLATE utf8mb4_0900_ai_ci
+end
+statement ROLLBACK
+end
+statement SELECT a FROM t
+column a|STRING|255|4|0|BINARY
+row b
+end
+statement USE information_schema
+end
+statement ALTER DATABASE COLLATE utf8mb4_bin
+error 1044|42000|Access denied for user 'root'@'localhost' to database 'information_schema'
+end
+statement USE kv_alter
+end
+statement DROP DATABASE kv_alter
+end
+statement ALTER DATABASE COLLATE utf8mb4_bin
+error 1046|3D000|No database selected
+end
+statement ALTER DATABASE COLLATE nope
+error 1273|HY000|Unknown collation: 'nope'
+end
+statement CREATE DATABASE /*!32312 IF NOT EXISTS*/ `kv_alter` /*!40100 DEFAULT CHARACTER SET latin1 */ /*!80016 DEFAULT ENCRYPTION='N' */
+end
+statement SHOW CREATE DATABASE kv_alter
+column Database|VAR_STRING|255|256|31|NOT_NULL
+column Create Database|VAR_STRING|255|4096|31|NOT_NULL
+row kv_alter	CREATE DATABASE `kv_alter` /*!40100 DEFAULT CHARACTER SET latin1 */ /*!80016 DEFAULT ENCRYPTION='N' */
+end
+statement CREATE DATABASE IF NOT EXISTS kv_alter CHARACTER SET utf8 COLLATE utf8_bin
+end
+statement SHOW WARNINGS
+column Level|VAR_STRING|255|28|31|NOT_NULL
+column Code|LONG|63|5|0|NOT_NULL UNSIGNED BINARY NUM
+column Message|VAR_STRING|255|2048|31|NOT_NULL
+row Warning	3719	'utf8' is currently an alias for the character set UTF8MB3, but will be an alias for UTF8MB4 in a future release. Please consider using UTF8MB4 in order to be unambiguous.
+row Warning	3778	'utf8mb3_bin' is a collation of the deprecated character set UTF8MB3. Please consider using UTF8MB4 with an appropriate collation instead.
+row Note	1007	Can't create database 'kv_alter'; database exists
+end
+statement DROP DATABASE kv_alter
+end
+statement CREATE DATABASE kv_alter COLLATE utf8mb4_bin CHARACTER SET latin1
+error 1302|HY000|Conflicting declarations: 'CHARACTER SET utf8mb4' and 'CHARACTER SET latin1'
+end
+statement CREATE DATABASE kv_alter CHARACTER SET latin1 CHARACTER SET utf8mb4
+error 1302|HY000|Conflicting declarations: 'CHARACTER SET latin1' and 'CHARACTER SET utf8mb4'
+end
+statement CREATE DATABASE kv_alter COLLATE latin1_bin COLLATE utf8mb4_bin
+error 1253|42000|COLLATION 'utf8mb4_bin' is not valid for CHARACTER SET 'latin1'
+end
+statement CREATE DATABASE kv_alter ENCRYPTION 'x'
+error 1525|HY000|Incorrect argument (should be Y or N) value: 'x'
+end
+statement CREATE DATABASE kv_alter READ ONLY = 0
+error 1064|42000|You have an error in your SQL syntax; check the manual that corresponds to your MySQL server version for the right syntax to use near 'READ ONLY = 0' at line 1
+end
+statement CREATE DATABASE `` COLLATE nope
+error 1273|HY000|Unknown collation: 'nope'
+end
+statement CREATE DATABASE information_schema ENCRYPTION 'x'
+error 1525|HY000|Incorrect argument (should be Y or N) value: 'x'
+end
+statement CREATE DATABASE kv_charset CHAR SET latin1
+end
+statement USE kv_charset
+end
+statement CREATE TABLE t (a CHAR(1) CHAR SET ascii, b VARCHAR(2) CHARSET binary, c CHAR(1)) DEFAULT CHAR SET = utf8mb4
+end
+statement SHOW CREATE TABLE t
+column Table|VAR_STRING|255|256|31|NOT_NULL
+column Create Table|VAR_STRING|255|4096|31|NOT_NULL
+row t	CREATE TABLE `t` (
+more   `a` char(1) CHARACTER SET ascii COLLATE ascii_general_ci DEFAULT NULL,
+more   `b` varbinary(2) DEFAULT NULL,
+more   `c` char(1) DEFAULT NULL
+more ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_0900_ai_ci
+end
+statement SELECT CAST('a' AS CHAR CHAR SET latin1), CAST('é' AS CHAR(1) CHAR SET ascii)
+column CAST('a' AS CHAR CHAR SET latin1)|VAR_STRING|255|4|31|
+column CAST('é' AS CHAR(1) CHAR SET ascii)|VAR_STRING|255|4|31|
+row a	?
+end
+statement SELECT CAST('a' AS CHAR CHAR)
+error 1064|42000|You have an error in your SQL syntax; check the manual that corresponds to your MySQL server version for the right syntax to use near ')' at line 1
+end
+statement SELECT CAST('a' AS CHAR CHARACTER)
+error 1064|42000|You have an error in your SQL syntax; check the manual that corresponds to your MySQL server version for the right syntax to use near ')' at line 1
+end
+statement SET CHAR SET latin1
+end
+statement SELECT @@character_set_client, @@character_set_connection, @@character_set_results
+column @@character_set_client|VAR_STRING|8|21845|31|
+column @@character_set_connection|VAR_STRING|8|21845|31|
+column @@character_set_results|VAR_STRING|8|21845|31|
+row latin1	latin1	latin1
+end
+statement SET CHAR SET DEFAULT
+end
+statement SET CHAR latin1
+error 1064|42000|You have an error in your SQL syntax; check the manual that corresponds to your MySQL server version for the right syntax to use near 'latin1' at line 1
+end
+statement SET CHARACTER latin1
+error 1064|42000|You have an error in your SQL syntax; check the manual that corresponds to your MySQL server version for the right syntax to use near 'latin1' at line 1
+end
+statement SET CHARACTER = latin1
+error 1064|42000|You have an error in your SQL syntax; check the manual that corresponds to your MySQL server version for the right syntax to use near '= latin1' at line 1
+end
+statement SET CHAR = latin1
+error 1064|42000|You have an error in your SQL syntax; check the manual that corresponds to your MySQL server version for the right syntax to use near '= latin1' at line 1
+end
+statement ALTER DATABASE kv_charset COLLATE latin1_bin
+end
+statement SET CHARACTER SET utf8mb4
+end
+statement SELECT @@character_set_connection, @@collation_connection
+column @@character_set_connection|VAR_STRING|255|87380|31|
+column @@collation_connection|VAR_STRING|255|87380|31|
+row latin1	latin1_bin
+end
+statement SET character_set_database = ascii
+end
+statement SET CHARACTER SET utf8mb4
+end
+statement SELECT @@character_set_connection, @@collation_connection, @@character_set_database
+column @@character_set_connection|VAR_STRING|255|87380|31|
+column @@collation_connection|VAR_STRING|255|87380|31|
+column @@character_set_database|VAR_STRING|255|87380|31|
+row ascii	ascii_general_ci	ascii
+end
+statement SET collation_database = utf8mb4_bin, CHARACTER SET latin1
+end
+statement SELECT @@character_set_connection, @@collation_connection, @@collation_database
+column @@character_set_connection|VAR_STRING|8|21845|31|
+column @@collation_connection|VAR_STRING|8|21845|31|
+column @@collation_database|VAR_STRING|8|21845|31|
+row ascii	ascii_general_ci	utf8mb4_bin
+end
+statement USE information_schema
+end
+statement SET CHARACTER SET DEFAULT
+end
+statement SELECT @@character_set_connection, @@collation_connection
+column @@character_set_connection|VAR_STRING|255|87380|31|
+column @@collation_connection|VAR_STRING|255|87380|31|
+row utf8mb3	utf8mb3_general_ci
+end
+statement USE kv_charset
+end
+statement SET NAMES utf8mb4
+end
+statement DROP DATABASE kv_charset
+end
