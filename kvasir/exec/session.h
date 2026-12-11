@@ -386,11 +386,25 @@ class Session : private VariableSource {
   bool _describing = false;
   // With it, where its parameters' types are settled.
   ParameterTyping* _typing = nullptr;
-  // With it, while INSERT's SELECT is described: the types of the columns its
-  // items go to. Nothing nested in it has them.
-  const std::vector<ResultType>* _into = nullptr;
+  // While INSERT's SELECT is described or run: the types of the columns its
+  // items go to, and whether a set operation joins them first. Nothing nested
+  // in it has them.
+  struct Into {
+    std::vector<ResultType> columns;
+    bool joined = false;
+  };
+  const Into* _into = nullptr;
   // Settles the parameters of the select item at `position` by its column.
   void settle_item(const Evaluator& evaluator, const sql::Expr& item, size_t position) const;
+  // A select item's type and value. Going to a column, a parameter's text its
+  // numeric type has not read stays text, for the column to take or refuse; a
+  // set operation joins it as a DECIMAL if it is one.
+  ResultType item_type(Evaluator& evaluator, const sql::Expr& item, size_t position) const;
+  Value item_value(Evaluator& evaluator, const sql::Expr& item) const;
+  std::pair<Value, ResultType> given_item(Evaluator& evaluator, const sql::Expr& item) const;
+  // INSERT's SELECT, described or run, its items going to the columns `given`
+  // (1136 for another count).
+  ResultSet insert_source(const sql::Insert& in, const catalog::Table& table, const std::vector<size_t>& given);
   // Whether the SELECT at hand is to fill each column's `text`: a set
   // operation's part, INSERT ... SELECT's source, a subquery being typed.
   bool _wants_text = false;

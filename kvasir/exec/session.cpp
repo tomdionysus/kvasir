@@ -504,7 +504,7 @@ Outcome Session::nested_select(const sql::Select& query, const ColumnSource* out
     Session& s;
     const ColumnSource* outer;
     const View* view;
-    const std::vector<ResultType>* into;
+    const Into* into;
     bool describing;
     bool wants_text;
     std::vector<Warning> warnings;
@@ -1506,7 +1506,15 @@ std::string stored_text(const catalog::Column& column, const Value& value, const
                         std::vector<Warning>& warnings, bool ignore = false, bool field = false, int32_t zone_seconds = 0) {
   const std::string at_row = " at row " + std::to_string(row_number);
   const auto stored = store(column.type, value, from, charset, zone_seconds);
-  const auto value_text = [&]() { return to_text(value, from).value_or("NULL"); };
+  // A DATETIME is worded in whole seconds, rounded; a string as it is
+  // (observed).
+  const auto value_text = [&]() -> std::string {
+    auto text = to_text(value, from).value_or("NULL");
+    if (from.field_type != f::datetime && from.field_type != f::timestamp) return text;
+    auto moment = temporal::parse_text(text, temporal::Kind::datetime);
+    temporal::round(moment, temporal::Kind::datetime, 0);
+    return temporal::text(moment, temporal::Kind::datetime, 0);
+  };
   const auto failed = [&](const char* level, uint16_t code, const char* sqlstate, const std::string& message) -> std::string {
     if (!ignore) throw SqlError(code, sqlstate, message);
     warnings.push_back({level, code, message});
@@ -2109,7 +2117,7 @@ View Session::derived_view(const sql::TableRef& from) {
   auto result = [&] {
     struct Restore {
       Session& s;
-      const std::vector<ResultType>* into;
+      const Into* into;
       ~Restore() { s._into = into; }
     } restore{*this, _into};
     _into = nullptr;
@@ -2229,8 +2237,7 @@ Outcome Session::select_from_table(const sql::Select& select) {
       }
       continue;
     }
-    settle_item(evaluator, *item.expr, outputs.size());
-    auto type = evaluator.type(*item.expr);
+    auto type = item_type(evaluator, *item.expr, outputs.size());
     if (item.expr->kind == sql::ExprKind::column) {
       // A column keeps the name it was written with, without its qualifier;
       // a view's, the view's own (observed).
@@ -2403,7 +2410,7 @@ Outcome Session::select_from_table(const sql::Select& select) {
       if (i < offset || i - offset >= limit) continue;
       columns.set_row(chosen[i].row);
       std::vector<std::optional<std::string>> out;
-      for (const auto& o : outputs) out.push_back(o.column ? columns.text(*o.column) : to_text(evaluator.shown(*o.expr), o.type));
+      for (const auto& o : outputs) out.push_back(o.column ? columns.text(*o.column) : to_text(item_value(evaluator, *o.expr), o.type));
       result.rows.push_back(std::move(out));
     }
     columns.set_row(nullptr);
@@ -3095,8 +3102,7 @@ Outcome Session::select_joined(const sql::Select& select) {
       for (const auto& p : stars[k]) add_column(p, leaves[p.leaf]->table.columns[p.column].name, nullptr);
       continue;
     }
-    settle_item(evaluator, *item.expr, outputs.size());
-    auto type = evaluator.type(*item.expr);
+    auto type = item_type(evaluator, *item.expr, outputs.size());
     if (item.expr->kind == sql::ExprKind::column) {
       add_column(*columns.place(item.expr->path), item.has_alias ? item_name(item) : item.expr->path.back(), item.expr.get());
     } else {
@@ -3246,7 +3252,7 @@ Outcome Session::select_joined(const sql::Select& select) {
       set_joined(&chosen[i].row);
       std::vector<std::optional<std::string>> out;
       for (const auto& o : outputs)
-        out.push_back(o.column ? leaves[o.column->leaf]->columns->text(o.column->column) : to_text(evaluator.shown(*o.expr), o.type));
+        out.push_back(o.column ? leaves[o.column->leaf]->columns->text(o.column->column) : to_text(item_value(evaluator, *o.expr), o.type));
       result.rows.push_back(std::move(out));
     }
     set_joined(nullptr);
@@ -3397,9 +3403,10 @@ Outcome Session::select_groups(const sql::Select& select, const catalog::Table* 
   auto group_settings = settings;
   group_settings.aggregates = &aggregates;
   Evaluator items(group_settings);
-  for (size_t i = 0; i < outputs.size(); ++i)
-    if (outputs[i].expr) settle_item(items, *outputs[i].expr, i);
-  for (auto& o : outputs) o.type = o.column ? columns->column(*o.column, o.name).type : items.type(*o.expr);
+  for (size_t i = 0; i < outputs.size(); ++i) {
+    auto& o = outputs[i];
+    o.type = o.column ? columns->column(*o.column, o.name).type : item_type(items, *o.expr, i);
+  }
   HavingColumns having_columns(columns, select, groups_by, items, settings.result_collation);
   auto having_settings = group_settings;
   having_settings.columns = &having_columns;
@@ -3685,7 +3692,7 @@ Outcome Session::select_groups(const sql::Select& select, const catalog::Table* 
         } else {
           ch.values.push_back(items.value(*o.expr));
           const auto& e = *o.expr;
-          ch.texts.push_back(padded_text(e.kind == sql::ExprKind::placeholder ? items.shown(e) : ch.values.back(), result.columns[k].type));
+          ch.texts.push_back(padded_text(e.kind == sql::ExprKind::placeholder ? item_value(items, e) : ch.values.back(), result.columns[k].type));
         }
       }
       chosen.push_back(std::move(ch));
@@ -3813,7 +3820,7 @@ Outcome Session::insert(const sql::Statement& statement) {
       auto before = std::move(_warnings);
       _insert_source = true;
       try {
-        source = select_with_text(*in.select);
+        source = insert_source(in, *table, given);
       } catch (...) {
         _insert_source = false;
         throw;
@@ -3821,7 +3828,6 @@ Outcome Session::insert(const sql::Statement& statement) {
       _insert_source = false;
       before.insert(before.end(), _warnings.begin(), _warnings.end());
       _warnings = std::move(before);
-      if (source->columns.size() != given.size()) throw SqlError(1136, "21S01", "Column count doesn't match value count at row 1");
     }
     const size_t row_count = source ? source->rows.size() : in.rows.size();
     records = row_count;
@@ -4419,6 +4425,16 @@ Outcome Session::select_set(const sql::Select& query) {
   const auto& set = *query.set;
   std::vector<Warning> warnings;
   std::vector<ResultSet> parts;
+  struct Restore {
+    Session& s;
+    const Into* into;
+    ~Restore() { s._into = into; }
+  } restore{*this, _into};
+  Into joined;
+  if (_into && set.op != Op::none) {
+    joined = {_into->columns, true};
+    _into = &joined;
+  }
   const auto part_of = [&](const sql::Select& part) {
     auto out = select_with_text(part);
     warnings.insert(warnings.end(), _warnings.begin(), _warnings.end());
@@ -4637,7 +4653,38 @@ Outcome Session::select_set(const sql::Select& query) {
 }
 
 void Session::settle_item(const Evaluator& evaluator, const sql::Expr& item, size_t position) const {
-  if (_into && position < _into->size()) evaluator.settle_into(item, (*_into)[position]);
+  if (_into && position < _into->columns.size()) evaluator.settle_into(item, _into->columns[position]);
+}
+
+std::pair<Value, ResultType> Session::given_item(Evaluator& evaluator, const sql::Expr& item) const {
+  auto out = evaluator.stored(item);
+  if (!_into->joined || is_string_type(evaluator.type(item))) return out;
+  if (const auto* text = std::get_if<std::string>(&out.first); text && is_string_type(out.second))
+    if (const auto d = Decimal::parse(*text)) return {*d, decimal_parameter()};
+  return out;
+}
+
+ResultType Session::item_type(Evaluator& evaluator, const sql::Expr& item, size_t position) const {
+  settle_item(evaluator, item, position);
+  return _into && item.kind == sql::ExprKind::placeholder ? given_item(evaluator, item).second : evaluator.type(item);
+}
+
+Value Session::item_value(Evaluator& evaluator, const sql::Expr& item) const {
+  return _into && item.kind == sql::ExprKind::placeholder ? given_item(evaluator, item).first : evaluator.shown(item);
+}
+
+ResultSet Session::insert_source(const sql::Insert& in, const catalog::Table& table, const std::vector<size_t>& given) {
+  const TableColumns held(table, database_of(in.table), "", eval_settings());
+  Into into;
+  for (const auto column : given) into.columns.push_back(held.type_at(column));
+  struct Restore {
+    Session& s;
+    ~Restore() { s._into = nullptr; }
+  } restore{*this};
+  _into = &into;
+  auto out = select_with_text(*in.select);
+  if (out.columns.size() != given.size()) throw SqlError(1136, "21S01", "Column count doesn't match value count at row 1");
+  return out;
 }
 
 Outcome Session::select(const sql::Select& select) {
@@ -4648,8 +4695,7 @@ Outcome Session::select(const sql::Select& select) {
   ResultSet result;
   for (const auto& item : select.items) {
     if (item.star) throw SqlError(er_no_tables_used, "HY000", "No tables used");
-    settle_item(evaluator, *item.expr, result.columns.size());
-    const auto type = evaluator.type(*item.expr);
+    const auto type = item_type(evaluator, *item.expr, result.columns.size());
     result.columns.push_back({item_name(item), type, item_text(evaluator, *item.expr)});
   }
   for (const auto& order : select.order) {
@@ -4682,7 +4728,7 @@ Outcome Session::select(const sql::Select& select) {
   const bool passes = !select.where || holds(evaluator, *select.where);
   if (passes && offset == 0 && limit > 0) {
     std::vector<std::optional<std::string>> row;
-    for (size_t i = 0; i < select.items.size(); ++i) row.push_back(to_text(evaluator.shown(*select.items[i].expr), result.columns[i].type));
+    for (size_t i = 0; i < select.items.size(); ++i) row.push_back(to_text(item_value(evaluator, *select.items[i].expr), result.columns[i].type));
     result.rows.push_back(std::move(row));
   }
   _warnings = evaluator.warnings();
@@ -5012,16 +5058,7 @@ void Session::settle_parameters(const sql::Statement& s) {
     const Evaluator values(settings);
     for (const auto& row : in.rows)
       for (size_t i = 0; i < row.size(); ++i) settle_value(values, *row[i], held, given[i]);
-    if (in.select) {
-      std::vector<ResultType> into;
-      for (const auto column : given) into.push_back(held.type_at(column));
-      struct Restore {
-        Session& s;
-        ~Restore() { s._into = nullptr; }
-      } restore{*this};
-      _into = &into;
-      if (select_with_text(*in.select).columns.size() != given.size()) throw SqlError(1136, "21S01", "Column count doesn't match value count at row 1");
-    }
+    if (in.select) insert_source(in, *table, given);
     const UpsertColumns upsert(held, *table, settings, in);
     const auto upserting = over(upsert);
     for (const auto& [path, value] : in.on_duplicate) {

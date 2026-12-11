@@ -14457,7 +14457,7 @@ row 1	1.50	1	2026-01-02	\N
 row 2	1.00	2.5	2026-05-06	\N
 row \N	\N	\N	\N	\N
 end
-statement TRUNCATE TABLE n;
+statement DELETE FROM n;
 end
 statement PREPARE p FROM 'INSERT INTO n (i, s) SELECT i + ?, ? FROM m WHERE d > ? LIMIT ?';
 end
@@ -14467,7 +14467,7 @@ statement SELECT ROW_COUNT();
 column ROW_COUNT()|LONGLONG|63|21|0|NOT_NULL BINARY NUM
 row 1
 end
-statement EXECUTE p USING @one, @one, @h, @t;
+statement EXECUTE p USING @t, @h, @one, @one;
 end
 statement EXECUTE p USING @one, @long, @h, @one;
 error 1406|22001|Data too long for column 's' at row 1
@@ -14526,13 +14526,106 @@ column s|VAR_STRING|255|20|0|
 column dt|DATE|63|10|0|BINARY
 column k|LONG|63|11|0|UNIQUE_KEY NUM PART_KEY
 row 1	2.50	\N	\N	\N
+row 2	\N	1.5	\N	\N
 row 2	-1.50	\N	\N	\N
-row 3	\N	1	\N	\N
 row 3	\N	1	\N	\N
 row 7	\N	\N	\N	\N
 row \N	\N	\N	2026-01-02	100
 row 1	1.50	a1	2026-01-02	101
 row 2	2.50	b1	2026-01-03	102
+end
+statement CREATE TABLE w (i INT, b VARCHAR(9));
+end
+statement SET @a = '1.0', @b = '1.6', @e = 'é';
+end
+statement PREPARE p FROM 'INSERT INTO w (b) SELECT ? FROM m ORDER BY 1';
+end
+statement EXECUTE p USING @r;
+end
+statement EXECUTE p USING @a;
+end
+statement PREPARE p FROM 'INSERT INTO w (i) SELECT ? FROM m JOIN (SELECT 1) j';
+end
+statement EXECUTE p USING @b;
+end
+statement EXECUTE p USING @x;
+error 1265|01000|Data truncated for column 'i' at row 1
+end
+statement EXECUTE p USING @e;
+error 1366|HY000|Incorrect integer value: '\xC3\xA9' for column 'i' at row 1
+end
+statement PREPARE p FROM 'INSERT INTO w (i) SELECT ? FROM m GROUP BY i';
+end
+statement EXECUTE p USING @b;
+end
+statement EXECUTE p USING @x;
+error 1265|01000|Data truncated for column 'i' at row 1
+end
+statement PREPARE p FROM 'INSERT INTO w (i) SELECT DISTINCT ? FROM m';
+end
+statement EXECUTE p USING @b;
+end
+statement EXECUTE p USING @x;
+error 1265|01000|Data truncated for column 'i' at row 1
+end
+statement PREPARE p FROM 'INSERT INTO w (i) SELECT ? UNION SELECT 1';
+end
+statement EXECUTE p USING @a;
+end
+statement EXECUTE p USING @b;
+end
+statement EXECUTE p USING @x;
+error 1366|HY000|Incorrect decimal value: '7x' for column '?' at row 1
+end
+statement PREPARE p FROM 'INSERT INTO w (b) SELECT ? UNION SELECT ?';
+end
+statement EXECUTE p USING @one, @one;
+end
+statement EXECUTE p USING @a, @one;
+error 1406|22001|Data too long for column 'b' at row 1
+end
+statement SELECT * FROM w ORDER BY i, b;
+column i|LONG|63|11|0|NUM
+column b|VAR_STRING|255|36|0|
+row \N	1
+row \N	1
+row \N	1
+row \N	2.5
+row \N	2.5
+row 1	\N
+row 1	\N
+row 2	\N
+row 2	\N
+row 2	\N
+row 2	\N
+row 2	\N
+row 2	\N
+end
+statement DROP TABLE w;
+end
+statement INSERT INTO n (dt) SELECT CAST(@w AS DATETIME(6));
+end
+statement SHOW WARNINGS;
+column Level|VAR_STRING|255|28|31|NOT_NULL
+column Code|LONG|63|5|0|NOT_NULL UNSIGNED BINARY NUM
+column Message|VAR_STRING|255|2048|31|NOT_NULL
+row Note	1292	Incorrect date value: '2026-01-02 03:04:05' for column 'dt' at row 1
+end
+statement INSERT INTO n (dt) VALUES (TIMESTAMP'2026-01-02 03:04:05.5');
+end
+statement SHOW WARNINGS;
+column Level|VAR_STRING|255|28|31|NOT_NULL
+column Code|LONG|63|5|0|NOT_NULL UNSIGNED BINARY NUM
+column Message|VAR_STRING|255|2048|31|NOT_NULL
+row Note	1292	Incorrect date value: '2026-01-02 03:04:06' for column 'dt' at row 1
+end
+statement INSERT INTO n (dt) VALUES ('2026-01-02 03:04:05.5');
+end
+statement SHOW WARNINGS;
+column Level|VAR_STRING|255|28|31|NOT_NULL
+column Code|LONG|63|5|0|NOT_NULL UNSIGNED BINARY NUM
+column Message|VAR_STRING|255|2048|31|NOT_NULL
+row Note	1292	Incorrect date value: '2026-01-02 03:04:05.5' for column 'dt' at row 1
 end
 statement PREPARE p FROM 'INSERT INTO n (i, d) SELECT ?';
 error 1136|21S01|Column count doesn't match value count at row 1

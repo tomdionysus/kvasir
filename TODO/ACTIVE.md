@@ -156,6 +156,11 @@ The maintainer's, on the date given; relayed ones say who relayed them.
   the columns' types the session holds while it describes that source
   (`Session::_into`), cleared for anything nested. Why: only the SELECT knows
   an item's place once `*` is expanded.
+- **A parameter's unread text stays text on its way through that SELECT**
+  (2026-12-11), as through VALUES, so the column takes or refuses it (1265,
+  1366, 1406); a set operation joins it as a DECIMAL(65,30) if it is one. Why:
+  MySQL does (`build/inssel4.out`: '1.0' UNION 1 is one row, and too long for
+  a VARCHAR(5)). Under IGNORE a UNION's '7x' warns 1265 here, MySQL nothing.
 
 ### Standing orders relayed by the coordinating session (2026-12-07)
 
