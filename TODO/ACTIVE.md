@@ -54,14 +54,12 @@ it. What landed, and how, is in `TODO/COMPLETED.md`; this file is the plan.
      release carries the fixes. Hosted run 48756416650 passed, all 9 jobs.)
   8. **In progress, branch `feature/collation-functions`** (the worktree, off
      `develop`): COLLATION(), CHARSET() and COERCIBILITY(), now 1235. The
-     tests are written and on the forge (parser, session, 216 recorded
-     statements; README's count is 3883). Seen failing without the code:
-     the 4 new tests, and 3716 of the first 3856 statements. The code is
-     written in the worktree and first built on node-c (`build/run2.log`,
-     `build/compile2.log`, `build/tests2.log`); it is committed once it
-     compiles. Next: mend what that run shows, then steps d and e.
+     tests (parser, session, 216 recorded statements; README's count is 3883)
+     were seen failing without the code. The code is committed at c69d0c7,
+     on the forge: no warnings, 554 tests pass, and 3873 of 3883 statements
+     (node-c, 2026-12-11; `build/tests2.log`). The other ten are step d.
      MySQL's answers are in `build/collation-fn.out` and `collation-fn2.out`
-     to `collation-fn6.out` (each with its `.sql`). The rules:
+     to `collation-fn7.out` (each with its `.sql`). The rules:
      - The first two are VAR_STRING of 64 characters in the results' collation,
        held as utf8mb3_general_ci at coercibility 4, never NOT NULL, decimals
        31; the third BIGINT(10) NOT NULL.
@@ -86,34 +84,33 @@ it. What landed, and how, is in `TODO/COMPLETED.md`; this file is the plan.
      a MIN or MAX of a plain column held in a materialised derived table's
      field, which keeps that column's. A HAVING alias is as coercible as its
      item. Kvasir reads all of these as 2. Steps, in order:
-     a. (Done: the statements of `collation-fn5` and `collation-fn6`, without
-        GROUP_CONCAT, which Kvasir has not.)
-     b. (Written.) The functions: COLLATION and CHARSET beside LEFT and REPEAT in the
-        parser's call arguments (one `expression()`, then `)`), COERCIBILITY
-        refusing `*`; three names in `arities`, `string_function_typed` and
-        `string_function_value` (`exec/functions.cpp`), told by one method: a
-        row 1241, a user variable its own or `binary` at 2, else
-        `text_derivation`, but a number `binary` at 5 (`text_derivation`
-        gives it the connection's collation).
-     c. (Written.) The derived column: `ColumnSource::Found` gains a lazy
-        `std::function<TextOperand()> text` (empty for a table's own column:
-        implicit), and `TextOperand` a `field` flag (held in a table's field).
-        `View` keeps each derived column's TextOperand, filled by
-        `derived_view` through `select_with_text`: materialised, the constant
-        dropped, ASCII only by its character set, `field` set; merged, as it
-        is. Read by `TableColumns::find_column` and `column()`,
-        `JoinedColumns`, `HavingColumns` (its item's `text_operand`), and by
-        `derivation`, `text_operand` and `ascii_only` for a column.
-        `select_set` keeps the aggregated coercibility in place of 2.
-        `UpsertColumns` keeps what it finds after the SELECT is gone: copy
-        the operand there, never the lazy reference.
-     d. Probed (`collation-fn4.out`): a derived literal of utf8mb4 beside a
-        latin1 column is a constant only where the derived table merges (a
-        FROM, no LIMIT, grouping or set operation): CONCAT then converts it.
-        Materialised, CONCAT is 1267 even for an ASCII one, and `=` converts
-        each value as it reads it, 3854 for one that does not fit.
-     e. `docs/mysql-compatibility.md` line 58 drops them; clang-format; the
-        gate; the record.
+     a to c. (Done: the statements, the functions, the derived column.)
+     d. Mend the ten, each probed (`collation-fn7.out`):
+        - **An older defect, wrong rows**: GROUP BY, DISTINCT (an aggregate's
+          too), HAVING through an alias, and ORDER BY tell an expression's
+          strings apart by the connection's collation, not by its own
+          (`a COLLATE utf8mb4_bin`). One Evaluator method in place of
+          `key_collation` and `order_collation` (`exec/session.cpp`): a
+          string's `text_derivation` collation, 0 for anything else, 1235 for
+          one Kvasir cannot compare under. 0.1.0 has the defect.
+        - **An older defect**: a user variable set to NULL keeps the type and
+          collation it had; a new one is `binary`. One set to a string takes
+          the collation the string holds (USER(): utf8mb3_general_ci), and is
+          16777215 times its set's widest character long.
+        - A string made of numbers alone (CONCAT(1, 2), IF(1, 1, NOW())) is 4
+          in the connection's collation, not 5; DATE_ADD and DATE_SUB giving
+          a string likewise.
+        - A derived column's collation is its item's (COLLATION('a') and
+          USER(): utf8mb3_general_ci), not the one its type reports.
+        - VALUES(column) outside ON DUPLICATE KEY UPDATE is NULL, typed as a
+          NULL is; an unknown column 1054.
+        - Grouped by constants only, or over a materialised derived table of
+          at most one row, no temporary table: numbers keep BINARY.
+     e. The statements of `collation-fn7` into `session.sql`, re-recorded, with
+        README's count; unit tests for the two older defects; clang-format;
+        the gate (release and clang); the record, which names both defects as
+        in 0.1.0; merge to `develop`, push, watch the hosted run, delete the
+        branch. (`docs/mysql-compatibility.md` no longer lists the three.)
 - Probing a collation: a literal with an introducer (`_utf8mb4 0x...`) has
   the character set's default collation, not the connection's; state COLLATE
   on every operand. This misled the first LOCATE probes.
