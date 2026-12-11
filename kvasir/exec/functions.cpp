@@ -690,8 +690,8 @@ bool is_integer_field(const ResultType& t) {
 }
 
 // A DECIMAL rounded (half away from zero) or truncated to a multiple of
-// 10^k, k > 0.
-Decimal to_tens(const Decimal& x, int64_t k, bool round) {
+// 10^k, k > 0; nothing past the digits arithmetic carries.
+std::optional<Decimal> to_tens(const Decimal& x, int64_t k, bool round) {
   std::string digits = x.truncated(0).to_string();
   const bool negative = !digits.empty() && digits[0] == '-';
   if (negative) digits.erase(0, 1);
@@ -709,7 +709,7 @@ Decimal to_tens(const Decimal& x, int64_t k, bool round) {
     }
   }
   if (keep.empty()) return Decimal::from_int(0);
-  return *Decimal::parse((negative ? "-" : "") + keep + std::string(static_cast<size_t>(k), '0'));
+  return Decimal::parse((negative ? "-" : "") + keep + std::string(static_cast<size_t>(k), '0'));
 }
 
 // No negative zero.
@@ -854,7 +854,11 @@ Value Evaluator::number_function_value(const Expr& e) {
     return q * ip;
   }
   const Decimal x = exact ? *exact : Decimal::from_int(0);
-  if (places < 0) return unsigned_zero(to_tens(x, -places, round));
+  if (places < 0) {
+    // NULL past them, and no error (observed).
+    const auto tens = to_tens(x, -places, round);
+    return tens ? unsigned_zero(*tens) : Value{};
+  }
   const int scale = static_cast<int>(std::min<int64_t>(places, decimal_max_scale));
   return unsigned_zero(round ? x.rounded(scale) : x.truncated(scale));
 }

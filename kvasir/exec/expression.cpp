@@ -147,11 +147,25 @@ double parse_double(std::string_view text) {
   return v;
 }
 
-int written_digits(std::string_view text) {
-  int n = 0;
-  for (const char ch : text)
-    if (ch >= '0' && ch <= '9') ++n;
-  return n;
+// A DECIMAL literal as MySQL holds it (observed): nine words of nine digits,
+// the whole part's first, the fraction cut to the words left; past 81 whole
+// digits, the largest DECIMAL of 65.
+struct HeldLiteral {
+  std::string text;
+  int whole = 0;
+  int fraction = 0;
+  bool over = false;
+};
+
+HeldLiteral held_literal(std::string_view text) {
+  constexpr size_t word = 9;
+  constexpr size_t words = static_cast<size_t>(decimal_max_digits) / word;
+  const auto point = std::min(text.find('.'), text.size());
+  const auto whole = text.substr(0, point);
+  const size_t taken = (whole.size() + word - 1) / word;
+  if (taken > words) return {std::string(static_cast<size_t>(decimal_max_precision), '9'), decimal_max_precision, 0, true};
+  const auto fraction = point == text.size() ? std::string_view() : text.substr(point + 1).substr(0, (words - taken) * word);
+  return {std::string(whole) + (fraction.empty() ? "" : "." + std::string(fraction)), static_cast<int>(whole.size()), static_cast<int>(fraction.size()), false};
 }
 
 }  // namespace
@@ -349,11 +363,11 @@ ResultType Evaluator::typed(const Expr& e) const {
       const auto v = parse_uint(digits);
       if (v && *v <= static_cast<uint64_t>(std::numeric_limits<int64_t>::max())) return integer_type(precision, false, true);
       if (v) return integer_type(precision, true, true);
-      return decimal_type(precision, 0, true);
+      return decimal_type(held_literal(digits).over ? decimal_max_precision : precision, 0, true);
     }
     case ExprKind::decimal: {
-      const auto point = e.value.find('.');
-      return decimal_type(written_digits(e.value), static_cast<int>(e.value.size() - point - 1), true);
+      const auto held = held_literal(e.value);
+      return decimal_type(held.whole + held.fraction, held.fraction, true);
     }
     case ExprKind::floating:
       return double_type(static_cast<uint32_t>(e.value.size()), true);
@@ -1091,6 +1105,15 @@ Value Evaluator::value(const Expr& e) {
     return SqlError(er_data_out_of_range, "22003", std::string(what) + " value is out of range in '" + mysql_text(e, _settings.columns, _settings.result_collation) + "'");
   };
 
+  const auto literal = [&](std::string_view text) -> Value {
+    const auto held = held_literal(text);
+    // Read once for the statement, so warned of once (observed).
+    if (held.over && _converted.insert(&e).second)
+      _warnings.push_back({"Warning", er_truncated_wrong_value,
+                           "Truncated incorrect DECIMAL value: '" + std::string(text.substr(0, static_cast<size_t>(decimal_max_digits))) + "'"});
+    return *Decimal::parse(held.text);
+  };
+
   switch (e.kind) {
     case ExprKind::null:
       return {};
@@ -1101,10 +1124,10 @@ Value Evaluator::value(const Expr& e) {
       const auto v = parse_uint(digits);
       if (v && *v <= static_cast<uint64_t>(std::numeric_limits<int64_t>::max())) return static_cast<int64_t>(*v);
       if (v) return *v;
-      return *Decimal::parse(digits);
+      return literal(digits);
     }
     case ExprKind::decimal:
-      return *Decimal::parse(e.value);
+      return literal(e.value);
     case ExprKind::floating:
       return parse_double(e.value);
     case ExprKind::string:
