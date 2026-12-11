@@ -14049,11 +14049,11 @@ statement EXECUTE p USING @five
 column i|LONG|63|11|0|NOT_NULL PRI_KEY NO_DEFAULT_VALUE NUM PART_KEY
 row 1
 end
-statement PREPARE p FROM 'SELECT i + 0 FROM t WHERE i IN (SELECT i FROM t WHERE d > ?) ORDER BY i'
+statement PREPARE p FROM 'SELECT COUNT(*) FROM t WHERE i IN (SELECT i FROM t WHERE d > ?)'
 end
 statement EXECUTE p USING @t
-column i + 0|LONGLONG|63|12|0|NOT_NULL NUM
-row 2
+column COUNT(*)|LONGLONG|63|21|0|NOT_NULL BINARY NUM
+row 1
 end
 statement PREPARE p FROM 'SELECT i FROM t WHERE ? = (SELECT MIN(d) FROM t) ORDER BY i'
 end
@@ -14224,4 +14224,129 @@ row 3	0	0	1
 row 7	0	0	1
 end
 statement DROP DATABASE kv_flow;
+end
+statement DEALLOCATE PREPARE p;
+end
+statement CREATE DATABASE kv_told;
+end
+statement USE kv_told;
+end
+statement CREATE TABLE m (i INT, dt DATE, dm DATETIME(3), e DATE NOT NULL);
+end
+statement INSERT INTO m VALUES (7, '2026-01-02', '2026-01-02 03:04:05.5', '2026-01-05'), (8, '2026-01-03', NULL, '2026-01-05');
+end
+statement SELECT NULLIF(dt, e) a, NULLIF(dm, dt) b, IFNULL(dt, e) c FROM m ORDER BY i;
+column a|VAR_STRING|255|40|31|
+column b|VAR_STRING|255|92|31|
+column c|DATE|255|40|0|NOT_NULL
+row 2026-01-02	2026-01-02 03:04:05.500	2026-01-02
+row 2026-01-03	\N	2026-01-03
+end
+statement SELECT IFNULL(DATE '2026-01-02', DATE '2026-01-03') a, IF(1, TIME '01:02:03', NULL) b;
+column a|DATE|255|40|0|NOT_NULL
+column b|TIME|255|40|0|
+row 2026-01-02	01:02:03
+end
+statement SELECT DISTINCT IFNULL(dt, e) a, NULLIF(dt, e) b FROM m;
+column a|DATE|63|10|0|NOT_NULL BINARY
+column b|VAR_STRING|255|40|0|NUM
+row 2026-01-02	2026-01-02
+row 2026-01-03	2026-01-03
+end
+statement SELECT IFNULL(dt, e) a, NULLIF(dt, e) b FROM m GROUP BY dt, e ORDER BY dt;
+column a|DATE|63|10|0|NOT_NULL BINARY
+column b|VAR_STRING|255|40|0|
+row 2026-01-02	2026-01-02
+row 2026-01-03	2026-01-03
+end
+statement SELECT IFNULL(MAX(dt), MAX(e)) a, MAX(IFNULL(dt, e)) b FROM m;
+column a|DATE|255|40|0|
+column b|DATE|255|40|0|
+row 2026-01-03	2026-01-03
+end
+statement SELECT IFNULL(x.dt, y.e) a FROM m x JOIN m y ON x.i = y.i ORDER BY x.i;
+column a|DATE|63|10|0|NOT_NULL BINARY
+row 2026-01-02
+row 2026-01-03
+end
+statement SELECT (SELECT IFNULL(dt, e) FROM m WHERE i = 7) a, (SELECT dt FROM m WHERE i = 8) b, (SELECT MAX(dm) FROM m) c;
+column a|DATE|255|40|0|
+column b|DATE|255|40|0|
+column c|DATETIME|255|92|3|
+row 2026-01-02	2026-01-03	2026-01-02 03:04:05.500
+end
+statement SELECT (SELECT dt FROM m WHERE i = 7) + 0 a, CONCAT((SELECT dt FROM m WHERE i = 7), 'a') b;
+column a|LONGLONG|63|10|0|BINARY NUM
+column b|VAR_STRING|255|44|31|
+row 20260102	2026-01-02a
+end
+statement SELECT a, b FROM (SELECT IFNULL(dt, e) a, NULLIF(dt, e) b FROM m) q ORDER BY a;
+column a|DATE|255|40|0|NOT_NULL
+column b|VAR_STRING|255|40|31|
+row 2026-01-02	2026-01-02
+row 2026-01-03	2026-01-03
+end
+statement SELECT a FROM (SELECT DISTINCT IFNULL(dt, e) a FROM m) q ORDER BY a;
+column a|DATE|63|10|0|NOT_NULL BINARY
+row 2026-01-02
+row 2026-01-03
+end
+statement SELECT CONCAT(a, 'x') a, IFNULL(a, a) b, a + 0 c FROM (SELECT dt a FROM m) q ORDER BY c;
+column a|VAR_STRING|255|44|31|
+column b|DATE|255|40|0|
+column c|LONGLONG|63|10|0|BINARY NUM
+row 2026-01-02x	2026-01-02	20260102
+row 2026-01-03x	2026-01-03	20260103
+end
+statement SELECT CONCAT(IFNULL(dt, e), 'a') a, CAST(IFNULL(dt, e) AS CHAR) b, IFNULL(dt, e) = dt c FROM m ORDER BY i;
+column a|VAR_STRING|255|44|31|
+column b|VAR_STRING|255|40|31|
+column c|LONGLONG|63|1|0|BINARY NUM
+row 2026-01-02a	2026-01-02	1
+row 2026-01-03a	2026-01-03	1
+end
+statement SET character_set_results = latin1;
+end
+statement SELECT IFNULL(dt, e) a, NULLIF(dt, e) b FROM m ORDER BY i;
+column a|DATE|8|10|0|NOT_NULL
+column b|VAR_STRING|8|10|31|
+row 2026-01-02	2026-01-02
+row 2026-01-03	2026-01-03
+end
+statement SELECT a FROM (SELECT dt a FROM m) q ORDER BY a;
+column a|DATE|8|10|0|BINARY
+row 2026-01-02
+row 2026-01-03
+end
+statement SET character_set_results = utf8mb4;
+end
+statement SELECT i = 9 AND 1/(i - i) a, i > 1 OR 1/(i - i) b, 0 AND 1/0 c, 1 OR 1/0 d FROM m ORDER BY i;
+column a|LONGLONG|63|1|0|BINARY NUM
+column b|LONGLONG|63|1|0|BINARY NUM
+column c|LONGLONG|63|1|0|BINARY NUM
+column d|LONGLONG|63|1|0|BINARY NUM
+row 0	1	0	1
+row 0	1	0	1
+end
+statement SHOW WARNINGS;
+column Level|VAR_STRING|255|28|31|NOT_NULL
+column Code|LONG|63|5|0|NOT_NULL UNSIGNED BINARY NUM
+column Message|VAR_STRING|255|2048|31|NOT_NULL
+end
+statement SELECT NULL AND 1/0 a, NULL OR 1/0 b;
+column a|LONGLONG|63|1|0|BINARY NUM
+column b|LONGLONG|63|1|0|BINARY NUM
+row \N	\N
+end
+statement SHOW WARNINGS;
+column Level|VAR_STRING|255|28|31|NOT_NULL
+column Code|LONG|63|5|0|NOT_NULL UNSIGNED BINARY NUM
+column Message|VAR_STRING|255|2048|31|NOT_NULL
+row Warning	1365	Division by 0
+row Warning	1365	Division by 0
+end
+statement SELECT i FROM m WHERE i = 9 AND (SELECT 1 FROM m n WHERE n.i <> m.i + 50) = 1;
+column i|LONG|63|11|0|NUM
+end
+statement DROP DATABASE kv_told;
 end
