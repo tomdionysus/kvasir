@@ -43,6 +43,9 @@ struct ResultType {
   // A hex or bit literal: an unsigned integer in a numeric context, where
   // another binary string (an unset user variable) is read as a number's text.
   bool number_string = false;
+  // A parameter's text its numeric type has not read: an error that refuses it
+  // shows the bytes past printable ASCII as \xHH (observed).
+  bool parameter_text = false;
   // A date or time an expression holds as text (IFNULL, IF, CASE, COALESCE,
   // NULLIF, a scalar subquery): the field type a client is told of it, in the
   // connection's character set. Computing reads its own type above. 0 for any

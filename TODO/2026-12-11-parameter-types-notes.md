@@ -298,6 +298,28 @@ DECIMAL's parameter beside it to show when every type is taken again:
   described; each item is settled into its own before it is typed
   (`settle_item`), since only there is its place known once `*` is expanded.
 
+### Text in a parameter typed as a number (probed 2026-12-11)
+
+`build/inssel3.out` to `build/inssel8.out`, `build/datenote.out`.
+
+- Text the parameter's type holds whole is converted ('1.0' after a DOUBLE is
+  stored `1` in a VARCHAR). Any other stays text for the column, through
+  VALUES and through a SELECT's bare `?` alike, with FROM, DISTINCT or GROUP
+  BY: '7x' into an INT is 1265, 'é' 1366, too long a text 1406. `ABS(?)` reads
+  it as a number (1292).
+- 1366 for an INT or DECIMAL column shows a parameter's bytes outside
+  printable ASCII as `\xHH`, all of them; a literal's or a user variable's as
+  they are, and 1292 for a date column too.
+- A set operation takes the parameter by its own type first: '1.0' after a
+  whole number is 1.000000000000000000000000000000 (1406 in a VARCHAR(9), one
+  row with `UNION SELECT 1`); '7x' where it is a DECIMAL is 1366 "Incorrect
+  decimal value: '7x' for column '?' at row 1", and where it is an integer 7,
+  without a warning; with IGNORE 7 too.
+- Any set operation shows a DECIMAL parameter or variable at 30 decimals
+  (`SELECT @h UNION SELECT 1`), where alone it has its value's own.
+- The note 1292 for a DATETIME stored in a DATE words it in whole seconds,
+  rounded; a string or number keeps its text.
+
 ### ON DUPLICATE KEY UPDATE over a SELECT (probed 2026-12-11, not yet done)
 
 - It may name any column of the source's tables, selected or not (`w`, `z.w`,

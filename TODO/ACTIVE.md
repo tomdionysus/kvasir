@@ -33,9 +33,10 @@ it. What landed, and how, is in `TODO/COMPLETED.md`; this file is the plan.
   1. In progress, `feature/insert-select-parameters`: INSERT ... SELECT with
      parameters, and an INSERT's columns, count and source checked at the
      prepare. The code is written and the tests seen failing without it (3
-     unit tests, 47 of the 55 new statements, database `kv_insel`); with it 7
-     statements still differ. Left: those, the gate, the record. The notes are
-     the parameter types notes' last section.
+     unit tests, 47 of the first 55 statements, database `kv_insel`); at
+     7c3f3de 4 of 3129 statements differed, each since fixed in code. Left:
+     a run of that, clang-format, the gate (release and clang), the record,
+     the merge. The notes are the parameter types notes' last sections.
   2. ON DUPLICATE KEY UPDATE reading the source's columns (`m.s`, `w`; 1052
      for a name both tables have; none from a DISTINCT, grouped or UNION
      source, 1054). Probed 2026-12-11: `build/upsert-source.out`, in the same
@@ -158,9 +159,9 @@ The maintainer's, on the date given; relayed ones say who relayed them.
   an item's place once `*` is expanded.
 - **A parameter's unread text stays text on its way through that SELECT**
   (2026-12-11), as through VALUES, so the column takes or refuses it (1265,
-  1366, 1406); a set operation joins it as a DECIMAL(65,30) if it is one. Why:
-  MySQL does (`build/inssel4.out`: '1.0' UNION 1 is one row, and too long for
-  a VARCHAR(5)). Under IGNORE a UNION's '7x' warns 1265 here, MySQL nothing.
+  1366, 1406); a set operation reads it by the parameter's own type first,
+  and a DECIMAL refuses it (1366). Why: MySQL does (the parameter types
+  notes). Reading '7x' there as an integer warns 1292 here, MySQL not.
 
 ### Standing orders relayed by the coordinating session (2026-12-07)
 

@@ -391,6 +391,7 @@ class Session : private VariableSource {
   // in it has them.
   struct Into {
     std::vector<ResultType> columns;
+    bool ignore = false;
     bool joined = false;
   };
   const Into* _into = nullptr;
@@ -398,10 +399,9 @@ class Session : private VariableSource {
   void settle_item(const Evaluator& evaluator, const sql::Expr& item, size_t position) const;
   // A select item's type and value. Going to a column, a parameter's text its
   // numeric type has not read stays text, for the column to take or refuse; a
-  // set operation joins it as a DECIMAL if it is one.
+  // set operation joins it as its own type first, and a DECIMAL refuses it.
   ResultType item_type(Evaluator& evaluator, const sql::Expr& item, size_t position) const;
   Value item_value(Evaluator& evaluator, const sql::Expr& item) const;
-  std::pair<Value, ResultType> given_item(Evaluator& evaluator, const sql::Expr& item) const;
   // INSERT's SELECT, described or run, its items going to the columns `given`
   // (1136 for another count).
   ResultSet insert_source(const sql::Insert& in, const catalog::Table& table, const std::vector<size_t>& given);

@@ -139,16 +139,16 @@ size_t charset_end(std::string_view charset, std::string_view utf8) {
 
 bool charset_holds(std::string_view charset, std::string_view utf8) { return charset_end(charset, utf8) == utf8.size(); }
 
-std::string shown_bytes(std::string_view bytes) {
+std::string shown_bytes(std::string_view bytes, size_t most) {
   std::string out;
-  for (const char ch : bytes.substr(0, 6)) {
+  for (const char ch : bytes.substr(0, most)) {
     if (ch >= 0x20 && ch < 0x7f) {
       out.push_back(ch);
     } else {
       out += "\\x" + invalid_bytes(std::string_view(&ch, 1));
     }
   }
-  return bytes.size() > 6 ? out + "..." : out;
+  return bytes.size() > most ? out + "..." : out;
 }
 
 std::string invalid_bytes(std::string_view bytes) {
