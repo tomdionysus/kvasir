@@ -17150,12 +17150,11 @@ row 0	1	18	UTF8MB4
 end
 statement SET @d = NULL, @f = 1.5
 end
-statement SELECT COERCIBILITY(@d), COLLATION(@d), COERCIBILITY(@f), COERCIBILITY(@q := 'a')
+statement SELECT COERCIBILITY(@d), COLLATION(@d), COERCIBILITY(@f)
 column COERCIBILITY(@d)|LONGLONG|63|10|0|NOT_NULL BINARY NUM
 column COLLATION(@d)|VAR_STRING|255|256|31|
 column COERCIBILITY(@f)|LONGLONG|63|10|0|NOT_NULL BINARY NUM
-column COERCIBILITY(@q := 'a')|LONGLONG|63|10|0|NOT_NULL BINARY NUM
-row 2	utf8mb4_0900_ai_ci	2	2
+row 2	utf8mb4_0900_ai_ci	2
 end
 statement PREPARE p FROM 'SELECT COLLATION(?), COERCIBILITY(?)'
 end
@@ -17567,6 +17566,95 @@ row 0
 end
 statement SELECT COUNT(DISTINCT x) FROM (SELECT 'a' COLLATE utf8mb4_bin x UNION ALL SELECT 'A') q
 column COUNT(DISTINCT x)|LONGLONG|63|21|0|NOT_NULL BINARY NUM
+row 2
+end
+statement DROP DATABASE kv_cf
+end
+statement CREATE DATABASE kv_cf
+end
+statement USE kv_cf
+end
+statement CREATE TABLE t (a VARCHAR(5), b VARCHAR(5) COLLATE utf8mb4_bin, l VARCHAR(5) CHARACTER SET latin1, i INT)
+end
+statement INSERT INTO t VALUES ('a', 'A', 'a', 1)
+end
+statement SELECT 'a' x UNION SELECT 'b' ORDER BY COERCIBILITY(x), x
+column x|VAR_STRING|255|4|0|NOT_NULL
+row a
+row b
+end
+statement SELECT COERCIBILITY('a') c, 'a' x HAVING COERCIBILITY(x) = 4
+column c|LONGLONG|63|10|0|NOT_NULL BINARY NUM
+column x|VAR_STRING|255|4|31|NOT_NULL
+row 4	a
+end
+statement SELECT 'a' COLLATE utf8mb4_bin x FROM t HAVING COERCIBILITY(x) = 0
+column x|VAR_STRING|255|4|31|BINARY
+row a
+end
+statement SELECT a x FROM t HAVING COERCIBILITY(x) = 2
+column x|VAR_STRING|255|20|0|
+row a
+end
+statement SELECT MAX('a') x FROM t HAVING COERCIBILITY(x) = 4
+column x|VAR_STRING|255|4|31|
+row a
+end
+statement SELECT MAX('a') x FROM t HAVING COERCIBILITY(x) = 2
+column x|VAR_STRING|255|4|31|
+end
+statement SELECT 'a' x, COUNT(*) FROM t GROUP BY x HAVING COERCIBILITY(x) = 4
+column x|VAR_STRING|255|4|31|NOT_NULL
+column COUNT(*)|LONGLONG|63|21|0|NOT_NULL BINARY NUM
+row a	1
+end
+statement SELECT 'a' COLLATE utf8mb4_bin x FROM t HAVING x = 'A'
+column x|VAR_STRING|255|4|31|BINARY
+end
+statement SELECT 'a' COLLATE utf8mb4_bin x FROM t HAVING x = 'A' COLLATE utf8mb4_0900_ai_ci
+error 1267|HY000|Illegal mix of collations (utf8mb4_bin,EXPLICIT) and (utf8mb4_0900_ai_ci,EXPLICIT) for operation '='
+end
+statement SELECT COERCIBILITY(x) FROM (SELECT MAX('a') x UNION SELECT 'b') q
+column COERCIBILITY(x)|LONGLONG|63|10|0|NOT_NULL BINARY NUM
+row 4
+row 4
+end
+statement SELECT COERCIBILITY(x) FROM (SELECT MAX(y) x FROM (SELECT 'a' y) p) q
+column COERCIBILITY(x)|LONGLONG|63|10|0|NOT_NULL BINARY NUM
+row 4
+end
+statement SELECT COERCIBILITY(x) FROM (SELECT (SELECT MAX('a')) x) q
+column COERCIBILITY(x)|LONGLONG|63|10|0|NOT_NULL BINARY NUM
+row 4
+end
+statement DROP DATABASE kv_cf
+end
+statement CREATE DATABASE kv_cf
+end
+statement USE kv_cf
+end
+statement CREATE TABLE t (a VARCHAR(5), b VARCHAR(5) COLLATE utf8mb4_bin, l VARCHAR(5) CHARACTER SET latin1, i INT)
+end
+statement INSERT INTO t VALUES ('a', 'A', 'a', 1)
+end
+statement SELECT COERCIBILITY(x) FROM (SELECT MAX('a') x) q
+column COERCIBILITY(x)|LONGLONG|63|10|0|NOT_NULL BINARY NUM
+row 2
+end
+statement SELECT COERCIBILITY(x) FROM (SELECT MIN(y) x FROM (SELECT 'a' COLLATE utf8mb4_bin y FROM t) p) q
+column COERCIBILITY(x)|LONGLONG|63|10|0|NOT_NULL BINARY NUM
+row 2
+end
+statement SELECT COERCIBILITY(x) FROM (SELECT MAX(y) x FROM (SELECT 'a' y FROM t) p) q
+column COERCIBILITY(x)|LONGLONG|63|10|0|NOT_NULL BINARY NUM
+row 2
+end
+statement SELECT COERCIBILITY(x) FROM (SELECT MAX(y) x FROM (SELECT 'a' y LIMIT 1) p, t) q
+column COERCIBILITY(x)|LONGLONG|63|10|0|NOT_NULL BINARY NUM
+row 4
+end
+statement SELECT COERCIBILITY(x) FROM (SELECT MAX(UPPER(y)) x FROM (SELECT 'a' y LIMIT 1) p) q
+column COERCIBILITY(x)|LONGLONG|63|10|0|NOT_NULL BINARY NUM
 row 2
 end
 statement DROP DATABASE kv_cf

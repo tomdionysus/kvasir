@@ -51,13 +51,14 @@ it. What landed, and how, is in `TODO/COMPLETED.md`; this file is the plan.
   7. (Savepoints, with ROW_COUNT() after an error, SET autocommit = 1 and WITH
      CONSISTENT SNAPSHOT: done and merged, COMPLETED.md. 0.1.0 has the first
      two defects, and a ROLLBACK after the second undoes nothing. The next
-     release carries the fixes. The hosted run on e9a8816 was still going when
-     this was written: `build/hosted.log` in the worktree.)
+     release carries the fixes. Hosted run 48756416650 passed, all 9 jobs.)
   8. **In progress, branch `feature/collation-functions`** (the worktree, off
      `develop`): COLLATION(), CHARSET() and COERCIBILITY(), now 1235. The
-     tests are written and on the forge (parser, session, 189 recorded
-     statements; README's count is 3856); no code yet. They were built to be
-     seen failing on node-c, logs `build/run2.log` and `build/tests2.log`.
+     tests are written and on the forge (parser, session, 216 recorded
+     statements; README's count is 3883). They are being built without the
+     code, to be seen failing, on node-c: `build/run2.log` and
+     `build/tests2.log`. The code is written in the worktree, not compiled and
+     not committed. Next: read that run, build with the code, steps d and e.
      MySQL's answers are in `build/collation-fn.out` and `collation-fn2.out`
      to `collation-fn6.out` (each with its `.sql`). The rules:
      - The first two are VAR_STRING of 64 characters in the results' collation,
@@ -84,18 +85,16 @@ it. What landed, and how, is in `TODO/COMPLETED.md`; this file is the plan.
      a MIN or MAX of a plain column held in a materialised derived table's
      field, which keeps that column's. A HAVING alias is as coercible as its
      item. Kvasir reads all of these as 2. Steps, in order:
-     a. Into `session.sql`, then re-record and correct README's count: the
-        statements of `collation-fn5` and `collation-fn6` without
-        GROUP_CONCAT (Kvasir has none). Take `COERCIBILITY(@q := 'a')` out of
-        its statement: Kvasir has no `:=` in an expression.
-     b. The functions: COLLATION and CHARSET beside LEFT and REPEAT in the
+     a. (Done: the statements of `collation-fn5` and `collation-fn6`, without
+        GROUP_CONCAT, which Kvasir has not.)
+     b. (Written.) The functions: COLLATION and CHARSET beside LEFT and REPEAT in the
         parser's call arguments (one `expression()`, then `)`), COERCIBILITY
         refusing `*`; three names in `arities`, `string_function_typed` and
         `string_function_value` (`exec/functions.cpp`), told by one method: a
         row 1241, a user variable its own or `binary` at 2, else
         `text_derivation`, but a number `binary` at 5 (`text_derivation`
         gives it the connection's collation).
-     c. The derived column: `ColumnSource::Found` gains a lazy
+     c. (Written.) The derived column: `ColumnSource::Found` gains a lazy
         `std::function<TextOperand()> text` (empty for a table's own column:
         implicit), and `TextOperand` a `field` flag (held in a table's field).
         `View` keeps each derived column's TextOperand, filled by
@@ -230,6 +229,9 @@ The maintainer's, on the date given; relayed ones say who relayed them.
 
 ### Kvasir's own, not the maintainer's
 
+- **A found column tells what it stands for only when asked** (2026-12-11):
+  `ColumnSource::Found` gives its text operand by a function. Working it out
+  can refuse the strings under it, and most readers want only the type.
 - **Savepoints keep MySQL's observed locks, not the manual's** (2026-12-11):
   ROLLBACK TO keeps every lock where the transaction had used a table before the
   savepoint, and ends the store's transaction, locks and snapshot, where it had
