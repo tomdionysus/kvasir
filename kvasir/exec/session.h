@@ -159,7 +159,8 @@ class Session : private VariableSource {
   // connection's collation; each kept as the type an earlier execute gave its
   // parameter while that holds it, as EXECUTE's are.
   std::vector<Parameter> bind(uint32_t id, const std::vector<protocol::BoundValue>& values);
-  // Runs a prepared statement with its parameters, as execute() runs one.
+  // Runs a prepared statement with its parameters, as execute() runs one, but
+  // for a FLOAT, whose text is the whole float a binary row sends.
   // Throws SqlError 1243 for an id not prepared.
   Outcome execute_prepared(uint32_t id, const std::vector<Parameter>& parameters);
   // Forgets a prepared statement; nothing for one not prepared.
@@ -211,6 +212,8 @@ class Session : private VariableSource {
   // A result as it goes to the client: names and values in its bytes, types as
   // it is told them.
   void send_columns(ResultSet& result) const;
+  // execute(), a FLOAT's text left as the whole float.
+  Outcome execute_whole(const sql::Statement& statement);
   std::string item_name(const sql::SelectItem& item) const;
   Outcome show_warnings(const sql::Statement& statement);
   // One statement in `text`, held in UTF-8, as parse() reads it, its refusal

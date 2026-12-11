@@ -623,6 +623,34 @@ TEST(ExecSessionPrepared, EachParameterTypeAsBound) {
   EXPECT_EQ(values(z), (std::vector<std::optional<std::string>>{"0000-00-00", "0000-00-00 00:00:00.000000", "00:00:00.000000", std::nullopt, std::nullopt}));
 }
 
+// A FLOAT is held whole: text sends it to six significant digits, and a binary
+// row its four bytes, which lose nothing.
+TEST(ExecSessionPrepared, AFloatIsShortenedOnlyAsText) {
+  PreparedBed b;
+  run(b.s, "CREATE TABLE fl (f FLOAT, z FLOAT ZEROFILL, m FLOAT(10,2))");
+  run(b.s, "INSERT INTO fl VALUES (16777217, 16777217, 123.456)");
+  const std::string sql = "SELECT f, z, m FROM fl";
+  EXPECT_EQ(values(run(b.s, sql)), (std::vector<std::optional<std::string>>{"16777200", "000016777200", "123.46"}));
+  const auto p = prepare(b.s, sql);
+  EXPECT_EQ(values(b.s.execute_prepared(p.id, {})), (std::vector<std::optional<std::string>>{"16777216", "16777216", "123.45999908447266"}));
+}
+
+// What a query hands another is the whole float.
+TEST(ExecSession, AFloatGoesWholeFromQueryToQuery) {
+  PreparedBed b;
+  run(b.s, "CREATE TABLE fl (f FLOAT)");
+  run(b.s, "INSERT INTO fl VALUES (16777217)");
+  for (const std::string source :
+       {"SELECT f FROM fl", "SELECT MAX(f) FROM fl", "SELECT f FROM (SELECT DISTINCT f FROM fl) AS d", "SELECT f FROM fl UNION SELECT f FROM fl",
+        "SELECT x.f FROM fl AS x JOIN fl AS y ON x.f = y.f", "SELECT (SELECT f FROM fl)"}) {
+    SCOPED_TRACE(source);
+    run(b.s, "CREATE TABLE copy (d DOUBLE)");
+    run(b.s, "INSERT INTO copy " + source);
+    EXPECT_EQ(values(run(b.s, "SELECT d FROM copy")), (std::vector<std::optional<std::string>>{"16777216"}));
+    run(b.s, "DROP TABLE copy");
+  }
+}
+
 // A table with a column of each type a parameter can stand beside.
 struct NeighbourBed : PreparedBed {
   NeighbourBed() {

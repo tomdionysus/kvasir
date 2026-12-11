@@ -32,18 +32,17 @@ it. What landed, and how, is in `TODO/COMPLETED.md`; this file is the plan.
   INSERT ... SELECT with parameters are done and merged (COMPLETED.md). Next, in order:
   1. In progress on `feature/upsert-source-columns` (the notes' last sections,
      `TODO/2026-12-11-parameter-types-notes.md`):
-     a. **A defect, first, in a commit of its own**: a FLOAT went from one
-        query to another by its six-digit text. Tests written and seen to
-        fail (three tests, 3168 of 3182 statements); the fix is in the tree,
-        not yet built: results hold the whole float (`held_text`,
-        `result_text`), `execute` shortens it (`show_floats`), and
-        `execute_prepared` leaves it whole, as a binary row sends four bytes.
-        Then: build, clang-format, the gate, the compatibility notes' FLOAT
-        line removed, and CONCAT((SELECT MAX(f))) noted as shown in six digits.
+     a. Landed on the branch, waiting for its gate: a FLOAT goes whole from
+        query to query (519 tests, 3180 of 3180 statements; before the fix,
+        two unit tests and 14 statements failed).
      b. ON DUPLICATE KEY UPDATE reading the source's columns: not written but
         for its statements, `build/upsert-block.txt`, to be appended to
         `session.sql`. Order of errors: the source's own (1136 too), then the
         assignments'.
+     c. Then a ZEROFILL number read as text (CONCAT, LIKE, CAST AS CHAR ...)
+        keeps its zeros in MySQL, and CONCAT counts a FLOAT as 12 characters,
+        not 22. Kvasir's FLOAT does neither; INT, DECIMAL and DOUBLE are to be
+        checked. MySQL's answers: `build/zerofill-text.out`.
   2. TRUNCATE TABLE, which the parser refuses (1064). Probed 2026-12-11
      (`build/truncate.out`): `TRUNCATE [TABLE] t`, one table, no IF EXISTS;
      `truncate` stays a name. It commits first as DDL does, affects 0 rows,
