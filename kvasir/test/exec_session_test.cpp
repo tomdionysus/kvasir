@@ -2248,11 +2248,11 @@ TEST(ExecSessionTables, ACommitIsRefusedWhenItsTableIsGone) {
   remake();
   run(b.s, "INSERT INTO t VALUES (2)");
   b.expect_refused("COMMIT", 1213, "40001", "Table definition has changed; try restarting transaction");
-  EXPECT_EQ(rows_of(run(b.s, "SELECT COUNT(*) FROM t")), (Rows{{"0"}}));
-  EXPECT_EQ(rows_of(run(b.s, "SELECT COUNT(*) FROM kept")), (Rows{{"0"}}));
+  EXPECT_EQ(column_of(run(b.s, "SELECT COUNT(*) FROM t")), (std::vector<std::string>{"0"}));
+  EXPECT_EQ(column_of(run(b.s, "SELECT COUNT(*) FROM kept")), (std::vector<std::string>{"0"}));
   // The transaction is over, its locks free, and the next one commits.
   run(b.s, "INSERT INTO t VALUES (3)");
-  EXPECT_EQ(rows_of(run(other, "SELECT i FROM t")), (Rows{{"3"}}));
+  EXPECT_EQ(column_of(run(other, "SELECT i FROM t")), (std::vector<std::string>{"3"}));
   // Rows it only locked.
   run(b.s, "START TRANSACTION");
   run(b.s, "SELECT * FROM t FOR SHARE");
@@ -2292,13 +2292,13 @@ TEST(ExecSessionTables, ASnapshotOlderThanATableCannotReadIt) {
     b.expect_refused(sql, 1412, "HY000", "Table definition has changed, please retry transaction");
   run(b.s, "INSERT INTO n VALUES (9)");
   run(b.s, "COMMIT");
-  EXPECT_EQ(rows_of(run(b.s, "SELECT i FROM n")), (Rows{{"9"}}));
-  EXPECT_EQ(rows_of(run(b.s, "SELECT i FROM a")), (Rows{{"1"}}));
+  EXPECT_EQ(column_of(run(b.s, "SELECT i FROM n")), (std::vector<std::string>{"9"}));
+  EXPECT_EQ(column_of(run(b.s, "SELECT i FROM a")), (std::vector<std::string>{"1"}));
   run(b.s, "SET TRANSACTION ISOLATION LEVEL READ COMMITTED");
   run(b.s, "START TRANSACTION");
   run(b.s, "SELECT * FROM a");
   run(other, "CREATE TABLE m (i INT)");
-  EXPECT_EQ(rows_of(run(b.s, "SELECT * FROM m")), Rows{});
+  EXPECT_EQ(column_of(run(b.s, "SELECT * FROM m")), std::vector<std::string>{});
   run(b.s, "UPDATE m SET i = 10");
   run(b.s, "COMMIT");
 }
