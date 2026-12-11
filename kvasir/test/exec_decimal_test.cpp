@@ -167,6 +167,25 @@ TEST(ExecDecimal, ASumsFractionHasTheWordsItsWholePartLeaves) {
   EXPECT_THROW(d(std::string(81, '9')) + d(".5"), std::overflow_error);
 }
 
+// Zeros fill what its whole part leaves of the nine words, as the value was
+// computed: a difference, product or quotient below 1 takes none, and a sum
+// keeps a word for a carry that did not come.
+TEST(ExecDecimal, TextIsPaddedWithinNineWords) {
+  const auto zeros = [](int n) { return std::string(static_cast<size_t>(n), '0'); };
+  EXPECT_EQ(d("1.5").text(4), "1.5000");
+  EXPECT_EQ(d("1.25").text(1), "1.3");
+  EXPECT_EQ(d("0.5").text(81), "0.5" + zeros(71));
+  EXPECT_EQ(d("0.0").text(81), "0." + zeros(72));
+  EXPECT_EQ(d("1234567890.5").text(81), "1234567890.5" + zeros(62));
+  EXPECT_EQ((d("999999998") + d(".5")).text(81), "999999998.5" + zeros(71));
+  EXPECT_EQ((d("999999999") + d(".5")).text(81), "999999999.5" + zeros(62));
+  EXPECT_EQ((d("999999999") + d(".5")).negated().text(81), "-999999999.5" + zeros(62));
+  EXPECT_EQ((d("0.5") - d("0.25")).text(81), "0.25" + zeros(79));
+  EXPECT_EQ((d("1.5") - d("1.5")).text(81), "0." + zeros(72));
+  EXPECT_EQ((d(".5") * d(".5")).text(81), "0.25" + zeros(79));
+  EXPECT_EQ(Decimal::divide(d("1"), d("3"), 4)->text(81), "0.333333333" + zeros(72));
+}
+
 TEST(ExecDouble, MySqlsTextForDoubles) {
   EXPECT_EQ(format_double(1000), "1000");
   EXPECT_EQ(format_double(1.5e-3), "0.0015");

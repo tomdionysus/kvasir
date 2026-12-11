@@ -771,15 +771,13 @@ std::optional<ResultType> Evaluator::number_function(const Expr& e) const {
   const auto places = e.args.size() == 2 ? constant_integer(*e.args[1]) : std::optional<std::optional<int64_t>>(int64_t{0});
   // Decimals that are not a constant: the argument's own scale.
   if (!places) return decimal_type(a.precision, a.decimals, not_null);
-  const int scale = *places ? static_cast<int>(std::clamp<int64_t>(**places, 0, a.decimals)) : 0;
+  const int scale = *places ? static_cast<int>(std::clamp<int64_t>(**places, 0, std::min<int>(a.decimals, decimal_max_scale))) : 0;
   // ROUND keeps a digit for its carry, when it drops any or rounds to a whole
   // number (observed: ROUND(d) of a DECIMAL(5,0) has six).
   const bool drops = !*places || **places <= 0 || **places < a.decimals;
   // A literal counts every digit it carries, any other argument no more than
   // a DECIMAL has; the carry's digit comes on top of either (observed).
-  const bool written = e.args[0]->kind == sql::ExprKind::integer || e.args[0]->kind == sql::ExprKind::decimal;
-  const int precision = written ? a.precision : std::min(a.precision, static_cast<int>(decimal_max_precision));
-  const int whole = precision - a.decimals + (name == "ROUND" && drops ? 1 : 0);
+  const int whole = counted_precision(*e.args[0], a) - a.decimals + (name == "ROUND" && drops ? 1 : 0);
   return decimal_type(whole + scale, scale, not_null);
 }
 

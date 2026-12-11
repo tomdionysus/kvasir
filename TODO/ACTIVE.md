@@ -46,22 +46,20 @@ it. What landed, and how, is in `TODO/COMPLETED.md`; this file is the plan.
        The eight causes are mended (1132bf8, with 47 statements and three unit
        tests more). That code, without those unit tests, built on node-c the
        same day: 563 tests pass and 2 fail, 4849 of 4858 statements. What is
-       left, probed (`build/m7.out`, `m8.out`), not mended yet:
-       a. A DECIMAL's text is padded to its type's decimals only as far as
-          nine words of nine digits go, its whole part's counted, one at the
-          least (IFNULL(1.5, a number of 81 decimals) has 72); and a sum cut
-          to fit (`operator+`, `exec/decimal.cpp`) is not padded at all, nor
-          through IFNULL or CONCAT: `Decimal` is to mark it, and `to_text`
-          to ask it for its text.
-       b. `x - 0` counts as a difference, which keeps 81 decimals: `operator-`
-          negates its zero, which then has the sign of a sum.
-       c. SUM and AVG of a DECIMAL are not held to 65 digits (`aggregate.cpp`):
-          SUM(DECIMAL(50,2)) is 74 long, AVG(DECIMAL(65,30)) 71. What is made of
-          them is: SUM + 1 is 68, * 2, / 3, IFNULL, ROUND, a derived column and
-          a set operation 67. -SUM is 74, and CONCAT 296.
-       d. BETWEEN has no tolerance: `compare_fixed` goes from its `beside`.
-          Where both ends are one constant it is `=`, and then has it
-          (d / 3 BETWEEN 0.4166667 AND 0.4166667 is 1).
+       left is mended since (`build/m7.out` to `m10.out`), not yet built:
+       a. A DECIMAL carries the words of nine digits its whole part was given
+          where it was computed (`Decimal::text`): zeros pad its text only as
+          far as the nine words go beside them. A difference, product or
+          quotient below 1 takes none, and a sum keeps one for a carry that
+          did not come. `x - 0` and `-x + 0` are differences, and keep
+          81 decimals; `-x - 0` is a sum, and keeps 72.
+       b. SUM and AVG are not held to 65 digits, but where a temporary table
+          holds a SUM (GROUP BY, a window: 65 digits, 30 decimals). What is
+          made of any expression but a literal counts 65 of its digits at the
+          most (`counted_precision`); a quotient has 65 at the most, and ROUND
+          and TRUNCATE 30 decimals.
+       c. BETWEEN has no tolerance, but where both ends are one constant,
+          which is `=`.
        Then: the release job again, and README's 4811 (twice) becomes 4858.
        Seen, not for this branch: DATE BETWEEN 'abc' AND 'abd' is 0 with
        warnings 1292 in MySQL, not 1525; r = IFNULL(NULL, '1x') does not warn.

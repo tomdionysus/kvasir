@@ -75,6 +75,11 @@ ResultType decimal_type(int precision, int decimals, bool not_null) {
   return t;
 }
 
+int counted_precision(const Expr& e, const ResultType& type) {
+  const bool written = e.kind == ExprKind::integer || e.kind == ExprKind::decimal;
+  return written ? type.precision : std::min(type.precision, static_cast<int>(decimal_max_precision));
+}
+
 ResultType double_type(uint32_t length, bool not_null) {
   ResultType t;
   t.field_type = f::double_;
@@ -353,7 +358,7 @@ std::optional<std::string> to_text(const Value& value, const ResultType& type) {
     std::optional<std::string> operator()(int64_t v) const { return std::to_string(v); }
     std::optional<std::string> operator()(uint64_t v) const { return std::to_string(v); }
     std::optional<std::string> operator()(const Decimal& v) const {
-      return type.own_scale || type.decimals == any_decimals ? v.to_string() : v.rounded(type.decimals).to_string();
+      return type.own_scale || type.decimals == any_decimals ? v.to_string() : v.text(type.decimals);
     }
     // A FLOAT result (MIN of a FLOAT column) is shown as a FLOAT column is:
     // six digits. Either kind has its decimals where they are fixed: a
@@ -534,14 +539,15 @@ ResultType Evaluator::typed(const Expr& e) const {
         if (op == "/") return double_type_of(std::min(whole_length(a), double_whole), decimals + _settings.div_precision_increment, false);
         return double_type_of(std::max(whole_length(a), whole_length(b)), decimals, result_not_null);
       }
+      const int ca = counted_precision(*e.args[0], a), cb = counted_precision(*e.args[1], b);
       if (op == "/") {
         const int scale = std::min(sa + _settings.div_precision_increment, static_cast<int>(decimal_max_scale));
-        return decimal_type(pa - sa + sb + scale, scale, false);
+        return decimal_type(std::min(ca - sa + sb + scale, static_cast<int>(decimal_max_precision)), scale, false);
       }
       if (op == "%") {
         // As precise as the more precise of the two, a sign's place beside it
         // even where it is UNSIGNED, as the left is (observed).
-        const int precision = std::max(pa, pb);
+        const int precision = std::max(ca, cb);
         auto t = decimal ? decimal_type(precision, std::max(sa, sb), false) : integer_type(precision, a.is_unsigned(), false);
         if (!decimal) t.length = static_cast<uint32_t>(precision + 1);
         if (a.is_unsigned()) t.flags |= c::unsigned_;
@@ -553,7 +559,7 @@ ResultType Evaluator::typed(const Expr& e) const {
           return decimal_type(std::min(pa + pb, static_cast<int>(decimal_max_precision)), std::min(sa + sb, static_cast<int>(decimal_max_scale)),
                               result_not_null);
         const int scale = std::max(sa, sb);
-        const int whole = std::max(pa - sa, pb - sb);
+        const int whole = std::max(ca - sa, cb - sb);
         return decimal_type(whole + 1 + scale, scale, result_not_null);
       }
       if (op == "*") return integer_type(pa + pb, a.is_unsigned() || b.is_unsigned(), result_not_null);
@@ -1585,10 +1591,12 @@ Value Evaluator::value(const Expr& e) {
         a.type = own->type;
       }
       const auto once = [&](Side& end) { end.quiet = end.expr->kind == ExprKind::string && !_converted.insert(end.expr).second; };
-      // Between one string and itself is = (observed beside a DECIMAL, where
-      // any other string makes DOUBLEs of all three).
-      if (!e.negated && domain_of(a.type) == Domain::decimal && l.expr->kind == ExprKind::string && h.expr->kind == ExprKind::string &&
-          l.expr->value == h.expr->value) {
+      // Between one constant and itself is = (observed beside a DECIMAL, where
+      // any other string makes DOUBLEs of all three, and beside a DOUBLE of
+      // fixed decimals, which only = compares with room for them).
+      const auto once_written = [&](ExprKind kind) { return l.expr->kind == kind && h.expr->kind == kind && l.expr->value == h.expr->value; };
+      const auto own = a.type.field_type == f::null ? Domain::integer : domain_of(a.type);
+      if (!e.negated && ((own == Domain::decimal && once_written(ExprKind::string)) || (own == Domain::real && once_written(ExprKind::decimal)))) {
         if (is_null(a.value)) return {};
         once(l);
         const auto equal = compare_sides(a, l, collation);
@@ -1623,7 +1631,8 @@ Value Evaluator::value(const Expr& e) {
       }
       const auto beside = [&](const Side& end, const std::optional<Typed>& taken) {
         if (exact && taken) return compare_values(a.value, a.type, taken->value, taken->type, std::nullopt);
-        return compare_fixed(compare_values(a.value, a.type, end.value, end.type, collation, false, end.quiet), a.value, a.type, end.value, end.type);
+        // With none of the room = leaves computed DOUBLEs (observed).
+        return compare_values(a.value, a.type, end.value, end.type, collation, false, end.quiet);
       };
       const auto low = beside(l, taken_low);
       const auto high = beside(h, taken_high);

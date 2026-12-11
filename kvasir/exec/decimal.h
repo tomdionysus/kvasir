@@ -49,6 +49,9 @@ class Decimal {
 
   // At its own scale: 0.5, 1.50, -3, 100000.
   std::string to_string() const;
+  // As a result of `places` decimals shows it: rounded to them, or padded with
+  // zeros as far as nine words of nine digits go beside its whole part.
+  std::string text(int places) const;
   // Rounded half away from zero to `frac` digits, or padded with zeros.
   Decimal rounded(int frac) const;
   Decimal truncated(int frac) const;
@@ -76,11 +79,18 @@ class Decimal {
   std::optional<int64_t> to_int() const;
 
  private:
+  // a + b, or a - b.
+  static Decimal sum(const Decimal& a, const Decimal& b, bool subtracted);
+
   bool _negative = false;
   // The unscaled magnitude in base 10^9, least significant word first; empty
   // is zero.
   std::vector<uint32_t> _words;
   int _frac = 0;
+  // The words of nine digits its whole part was given where it was computed,
+  // which a carry that did not come leaves one more than it needs; below 0
+  // those it needs, one at the least.
+  int _whole_words = -1;
 };
 
 // A double as MySQL shows it: the shortest digits that read back the same,

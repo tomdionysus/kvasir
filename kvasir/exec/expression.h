@@ -558,6 +558,9 @@ class Evaluator {
 // digits, a DECIMAL, a DOUBLE of `length`.
 ResultType integer_type(int precision, bool is_unsigned, bool not_null);
 ResultType decimal_type(int precision, int decimals, bool not_null);
+// The digits an expression is counted with by what is made of it: a literal's
+// all, any other's no more than a DECIMAL column has (observed).
+int counted_precision(const sql::Expr& e, const ResultType& type);
 // The whole part MySQL gives a DOUBLE computed with no regard to its
 // operand's.
 inline constexpr uint32_t double_whole = 17;

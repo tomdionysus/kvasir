@@ -2009,8 +2009,8 @@ std::string written(const sql::Expr& e) {
 constexpr uint16_t group_flag = 32768;
 
 // An expression's type as a temporary table's field reports it: a number
-// without BINARY, a string (a date's text in `collation`) with 0 decimals, a
-// date or time as itself.
+// without BINARY, a DECIMAL within a column's digits, a string (a date's text
+// in `collation`) with 0 decimals, a date or time as itself.
 ResultType as_field(ResultType t, uint16_t collation) {
   if (t.told_as == f::var_string) t = told(t, collation);
   t.told_as = 0;
@@ -2019,6 +2019,11 @@ ResultType as_field(ResultType t, uint16_t collation) {
     t.decimals = 0;
   else
     t.flags = static_cast<uint16_t>(t.flags & ~c::binary);
+  if (t.field_type == f::newdecimal) {
+    t.precision = std::min(t.precision, static_cast<int>(decimal_max_precision));
+    t.length = std::min(t.length, uint32_t{decimal_max_precision + 2});
+    if (t.decimals != protocol::not_fixed_decimals) t.decimals = std::min(t.decimals, static_cast<uint8_t>(decimal_max_scale));
+  }
   return t;
 }
 

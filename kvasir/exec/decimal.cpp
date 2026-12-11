@@ -270,37 +270,47 @@ uint32_t top_word(const Magnitude& m, int frac, int whole) {
   return word.empty() ? 0 : word.front();
 }
 
-// The digits after the point a sum has room for, in nine words: those its
-// whole part leaves. A sum takes a word more where its top words could carry
-// into one; a difference takes none for a leading zero (observed).
-int sum_fraction(const Magnitude& x, const Magnitude& y, int frac, bool difference) {
+// The words of nine digits a sum gives its whole part: the larger operand's,
+// and one more where the top words could carry into it. A difference takes
+// none for a leading zero (observed).
+int sum_whole_words(const Magnitude& x, const Magnitude& y, int frac, bool difference) {
   const int a = whole_words(x, frac, !difference), b = whole_words(y, frac, !difference);
   int whole = std::max(a, b);
-  if (frac <= word_digits * (max_words - whole - 1)) return frac;
-  if (!difference) {
+  // Only a top word of nine digits can carry.
+  const auto full = [&](const Magnitude& m, int words) { return words == whole && static_cast<int>(digit_count(m)) - frac == word_digits * whole; };
+  if (!difference && (whole == 0 || full(x, a) || full(y, b))) {
     const uint64_t top = (a == whole ? uint64_t{top_word(x, frac, whole)} : 0) + (b == whole ? top_word(y, frac, whole) : 0);
     if (top >= base - 1) ++whole;
   }
   if (whole > max_words) throw std::overflow_error("DECIMAL value is out of range");
-  return std::min(frac, word_digits * (max_words - whole));
+  return whole;
 }
 
 }  // namespace
 
-Decimal operator+(const Decimal& a, const Decimal& b) {
+std::string Decimal::text(int places) const {
+  if (places < _frac) return rounded(places).to_string();
+  const int whole = _whole_words < 0 ? (int_digits() + word_digits - 1) / word_digits : _whole_words;
+  return rounded(std::max(_frac, std::min(places, word_digits * (max_words - whole)))).to_string();
+}
+
+Decimal Decimal::sum(const Decimal& a, const Decimal& b, bool subtracted) {
+  // A zero taken away has the other sign too (observed in the digits kept).
+  const bool b_negative = b._negative != subtracted;
   int frac = std::max(a._frac, b._frac);
   auto x = scale_up(a._words, frac - a._frac);
   auto y = scale_up(b._words, frac - b._frac);
-  if (const int kept = sum_fraction(x, y, frac, a._negative != b._negative); kept < frac) {
+  Decimal out;
+  out._whole_words = sum_whole_words(x, y, frac, a._negative != b_negative);
+  if (const int kept = word_digits * (max_words - out._whole_words); kept < frac) {
     // Each operand is cut before they are added (observed).
     const auto past = power_of_ten(frac - kept);
     x = divide_magnitudes(x, past).first;
     y = divide_magnitudes(y, past).first;
     frac = kept;
   }
-  Decimal out;
   out._frac = frac;
-  if (a._negative == b._negative) {
+  if (a._negative == b_negative) {
     out._words = add(x, y);
     out._negative = a._negative;
   } else if (compare_magnitudes(x, y) >= 0) {
@@ -308,14 +318,19 @@ Decimal operator+(const Decimal& a, const Decimal& b) {
     out._negative = a._negative;
   } else {
     out._words = subtract(y, x);
-    out._negative = b._negative;
+    out._negative = b_negative;
   }
-  if (out._words.empty()) out._negative = false;
+  if (out._words.empty()) {
+    out._negative = false;
+    out._whole_words = -1;
+  }
   check_size(out._words);
   return out;
 }
 
-Decimal operator-(const Decimal& a, const Decimal& b) { return a + b.negated(); }
+Decimal operator+(const Decimal& a, const Decimal& b) { return Decimal::sum(a, b, false); }
+
+Decimal operator-(const Decimal& a, const Decimal& b) { return Decimal::sum(a, b, true); }
 
 Decimal operator*(const Decimal& a, const Decimal& b) {
   Decimal out;
@@ -324,6 +339,7 @@ Decimal operator*(const Decimal& a, const Decimal& b) {
   out._negative = (a._negative != b._negative) && !out._words.empty();
   if (out._frac > decimal_max_scale) out = out.rounded(decimal_max_scale);
   check_size(out._words);
+  out._whole_words = whole_words(out._words, out._frac, true);
   return out;
 }
 
@@ -344,6 +360,7 @@ std::optional<Decimal> Decimal::divide(const Decimal& a, const Decimal& b, int i
   out._frac = frac;
   out._negative = (a._negative != b._negative) && !out._words.empty();
   check_size(out._words);
+  out._whole_words = whole_words(out._words, out._frac, true);
   return out;
 }
 
