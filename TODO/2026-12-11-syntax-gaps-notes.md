@@ -198,6 +198,19 @@ The type a parameter has, `SELECT ?` with every pair of values (2026-12-11):
 - Kvasir types each protocol EXECUTE by its values alone. To be probed
   through the C client before it is changed.
 
+Edges (2026-12-11):
+
+- The text is one string token: `'SELECT' ' 1'` is 1064 at the second string,
+  and N'...' and _utf8mb4'...' are 1064 at themselves.
+- `prepare` and `execute` are names a statement may have; `select` is not.
+- EXECUTE's USING takes user variables alone: `@@sql_mode` is 1064 near
+  '@sql_mode', a trailing comma 1064 near ''.
+- LIMIT ? takes NULL (no rows) and an unsigned integer; a DECIMAL, a DOUBLE or
+  a string is 1210 "Incorrect arguments to EXECUTE". The protocol's LIMIT ?
+  reads a string as a number, so the two differ there.
+- Prepared with no database current, DATABASE() is NULL in every EXECUTE,
+  whatever USE said since.
+
 Shape chosen:
 
 - The parser gives `Kind::prepare` (name; text or user variable),
