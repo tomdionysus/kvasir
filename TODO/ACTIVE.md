@@ -42,19 +42,44 @@ it. What landed, and how, is in `TODO/COMPLETED.md`; this file is the plan.
        expressions (`RowSide::exprs`). bdb0e8e built: 561 tests pass and 3
        fail, 4769 of 4794 statements (`build/merge-release.log`, 2026-12-11).
        Causes f to h are written since (bd63a9d), not built. The other
-       failures, to mend next, in this order:
-       1. Broken by the merge or this branch: `b = '9007199254740992x'` is 0
-          where develop has 1 (`AQuotedNumberIsComparedExactly`); `d > ALL
-          (SELECT '9007199254740992')` is 1, not 0; `b IN (SELECT '...' UNION
-          SELECT '1')` is 0, not 1; a compared string's 1292 is given twice;
-          '-1e100' stored in a DECIMAL is 1264, not 1366; NULLIF('...', b) is
-          typed as text, not BIGINT(22).
-       2. Fixed-decimals DOUBLEs: a set operation's column does not take them;
-          a large one is written with its exact digits where MySQL pads the
-          shortest with zeros; its text's length in CONCAT is 22 characters;
-          two are compared within a tolerance (to probe); DIV's length is 21.
-       3. A derived NULL in arithmetic or SUM is DOUBLE(23) of 31 decimals.
-       4. Statements to alter, not code: those using SQRT, GREATEST and FORMAT,
+       failures are to be mended next.
+       All probed (`build/m1.out` to `m4.out`); none is mended yet. In
+       `exec/expression.cpp` unless named:
+       1. `b = '9007199254740992x'` beside a column is 0 in MySQL: the branch
+          is right and the unit test from develop wrong
+          (`AQuotedNumberIsComparedExactly`, its fourth line: expect 1, 0, 1).
+       2. A constant of an IN, ANY or ALL query is compared exactly only by =
+          and != (IN, NOT IN and any of ANY and ALL) over a query with no
+          UNION and no HAVING; else as a DOUBLE, as `<` and `>` always are.
+          A scalar subquery is as it was (`stands_afresh`, `compare_sides`'
+          callers for ANY, ALL and IN).
+       3. A constant string of an IN list compared as = warns once a
+          statement (quiet by `_converted`, as `=` does). So does USER(), and
+          `DATE = 'abc'` warns once before its 1525: that one is given again
+          where a failure's warnings are kept (`WarningsOfAFailure`).
+       4. '-1e100' stored in a DECIMAL is 1366, not 1264 (the storing code's
+          reading of a number's text).
+       5. NULLIF('5', b) beside a BIGINT column, where `taken_beside` takes the
+          constant, is BIGINT(22) of decimals 0, UNSIGNED as the column, and
+          its value the integer ('' and 'abc' are 0); a string no BIGINT holds
+          stays text.
+       6. Fixed-decimals DOUBLEs. Compared with any operand of fixed decimals
+          (a DECIMAL, an integer, another), two values nearer than
+          0.5 * 10^-(the most decimals of the two) are equal, for = < > <=>
+          BETWEEN, NULLIF, rows, joins, HAVING and IN of one element; not for
+          IN of several, CASE x WHEN, a FLOAT column, or a DOUBLE without fixed
+          decimals. In text (`to_text`) the shortest digits are padded with
+          zeros where they have no more decimals than it, else rounded:
+          -18446744073709552000. Every DOUBLE's text is 22 characters long
+          (`merged`, and `longest` in `exec/functions.cpp`), fixed or not; a
+          FLOAT's is its length. DIV: a DOUBLE left of fixed decimals counts 22
+          less them, with the right's decimals, 22 long at most; a FLOAT's is
+          its length less its decimals. A set operation's column takes the
+          decimals (`joined_type`) and its values are rounded to them.
+       7. A derived NULL (`told_as`) has 31 decimals in arithmetic, SUM and
+          ABS: DOUBLE(23); a bare NULL none: -NULL is DOUBLE(17)
+          (`real_decimals`, the unary minus, ABS).
+       8. Statements to alter, not code: those using SQRT, GREATEST and FORMAT,
           which Kvasir has not, are split so the rest is still tested; one
           without ORDER BY gets one.
      - Rows beside rows of constants past 2^53 are left for later
