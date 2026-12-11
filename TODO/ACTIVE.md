@@ -87,10 +87,13 @@ it. What landed, and how, is in `TODO/COMPLETED.md`; this file is the plan.
      a to c. (Done: the statements, the functions, the derived column.)
      d. Mend the ten, each probed (`collation-fn7.out`). All the edits are
         written (2026-12-11), with unit tests for the two older defects, and
-        `session.sql` has the statements of fn7 to fn9, recorded (3993).
-        Next: build and run until all match; see whether TIME sorts as
-        time (`ORDER BY b` in fn8), not as text, and whether the GROUP_FLAG
-        line shows as a mismatch. The rules:
+        `session.sql` has the statements of fn7 to fn9, recorded (4045).
+        The run on a build machine: 557 of 558 tests, 3981 of 3993
+        statements. The twelve left are mended in the code (`p10.out`,
+        `p11.out`), their probes added to `session.sql`; next, build and run
+        until all match. Among them **an older defect, not in 0.1.0** (no
+        TIME there): TIME values sorted, and MIN and MAX chose, as text, so
+        a negative one or one of 100 hours and more went wrong. The rules:
         - **An older defect, wrong rows**: GROUP BY, DISTINCT (an aggregate's
           too), HAVING through an alias, and ORDER BY tell an expression's
           strings apart by the connection's collation, not by its own
@@ -120,7 +123,9 @@ it. What landed, and how, is in `TODO/COMPLETED.md`; this file is the plan.
           an aggregate over the whole; LIMIT 1 and a set operation do not
           count, and with no GROUP BY nothing does (`collation-fn9.out`).
         - GROUP BY repeating an item with COLLATE in full, not by its alias,
-          does not set the item's GROUP_FLAG.
+          does not set the item's GROUP_FLAG (COLLATE anywhere in it; the
+          first group that matches decides). DISTINCT over one row goes
+          through no temporary table either.
      e. clang-format;
         the gate (release and clang); the record, which names both defects as
         in 0.1.0; merge to `develop`, push, watch the hosted run, delete the

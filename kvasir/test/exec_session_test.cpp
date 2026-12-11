@@ -4445,6 +4445,17 @@ TEST(ExecSession, CollateGroupsAndOrders) {
   EXPECT_EQ(rows_of(run(b.s, "SELECT n FROM ct ORDER BY a COLLATE utf8mb4_bin")), (Rows{{"2"}, {"3"}, {"1"}}));
 }
 
+// A TIME is ordered by the time it says, not as text (the manual's "The TIME
+// Type": from '-838:59:59' to '838:59:59'); bytes are ordered as bytes.
+TEST(ExecSession, TimesAreOrderedAsTimes) {
+  TableBed b;
+  EXPECT_EQ(refusal(b.s, "CREATE TABLE tt (b TIME, v VARBINARY(9))").code, 0);
+  EXPECT_EQ(refusal(b.s, "INSERT INTO tt VALUES ('-01:00:00', '-1:'), ('100:00:00', '9:'), ('-02:00:00', '-2:'), ('99:00:00', '10:'), (NULL, NULL)").code, 0);
+  EXPECT_EQ(rows_of(run(b.s, "SELECT b FROM tt ORDER BY b")), (Rows{{"NULL"}, {"-02:00:00"}, {"-01:00:00"}, {"99:00:00"}, {"100:00:00"}}));
+  EXPECT_EQ(row(run(b.s, "SELECT MIN(b), MAX(b) FROM tt")), (std::vector<std::string>{"-02:00:00", "100:00:00"}));
+  EXPECT_EQ(rows_of(run(b.s, "SELECT v FROM tt ORDER BY v")), (Rows{{"NULL"}, {"-1:"}, {"-2:"}, {"10:"}, {"9:"}}));
+}
+
 // VALUES() means something only in ON DUPLICATE KEY UPDATE, and is NULL
 // anywhere else (the manual's "Miscellaneous Functions").
 TEST(ExecSession, ValuesOutsideAnUpsertIsNull) {

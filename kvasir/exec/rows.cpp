@@ -151,13 +151,28 @@ std::string key_text(const catalog::Table& table, const catalog::Key& key, const
   return out;
 }
 
+namespace {
+
+// Two values of one temporal type, as Kvasir writes them. Their digits are in
+// order but for a TIME's sign and its two or three digits of hours.
+int compare_temporal_order(const std::string& a, const std::string& b) {
+  const bool an = a.starts_with('-'), bn = b.starts_with('-');
+  if (an != bn) return an ? -1 : 1;
+  const auto ah = a.find(':'), bh = b.find(':');
+  const int order = ah != bh ? (ah < bh ? -1 : 1) : a.compare(b);
+  return order == 0 ? 0 : (order < 0) != an ? -1 : 1;
+}
+
+}  // namespace
+
 int compare_for_order(const Value& a, const Value& b, uint16_t collation) {
   const bool an = is_null(a), bn = is_null(b);
   if (an || bn) return an == bn ? 0 : an ? -1 : 1;
   const auto* sa = std::get_if<std::string>(&a);
   const auto* sb = std::get_if<std::string>(&b);
   if (sa && sb) {
-    const auto* c = collation ? collation_by_id(collation) : nullptr;
+    if (!collation) return compare_temporal_order(*sa, *sb);
+    const auto* c = collation_by_id(collation);
     if (!c) c = collation_by_id(63);
     return c->compare(*sa, *sb);
   }

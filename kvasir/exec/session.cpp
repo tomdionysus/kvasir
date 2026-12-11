@@ -108,6 +108,7 @@ ResultType user_variable_type(const ResultType& t) {
     out.field_type = widest == 1 ? f::medium_blob : f::long_blob;
     out.collation = t.collation;
     out.length = 16777215 * widest;
+    if (is_bin_collation(t.collation)) out.flags = c::binary;
   } else {
     out.field_type = f::medium_blob;
     out.collation = protocol::collation::binary;
@@ -1365,7 +1366,7 @@ class TableColumns : public IndexedColumns {
     return value_of(_table.columns[i].type, held(i));
   }
   // What the column's values compare under: its collation, or 0 for a
-  // number.
+  // number, a date or a time.
   uint16_t collation_at(size_t i) const override {
     if (!_view || !_view->derived) return column_collation_id(_table.columns[i]);
     if (!is_string_type(_view->types[i])) return 0;
@@ -1373,7 +1374,8 @@ class TableColumns : public IndexedColumns {
   }
 
   const std::string& name_of(size_t i) const override { return _table.columns[i].name; }
-  std::string named(size_t i) const override { return _database + "." + qualifier() + "." + _table.columns[i].name; }
+  // A derived table is in no schema.
+  std::string named(size_t i) const override { return (_database.empty() ? "" : _database + ".") + qualifier() + "." + _table.columns[i].name; }
 
   std::vector<size_t> star(const std::vector<std::string>& p) const override {
     const bool ours = p.empty() || (p.size() == 1 && p[0] == qualifier()) || (p.size() == 2 && _alias.empty() && p[0] == _database && p[1] == _table.name);
@@ -1932,6 +1934,14 @@ bool same_expr(const sql::Expr& a, const sql::Expr& b, const IndexedColumns* col
     if (a.args[i] && !same_expr(*a.args[i], *b.args[i], columns)) return false;
   }
   return (!a.operand || same_expr(*a.operand, *b.operand, columns)) && (!a.otherwise || same_expr(*a.otherwise, *b.otherwise, columns));
+}
+
+// Whether an expression has COLLATE anywhere in it.
+bool contains_collate(const sql::Expr& e) {
+  if (e.kind == sql::ExprKind::collate) return true;
+  for (const auto& a : e.args)
+    if (a && contains_collate(*a)) return true;
+  return (e.operand && contains_collate(*e.operand)) || (e.otherwise && contains_collate(*e.otherwise));
 }
 
 // The columns WHERE fixes to one value: `column = constant` in its top-level
@@ -2517,11 +2527,12 @@ Outcome Session::select_from_table(const sql::Select& select) {
   }
   if (select.distinct) {
     // DISTINCT goes through a temporary table (observed), unless the list
-    // holds a whole key: its columns are that table's fields, grouped by.
+    // holds a whole key or there is but one row: its columns are that
+    // table's fields, grouped by.
     std::vector<size_t> listed;
     for (const auto& o : outputs)
       if (o.column) listed.push_back(*o.column);
-    if (!holds_a_key(*table, listed))
+    if (!holds_a_key(*table, listed) && !(_view && _view->one_row))
       for (size_t k = 0; k < outputs.size(); ++k) {
         auto& type = result.columns[k].type;
         if (outputs[k].column) {
@@ -3844,7 +3855,10 @@ Outcome Session::select_groups(const sql::Select& select, const catalog::Table* 
         }
       } else if (!contains_aggregate(e) && mentions_column(e)) {
         type = as_field(type, settings.result_collation);
-        const bool a_group = std::any_of(groups_by.begin(), groups_by.end(), [&](const auto* g) { return same_expr(e, *g, columns); });
+        // One with COLLATE in it is flagged by its alias or position, not
+        // when GROUP BY writes it out again (observed).
+        const auto group = std::find_if(groups_by.begin(), groups_by.end(), [&](const auto* g) { return same_expr(e, *g, columns); });
+        const bool a_group = group != groups_by.end() && (*group == &e || !contains_collate(e));
         if (flags_groups && a_group && type.nullable()) type.flags = static_cast<uint16_t>(type.flags | group_flag);
       }
     }
@@ -4748,8 +4762,9 @@ Outcome Session::select_set(const sql::Select& query) {
       if (is_string_type(type) && type.field_type != f::null) strings.push_back(part.columns[i].text);
     }
     const bool all_null = std::all_of(types.begin(), types.end(), [](const ResultType& t) { return t.field_type == f::null; });
-    const auto derivation = strings.empty() ? std::pair<uint16_t, int>{settings.result_collation, all_null ? ignorable_coercibility : implicit_coercibility}
-                                            : evaluator.aggregated_collation(strings, set.op == Op::intersect ? "INTERSECT"
+    const auto derivation = all_null          ? std::pair<uint16_t, int>{protocol::collation::binary, ignorable_coercibility}
+                            : strings.empty() ? std::pair<uint16_t, int>{settings.result_collation, implicit_coercibility}
+                                              : evaluator.aggregated_collation(strings, set.op == Op::intersect ? "INTERSECT"
                                                                                       : set.op == Op::except  ? "EXCEPT"
                                                                                                               : "UNION");
     auto column = parts[0].columns[i];

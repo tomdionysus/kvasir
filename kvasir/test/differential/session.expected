@@ -18166,3 +18166,253 @@ row 3	1
 end
 statement DROP DATABASE kv_cf
 end
+statement CREATE DATABASE kv_ut
+end
+statement USE kv_ut
+end
+statement CREATE TABLE t (a VARCHAR(5), n INT, b TIME(1), v VARBINARY(9))
+end
+statement INSERT INTO t VALUES ('b', 1, '-01:00:00', '-02'), ('B', 2, '-02:00:00', '-1'), ('a', 3, '100:00:00.5', '9'), ('a', 4, '99:00:00', '10')
+end
+statement SELECT b FROM t ORDER BY b DESC
+column b|TIME|63|12|1|BINARY
+row 100:00:00.5
+row 99:00:00.0
+row -01:00:00.0
+row -02:00:00.0
+end
+statement SELECT v FROM t ORDER BY v
+column v|VAR_STRING|63|9|0|BINARY
+row -02
+row -1
+row 10
+row 9
+end
+statement SELECT MIN(v), MAX(v) FROM t
+column MIN(v)|VAR_STRING|63|9|31|BINARY
+column MAX(v)|VAR_STRING|63|9|31|BINARY
+row -02	9
+end
+statement SELECT m FROM (SELECT n, MAX(b) m FROM t GROUP BY n) q ORDER BY m
+column m|TIME|63|12|1|BINARY
+row -02:00:00.0
+row -01:00:00.0
+row 99:00:00.0
+row 100:00:00.5
+end
+statement SELECT TIMEDIFF(b, '0:0:0') x FROM t ORDER BY x
+column x|TIME|63|12|1|BINARY
+row -02:00:00.0
+row -01:00:00.0
+row 99:00:00.0
+row 100:00:00.5
+end
+statement SELECT b FROM t UNION SELECT TIME'-03:00:00' ORDER BY b
+column b|TIME|63|12|1|BINARY
+row -03:00:00.0
+row -02:00:00.0
+row -01:00:00.0
+row 99:00:00.0
+row 100:00:00.5
+end
+statement SELECT DISTINCT b FROM t ORDER BY b
+column b|TIME|63|12|1|BINARY NUM
+row -02:00:00.0
+row -01:00:00.0
+row 99:00:00.0
+row 100:00:00.5
+end
+statement SELECT b, COUNT(*) FROM t GROUP BY b ORDER BY b
+column b|TIME|63|12|1|BINARY NUM
+column COUNT(*)|LONGLONG|63|21|0|NOT_NULL NUM
+row -02:00:00.0	1
+row -01:00:00.0	1
+row 99:00:00.0	1
+row 100:00:00.5	1
+end
+statement SELECT MAX(x) FROM (SELECT b x FROM t) q
+column MAX(x)|TIME|255|48|1|
+row 100:00:00.5
+end
+statement SELECT MAX(IF(n, b, b)) FROM t
+column MAX(IF(n, b, b))|TIME|255|48|1|
+row 100:00:00.5
+end
+statement SELECT DISTINCT x, LENGTH(x), x + 1 FROM (SELECT NULL x) q
+column x|VAR_STRING|63|0|0|BINARY
+column LENGTH(x)|LONGLONG|63|10|0|BINARY NUM
+column x + 1|DOUBLE|63|23|31|BINARY NUM
+row \N	\N	\N
+end
+statement SELECT DISTINCT x, x + 1 FROM (SELECT n x FROM t LIMIT 1) q
+column x|LONG|63|11|0|NUM
+column x + 1|LONGLONG|63|12|0|BINARY NUM
+row 1	2
+end
+statement SELECT DISTINCT x, x + 1 FROM (SELECT n x FROM t LIMIT 2) q
+column x|LONG|63|11|0|NUM
+column x + 1|LONGLONG|63|12|0|NUM
+row 1	2
+row 2	3
+end
+statement SELECT DISTINCT x, x + 1 FROM (SELECT MAX(n) x FROM t) q
+column x|LONG|63|11|0|NUM
+column x + 1|LONGLONG|63|12|0|BINARY NUM
+row 4	5
+end
+statement SELECT DISTINCT x, x + 1 FROM (SELECT n x FROM t) q
+column x|LONG|63|11|0|NUM
+column x + 1|LONGLONG|63|12|0|NUM
+row 1	2
+row 2	3
+row 3	4
+row 4	5
+end
+statement SELECT a COLLATE utf8mb4_bin FROM t GROUP BY a COLLATE utf8mb4_bin
+column a COLLATE utf8mb4_bin|VAR_STRING|255|20|0|BINARY
+row b
+row B
+row a
+end
+statement SELECT a COLLATE utf8mb4_bin x FROM t GROUP BY x
+column x|VAR_STRING|255|20|0|BINARY NUM
+row b
+row B
+row a
+end
+statement SELECT a COLLATE utf8mb4_bin x FROM t GROUP BY 1
+column x|VAR_STRING|255|20|0|BINARY NUM
+row b
+row B
+row a
+end
+statement SELECT UPPER(a) x FROM t GROUP BY UPPER(a)
+column x|VAR_STRING|255|20|0|NUM
+row B
+row A
+end
+statement SELECT UPPER(a) x FROM t GROUP BY x
+column x|VAR_STRING|255|20|0|NUM
+row B
+row A
+end
+statement SELECT CONCAT(a, 'x') x FROM t GROUP BY CONCAT(a, 'x')
+column x|VAR_STRING|255|24|0|NUM
+row bx
+row ax
+end
+statement SELECT CONCAT(a, 'x') x FROM t GROUP BY x
+column x|VAR_STRING|255|24|0|NUM
+row bx
+row ax
+end
+statement SELECT n + 1 x FROM t GROUP BY x
+column x|LONGLONG|63|12|0|NUM
+row 2
+row 3
+row 4
+row 5
+end
+statement SET @b = 'a' COLLATE utf8mb4_bin, @c = 'a' COLLATE utf8mb4_0900_bin, @d = _latin1'a' COLLATE latin1_bin, @e = _ascii'a' COLLATE ascii_bin
+end
+statement SELECT CONCAT(@b), 'a' COLLATE utf8mb4_bin
+column CONCAT(@b)|LONG_BLOB|255|67108864|31|BINARY
+column 'a' COLLATE utf8mb4_bin|VAR_STRING|255|4|31|BINARY
+row a	a
+end
+statement SELECT x, COLLATION(x) FROM (SELECT NULL x UNION ALL SELECT NULL) q
+column x|VAR_STRING|63|0|0|BINARY
+column COLLATION(x)|VAR_STRING|255|256|31|
+row \N	binary
+row \N	binary
+end
+statement SELECT NULL x UNION SELECT NULL
+column x|VAR_STRING|63|0|0|BINARY
+row \N
+end
+statement SELECT COLLATION(CONCAT(x, 'a')), CONCAT(x) FROM (SELECT NULL x UNION SELECT NULL) q
+column COLLATION(CONCAT(x, 'a'))|VAR_STRING|255|256|31|
+column CONCAT(x)|VAR_STRING|63|0|31|BINARY
+row utf8mb4_0900_ai_ci	\N
+end
+statement SELECT COLLATION(x) FROM (SELECT NULL x) q
+column COLLATION(x)|VAR_STRING|255|256|31|
+row binary
+end
+statement DROP DATABASE kv_ut
+end
+statement CREATE DATABASE kv_ut
+end
+statement USE kv_ut
+end
+statement CREATE TABLE t (a VARCHAR(5), n INT, b TIME(1), v VARBINARY(9), u BIT(8))
+end
+statement INSERT INTO t VALUES ('b', 1, '-01:00:00', '-02', 58), ('B', 2, '-02:00:00', '-1', 3), ('a', 3, '100:00:00.5', '9', 200), ('a', 4, '99:00:00', '10', 1)
+end
+statement SELECT DISTINCT x FROM (SELECT a x FROM t LIMIT 1) q
+column x|VAR_STRING|255|20|0|
+row b
+end
+statement SELECT DISTINCT x, UPPER(x) FROM (SELECT a x FROM t LIMIT 2) q
+column x|VAR_STRING|255|20|0|NUM
+column UPPER(x)|VAR_STRING|255|20|0|NUM
+row b	B
+end
+statement SELECT DISTINCT x, UPPER(x) FROM (SELECT MAX(a) x FROM t) q
+column x|VAR_STRING|255|20|0|
+column UPPER(x)|VAR_STRING|255|20|31|
+row b	B
+end
+statement SELECT DISTINCT x, UPPER(x) FROM (SELECT b x FROM t LIMIT 1) q
+column x|TIME|63|12|1|BINARY
+column UPPER(x)|VAR_STRING|255|48|31|
+row -01:00:00.0	-01:00:00.0
+end
+statement SELECT DISTINCT x, UPPER(x) FROM (SELECT IF(1, 'a', NULL) x) q
+column x|VAR_STRING|255|4|0|
+column UPPER(x)|VAR_STRING|255|4|31|
+row a	A
+end
+statement SELECT CONCAT(a COLLATE utf8mb4_bin, 'x') x FROM t GROUP BY CONCAT(a COLLATE utf8mb4_bin, 'x')
+column x|VAR_STRING|255|24|0|BINARY
+row bx
+row Bx
+row ax
+end
+statement SELECT CONCAT(a COLLATE utf8mb4_bin, 'x') x FROM t GROUP BY x
+column x|VAR_STRING|255|24|0|BINARY NUM
+row bx
+row Bx
+row ax
+end
+statement SELECT CONCAT(a COLLATE utf8mb4_bin, 'x') x FROM t GROUP BY a COLLATE utf8mb4_bin
+error 1055|42000|Expression #1 of SELECT list is not in GROUP BY clause and contains nonaggregated column 'kv_ut.t.a' which is not functionally dependent on columns in GROUP BY clause; this is incompatible with sql_mode=only_full_group_by
+end
+statement SELECT UPPER(a COLLATE utf8mb4_bin) x FROM t GROUP BY UPPER(a COLLATE utf8mb4_bin)
+column x|VAR_STRING|255|20|0|BINARY
+row B
+row A
+end
+statement SELECT CAST(a AS CHAR) x FROM t GROUP BY CAST(a AS CHAR)
+column x|VAR_STRING|255|20|0|NUM
+row b
+row a
+end
+statement SELECT CONVERT(a USING latin1) x FROM t GROUP BY CONVERT(a USING latin1)
+column x|VAR_STRING|255|20|0|NUM
+row b
+row a
+end
+statement SELECT a COLLATE utf8mb4_bin x FROM t GROUP BY a COLLATE utf8mb4_bin, x
+column x|VAR_STRING|255|20|0|BINARY
+row b
+row B
+row a
+end
+statement SELECT a COLLATE utf8mb4_general_ci x FROM t GROUP BY a COLLATE utf8mb4_general_ci
+column x|VAR_STRING|255|20|0|
+row b
+row a
+end
+statement DROP DATABASE kv_ut
+end

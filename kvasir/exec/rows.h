@@ -42,7 +42,8 @@ std::string encode_key(const catalog::Table& table, const catalog::Key& key, con
 std::string key_text(const catalog::Table& table, const catalog::Key& key, const txn::Row& row);
 
 // Values in ORDER BY: NULL first, numbers by value, strings under
-// `collation` (an id; 0 for none). -1, 0 or 1.
+// `collation` (an id; 0 for a date or a time, which go by what they say).
+// -1, 0 or 1.
 int compare_for_order(const Value& a, const Value& b, uint16_t collation);
 
 }  // namespace kvasir::exec
