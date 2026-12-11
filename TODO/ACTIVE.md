@@ -110,7 +110,10 @@ it. What landed, and how, is in `TODO/COMPLETED.md`; this file is the plan.
    slots run at once; failing that, eight spaces over one shared log, and no
    shared log built for Kvasir before the figures.
    Dagda 0.8.2 is on apt for arm64 and amd64 (the coordinator,
-   2026-12-11), so linking it no longer stops the amd64 builds.
+   2026-12-11), so linking it no longer stops the amd64 builds. Link 0.8.5
+   or later, and only over stores made fresh: 0.8.1 to 0.8.4 can delete live
+   data on a store 0.5.0 wrote (the coordinator, 2026-12-11; Kvasir has no
+   Dagda store, so it is not exposed).
 6. **Commits across ranges** on Dannan 0.15.0's `transact()` (its item 26,
    design at `../dannan/TODO/2026-11-29-atomic-commit.md`, confirmed
    2026-12-10). Until then such a transaction is refused (1235).
