@@ -223,3 +223,18 @@ The rule of `TODO/2026-12-11-syntax-gaps-notes.md` holds from each type:
   "Truncated incorrect INTEGER value".
 - COALESCE(NULL, d, ?): the NULL counts as a known operand, so the parameter
   is a binary string and the column a string (250, 1048560).
+
+## A DATE's parameter given a time (probed 2026-12-11, `build/fresh.out`)
+
+Each value on a fresh prepare beside a DATE, DATETIME and TIME column, with a
+DECIMAL's parameter beside it to show when every type is taken again:
+
+- Kept DATE: a value that is a whole date and time ('2026-01-02 03:00:00',
+  '20260102030000', the numbers of 14 digits, midnight included) is a DATETIME
+  and every parameter takes its value's type, for good; so `dt = ?` is 0
+  with 03:00. A date alone, text or number, leaves it a DATE; so does one that
+  cannot be read whole ('x', 5, '2026-01-02x', '2026-01-02 03:00:00x'), with
+  1292.
+- When another parameter has the types taken again, a text that is a date is a
+  DATE, though its parameter was a DATETIME.
+- Kept DATETIME or TIME: no value of a text or number changes it.
