@@ -1059,27 +1059,27 @@ TEST(ExecSessionPrepared, AColumnTypesWhatItIsGiven) {
 
 TEST(ExecSessionPrepared, InsertSelectParameters) {
   NeighbourBed b;
-  expect_parameters(
-      b.s, {{"INSERT INTO n (i, d, s, dt) SELECT ?, ?, ?, ?", {longlong_param, decimal_param, string_param, date_param}},
-            {"INSERT INTO n (i, d, s, dt) SELECT ?, ?, ?, ? FROM n", {longlong_param, decimal_param, string_param, date_param}},
-            {"INSERT INTO n (d) SELECT DISTINCT ? FROM n", {decimal_param}},
-            {"INSERT INTO n (d) SELECT ? FROM n GROUP BY i", {decimal_param}},
-            {"INSERT INTO n (d, i) SELECT ?, COUNT(*) FROM n", {decimal_param}},
-            {"INSERT INTO n (d) SELECT MAX(?)", {string_param}},
-            {"INSERT INTO n (d) SELECT ? UNION SELECT ?", {decimal_param, decimal_param}},
-            {"INSERT INTO n (d) SELECT 1 UNION ALL SELECT ?", {decimal_param}},
-            {"INSERT INTO n (d) SELECT ? FROM n INTERSECT SELECT ?", {decimal_param, decimal_param}},
-            {"INSERT INTO n (d) (SELECT ?) UNION (SELECT 1 UNION ALL SELECT ?) ORDER BY 1 LIMIT ?", {decimal_param, decimal_param, unsigned_param}},
-            {"INSERT INTO n (d) SELECT (SELECT ?)", {string_param}},
-            {"INSERT INTO n (d) SELECT x FROM (SELECT ? AS x) z", {string_param}},
-            {"INSERT INTO n (i, d, s) SELECT x.*, ? FROM (SELECT 1 a, 2 b) x", {string_param}},
-            {"INSERT INTO n (i, dt) SELECT x.*, ? FROM (SELECT 1 a) x GROUP BY a", {date_param}},
-            {"INSERT INTO n (i, d) SELECT x.*, ? FROM (SELECT 1 a) x JOIN (SELECT 2 b) y", {decimal_param}},
-            {"INSERT INTO n (d) SELECT ? AS x FROM n HAVING x > 1", {decimal_param}},
-            {"INSERT INTO n (d) SELECT ? AS x FROM n ORDER BY x LIMIT ?", {decimal_param, unsigned_param}},
-            {"INSERT INTO n (d) SELECT i FROM n WHERE dt = ?", {date_param}},
-            {"INSERT INTO n (d) SELECT 1 FROM n WHERE (SELECT ?) = 1", {string_param}},
-            {"INSERT INTO n (i) SELECT ? ON DUPLICATE KEY UPDATE d = ?", {longlong_param, decimal_param}}});
+  expect_parameters(b.s,
+                    {{"INSERT INTO n (i, d, s, dt) SELECT ?, ?, ?, ?", {longlong_param, decimal_param, string_param, date_param}},
+                     {"INSERT INTO n (i, d, s, dt) SELECT ?, ?, ?, ? FROM n", {longlong_param, decimal_param, string_param, date_param}},
+                     {"INSERT INTO n (d) SELECT DISTINCT ? FROM n", {decimal_param}},
+                     {"INSERT INTO n (d) SELECT ? FROM n GROUP BY i", {decimal_param}},
+                     {"INSERT INTO n (d, i) SELECT ?, COUNT(*) FROM n", {decimal_param}},
+                     {"INSERT INTO n (d) SELECT MAX(?)", {string_param}},
+                     {"INSERT INTO n (d) SELECT ? UNION SELECT ?", {decimal_param, decimal_param}},
+                     {"INSERT INTO n (d) SELECT 1 UNION ALL SELECT ?", {decimal_param}},
+                     {"INSERT INTO n (d) SELECT ? FROM n INTERSECT SELECT ?", {decimal_param, decimal_param}},
+                     {"INSERT INTO n (d) (SELECT ?) UNION (SELECT 1 UNION ALL SELECT ?) ORDER BY 1 LIMIT ?", {decimal_param, decimal_param, unsigned_param}},
+                     {"INSERT INTO n (d) SELECT (SELECT ?)", {string_param}},
+                     {"INSERT INTO n (d) SELECT x FROM (SELECT ? AS x) z", {string_param}},
+                     {"INSERT INTO n (i, d, s) SELECT x.*, ? FROM (SELECT 1 a, 2 b) x", {string_param}},
+                     {"INSERT INTO n (i, dt) SELECT x.*, ? FROM (SELECT 1 a) x GROUP BY a", {date_param}},
+                     {"INSERT INTO n (i, d) SELECT x.*, ? FROM (SELECT 1 a) x JOIN (SELECT 2 b) y", {decimal_param}},
+                     {"INSERT INTO n (d) SELECT ? AS x FROM n HAVING x > 1", {decimal_param}},
+                     {"INSERT INTO n (d) SELECT ? AS x FROM n ORDER BY x LIMIT ?", {decimal_param, unsigned_param}},
+                     {"INSERT INTO n (d) SELECT i FROM n WHERE dt = ?", {date_param}},
+                     {"INSERT INTO n (d) SELECT 1 FROM n WHERE (SELECT ?) = 1", {string_param}},
+                     {"INSERT INTO n (i) SELECT ? ON DUPLICATE KEY UPDATE d = ?", {longlong_param, decimal_param}}});
   // Its rows are described to nobody.
   EXPECT_TRUE(prepare(b.s, "INSERT INTO n (i) SELECT i FROM n").columns.empty());
   // Nothing is inserted until it runs.
