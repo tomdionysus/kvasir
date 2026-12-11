@@ -55,10 +55,11 @@ it. What landed, and how, is in `TODO/COMPLETED.md`; this file is the plan.
   8. **In progress, branch `feature/collation-functions`** (the worktree, off
      `develop`): COLLATION(), CHARSET() and COERCIBILITY(), now 1235. The
      tests are written and on the forge (parser, session, 216 recorded
-     statements; README's count is 3883). They are being built without the
-     code, to be seen failing, on node-c: `build/run2.log` and
-     `build/tests2.log`. The code is written in the worktree, not compiled and
-     not committed. Next: read that run, build with the code, steps d and e.
+     statements; README's count is 3883). Seen failing without the code:
+     the 4 new tests, and 3716 of the first 3856 statements. The code is
+     written in the worktree and first built on node-c (`build/run2.log`,
+     `build/compile2.log`, `build/tests2.log`); it is committed once it
+     compiles. Next: mend what that run shows, then steps d and e.
      MySQL's answers are in `build/collation-fn.out` and `collation-fn2.out`
      to `collation-fn6.out` (each with its `.sql`). The rules:
      - The first two are VAR_STRING of 64 characters in the results' collation,
