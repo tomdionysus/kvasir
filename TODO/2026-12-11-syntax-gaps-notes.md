@@ -195,8 +195,7 @@ The type a parameter has, `SELECT ?` with every pair of values (2026-12-11):
   DOUBLE after 2.5e0.
 - The first type is the one inferred at PREPARE: `SELECT ? AS x, a = ?` given
   a string for the first answers as the statement was last typed.
-- Kvasir types each protocol EXECUTE by its values alone. To be probed
-  through the C client before it is changed.
+- The protocol's parameters keep their types too: the last section.
 
 What a string is to a type kept (2026-12-11, every case on a fresh statement;
 the probes are `build/matrix2.*` and `build/edges.out`). This replaces "any
@@ -383,3 +382,7 @@ through `typed_parameters()`:
   as one. Kvasir answers NULL there: a client could not read the other.
 - A statement runs in the database current at its prepare, and what EXECUTE's
   PREPARE refuses with 1295 the protocol's does too.
+- A parameter beside an operand takes that operand's type at the prepare: an
+  integer column of any table of a join, or of a derived table (through `*`, a
+  renamed column, an expression or a UNION), makes it an integer; a DECIMAL
+  one a DECIMAL; a string one a DOUBLE in arithmetic.

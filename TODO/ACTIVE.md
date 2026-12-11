@@ -30,36 +30,35 @@ it. What landed, and how, is in `TODO/COMPLETED.md`; this file is the plan.
   Next, in order:
   1. In progress, `feature/syntax-gaps`, on the forge. MySQL's answers are
      in `TODO/2026-12-11-syntax-gaps-notes.md`; each part is tested first.
-     - Done: the BINARY operator (434f1e4), SHOW CREATE DATABASE and SHOW
-       CREATE TABLE (8e41a25), GROUP_FLAG on grouped expressions and the
-       length of a number cast to BINARY (7e36fb7). On node-c 489 tests and
-       2556 of 2556 statements; COMPLETED.md has them when the branch merges.
-     - BINARY, SHOW CREATE and the flags passed the gate, release and clang:
-       489 tests, 2556 of 2556 statements.
-     - Done, its gate to be run with the next: ALTER DATABASE, the options
-       CREATE DATABASE shares, CHAR SET wherever CHARACTER SET is taken, and
-       SET CHARACTER SET from the database's pair. node-c, 2026-12-11: 491
-       tests, 2670 of 2670 statements as MySQL.
-     - In progress: PREPARE, EXECUTE and DEALLOCATE PREPARE as SQL, as the
-       notes say. All written, tests and docs with it. Built on a
-       build machine, 2026-12-11: every test passes but the differential, 2889
-       of 2893 statements as MySQL. The four are put right since, not yet
-       built: a parameter beside a joined or derived table's integer column is
-       an integer (2919 statements now). Next: build with `build/pi-build.sh`,
-       format, forge, then the gate (release and clang), which also covers
-       ALTER DATABASE.
-     - Then the protocol's prepared statements, by the rules EXECUTE has: kept
-       parameter types (the notes' last section), the prepare's database, and
-       1295 for what cannot be prepared. Its two tests
-       (`AParameterKeepsItsTypeFromOneExecuteToTheNext`,
-       `AStatementKeepsItsDatabase`) failed as they should before the code,
-       2026-12-11. A commit of its own, to be built with the one before.
-     - Then merge to `develop` with the gate passed, and COMPLETED.md.
+     - Passed the gate, release and clang, 489 tests and 2556 of 2556
+       statements: the BINARY operator (434f1e4), SHOW CREATE DATABASE and
+       TABLE (8e41a25), GROUP_FLAG and a number's length as BINARY (7e36fb7).
+     - Built, the full gate still to run: ALTER DATABASE and its options, CHAR
+       SET, SET CHARACTER SET (5e92d14; node-c, 491 tests, 2670 of 2670).
+     - Written and committed, not yet built, so not yet on the forge:
+       - "Take PREPARE, EXECUTE and DEALLOCATE PREPARE as SQL". Its last build
+         (2026-12-11) passed all but the differential, 2889 of 2893; the four
+         are put right since by typing a parameter beside a joined or derived
+         table's integer column as an integer (2919 statements now).
+       - "Keep the types of the protocol's parameters, and their statement's
+         database", with 1295 for what cannot be prepared. Its two tests
+         failed before the code, as they should.
+     - Next: two cores (`claim-board wait`, log `build/wait.log`); `sh
+       build/pi-build.sh <ip> > build/run.log`, release the claim; repair;
+       clang-format the changed files on a build machine; forge; then the gate,
+       `tools/ci.sh release` and `clang`.
+     - Then merge to `develop`, push origin and the forge, record it in
+       COMPLETED.md with the counts and the branch's name and tip, README's
+       count of matching statements, and delete the branch from both servers.
      - After it: a parameter beside an operand that is not an integer column or
        literal takes that operand's type in MySQL too (probed 2026-12-11:
        `d + ?` and `1.5 + ?` are DECIMAL; `(i + 1) + ?`, `(1 + 1) + ?` and
        `COUNT(*) + ?` integers; a string column's a DOUBLE). Kvasir types those
        as strings, so '12x' there answers a DOUBLE.
+  Decided 2026-12-11: a derived table's columns are typed at the prepare by
+  describing its query, not by reading its syntax, so `*`, unions and
+  expressions come out as they run; a DECIMAL's and an expression's neighbour
+  wait for the item above, as they differed before this branch.
   Decided 2026-12-11: a LIMIT's parameter that is not a whole number is
   refused at every EXECUTE (1210, or 1690 below 0). MySQL stops checking once
   another parameter's type has changed, and then reads -1 as no limit: what it
@@ -98,10 +97,13 @@ it. What landed, and how, is in `TODO/COMPLETED.md`; this file is the plan.
   statements each (2026-12-11); ASan and TSan last at 449 tests, before step 4.
 - **Waits on Dannan**: 0.15.0 on apt, which brings P0 crypto (step 3); it
   goes ahead of everything else the day it lands.
-- **Lugh** 0.8.0 is on apt for arm64, with lugh-dev and lugh-topics-dev
-  (the coordinator, 2026-12-11); amd64 is still to be built. Item 3
-  (`ApiClient::verify_app_password`), with Kvasir's contract as given
-  2026-12-07, comes after its P8.1, beside item 2.
+- **Lugh** 0.8.0 is on apt for arm64 and amd64, with lugh-dev and
+  lugh-topics-dev (2026-12-11). Item 3 (`ApiClient::verify_app_password`),
+  with Kvasir's contract as given 2026-12-07, comes after its P8.1, beside
+  item 2.
+- **Dagda**: link 0.8.5 or later, over fresh stores only, and never 0.8.4
+  (on apt for amd64 by accident, the coordinator, 2026-12-11).
+- Nothing waits on the maintainer for this branch.
 - **Dependency audit** (the coordinator's order, 2026-12-07, read only):
   the table is in "With the other sessions"; the plan below is corrected
   to it.
