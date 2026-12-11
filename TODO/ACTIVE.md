@@ -34,12 +34,17 @@ it. What landed, and how, is in `TODO/COMPLETED.md`; this file is the plan.
        CREATE TABLE (8e41a25), GROUP_FLAG on grouped expressions and the
        length of a number cast to BINARY (7e36fb7). On node-c 489 tests and
        2556 of 2556 statements; COMPLETED.md has them when the branch merges.
-     - ALTER DATABASE, which needs an operation of its own in the catalog.
-       With it, the options CREATE DATABASE shares: read left to right
-       (1302), and ENCRYPTION 'N', without which what SHOW CREATE DATABASE
-       writes cannot be read back.
+     - Next: ALTER DATABASE, and the options CREATE DATABASE shares (read
+       left to right, 1302, ENCRYPTION 'N', without which what SHOW CREATE
+       DATABASE writes cannot be read back). The answers are probed and the
+       shape is chosen, both in the notes; no test or code is written yet.
+       First the tests: the parser's, the catalog's and kv_alter statements
+       at the end of session.sql, recorded, then a red run.
      - PREPARE, EXECUTE and DEALLOCATE PREPARE as SQL (the protocol's
        prepared statements work).
+  Decided 2026-12-11: CREATE and ALTER DATABASE's options are checked before
+  the open transaction is committed, as MySQL checks them while parsing; a
+  refused statement then leaves the transaction to be rolled back.
   Decided 2026-12-11: status flag 0x0020, no index used, is not sent until
   Kvasir reads through indexes. MySQL's answer tells which index its
   optimiser chose, so giving it would report what MySQL would have done.
