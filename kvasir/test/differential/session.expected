@@ -17659,3 +17659,510 @@ row 2
 end
 statement DROP DATABASE kv_cf
 end
+statement CREATE DATABASE kv_cf
+end
+statement USE kv_cf
+end
+statement CREATE TABLE t (i INT, a VARCHAR(10), l VARCHAR(10) CHARACTER SET latin1)
+end
+statement INSERT INTO t VALUES (1, 'a', 'a'), (2, 'A', 'A'), (3, 'b', 'b'), (4, 'B', 'B')
+end
+statement SELECT a COLLATE utf8mb4_bin x, COUNT(*) FROM t GROUP BY x ORDER BY x
+column x|VAR_STRING|255|40|0|BINARY NUM
+column COUNT(*)|LONGLONG|63|21|0|NOT_NULL NUM
+row A	1
+row B	1
+row a	1
+row b	1
+end
+statement SELECT a COLLATE utf8mb4_bin x, COUNT(*) FROM t GROUP BY a COLLATE utf8mb4_bin ORDER BY a COLLATE utf8mb4_bin
+column x|VAR_STRING|255|40|0|BINARY
+column COUNT(*)|LONGLONG|63|21|0|NOT_NULL NUM
+row A	1
+row B	1
+row a	1
+row b	1
+end
+statement SELECT DISTINCT a COLLATE utf8mb4_bin x FROM t ORDER BY x
+column x|VAR_STRING|255|40|0|BINARY NUM
+row A
+row B
+row a
+row b
+end
+statement SELECT DISTINCT a COLLATE utf8mb4_bin x FROM t ORDER BY i
+error 3065|HY000|Expression #1 of ORDER BY clause is not in SELECT list, references column 'kv_cf.t.i' which is not in SELECT list; this is incompatible with DISTINCT
+end
+statement SELECT i FROM t ORDER BY a COLLATE utf8mb4_bin
+column i|LONG|63|11|0|NUM
+row 2
+row 4
+row 1
+row 3
+end
+statement SELECT i FROM t ORDER BY CONCAT(a COLLATE utf8mb4_bin, ''), i
+column i|LONG|63|11|0|NUM
+row 2
+row 4
+row 1
+row 3
+end
+statement SELECT i FROM t ORDER BY a COLLATE utf8mb4_bin DESC LIMIT 2
+column i|LONG|63|11|0|NUM
+row 3
+row 1
+end
+statement SELECT COUNT(DISTINCT a COLLATE utf8mb4_bin), COUNT(DISTINCT a) FROM t
+column COUNT(DISTINCT a COLLATE utf8mb4_bin)|LONGLONG|63|21|0|NOT_NULL BINARY NUM
+column COUNT(DISTINCT a)|LONGLONG|63|21|0|NOT_NULL BINARY NUM
+row 4	2
+end
+statement SELECT MIN(a COLLATE utf8mb4_bin), MAX(a COLLATE utf8mb4_bin) FROM t
+column MIN(a COLLATE utf8mb4_bin)|VAR_STRING|255|40|31|BINARY
+column MAX(a COLLATE utf8mb4_bin)|VAR_STRING|255|40|31|BINARY
+row A	b
+end
+statement SELECT a COLLATE utf8mb4_bin x FROM t UNION SELECT 'a' ORDER BY x
+column x|VAR_STRING|255|40|0|BINARY
+row A
+row B
+row a
+row b
+end
+statement SELECT COUNT(*) FROM (SELECT a COLLATE utf8mb4_bin x FROM t) q GROUP BY x
+column COUNT(*)|LONGLONG|63|21|0|NOT_NULL NUM
+row 1
+row 1
+row 1
+row 1
+end
+statement SELECT COUNT(DISTINCT x) FROM (SELECT a COLLATE utf8mb4_bin x FROM t LIMIT 4) q
+column COUNT(DISTINCT x)|LONGLONG|63|21|0|NOT_NULL BINARY NUM
+row 4
+end
+statement SELECT COUNT(*) FROM (SELECT a COLLATE utf8mb4_bin x FROM t) q WHERE x = 'A'
+column COUNT(*)|LONGLONG|63|21|0|NOT_NULL BINARY NUM
+row 1
+end
+statement SELECT a COLLATE utf8mb4_bin x, COUNT(*) c FROM t GROUP BY x HAVING x = 'A'
+column x|VAR_STRING|255|40|0|BINARY NUM
+column c|LONGLONG|63|21|0|NOT_NULL NUM
+row A	1
+end
+statement SELECT a COLLATE utf8mb4_bin x FROM t HAVING x > 'B' ORDER BY x
+column x|VAR_STRING|255|40|31|BINARY
+row a
+row b
+end
+statement SELECT UPPER(a COLLATE utf8mb4_bin) x, COUNT(*) FROM t GROUP BY x ORDER BY x
+column x|VAR_STRING|255|40|0|BINARY NUM
+column COUNT(*)|LONGLONG|63|21|0|NOT_NULL NUM
+row A	2
+row B	2
+end
+statement SELECT COUNT(*) FROM t GROUP BY CONCAT(l, '') ORDER BY 1
+column COUNT(*)|LONGLONG|63|21|0|NOT_NULL NUM
+row 2
+row 2
+end
+statement SELECT COERCIBILITY(UPPER(1)), COERCIBILITY(LEFT(12, 1)), COERCIBILITY(REPEAT(1, 2)), COERCIBILITY(TRIM(1)), COERCIBILITY(REPLACE(1, 1, 2)), COERCIBILITY(LOWER(NULL)), COERCIBILITY(UPPER(NOW()))
+column COERCIBILITY(UPPER(1))|LONGLONG|63|10|0|NOT_NULL BINARY NUM
+column COERCIBILITY(LEFT(12, 1))|LONGLONG|63|10|0|NOT_NULL BINARY NUM
+column COERCIBILITY(REPEAT(1, 2))|LONGLONG|63|10|0|NOT_NULL BINARY NUM
+column COERCIBILITY(TRIM(1))|LONGLONG|63|10|0|NOT_NULL BINARY NUM
+column COERCIBILITY(REPLACE(1, 1, 2))|LONGLONG|63|10|0|NOT_NULL BINARY NUM
+column COERCIBILITY(LOWER(NULL))|LONGLONG|63|10|0|NOT_NULL BINARY NUM
+column COERCIBILITY(UPPER(NOW()))|LONGLONG|63|10|0|NOT_NULL BINARY NUM
+row 4	4	4	4	4	6	4
+end
+statement SELECT COERCIBILITY(CONCAT(i, NULL)), COERCIBILITY(CONCAT_WS(1, 2, 3)), COLLATION(UPPER(1)), COLLATION(CONCAT(i, NULL)), COERCIBILITY(IF(1, 1, NOW())), COLLATION(IF(1, 1, NOW())) FROM t LIMIT 1
+column COERCIBILITY(CONCAT(i, NULL))|LONGLONG|63|10|0|NOT_NULL BINARY NUM
+column COERCIBILITY(CONCAT_WS(1, 2, 3))|LONGLONG|63|10|0|NOT_NULL BINARY NUM
+column COLLATION(UPPER(1))|VAR_STRING|255|256|31|
+column COLLATION(CONCAT(i, NULL))|VAR_STRING|255|256|31|
+column COERCIBILITY(IF(1, 1, NOW()))|LONGLONG|63|10|0|NOT_NULL BINARY NUM
+column COLLATION(IF(1, 1, NOW()))|VAR_STRING|255|256|31|
+row 4	4	utf8mb4_0900_ai_ci	utf8mb4_0900_ai_ci	4	utf8mb4_0900_ai_ci
+end
+statement SELECT COERCIBILITY(DATE_SUB('2026-01-01', INTERVAL 1 DAY)), COERCIBILITY('2026-01-01' + INTERVAL 1 DAY), COLLATION(ADDDATE('2026-01-01', 1)), COERCIBILITY(DATE_ADD(NOW(), INTERVAL 1 DAY)), COERCIBILITY(DATE_ADD(a, INTERVAL 1 DAY)) FROM t LIMIT 1
+column COERCIBILITY(DATE_SUB('2026-01-01', INTERVAL 1 DAY))|LONGLONG|63|10|0|NOT_NULL BINARY NUM
+column COERCIBILITY('2026-01-01' + INTERVAL 1 DAY)|LONGLONG|63|10|0|NOT_NULL BINARY NUM
+column COLLATION(ADDDATE('2026-01-01', 1))|VAR_STRING|255|256|31|
+column COERCIBILITY(DATE_ADD(NOW(), INTERVAL 1 DAY))|LONGLONG|63|10|0|NOT_NULL BINARY NUM
+column COERCIBILITY(DATE_ADD(a, INTERVAL 1 DAY))|LONGLONG|63|10|0|NOT_NULL BINARY NUM
+row 4	4	utf8mb4_0900_ai_ci	5	4
+end
+statement SET @n1 = NULL
+end
+statement SELECT COLLATION(@n1), COLLATION(@nosuch), @n1
+column COLLATION(@n1)|VAR_STRING|255|256|31|
+column COLLATION(@nosuch)|VAR_STRING|255|256|31|
+column @n1|MEDIUM_BLOB|63|16777215|31|BINARY
+row binary	binary	\N
+end
+statement SET @n2 = 'a'
+end
+statement SET @n2 = NULL
+end
+statement SELECT COLLATION(@n2), @n2
+column COLLATION(@n2)|VAR_STRING|255|256|31|
+column @n2|LONG_BLOB|255|268435440|31|
+row utf8mb4_0900_ai_ci	\N
+end
+statement SET @n3 = 5
+end
+statement SET @n3 = NULL
+end
+statement SELECT COLLATION(@n3), @n3
+column COLLATION(@n3)|VAR_STRING|255|256|31|
+column @n3|LONGLONG|63|21|0|BINARY NUM
+row binary	\N
+end
+statement SET @n4 = _latin1'a'
+end
+statement SET @n4 = NULL
+end
+statement SELECT COLLATION(@n4), @n4
+column COLLATION(@n4)|VAR_STRING|255|256|31|
+column @n4|MEDIUM_BLOB|255|67108860|31|
+row latin1_swedish_ci	\N
+end
+statement SET @n5 = 'a'
+end
+statement SET @n5 = NULL, @n6 = NULL
+end
+statement SELECT COLLATION(@n5), COLLATION(@n6)
+column COLLATION(@n5)|VAR_STRING|255|256|31|
+column COLLATION(@n6)|VAR_STRING|255|256|31|
+row utf8mb4_0900_ai_ci	binary
+end
+statement SET @n5 = 5
+end
+statement SET @n5 = NULL
+end
+statement SELECT COLLATION(@n5)
+column COLLATION(@n5)|VAR_STRING|255|256|31|
+row binary
+end
+statement SET @u1 = USER(), @u2 = 'a' COLLATE utf8mb4_bin, @u3 = CONCAT(USER(), ''), @u4 = VERSION()
+end
+statement SELECT COLLATION(@u1), COLLATION(@u2), COLLATION(@u3), @u4 IS NULL, COLLATION(@u4)
+column COLLATION(@u1)|VAR_STRING|255|256|31|
+column COLLATION(@u2)|VAR_STRING|255|256|31|
+column COLLATION(@u3)|VAR_STRING|255|256|31|
+column @u4 IS NULL|LONGLONG|63|1|0|NOT_NULL BINARY NUM
+column COLLATION(@u4)|VAR_STRING|255|256|31|
+row utf8mb3_general_ci	utf8mb4_bin	utf8mb3_general_ci	0	utf8mb3_general_ci
+end
+statement SELECT @u1, @u2
+column @u1|LONG_BLOB|255|201326580|31|
+column @u2|LONG_BLOB|255|268435440|31|BINARY
+row root@localhost	a
+end
+statement SELECT VALUES(a) FROM t LIMIT 1
+column VALUES(a)|NULL|63|0|0|BINARY NUM
+row \N
+end
+statement SELECT VALUES(i), COERCIBILITY(VALUES(i)), COLLATION(VALUES(i)) FROM t LIMIT 1
+column VALUES(i)|NULL|63|0|0|BINARY NUM
+column COERCIBILITY(VALUES(i))|LONGLONG|63|10|0|NOT_NULL BINARY NUM
+column COLLATION(VALUES(i))|VAR_STRING|255|256|31|
+row \N	6	binary
+end
+statement SELECT VALUES(a) IS NULL, CONCAT(VALUES(a), 'b') FROM t LIMIT 1
+column VALUES(a) IS NULL|LONGLONG|63|1|0|NOT_NULL BINARY NUM
+column CONCAT(VALUES(a), 'b')|VAR_STRING|255|4|31|
+row 1	\N
+end
+statement SELECT i FROM t WHERE VALUES(a) IS NULL LIMIT 1
+column i|LONG|63|11|0|NUM
+row 1
+end
+statement SELECT VALUES(nosuch) FROM t
+error 1054|42S22|Unknown column 'nosuch' in 'field list'
+end
+statement SELECT VALUES(a)
+error 1054|42S22|Unknown column 'a' in 'field list'
+end
+statement SELECT 'a' x, COUNT(*) FROM t GROUP BY x
+column x|VAR_STRING|255|4|31|NOT_NULL
+column COUNT(*)|LONGLONG|63|21|0|NOT_NULL BINARY NUM
+row a	4
+end
+statement SELECT 1 x, COUNT(*) FROM t GROUP BY x
+column x|LONGLONG|63|2|0|NOT_NULL BINARY NUM
+column COUNT(*)|LONGLONG|63|21|0|NOT_NULL BINARY NUM
+row 1	4
+end
+statement SELECT 1 x, COUNT(*), i FROM t GROUP BY x, i
+column x|LONGLONG|63|2|0|NOT_NULL BINARY NUM
+column COUNT(*)|LONGLONG|63|21|0|NOT_NULL NUM
+column i|LONG|63|11|0|NUM
+row 1	1	1
+row 1	1	2
+row 1	1	3
+row 1	1	4
+end
+statement SELECT 1 x, COUNT(*) FROM t GROUP BY x ORDER BY COUNT(*)
+column x|LONGLONG|63|2|0|NOT_NULL BINARY NUM
+column COUNT(*)|LONGLONG|63|21|0|NOT_NULL BINARY NUM
+row 1	4
+end
+statement SELECT 1 + 1 x, SUM(i) FROM t GROUP BY 1
+column x|LONGLONG|63|3|0|NOT_NULL BINARY NUM
+column SUM(i)|NEWDECIMAL|63|33|0|BINARY NUM
+row 2	10
+end
+statement SELECT DISTINCT 1 + 1 FROM t
+column 1 + 1|LONGLONG|63|3|0|NOT_NULL BINARY NUM
+row 2
+end
+statement SELECT COUNT(*) FROM t WHERE i = 1 GROUP BY i
+column COUNT(*)|LONGLONG|63|21|0|NOT_NULL BINARY NUM
+row 1
+end
+statement SELECT COUNT(*), LENGTH(x) FROM (SELECT 'a' x) q GROUP BY x
+column COUNT(*)|LONGLONG|63|21|0|NOT_NULL BINARY NUM
+column LENGTH(x)|LONGLONG|63|10|0|NOT_NULL BINARY NUM
+row 1	1
+end
+statement SELECT COUNT(*), LENGTH(x) FROM (SELECT 'a' x UNION SELECT 'b') q GROUP BY x
+column COUNT(*)|LONGLONG|63|21|0|NOT_NULL NUM
+column LENGTH(x)|LONGLONG|63|10|0|NOT_NULL NUM
+row 1	1
+row 1	1
+end
+statement SELECT COUNT(*), LENGTH(x) FROM (SELECT a x FROM t LIMIT 1) q GROUP BY x
+column COUNT(*)|LONGLONG|63|21|0|NOT_NULL BINARY NUM
+column LENGTH(x)|LONGLONG|63|10|0|BINARY NUM
+row 1	1
+end
+statement SELECT COUNT(*), LENGTH(x) FROM (SELECT a x FROM t LIMIT 2) q GROUP BY x
+column COUNT(*)|LONGLONG|63|21|0|NOT_NULL NUM
+column LENGTH(x)|LONGLONG|63|10|0|NUM
+row 2	1
+end
+statement SELECT COLLATION(x) FROM (SELECT USER() x) q
+column COLLATION(x)|VAR_STRING|255|256|31|
+row utf8mb3_general_ci
+end
+statement SELECT COLLATION(x) FROM (SELECT COLLATION(a) x FROM t) q LIMIT 1
+column COLLATION(x)|VAR_STRING|255|256|31|
+row utf8mb3_general_ci
+end
+statement SELECT COLLATION(x) FROM (SELECT 'a' COLLATE utf8mb4_bin x LIMIT 1) q
+column COLLATION(x)|VAR_STRING|255|256|31|
+row utf8mb4_bin
+end
+statement SELECT COLLATION(x) FROM (SELECT COLLATION('a') x UNION SELECT USER()) q LIMIT 1
+column COLLATION(x)|VAR_STRING|255|256|31|
+row utf8mb3_general_ci
+end
+statement SELECT COLLATION(x) FROM (SELECT USER() x UNION SELECT 'a') q LIMIT 1
+column COLLATION(x)|VAR_STRING|255|256|31|
+row utf8mb3_general_ci
+end
+statement DROP DATABASE kv_cf
+end
+statement CREATE DATABASE kv_cf
+end
+statement USE kv_cf
+end
+statement CREATE TABLE t (i INT, a VARCHAR(10), b TIME, l VARCHAR(10) CHARACTER SET latin1)
+end
+statement INSERT INTO t VALUES (1, 'a', '-02:00:00', 'a'), (2, 'A', '-01:00:00', 'A'), (3, 'b', '100:00:00', 'b'), (4, 'B', '99:00:00', 'B')
+end
+statement SELECT COERCIBILITY(ADDTIME('01:00:00', '01:00:00')), COLLATION(ADDTIME('01:00:00', '01:00:00')), COERCIBILITY(SUBTIME('01:00:00', '01:00:00')), COERCIBILITY(ADDTIME(a, '01:00:00')), COERCIBILITY(TIMEDIFF('01:00:00', '01:00:00')), COERCIBILITY(FROM_UNIXTIME(1)), COERCIBILITY(FROM_UNIXTIME(1, '%Y')) FROM t LIMIT 1
+column COERCIBILITY(ADDTIME('01:00:00', '01:00:00'))|LONGLONG|63|10|0|NOT_NULL BINARY NUM
+column COLLATION(ADDTIME('01:00:00', '01:00:00'))|VAR_STRING|255|256|31|
+column COERCIBILITY(SUBTIME('01:00:00', '01:00:00'))|LONGLONG|63|10|0|NOT_NULL BINARY NUM
+column COERCIBILITY(ADDTIME(a, '01:00:00'))|LONGLONG|63|10|0|NOT_NULL BINARY NUM
+column COERCIBILITY(TIMEDIFF('01:00:00', '01:00:00'))|LONGLONG|63|10|0|NOT_NULL BINARY NUM
+column COERCIBILITY(FROM_UNIXTIME(1))|LONGLONG|63|10|0|NOT_NULL BINARY NUM
+column COERCIBILITY(FROM_UNIXTIME(1, '%Y'))|LONGLONG|63|10|0|NOT_NULL BINARY NUM
+row 4	utf8mb4_0900_ai_ci	4	4	5	5	4
+end
+statement SELECT COERCIBILITY(STR_TO_DATE('2026', '%Y')), COERCIBILITY(DATABASE()), COLLATION(DATABASE()), COERCIBILITY(@@version), COERCIBILITY(HEX(1)), COERCIBILITY(LPAD(1, 2, 3)), COERCIBILITY(COALESCE(1, NOW())), COERCIBILITY(CASE WHEN 1 THEN 1 ELSE CURDATE() END)
+column COERCIBILITY(STR_TO_DATE('2026', '%Y'))|LONGLONG|63|10|0|NOT_NULL BINARY NUM
+column COERCIBILITY(DATABASE())|LONGLONG|63|10|0|NOT_NULL BINARY NUM
+column COLLATION(DATABASE())|VAR_STRING|255|256|31|
+column COERCIBILITY(@@version)|LONGLONG|63|10|0|NOT_NULL BINARY NUM
+column COERCIBILITY(HEX(1))|LONGLONG|63|10|0|NOT_NULL BINARY NUM
+column COERCIBILITY(LPAD(1, 2, 3))|LONGLONG|63|10|0|NOT_NULL BINARY NUM
+column COERCIBILITY(COALESCE(1, NOW()))|LONGLONG|63|10|0|NOT_NULL BINARY NUM
+column COERCIBILITY(CASE WHEN 1 THEN 1 ELSE CURDATE() END)|LONGLONG|63|10|0|NOT_NULL BINARY NUM
+row 5	3	utf8mb3_general_ci	3	4	4	4	4
+end
+statement SELECT b FROM t ORDER BY b
+column b|TIME|63|10|0|BINARY
+row -02:00:00
+row -01:00:00
+row 99:00:00
+row 100:00:00
+end
+statement SELECT b FROM t ORDER BY CAST(b AS CHAR)
+column b|TIME|63|10|0|BINARY
+row -01:00:00
+row -02:00:00
+row 100:00:00
+row 99:00:00
+end
+statement SELECT MIN(b), MAX(b) FROM t
+column MIN(b)|TIME|255|40|0|
+column MAX(b)|TIME|255|40|0|
+row -02:00:00	100:00:00
+end
+statement SELECT COUNT(*), x FROM (SELECT COUNT(*) x FROM t) q GROUP BY x
+column COUNT(*)|LONGLONG|63|21|0|NOT_NULL BINARY NUM
+column x|LONGLONG|63|21|0|NOT_NULL NUM
+row 1	4
+end
+statement SELECT COUNT(*), x FROM (SELECT 1 x UNION SELECT 1) q GROUP BY x
+column COUNT(*)|LONGLONG|63|21|0|NOT_NULL NUM
+column x|LONGLONG|63|2|0|NOT_NULL NUM
+row 1	1
+end
+statement SELECT COUNT(*), x FROM (SELECT 1 x UNION SELECT 2 LIMIT 1) q GROUP BY x
+column COUNT(*)|LONGLONG|63|21|0|NOT_NULL NUM
+column x|LONGLONG|63|2|0|NOT_NULL NUM
+row 1	1
+end
+statement SELECT COUNT(*), x FROM (SELECT a x FROM t LIMIT 0) q GROUP BY x
+column COUNT(*)|LONGLONG|63|21|0|NOT_NULL BINARY NUM
+column x|VAR_STRING|255|40|0|
+end
+statement SELECT COUNT(*), LENGTH(x) FROM (SELECT 'a' x) q GROUP BY LENGTH(x)
+column COUNT(*)|LONGLONG|63|21|0|NOT_NULL BINARY NUM
+column LENGTH(x)|LONGLONG|63|10|0|NOT_NULL BINARY NUM
+row 1	1
+end
+statement SELECT COUNT(*), x, y FROM (SELECT 1 x, 2 y) q GROUP BY x
+column COUNT(*)|LONGLONG|63|21|0|NOT_NULL BINARY NUM
+column x|LONG|63|2|0|NOT_NULL NUM
+column y|LONG|63|2|0|NOT_NULL NUM
+row 1	1	2
+end
+statement SELECT DISTINCT LENGTH(x) FROM (SELECT 'a' x) q
+column LENGTH(x)|LONGLONG|63|10|0|NOT_NULL BINARY NUM
+row 1
+end
+statement SELECT COUNT(*) FROM (SELECT a x FROM t LIMIT 1) q GROUP BY x ORDER BY COUNT(*)
+column COUNT(*)|LONGLONG|63|21|0|NOT_NULL BINARY NUM
+row 1
+end
+statement SELECT a COLLATE utf8mb4_bin x, COUNT(*) FROM t GROUP BY UPPER(a) COLLATE utf8mb4_bin, x ORDER BY x
+column x|VAR_STRING|255|40|0|BINARY NUM
+column COUNT(*)|LONGLONG|63|21|0|NOT_NULL NUM
+row A	1
+row B	1
+row a	1
+row b	1
+end
+statement SELECT i + 1, COUNT(*) FROM t GROUP BY i + 1
+column i + 1|LONGLONG|63|12|0|NUM
+column COUNT(*)|LONGLONG|63|21|0|NOT_NULL NUM
+row 2	1
+row 3	1
+row 4	1
+row 5	1
+end
+statement SELECT i + 1 x, COUNT(*) FROM t GROUP BY x
+column x|LONGLONG|63|12|0|NUM
+column COUNT(*)|LONGLONG|63|21|0|NOT_NULL NUM
+row 2	1
+row 3	1
+row 4	1
+row 5	1
+end
+statement SET @v8 = 'a' COLLATE utf8mb4_bin
+end
+statement SELECT DISTINCT @v8, a FROM t WHERE a = @v8
+column @v8|LONG_BLOB|255|268435440|31|BINARY
+column a|VAR_STRING|255|40|0|NUM
+row a	a
+end
+statement UPDATE t SET i = i + 10 ORDER BY a COLLATE utf8mb4_bin LIMIT 2
+end
+statement SELECT i, a FROM t ORDER BY i
+column i|LONG|63|11|0|NUM
+column a|VAR_STRING|255|40|0|
+row 1	a
+row 3	b
+row 12	A
+row 14	B
+end
+statement DROP DATABASE kv_cf
+end
+statement CREATE DATABASE kv_cf
+end
+statement USE kv_cf
+end
+statement CREATE TABLE t (a VARCHAR(8), n INT)
+end
+statement INSERT INTO t VALUES ('a', 1), ('b', 2)
+end
+statement SELECT x, COUNT(*) FROM (SELECT 1 x, 2 y) q
+error 1140|42000|In aggregated query without GROUP BY, expression #1 of SELECT list contains nonaggregated column 'q.x'; this is incompatible with sql_mode=only_full_group_by
+end
+statement SELECT x, y, COUNT(*) FROM (SELECT a x, n y FROM t ORDER BY a LIMIT 1) q GROUP BY x
+error 1055|42000|Expression #2 of SELECT list is not in GROUP BY clause and contains nonaggregated column 'q.y' which is not functionally dependent on columns in GROUP BY clause; this is incompatible with sql_mode=only_full_group_by
+end
+statement SELECT x, COUNT(*) FROM (SELECT a x, n y FROM t ORDER BY a LIMIT 1) q
+error 1140|42000|In aggregated query without GROUP BY, expression #1 of SELECT list contains nonaggregated column 'q.x'; this is incompatible with sql_mode=only_full_group_by
+end
+statement SELECT x, y, COUNT(*) FROM (SELECT COUNT(*) x, MAX(n) y FROM t) q GROUP BY x
+column x|LONGLONG|63|21|0|NOT_NULL NUM
+column y|LONG|63|11|0|NUM
+column COUNT(*)|LONGLONG|63|21|0|NOT_NULL BINARY NUM
+row 2	2	1
+end
+statement SELECT x, COUNT(*) FROM (SELECT COUNT(*) x, MAX(n) y FROM t) q
+error 1140|42000|In aggregated query without GROUP BY, expression #1 of SELECT list contains nonaggregated column 'q.x'; this is incompatible with sql_mode=only_full_group_by
+end
+statement SELECT x, y, COUNT(*) FROM (SELECT a x, 2 y FROM t) q GROUP BY x ORDER BY x
+column x|VAR_STRING|255|32|0|NUM
+column y|LONGLONG|63|2|0|NOT_NULL BINARY NUM
+column COUNT(*)|LONGLONG|63|21|0|NOT_NULL NUM
+row a	2	1
+row b	2	1
+end
+statement SELECT x, y, COUNT(*) FROM (SELECT a x, 2 y FROM t LIMIT 5) q GROUP BY x ORDER BY x
+column x|VAR_STRING|255|32|0|NUM
+column y|LONG|63|2|0|NOT_NULL NUM
+column COUNT(*)|LONGLONG|63|21|0|NOT_NULL NUM
+row a	2	1
+row b	2	1
+end
+statement SELECT x, y, COUNT(*) FROM (SELECT 1 x, 2 y UNION SELECT 1, 2) q GROUP BY x
+error 1055|42000|Expression #2 of SELECT list is not in GROUP BY clause and contains nonaggregated column 'q.y' which is not functionally dependent on columns in GROUP BY clause; this is incompatible with sql_mode=only_full_group_by
+end
+statement SELECT a, COUNT(*) FROM t GROUP BY a, 1 + 1 ORDER BY a
+column a|VAR_STRING|255|32|0|NUM
+column COUNT(*)|LONGLONG|63|21|0|NOT_NULL NUM
+row a	1
+row b	1
+end
+statement SELECT LENGTH('ab') l, COUNT(*) c FROM t GROUP BY l
+column l|LONGLONG|63|10|0|NOT_NULL BINARY NUM
+column c|LONGLONG|63|21|0|NOT_NULL BINARY NUM
+row 2	2
+end
+statement SELECT a + 1 x, COUNT(*) FROM t GROUP BY a + 1
+column x|DOUBLE|63|23|31|NUM
+column COUNT(*)|LONGLONG|63|21|0|NOT_NULL NUM
+row 1	2
+end
+statement SELECT n + 1 x, COUNT(*) FROM t GROUP BY n + 1
+column x|LONGLONG|63|12|0|NUM
+column COUNT(*)|LONGLONG|63|21|0|NOT_NULL NUM
+row 2	1
+row 3	1
+end
+statement SELECT n + 1 x, COUNT(*) FROM t GROUP BY x
+column x|LONGLONG|63|12|0|NUM
+column COUNT(*)|LONGLONG|63|21|0|NOT_NULL NUM
+row 2	1
+row 3	1
+end
+statement DROP DATABASE kv_cf
+end

@@ -4432,6 +4432,39 @@ TEST(ExecSession, ZerofillReadAsText) {
   EXPECT_EQ(row(run(b.s, "SELECT v, t FROM zt")), (std::vector<std::string>{"42", "000042"}));
 }
 
+// An expression's own collation, not its column's, groups, orders and drops
+// duplicates (the manual's "Using COLLATE in SQL Statements"; MySQL 8.4
+// observed).
+TEST(ExecSession, CollateGroupsAndOrders) {
+  TableBed b;
+  EXPECT_EQ(refusal(b.s, "CREATE TABLE ct (a VARCHAR(5), n INT)").code, 0);
+  EXPECT_EQ(refusal(b.s, "INSERT INTO ct VALUES ('b', 1), ('B', 2), ('a', 3)").code, 0);
+  EXPECT_EQ(rows_of(run(b.s, "SELECT COUNT(*) FROM ct GROUP BY a COLLATE utf8mb4_bin ORDER BY a COLLATE utf8mb4_bin")), (Rows{{"1"}, {"1"}, {"1"}}));
+  EXPECT_EQ(rows_of(run(b.s, "SELECT COUNT(*) FROM ct GROUP BY a ORDER BY a")), (Rows{{"1"}, {"2"}}));
+  EXPECT_EQ(rows_of(run(b.s, "SELECT DISTINCT a COLLATE utf8mb4_bin x FROM ct ORDER BY x")), (Rows{{"B"}, {"a"}, {"b"}}));
+  EXPECT_EQ(rows_of(run(b.s, "SELECT n FROM ct ORDER BY a COLLATE utf8mb4_bin")), (Rows{{"2"}, {"3"}, {"1"}}));
+}
+
+// VALUES() means something only in ON DUPLICATE KEY UPDATE, and is NULL
+// anywhere else (the manual's "Miscellaneous Functions").
+TEST(ExecSession, ValuesOutsideAnUpsertIsNull) {
+  TableBed b;
+  EXPECT_EQ(refusal(b.s, "CREATE TABLE ct (a VARCHAR(5), n INT)").code, 0);
+  EXPECT_EQ(refusal(b.s, "INSERT INTO ct VALUES ('b', 1)").code, 0);
+  EXPECT_EQ(row(run(b.s, "SELECT VALUES(a), VALUES(n) IS NULL FROM ct")), (std::vector<std::string>{"NULL", "1"}));
+  b.expect_refused("SELECT VALUES(nope) FROM ct", 1054, "42S22", "Unknown column 'nope' in 'field list'");
+}
+
+// A user variable set to NULL keeps the collation it had; a new one is
+// binary (MySQL 8.4 observed).
+TEST(ExecSession, AVariableSetToNullKeepsItsCollation) {
+  auto s = make();
+  run(s, "SET @s = 'a' COLLATE utf8mb4_bin, @fresh = NULL");
+  EXPECT_EQ(row(run(s, "SELECT COLLATION(@s), COLLATION(@fresh)")), (std::vector<std::string>{"utf8mb4_bin", "binary"}));
+  run(s, "SET @s = NULL");
+  EXPECT_EQ(row(run(s, "SELECT @s IS NULL, COLLATION(@s)")), (std::vector<std::string>{"1", "utf8mb4_bin"}));
+}
+
 // NULLIF, IF and CASE nested deeply, read as text, are answered at once: no
 // level evaluates its argument's nest twice over.
 TEST(ExecSession, FlowControlReadAsTextNestsDeeply) {
