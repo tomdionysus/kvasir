@@ -28,37 +28,37 @@ it. What landed, and how, is in `TODO/COMPLETED.md`; this file is the plan.
 - **No push to the forge** until the coordinator says so (its nodes are being
   measured, since 13:18Z on 2026-12-11). Commits stay local; GitHub still waits
   for a passed gate. Then bring the forge level: every branch, never forced.
-- **The release run of 14:19Z, 2026-12-11** (node-b; `build/merge-release.log`):
-  577 tests pass and 2 fail, 4878 of 4882 statements. The commit schedules all
-  pass, each red run for its own reason. No claim is held. The simulator test is
-  committed; the decimal mends, their tests, the recording and the sign-in test
-  change are not (they go in separate commits once green). Three causes are
-  left, with MySQL's rules from the reference server (`build/s1.out`,
-  `build/s2.out`):
-  1. `Decimal::parse` counts the 0 before the point, so 81 decimals read as 82
-     digits and are refused: a derived table's value became 0. Zeros that lead
-     are not to be counted.
-  2. A remainder keeps 72 decimals, the rest shown as zeros, unless its first
-     nine decimals are zeros: then all 81.
-  3. Where a temporary table serves DISTINCT, GROUP BY or UNION, the field's
-     value is what MySQL shows, tells rows and groups apart by, sorts by and
-     reads in HAVING: rounded to 30 decimals, and past 65 digits the most it
-     holds, no warning. One helper, `as_field_value`, beside `as_field` in
-     session.cpp serves derived_view, the two DISTINCTs, select_groups (keys,
-     values, sort keys, HAVING's aliases) and UNION's `as_joined`. ORDER BY
-     alone over one table, and COUNT(DISTINCT), were seen as follows: the first
-     keeps every digit, the second counts by the field's value.
-  Written, with tests and 55 more recorded statements (4937), and waiting on
-  two cores for the release run. The probes for them (`build/s4.out`,
-  `build/s5.out`) showed the same of ordinary quotients, which carry more digits
-  than they show, so these are mended too: DISTINCT, GROUP BY and UNION tell
-  them apart as shown; ORDER BY sorts by the value rounded to its type's
-  decimals; a temporary table that groups adds up a SUM or AVG at its argument's
-  decimals, row by row (one that only sorts or sifts does not); and HAVING reads
-  an AVG whole, as its field is a sum and a count. 0.1.1 has all of these.
+- **The release run of 14:40Z, 2026-12-11** (a build machine;
+  `build/merge-release.log`): 582 tests pass and 2 fail, 4923 of 4937
+  statements. The cores are given back. The decimal mends, their tests, the
+  recording, the sign-in test change and the simulator test's formatting are
+  still not committed: separate commits, once green. What is left:
+  1. UNION does not hold its DECIMALs as fields: `as_joined` in session.cpp
+     shows 40 decimals where MySQL rounds to 30 (the one unit test failing,
+     `ATemporaryTablesDecimalsAreFields`).
+  2. A number of exactly 31 decimals counts all its digits as whole ones where
+     IF, IFNULL, COALESCE, CASE or GREATEST join it with another, to 65 digits
+     in all: `IF(c, <40 decimals>, <31>)` is told as 67 long, not 42
+     (`build/s7.sql`). In joined_type.cpp; two statements.
+  3. Statements written with index hints, which Kvasir does not parse: they are
+     to use a table without an index instead. One is of a table that WHERE makes
+     one row by its key, and goes.
+  What the mends do, all of it seen on the reference server (`build/s1.sql` to
+  `s6.sql`): leading zeros are not counted among 81 digits; a remainder keeps 72
+  decimals unless its first nine are zeros; DISTINCT, GROUP BY and UNION tell
+  DECIMALs apart, show, sort and read in HAVING what a field holds (its
+  decimals, 30 at the most, and 65 digits); ORDER BY sorts by the value rounded
+  to its type's decimals; a table that groups adds up a SUM or AVG at its
+  argument's decimals, row by row, where one that only sorts or sifts does not;
+  an AVG is read whole in HAVING. 0.1.1 has these defects, ordinary quotients'
+  (`GROUP BY a / 300000`) among them.
   Not followed: a table WHERE makes one row by its key is not held
   (`SELECT DISTINCT ... WHERE id = 1` keeps 40 decimals); DISTINCT over an
   expression of aggregates under GROUP BY is held (length 57).
+  Found, not in this branch: index hints (USE, IGNORE, FORCE INDEX) and
+  SQL_BIG_RESULT are refused with 1064.
+- **The forge push of 14:48Z, 2026-12-11**: the coordinator released the hold
+  for that one push, of this branch. The hold stands again after it.
   Next, in order: two cores on any of the four build machines (waited for in
   the background, `build/wait.log`) and `sh build/gate.txt <ip> release`, whose
   format list names every file changed; then, all green, the clang job and the
