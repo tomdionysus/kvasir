@@ -3591,9 +3591,9 @@ CREATE TABLE kv_u8.k (a VARCHAR(5), b VARCHAR(5) CHARSET utf8mb4, c VARCHAR(5) C
 SHOW CREATE TABLE kv_u8.k
 CREATE TABLE kv_u8.l (a VARCHAR(5), b TEXT CHARSET latin1, c VARCHAR(5) COLLATE latin1_swedish_ci, d VARCHAR(5) BINARY, e VARCHAR(5) ASCII, f NCHAR(5), g VARBINARY(5)) CHARSET latin1
 SHOW CREATE TABLE kv_u8.l
-SELECT _utf8mb3'a' COLLATE utf8_bin AS x, COLLATION(_utf8mb3'a' COLLATE utf8_unicode_ci) AS y, _utf8mb3'a' COLLATE UTF8_General_CI = 'A' AS z
+SELECT _utf8mb3'a' COLLATE utf8_bin AS x, _utf8mb3'ß' COLLATE utf8_unicode_ci = 'ss' AS y, _utf8mb3'a' COLLATE UTF8_General_CI = 'A' AS z
 SHOW WARNINGS
-SELECT c COLLATE utf8_bin = 'É' AS x, c COLLATE utf8_general_ci = 'É' AS y, COLLATION(c COLLATE utf8_bin) AS z FROM kv_u8.b
+SELECT c COLLATE utf8_bin = 'É' AS x, c COLLATE utf8_general_ci = 'É' AS y, 'É' = c COLLATE utf8_bin AS z FROM kv_u8.b
 SHOW WARNINGS
 SELECT 'a' COLLATE utf8_bin
 SELECT 'a' COLLATE UTF8_General_CI
