@@ -12998,3 +12998,895 @@ statement SET NAMES utf8mb4
 end
 statement DROP DATABASE kv_charset
 end
+statement CREATE DATABASE kv_prepare
+end
+statement USE kv_prepare
+end
+statement CREATE TABLE t (a INT PRIMARY KEY, b VARCHAR(5))
+end
+statement PREPARE p FROM 'SELECT ? AS x, ? + 1, a = ? FROM t'
+end
+statement SET @i = 7, @s = 'abc', @d = 1.50, @f = 1e0, @n = NULL, @one = 1
+end
+statement PREPARE ins FROM 'INSERT INTO t VALUES (?, ?)'
+end
+statement EXECUTE ins USING @one, @s
+end
+statement SELECT ROW_COUNT()
+column ROW_COUNT()|LONGLONG|63|21|0|NOT_NULL BINARY NUM
+row 1
+end
+statement EXECUTE ins USING @one, @s
+error 1062|23000|Duplicate entry '1' for key 't.PRIMARY'
+end
+statement SHOW WARNINGS
+column Level|VAR_STRING|255|28|31|NOT_NULL
+column Code|LONG|63|5|0|NOT_NULL UNSIGNED BINARY NUM
+column Message|VAR_STRING|255|2048|31|NOT_NULL
+row Error	1062	Duplicate entry '1' for key 't.PRIMARY'
+end
+statement EXECUTE p USING @i, @i, @i
+column x|LONGLONG|63|21|0|BINARY NUM
+column ? + 1|LONGLONG|63|22|0|BINARY NUM
+column a = ?|LONGLONG|63|1|0|BINARY NUM
+row 7	8	0
+end
+statement EXECUTE P USING @one, @one, @one
+column x|LONGLONG|63|21|0|BINARY NUM
+column ? + 1|LONGLONG|63|22|0|BINARY NUM
+column a = ?|LONGLONG|63|1|0|BINARY NUM
+row 1	2	1
+end
+statement EXECUTE `p` USING @s, @i, @one
+column x|LONGLONG|63|21|0|BINARY NUM
+column ? + 1|LONGLONG|63|22|0|BINARY NUM
+column a = ?|LONGLONG|63|1|0|BINARY NUM
+row 0	8	1
+end
+statement EXECUTE p USING @n, @n, @n
+column x|LONGLONG|63|21|0|BINARY NUM
+column ? + 1|LONGLONG|63|22|0|BINARY NUM
+column a = ?|LONGLONG|63|1|0|BINARY NUM
+row \N	\N	\N
+end
+statement EXECUTE p USING @i, @i
+error 1210|HY000|Incorrect arguments to EXECUTE
+end
+statement EXECUTE p
+error 1210|HY000|Incorrect arguments to EXECUTE
+end
+statement EXECUTE p USING 1, 2, 3
+error 1064|42000|You have an error in your SQL syntax; check the manual that corresponds to your MySQL server version for the right syntax to use near '1, 2, 3' at line 1
+end
+statement EXECUTE p USING @i, @i, @i, @i
+error 1210|HY000|Incorrect arguments to EXECUTE
+end
+statement PREPARE one FROM 'SELECT ?'
+end
+statement EXECUTE one USING @d
+column ?|NEWDECIMAL|63|67|30|BINARY NUM
+row 1.50
+end
+statement EXECUTE one USING @f
+column ?|DOUBLE|63|23|31|BINARY NUM
+row 1
+end
+statement EXECUTE one USING @s
+column ?|DOUBLE|63|23|31|BINARY NUM
+row 0
+end
+statement EXECUTE one USING @never_set
+column ?|DOUBLE|63|23|31|BINARY NUM
+row \N
+end
+statement EXECUTE one USING @'i'
+column ?|DOUBLE|63|23|31|BINARY NUM
+row 7
+end
+statement PREPARE none FROM 'SELECT 1;'
+end
+statement EXECUTE none
+column 1|LONGLONG|63|2|0|NOT_NULL BINARY NUM
+row 1
+end
+statement EXECUTE none USING @i
+error 1210|HY000|Incorrect arguments to EXECUTE
+end
+statement PREPARE p FROM 'SELECT nope FROM t'
+error 1054|42S22|Unknown column 'nope' in 'field list'
+end
+statement SHOW WARNINGS
+column Level|VAR_STRING|255|28|31|NOT_NULL
+column Code|LONG|63|5|0|NOT_NULL UNSIGNED BINARY NUM
+column Message|VAR_STRING|255|2048|31|NOT_NULL
+row Error	1054	Unknown column 'nope' in 'field list'
+end
+statement EXECUTE p
+error 1243|HY000|Unknown prepared statement handler (p) given to EXECUTE
+end
+statement PREPARE p FROM 'SELECT * FROM nope'
+error 1146|42S02|Table 'kv_prepare.nope' doesn't exist
+end
+statement PREPARE p FROM 'SELECT 1; SELECT 2'
+error 1064|42000|You have an error in your SQL syntax; check the manual that corresponds to your MySQL server version for the right syntax to use near 'SELECT 2' at line 1
+end
+statement PREPARE p FROM 'SELECT 1 FROM FROM t'
+error 1064|42000|You have an error in your SQL syntax; check the manual that corresponds to your MySQL server version for the right syntax to use near 'FROM t' at line 1
+end
+statement PREPARE p FROM ''
+error 1065|42000|Query was empty
+end
+statement PREPARE p FROM @never_set
+error 1064|42000|You have an error in your SQL syntax; check the manual that corresponds to your MySQL server version for the right syntax to use near 'NULL' at line 1
+end
+statement PREPARE p FROM @i
+error 1064|42000|You have an error in your SQL syntax; check the manual that corresponds to your MySQL server version for the right syntax to use near '7' at line 1
+end
+statement PREPARE p FROM CONCAT('SELECT', ' 1')
+error 1064|42000|You have an error in your SQL syntax; check the manual that corresponds to your MySQL server version for the right syntax to use near 'CONCAT('SELECT', ' 1')' at line 1
+end
+statement PREPARE p FROM
+error 1064|42000|You have an error in your SQL syntax; check the manual that corresponds to your MySQL server version for the right syntax to use near '' at line 1
+end
+statement PREPARE p 'SELECT 1'
+error 1064|42000|You have an error in your SQL syntax; check the manual that corresponds to your MySQL server version for the right syntax to use near ''SELECT 1'' at line 1
+end
+statement PREPARE FROM 'SELECT 1'
+error 1064|42000|You have an error in your SQL syntax; check the manual that corresponds to your MySQL server version for the right syntax to use near 'FROM 'SELECT 1'' at line 1
+end
+statement EXECUTE
+error 1064|42000|You have an error in your SQL syntax; check the manual that corresponds to your MySQL server version for the right syntax to use near '' at line 1
+end
+statement DEALLOCATE p
+error 1064|42000|You have an error in your SQL syntax; check the manual that corresponds to your MySQL server version for the right syntax to use near 'p' at line 1
+end
+statement SET @text = 'SELECT a, b FROM t WHERE a = ?'
+end
+statement PREPARE p FROM @text
+end
+statement SET @text = 'changed'
+end
+statement EXECUTE p USING @one
+column a|LONG|63|11|0|NOT_NULL PRI_KEY NO_DEFAULT_VALUE NUM PART_KEY
+column b|VAR_STRING|255|20|0|
+row 1	abc
+end
+statement PREPARE p FROM X'53454c4543542032'
+error 1064|42000|You have an error in your SQL syntax; check the manual that corresponds to your MySQL server version for the right syntax to use near 'X'53454c4543542032'' at line 1
+end
+statement PREPARE p FROM 'SELECT ''a'' || ''b'''
+end
+statement SELECT @@warning_count
+column @@warning_count|LONGLONG|63|21|0|UNSIGNED BINARY NUM
+row 1
+end
+statement EXECUTE p
+column 'a' || 'b'|LONGLONG|63|1|0|NOT_NULL BINARY NUM
+row 0
+end
+statement PREPARE p FROM 'PREPARE q FROM ''SELECT 1'''
+error 1295|HY000|This command is not supported in the prepared statement protocol yet
+end
+statement PREPARE p FROM 'EXECUTE p'
+error 1295|HY000|This command is not supported in the prepared statement protocol yet
+end
+statement PREPARE p FROM 'DEALLOCATE PREPARE p'
+error 1295|HY000|This command is not supported in the prepared statement protocol yet
+end
+statement PREPARE p FROM 'START TRANSACTION'
+error 1295|HY000|This command is not supported in the prepared statement protocol yet
+end
+statement PREPARE p FROM 'BEGIN'
+error 1295|HY000|This command is not supported in the prepared statement protocol yet
+end
+statement PREPARE p FROM 'USE kv_prepare'
+error 1295|HY000|This command is not supported in the prepared statement protocol yet
+end
+statement PREPARE p FROM 'SHOW WARNINGS'
+error 1295|HY000|This command is not supported in the prepared statement protocol yet
+end
+statement PREPARE p FROM 'SHOW COUNT(*) ERRORS'
+error 1295|HY000|This command is not supported in the prepared statement protocol yet
+end
+statement PREPARE p FROM 'ALTER DATABASE kv_prepare COLLATE utf8mb4_bin'
+error 1295|HY000|This command is not supported in the prepared statement protocol yet
+end
+statement SHOW WARNINGS
+column Level|VAR_STRING|255|28|31|NOT_NULL
+column Code|LONG|63|5|0|NOT_NULL UNSIGNED BINARY NUM
+column Message|VAR_STRING|255|2048|31|NOT_NULL
+row Error	1295	This command is not supported in the prepared statement protocol yet
+end
+statement PREPARE p FROM 'SET @z = ?'
+end
+statement EXECUTE p USING @s
+end
+statement SELECT @z
+column @z|LONG_BLOB|255|268435440|31|
+row abc
+end
+statement PREPARE p FROM 'SHOW TABLES'
+end
+statement EXECUTE p
+column Tables_in_kv_prepare|VAR_STRING|255|256|0|NOT_NULL BINARY NO_DEFAULT_VALUE
+row t
+end
+statement PREPARE p FROM 'SHOW DATABASES LIKE ''kv_prepare'''
+end
+statement EXECUTE p
+column Database (kv_prepare)|VAR_STRING|255|256|0|NOT_NULL BINARY NO_DEFAULT_VALUE
+row kv_prepare
+end
+statement PREPARE p FROM 'CREATE TABLE u (a INT)'
+end
+statement EXECUTE p
+end
+statement EXECUTE p
+error 1050|42S01|Table 'u' already exists
+end
+statement PREPARE p FROM 'DROP TABLE u'
+end
+statement EXECUTE p
+end
+statement EXECUTE p
+error 1051|42S02|Unknown table 'kv_prepare.u'
+end
+statement PREPARE p FROM 'UPDATE t SET b = ? WHERE a = ?'
+end
+statement SET @two = 'two'
+end
+statement EXECUTE p USING @two, @one
+end
+statement SELECT ROW_COUNT()
+column ROW_COUNT()|LONGLONG|63|21|0|NOT_NULL BINARY NUM
+row 1
+end
+statement SELECT * FROM t
+column a|LONG|63|11|0|NOT_NULL PRI_KEY NO_DEFAULT_VALUE NUM PART_KEY
+column b|VAR_STRING|255|20|0|
+row 1	two
+end
+statement PREPARE p FROM 'DELETE FROM t WHERE a = ?'
+end
+statement START TRANSACTION
+end
+statement EXECUTE p USING @one
+end
+statement SELECT COUNT(*) FROM t
+column COUNT(*)|LONGLONG|63|21|0|NOT_NULL BINARY NUM
+row 0
+end
+statement PREPARE q FROM 'ROLLBACK'
+end
+statement EXECUTE q
+end
+statement SELECT COUNT(*) FROM t
+column COUNT(*)|LONGLONG|63|21|0|NOT_NULL BINARY NUM
+row 1
+end
+statement PREPARE q FROM 'COMMIT'
+end
+statement EXECUTE q
+end
+statement PREPARE l FROM 'SELECT a FROM t LIMIT ?'
+end
+statement EXECUTE l USING @one
+column a|LONG|63|11|0|NOT_NULL PRI_KEY NO_DEFAULT_VALUE NUM PART_KEY
+row 1
+end
+statement EXECUTE l USING @s
+error 1210|HY000|Incorrect arguments to EXECUTE
+end
+statement SET @neg = -1
+end
+statement EXECUTE l USING @neg
+error 1690|22003|unsigned integer value is out of range in 'EXECUTE'
+end
+statement PREPARE r FROM 'SELECT "t"'
+end
+statement SET sql_mode = 'ANSI_QUOTES'
+end
+statement EXECUTE r
+column t|VAR_STRING|255|4|31|NOT_NULL
+row t
+end
+statement PREPARE p FROM 'INSERT INTO t VALUES (2, ''too long'')'
+end
+statement SET sql_mode = DEFAULT
+end
+statement EXECUTE p
+error 1406|22001|Data too long for column 'b' at row 1
+end
+statement PREPARE here FROM 'SELECT DATABASE(), COUNT(*) FROM t'
+end
+statement USE information_schema
+end
+statement EXECUTE here
+column DATABASE()|VAR_STRING|255|256|31|
+column COUNT(*)|LONGLONG|63|21|0|NOT_NULL BINARY NUM
+row kv_prepare	1
+end
+statement SELECT DATABASE()
+column DATABASE()|VAR_STRING|255|256|31|
+row information_schema
+end
+statement USE kv_prepare
+end
+statement DEALLOCATE PREPARE r
+end
+statement DEALLOCATE PREPARE r
+error 1243|HY000|Unknown prepared statement handler (r) given to DEALLOCATE PREPARE
+end
+statement DROP PREPARE HERE
+end
+statement DROP PREPARE here
+error 1243|HY000|Unknown prepared statement handler (here) given to DEALLOCATE PREPARE
+end
+statement EXECUTE here
+error 1243|HY000|Unknown prepared statement handler (here) given to EXECUTE
+end
+statement SHOW WARNINGS
+column Level|VAR_STRING|255|28|31|NOT_NULL
+column Code|LONG|63|5|0|NOT_NULL UNSIGNED BINARY NUM
+column Message|VAR_STRING|255|2048|31|NOT_NULL
+row Error	1243	Unknown prepared statement handler (here) given to EXECUTE
+end
+statement DROP TABLE t
+end
+statement EXECUTE l USING @one
+error 1146|42S02|Table 'kv_prepare.t' doesn't exist
+end
+statement DROP DATABASE kv_prepare
+end
+statement EXECUTE none
+column 1|LONGLONG|63|2|0|NOT_NULL BINARY NUM
+row 1
+end
+statement DEALLOCATE PREPARE none
+end
+statement CREATE DATABASE kv_kept
+end
+statement USE kv_kept
+end
+statement CREATE TABLE t (a INT, b VARCHAR(9))
+end
+statement SET @i = 7, @u = CAST(9 AS UNSIGNED), @neg = -1, @d = 1.50, @f = 2.5e0, @n = NULL, @t = '2.7', @e = '1e3', @x = ' 12x', @w = ' 12 ', @m = '-5', @mx = '-5x', @abc = 'abc', @empty = ''
+end
+statement PREPARE k FROM 'SELECT ? AS x'
+end
+statement EXECUTE k USING @i
+column x|LONGLONG|63|21|0|BINARY NUM
+row 7
+end
+statement EXECUTE k USING @w
+column x|LONGLONG|63|21|0|BINARY NUM
+row 12
+end
+statement EXECUTE k USING @x
+column x|LONGLONG|63|21|0|BINARY NUM
+row 12
+end
+statement SHOW WARNINGS
+column Level|VAR_STRING|255|28|31|NOT_NULL
+column Code|LONG|63|5|0|NOT_NULL UNSIGNED BINARY NUM
+column Message|VAR_STRING|255|2048|31|NOT_NULL
+row Warning	1292	Truncated incorrect INTEGER value: ' 12x'
+end
+statement EXECUTE k USING @mx
+column x|LONGLONG|63|21|0|BINARY NUM
+row -5
+end
+statement SHOW WARNINGS
+column Level|VAR_STRING|255|28|31|NOT_NULL
+column Code|LONG|63|5|0|NOT_NULL UNSIGNED BINARY NUM
+column Message|VAR_STRING|255|2048|31|NOT_NULL
+row Warning	1292	Truncated incorrect INTEGER value: '-5x'
+end
+statement EXECUTE k USING @empty
+column x|LONGLONG|63|21|0|BINARY NUM
+row 0
+end
+statement SHOW WARNINGS
+column Level|VAR_STRING|255|28|31|NOT_NULL
+column Code|LONG|63|5|0|NOT_NULL UNSIGNED BINARY NUM
+column Message|VAR_STRING|255|2048|31|NOT_NULL
+row Warning	1292	Truncated incorrect INTEGER value: ''
+end
+statement EXECUTE k USING @u
+column x|LONGLONG|63|21|0|UNSIGNED BINARY NUM
+row 9
+end
+statement EXECUTE k USING @w
+column x|LONGLONG|63|21|0|UNSIGNED BINARY NUM
+row 12
+end
+statement EXECUTE k USING @neg
+column x|LONGLONG|63|21|0|BINARY NUM
+row -1
+end
+statement EXECUTE k USING @m
+column x|NEWDECIMAL|63|67|30|BINARY NUM
+row -5
+end
+statement EXECUTE k USING @i
+column x|NEWDECIMAL|63|67|30|BINARY NUM
+row 7
+end
+statement EXECUTE k USING @x
+column x|NEWDECIMAL|63|67|30|BINARY NUM
+row 12x
+end
+statement SHOW WARNINGS
+column Level|VAR_STRING|255|28|31|NOT_NULL
+column Code|LONG|63|5|0|NOT_NULL UNSIGNED BINARY NUM
+column Message|VAR_STRING|255|2048|31|NOT_NULL
+end
+statement EXECUTE k USING @e
+column x|NEWDECIMAL|63|67|30|BINARY NUM
+row 1000
+end
+statement EXECUTE k USING @n
+column x|NEWDECIMAL|63|67|30|BINARY NUM
+row \N
+end
+statement EXECUTE k USING @f
+column x|DOUBLE|63|23|31|BINARY NUM
+row 2.5
+end
+statement EXECUTE k USING @w
+column x|DOUBLE|63|23|31|BINARY NUM
+row 12
+end
+statement EXECUTE k USING @x
+column x|DOUBLE|63|23|31|BINARY NUM
+row 12
+end
+statement SHOW WARNINGS
+column Level|VAR_STRING|255|28|31|NOT_NULL
+column Code|LONG|63|5|0|NOT_NULL UNSIGNED BINARY NUM
+column Message|VAR_STRING|255|2048|31|NOT_NULL
+row Warning	1292	Truncated incorrect DOUBLE value: ' 12x'
+end
+statement EXECUTE k USING @empty
+column x|DOUBLE|63|23|31|BINARY NUM
+row 0
+end
+statement SHOW WARNINGS
+column Level|VAR_STRING|255|28|31|NOT_NULL
+column Code|LONG|63|5|0|NOT_NULL UNSIGNED BINARY NUM
+column Message|VAR_STRING|255|2048|31|NOT_NULL
+end
+statement EXECUTE k USING @d
+column x|DOUBLE|63|23|31|BINARY NUM
+row 1.5
+end
+statement PREPARE k FROM 'SELECT ? AS x'
+end
+statement EXECUTE k USING @i
+column x|LONGLONG|63|21|0|BINARY NUM
+row 7
+end
+statement EXECUTE k USING @t
+column x|NEWDECIMAL|63|67|30|BINARY NUM
+row 2.7
+end
+statement PREPARE k FROM 'SELECT ? AS x, ? AS y, ? AS z'
+end
+statement EXECUTE k USING @i, @i, @i
+column x|LONGLONG|63|21|0|BINARY NUM
+column y|LONGLONG|63|21|0|BINARY NUM
+column z|LONGLONG|63|21|0|BINARY NUM
+row 7	7	7
+end
+statement EXECUTE k USING @t, @abc, @n
+column x|NEWDECIMAL|63|67|30|BINARY NUM
+column y|VAR_STRING|255|262140|31|
+column z|VAR_STRING|255|65532|31|
+row 2.7	abc	\N
+end
+statement EXECUTE k USING @n, @f, @abc
+column x|VAR_STRING|255|65532|31|
+column y|DOUBLE|63|23|31|BINARY NUM
+column z|VAR_STRING|255|65532|31|
+row \N	2.5	abc
+end
+statement PREPARE k FROM 'SELECT CONCAT(?, 1), LENGTH(?), ? = 12'
+end
+statement EXECUTE k USING @i, @i, @i
+column CONCAT(?, 1)|VAR_STRING|255|92|31|
+column LENGTH(?)|LONGLONG|63|10|0|BINARY NUM
+column ? = 12|LONGLONG|63|1|0|BINARY NUM
+row 71	1	0
+end
+statement EXECUTE k USING @x, @x, @x
+column CONCAT(?, 1)|VAR_STRING|255|92|31|
+column LENGTH(?)|LONGLONG|63|10|0|BINARY NUM
+column ? = 12|LONGLONG|63|1|0|BINARY NUM
+row 12x1	4	1
+end
+statement SHOW WARNINGS
+column Level|VAR_STRING|255|28|31|NOT_NULL
+column Code|LONG|63|5|0|NOT_NULL UNSIGNED BINARY NUM
+column Message|VAR_STRING|255|2048|31|NOT_NULL
+row Warning	1292	Truncated incorrect INTEGER value: ' 12x'
+end
+statement EXECUTE k USING @d, @d, @d
+column CONCAT(?, 1)|VAR_STRING|255|276|31|
+column LENGTH(?)|LONGLONG|63|10|0|BINARY NUM
+column ? = 12|LONGLONG|63|1|0|BINARY NUM
+row 1.501	4	0
+end
+statement EXECUTE k USING @x, @x, @x
+column CONCAT(?, 1)|VAR_STRING|255|276|31|
+column LENGTH(?)|LONGLONG|63|10|0|BINARY NUM
+column ? = 12|LONGLONG|63|1|0|BINARY NUM
+row 12x1	4	1
+end
+statement SHOW WARNINGS
+column Level|VAR_STRING|255|28|31|NOT_NULL
+column Code|LONG|63|5|0|NOT_NULL UNSIGNED BINARY NUM
+column Message|VAR_STRING|255|2048|31|NOT_NULL
+row Warning	1292	Truncated incorrect DECIMAL value: ' 12x'
+end
+statement EXECUTE k USING @f, @f, @f
+column CONCAT(?, 1)|VAR_STRING|255|96|31|
+column LENGTH(?)|LONGLONG|63|10|0|BINARY NUM
+column ? = 12|LONGLONG|63|1|0|BINARY NUM
+row 2.51	3	0
+end
+statement EXECUTE k USING @x, @x, @x
+column CONCAT(?, 1)|VAR_STRING|255|96|31|
+column LENGTH(?)|LONGLONG|63|10|0|BINARY NUM
+column ? = 12|LONGLONG|63|1|0|BINARY NUM
+row 12x1	4	1
+end
+statement SHOW WARNINGS
+column Level|VAR_STRING|255|28|31|NOT_NULL
+column Code|LONG|63|5|0|NOT_NULL UNSIGNED BINARY NUM
+column Message|VAR_STRING|255|2048|31|NOT_NULL
+row Warning	1292	Truncated incorrect DOUBLE value: ' 12x'
+end
+statement PREPARE k FROM 'INSERT INTO t (a, b) VALUES (?, ?)'
+end
+statement EXECUTE k USING @abc, @abc
+error 1366|HY000|Incorrect integer value: 'abc' for column 'a' at row 1
+end
+statement EXECUTE k USING @x, @abc
+error 1265|01000|Data truncated for column 'a' at row 1
+end
+statement EXECUTE k USING @m, @i
+end
+statement EXECUTE k USING @i, @x
+end
+statement EXECUTE k USING @i, @d
+end
+statement EXECUTE k USING @i, @x
+end
+statement SELECT * FROM t
+column a|LONG|63|11|0|NUM
+column b|VAR_STRING|255|36|0|
+row -5	7
+row 7	12x
+row 7	1.50
+row 7	12x
+end
+statement PREPARE k FROM 'SELECT 1 LIMIT ?'
+end
+statement EXECUTE k USING @d
+error 1210|HY000|Incorrect arguments to EXECUTE
+end
+statement EXECUTE k USING @n
+column 1|LONGLONG|63|2|0|NOT_NULL BINARY NUM
+end
+statement EXECUTE k USING @u
+column 1|LONGLONG|63|2|0|NOT_NULL BINARY NUM
+row 1
+end
+statement PREPARE k FROM 'SELECT' ' 1'
+error 1064|42000|You have an error in your SQL syntax; check the manual that corresponds to your MySQL server version for the right syntax to use near '' 1'' at line 1
+end
+statement PREPARE k FROM _utf8mb4'SELECT 1'
+error 1064|42000|You have an error in your SQL syntax; check the manual that corresponds to your MySQL server version for the right syntax to use near '_utf8mb4'SELECT 1'' at line 1
+end
+statement PREPARE prepare FROM 'SELECT 1'
+end
+statement EXECUTE prepare USING @@sql_mode
+error 1064|42000|You have an error in your SQL syntax; check the manual that corresponds to your MySQL server version for the right syntax to use near '@sql_mode' at line 1
+end
+statement EXECUTE prepare USING @n,
+error 1064|42000|You have an error in your SQL syntax; check the manual that corresponds to your MySQL server version for the right syntax to use near '' at line 1
+end
+statement DEALLOCATE PREPARE `No Pe`
+error 1243|HY000|Unknown prepared statement handler (No Pe) given to DEALLOCATE PREPARE
+end
+statement DROP DATABASE kv_kept
+end
+statement PREPARE k FROM 'SELECT DATABASE()'
+end
+statement USE information_schema
+end
+statement EXECUTE k
+column DATABASE()|VAR_STRING|255|256|31|
+row \N
+end
+statement SELECT 1 && 0, _utf8'a', !1
+column 1 && 0|LONGLONG|63|1|0|NOT_NULL BINARY NUM
+column a|VAR_STRING|255|4|31|NOT_NULL
+column !1|LONGLONG|63|1|0|NOT_NULL BINARY NUM
+row 0	a	0
+end
+statement SHOW WARNINGS
+column Level|VAR_STRING|255|28|31|NOT_NULL
+column Code|LONG|63|5|0|NOT_NULL UNSIGNED BINARY NUM
+column Message|VAR_STRING|255|2048|31|NOT_NULL
+row Warning	1287	'&&' is deprecated and will be removed in a future release. Please use AND instead
+row Warning	3719	'utf8' is currently an alias for the character set UTF8MB3, but will be an alias for UTF8MB4 in a future release. Please consider using UTF8MB4 in order to be unambiguous.
+row Warning	1287	'!' is deprecated and will be removed in a future release. Please use NOT instead
+end
+statement SELECT !_utf8'1' && _utf8mb3'1'
+column !_utf8'1' && _utf8mb3'1'|LONGLONG|63|1|0|NOT_NULL BINARY NUM
+row 0
+end
+statement SHOW WARNINGS
+column Level|VAR_STRING|255|28|31|NOT_NULL
+column Code|LONG|63|5|0|NOT_NULL UNSIGNED BINARY NUM
+column Message|VAR_STRING|255|2048|31|NOT_NULL
+row Warning	1287	'!' is deprecated and will be removed in a future release. Please use NOT instead
+row Warning	3719	'utf8' is currently an alias for the character set UTF8MB3, but will be an alias for UTF8MB4 in a future release. Please consider using UTF8MB4 in order to be unambiguous.
+row Warning	1287	'&&' is deprecated and will be removed in a future release. Please use AND instead
+row Warning	1287	'utf8mb3' is deprecated and will be removed in a future release. Please use utf8mb4 instead
+end
+statement SELECT BINARY '1' && BINARY '2'
+column BINARY '1' && BINARY '2'|LONGLONG|63|1|0|BINARY NUM
+row 1
+end
+statement SHOW WARNINGS
+column Level|VAR_STRING|255|28|31|NOT_NULL
+column Code|LONG|63|5|0|NOT_NULL UNSIGNED BINARY NUM
+column Message|VAR_STRING|255|2048|31|NOT_NULL
+row Warning	1287	'BINARY expr' is deprecated and will be removed in a future release. Please use CAST instead
+row Warning	1287	'&&' is deprecated and will be removed in a future release. Please use AND instead
+row Warning	1287	'BINARY expr' is deprecated and will be removed in a future release. Please use CAST instead
+end
+statement SELECT ! ! 1
+column ! ! 1|LONGLONG|63|1|0|NOT_NULL BINARY NUM
+row 1
+end
+statement SHOW WARNINGS
+column Level|VAR_STRING|255|28|31|NOT_NULL
+column Code|LONG|63|5|0|NOT_NULL UNSIGNED BINARY NUM
+column Message|VAR_STRING|255|2048|31|NOT_NULL
+row Warning	1287	'!' is deprecated and will be removed in a future release. Please use NOT instead
+row Warning	1287	'!' is deprecated and will be removed in a future release. Please use NOT instead
+end
+statement SELECT 1 || 0 || 1
+column 1 || 0 || 1|LONGLONG|63|1|0|NOT_NULL BINARY NUM
+row 1
+end
+statement SELECT @@warning_count
+column @@warning_count|LONGLONG|63|21|0|UNSIGNED BINARY NUM
+row 2
+end
+statement SELECT 1 && 0 FROM FROM
+error 1064|42000|You have an error in your SQL syntax; check the manual that corresponds to your MySQL server version for the right syntax to use near 'FROM' at line 1
+end
+statement SHOW WARNINGS
+column Level|VAR_STRING|255|28|31|NOT_NULL
+column Code|LONG|63|5|0|NOT_NULL UNSIGNED BINARY NUM
+column Message|VAR_STRING|255|2048|31|NOT_NULL
+row Warning	1287	'&&' is deprecated and will be removed in a future release. Please use AND instead
+row Error	1064	You have an error in your SQL syntax; check the manual that corresponds to your MySQL server version for the right syntax to use near 'FROM' at line 1
+end
+statement SELECT _utf8'a' FROM FROM
+error 1064|42000|You have an error in your SQL syntax; check the manual that corresponds to your MySQL server version for the right syntax to use near 'FROM' at line 1
+end
+statement SHOW WARNINGS
+column Level|VAR_STRING|255|28|31|NOT_NULL
+column Code|LONG|63|5|0|NOT_NULL UNSIGNED BINARY NUM
+column Message|VAR_STRING|255|2048|31|NOT_NULL
+row Warning	3719	'utf8' is currently an alias for the character set UTF8MB3, but will be an alias for UTF8MB4 in a future release. Please consider using UTF8MB4 in order to be unambiguous.
+row Error	1064	You have an error in your SQL syntax; check the manual that corresponds to your MySQL server version for the right syntax to use near 'FROM' at line 1
+end
+statement SELECT 1 && nosuch
+error 1054|42S22|Unknown column 'nosuch' in 'field list'
+end
+statement SHOW WARNINGS
+column Level|VAR_STRING|255|28|31|NOT_NULL
+column Code|LONG|63|5|0|NOT_NULL UNSIGNED BINARY NUM
+column Message|VAR_STRING|255|2048|31|NOT_NULL
+row Warning	1287	'&&' is deprecated and will be removed in a future release. Please use AND instead
+row Error	1054	Unknown column 'nosuch' in 'field list'
+end
+statement PREPARE k FROM 'SELECT 1 && 2 FROM FROM'
+error 1064|42000|You have an error in your SQL syntax; check the manual that corresponds to your MySQL server version for the right syntax to use near 'FROM' at line 1
+end
+statement SHOW WARNINGS
+column Level|VAR_STRING|255|28|31|NOT_NULL
+column Code|LONG|63|5|0|NOT_NULL UNSIGNED BINARY NUM
+column Message|VAR_STRING|255|2048|31|NOT_NULL
+row Warning	1287	'&&' is deprecated and will be removed in a future release. Please use AND instead
+row Error	1064	You have an error in your SQL syntax; check the manual that corresponds to your MySQL server version for the right syntax to use near 'FROM' at line 1
+end
+statement PREPARE k FROM 'SELECT 1 && ?'
+end
+statement SHOW WARNINGS
+column Level|VAR_STRING|255|28|31|NOT_NULL
+column Code|LONG|63|5|0|NOT_NULL UNSIGNED BINARY NUM
+column Message|VAR_STRING|255|2048|31|NOT_NULL
+row Warning	1287	'&&' is deprecated and will be removed in a future release. Please use AND instead
+end
+statement SET @i = 1
+end
+statement EXECUTE k USING @i
+column 1 && ?|LONGLONG|63|1|0|BINARY NUM
+row 1
+end
+statement SHOW WARNINGS
+column Level|VAR_STRING|255|28|31|NOT_NULL
+column Code|LONG|63|5|0|NOT_NULL UNSIGNED BINARY NUM
+column Message|VAR_STRING|255|2048|31|NOT_NULL
+end
+statement SET @s = '12x', @i = 5, @d = 1.5, @m = -1, @t = '3', @n = NULL
+end
+statement PREPARE k FROM 'SELECT x + ? AS y FROM (SELECT 1 AS x LIMIT ?) AS q LIMIT ?'
+end
+statement EXECUTE k USING @s, @i, @i
+column y|LONGLONG|63|22|0|BINARY NUM
+row 13
+end
+statement SHOW WARNINGS
+column Level|VAR_STRING|255|28|31|NOT_NULL
+column Code|LONG|63|5|0|NOT_NULL UNSIGNED BINARY NUM
+column Message|VAR_STRING|255|2048|31|NOT_NULL
+row Warning	1292	Truncated incorrect INTEGER value: '12x'
+end
+statement EXECUTE k USING @d, @t, @i
+error 1210|HY000|Incorrect arguments to EXECUTE
+end
+statement EXECUTE k USING @d, @i, @d
+error 1210|HY000|Incorrect arguments to EXECUTE
+end
+statement EXECUTE k USING @d, @m, @i
+error 1690|22003|unsigned integer value is out of range in 'EXECUTE'
+end
+statement EXECUTE k USING @s, @i, @i
+column y|LONGLONG|63|22|0|BINARY NUM
+row 13
+end
+statement SHOW WARNINGS
+column Level|VAR_STRING|255|28|31|NOT_NULL
+column Code|LONG|63|5|0|NOT_NULL UNSIGNED BINARY NUM
+column Message|VAR_STRING|255|2048|31|NOT_NULL
+row Warning	1292	Truncated incorrect INTEGER value: '12x'
+end
+statement EXECUTE k USING @d, @i, @i
+column y|NEWDECIMAL|63|68|30|BINARY NUM
+row 2.500000000000000000000000000000
+end
+statement EXECUTE k USING @s, @i, @i
+column y|NEWDECIMAL|63|68|30|BINARY NUM
+row 13.000000000000000000000000000000
+end
+statement EXECUTE k USING @d, @i, @n
+column y|NEWDECIMAL|63|68|30|BINARY NUM
+end
+statement PREPARE k FROM 'SELECT 1 AS a UNION ALL SELECT ? LIMIT ?'
+end
+statement EXECUTE k USING @i, @t
+error 1210|HY000|Incorrect arguments to EXECUTE
+end
+statement EXECUTE k USING @i, @i
+column a|LONGLONG|63|21|0|NUM
+row 1
+row 5
+end
+statement CREATE DATABASE kv_inf
+end
+statement USE kv_inf
+end
+statement CREATE TABLE inf_a (i INT, s VARCHAR(9))
+end
+statement CREATE TABLE inf_b (j BIGINT, w VARCHAR(9))
+end
+statement INSERT INTO inf_a VALUES (1, '1')
+end
+statement INSERT INTO inf_b VALUES (1, '1')
+end
+statement PREPARE k FROM 'SELECT inf_a.i + ? AS y FROM inf_a JOIN inf_b'
+end
+statement EXECUTE k USING @s
+column y|LONGLONG|63|22|0|BINARY NUM
+row 13
+end
+statement SHOW WARNINGS
+column Level|VAR_STRING|255|28|31|NOT_NULL
+column Code|LONG|63|5|0|NOT_NULL UNSIGNED BINARY NUM
+column Message|VAR_STRING|255|2048|31|NOT_NULL
+row Warning	1292	Truncated incorrect INTEGER value: '12x'
+end
+statement PREPARE k FROM 'SELECT j + ? AS y FROM inf_a, inf_b'
+end
+statement EXECUTE k USING @s
+column y|LONGLONG|63|22|0|BINARY NUM
+row 13
+end
+statement SHOW WARNINGS
+column Level|VAR_STRING|255|28|31|NOT_NULL
+column Code|LONG|63|5|0|NOT_NULL UNSIGNED BINARY NUM
+column Message|VAR_STRING|255|2048|31|NOT_NULL
+row Warning	1292	Truncated incorrect INTEGER value: '12x'
+end
+statement PREPARE k FROM 'SELECT w + ? AS y FROM inf_a, inf_b'
+end
+statement EXECUTE k USING @s
+column y|DOUBLE|63|23|31|BINARY NUM
+row 13
+end
+statement SHOW WARNINGS
+column Level|VAR_STRING|255|28|31|NOT_NULL
+column Code|LONG|63|5|0|NOT_NULL UNSIGNED BINARY NUM
+column Message|VAR_STRING|255|2048|31|NOT_NULL
+row Warning	1292	Truncated incorrect DOUBLE value: '12x'
+end
+statement PREPARE k FROM 'SELECT y + ? AS y FROM (SELECT i + 1 AS y FROM inf_a) q'
+end
+statement EXECUTE k USING @s
+column y|LONGLONG|63|22|0|BINARY NUM
+row 14
+end
+statement SHOW WARNINGS
+column Level|VAR_STRING|255|28|31|NOT_NULL
+column Code|LONG|63|5|0|NOT_NULL UNSIGNED BINARY NUM
+column Message|VAR_STRING|255|2048|31|NOT_NULL
+row Warning	1292	Truncated incorrect INTEGER value: '12x'
+end
+statement PREPARE k FROM 'SELECT q.i + ? AS y FROM (SELECT * FROM inf_a) q'
+end
+statement EXECUTE k USING @s
+column y|LONGLONG|63|22|0|BINARY NUM
+row 13
+end
+statement SHOW WARNINGS
+column Level|VAR_STRING|255|28|31|NOT_NULL
+column Code|LONG|63|5|0|NOT_NULL UNSIGNED BINARY NUM
+column Message|VAR_STRING|255|2048|31|NOT_NULL
+row Warning	1292	Truncated incorrect INTEGER value: '12x'
+end
+statement PREPARE k FROM 'SELECT y + ? AS y FROM (SELECT s AS y FROM inf_a) q'
+end
+statement EXECUTE k USING @s
+column y|DOUBLE|63|23|31|BINARY NUM
+row 13
+end
+statement SHOW WARNINGS
+column Level|VAR_STRING|255|28|31|NOT_NULL
+column Code|LONG|63|5|0|NOT_NULL UNSIGNED BINARY NUM
+column Message|VAR_STRING|255|2048|31|NOT_NULL
+row Warning	1292	Truncated incorrect DOUBLE value: '12x'
+end
+statement PREPARE k FROM 'SELECT y + ? AS y FROM (SELECT 1 AS y UNION SELECT 2) q'
+end
+statement EXECUTE k USING @s
+column y|LONGLONG|63|22|0|BINARY NUM
+row 13
+row 14
+end
+statement SHOW WARNINGS
+column Level|VAR_STRING|255|28|31|NOT_NULL
+column Code|LONG|63|5|0|NOT_NULL UNSIGNED BINARY NUM
+column Message|VAR_STRING|255|2048|31|NOT_NULL
+row Warning	1292	Truncated incorrect INTEGER value: '12x'
+row Warning	1292	Truncated incorrect INTEGER value: '12x'
+end
+statement USE information_schema
+end
+statement DROP DATABASE kv_inf
+end
+statement PREPARE k FROM @@x
+error 1064|42000|You have an error in your SQL syntax; check the manual that corresponds to your MySQL server version for the right syntax to use near '@x' at line 1
+end
+statement EXECUTE k USING @i, @@global.x
+error 1064|42000|You have an error in your SQL syntax; check the manual that corresponds to your MySQL server version for the right syntax to use near '@global.x' at line 1
+end
+statement DEALLOCATE PREPARE k
+end

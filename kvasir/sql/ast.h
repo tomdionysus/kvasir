@@ -322,6 +322,9 @@ struct Statement {
     insert,
     update,
     delete_,
+    prepare,
+    execute,
+    deallocate,
   };
   Kind kind = Kind::select;
   Select select;
@@ -352,6 +355,13 @@ struct Statement {
   std::optional<std::string> like;
   // START TRANSACTION READ ONLY.
   bool read_only = false;
+  // PREPARE, EXECUTE and DEALLOCATE PREPARE: the prepared statement's name as
+  // written; PREPARE's text, or the user variable that holds it; the user
+  // variables EXECUTE's USING names.
+  std::string prepared_name;
+  std::optional<std::string> prepared_text;
+  std::string prepared_variable;
+  std::vector<std::string> using_variables;
   // COMMIT's optimizer hint, Kvasir's place for ack_level.
   std::string hint;
   // SHOW WARNINGS or SHOW ERRORS [LIMIT [offset,] count], or SHOW COUNT(*)

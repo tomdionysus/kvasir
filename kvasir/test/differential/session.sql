@@ -2724,3 +2724,274 @@ SELECT @@character_set_connection, @@collation_connection
 USE kv_charset
 SET NAMES utf8mb4
 DROP DATABASE kv_charset
+# PREPARE, EXECUTE and DEALLOCATE PREPARE as SQL.
+CREATE DATABASE kv_prepare
+USE kv_prepare
+CREATE TABLE t (a INT PRIMARY KEY, b VARCHAR(5))
+PREPARE p FROM 'SELECT ? AS x, ? + 1, a = ? FROM t'
+SET @i = 7, @s = 'abc', @d = 1.50, @f = 1e0, @n = NULL, @one = 1
+PREPARE ins FROM 'INSERT INTO t VALUES (?, ?)'
+EXECUTE ins USING @one, @s
+SELECT ROW_COUNT()
+EXECUTE ins USING @one, @s
+SHOW WARNINGS
+EXECUTE p USING @i, @i, @i
+EXECUTE P USING @one, @one, @one
+EXECUTE `p` USING @s, @i, @one
+EXECUTE p USING @n, @n, @n
+EXECUTE p USING @i, @i
+EXECUTE p
+EXECUTE p USING 1, 2, 3
+EXECUTE p USING @i, @i, @i, @i
+PREPARE one FROM 'SELECT ?'
+EXECUTE one USING @d
+EXECUTE one USING @f
+EXECUTE one USING @s
+EXECUTE one USING @never_set
+EXECUTE one USING @'i'
+PREPARE none FROM 'SELECT 1;'
+EXECUTE none
+EXECUTE none USING @i
+# What PREPARE reads.
+PREPARE p FROM 'SELECT nope FROM t'
+SHOW WARNINGS
+EXECUTE p
+PREPARE p FROM 'SELECT * FROM nope'
+PREPARE p FROM 'SELECT 1; SELECT 2'
+PREPARE p FROM 'SELECT 1 FROM FROM t'
+PREPARE p FROM ''
+PREPARE p FROM @never_set
+PREPARE p FROM @i
+PREPARE p FROM CONCAT('SELECT', ' 1')
+PREPARE p FROM
+PREPARE p 'SELECT 1'
+PREPARE FROM 'SELECT 1'
+EXECUTE
+DEALLOCATE p
+SET @text = 'SELECT a, b FROM t WHERE a = ?'
+PREPARE p FROM @text
+SET @text = 'changed'
+EXECUTE p USING @one
+PREPARE p FROM X'53454c4543542032'
+PREPARE p FROM 'SELECT ''a'' || ''b'''
+SELECT @@warning_count
+EXECUTE p
+# What cannot be prepared.
+PREPARE p FROM 'PREPARE q FROM ''SELECT 1'''
+PREPARE p FROM 'EXECUTE p'
+PREPARE p FROM 'DEALLOCATE PREPARE p'
+PREPARE p FROM 'START TRANSACTION'
+PREPARE p FROM 'BEGIN'
+PREPARE p FROM 'USE kv_prepare'
+PREPARE p FROM 'SHOW WARNINGS'
+PREPARE p FROM 'SHOW COUNT(*) ERRORS'
+PREPARE p FROM 'ALTER DATABASE kv_prepare COLLATE utf8mb4_bin'
+SHOW WARNINGS
+# What can.
+PREPARE p FROM 'SET @z = ?'
+EXECUTE p USING @s
+SELECT @z
+PREPARE p FROM 'SHOW TABLES'
+EXECUTE p
+PREPARE p FROM 'SHOW DATABASES LIKE ''kv_prepare'''
+EXECUTE p
+PREPARE p FROM 'CREATE TABLE u (a INT)'
+EXECUTE p
+EXECUTE p
+PREPARE p FROM 'DROP TABLE u'
+EXECUTE p
+EXECUTE p
+PREPARE p FROM 'UPDATE t SET b = ? WHERE a = ?'
+SET @two = 'two'
+EXECUTE p USING @two, @one
+SELECT ROW_COUNT()
+SELECT * FROM t
+PREPARE p FROM 'DELETE FROM t WHERE a = ?'
+START TRANSACTION
+EXECUTE p USING @one
+SELECT COUNT(*) FROM t
+PREPARE q FROM 'ROLLBACK'
+EXECUTE q
+SELECT COUNT(*) FROM t
+PREPARE q FROM 'COMMIT'
+EXECUTE q
+# LIMIT's values.
+PREPARE l FROM 'SELECT a FROM t LIMIT ?'
+EXECUTE l USING @one
+EXECUTE l USING @s
+SET @neg = -1
+EXECUTE l USING @neg
+# The text is read under PREPARE's sql_mode; values are stored under
+# EXECUTE's.
+PREPARE r FROM 'SELECT "t"'
+SET sql_mode = 'ANSI_QUOTES'
+EXECUTE r
+PREPARE p FROM 'INSERT INTO t VALUES (2, ''too long'')'
+SET sql_mode = DEFAULT
+EXECUTE p
+# The names are those of the database current at PREPARE.
+PREPARE here FROM 'SELECT DATABASE(), COUNT(*) FROM t'
+USE information_schema
+EXECUTE here
+SELECT DATABASE()
+USE kv_prepare
+DEALLOCATE PREPARE r
+DEALLOCATE PREPARE r
+DROP PREPARE HERE
+DROP PREPARE here
+EXECUTE here
+SHOW WARNINGS
+DROP TABLE t
+EXECUTE l USING @one
+DROP DATABASE kv_prepare
+EXECUTE none
+DEALLOCATE PREPARE none
+# A parameter keeps the type an earlier EXECUTE gave it; a string meets it.
+CREATE DATABASE kv_kept
+USE kv_kept
+CREATE TABLE t (a INT, b VARCHAR(9))
+SET @i = 7, @u = CAST(9 AS UNSIGNED), @neg = -1, @d = 1.50, @f = 2.5e0, @n = NULL, @t = '2.7', @e = '1e3', @x = ' 12x', @w = ' 12 ', @m = '-5', @mx = '-5x', @abc = 'abc', @empty = ''
+PREPARE k FROM 'SELECT ? AS x'
+EXECUTE k USING @i
+EXECUTE k USING @w
+EXECUTE k USING @x
+SHOW WARNINGS
+EXECUTE k USING @mx
+SHOW WARNINGS
+EXECUTE k USING @empty
+SHOW WARNINGS
+EXECUTE k USING @u
+EXECUTE k USING @w
+EXECUTE k USING @neg
+EXECUTE k USING @m
+EXECUTE k USING @i
+EXECUTE k USING @x
+SHOW WARNINGS
+EXECUTE k USING @e
+EXECUTE k USING @n
+EXECUTE k USING @f
+EXECUTE k USING @w
+EXECUTE k USING @x
+SHOW WARNINGS
+EXECUTE k USING @empty
+SHOW WARNINGS
+EXECUTE k USING @d
+PREPARE k FROM 'SELECT ? AS x'
+EXECUTE k USING @i
+EXECUTE k USING @t
+PREPARE k FROM 'SELECT ? AS x, ? AS y, ? AS z'
+EXECUTE k USING @i, @i, @i
+EXECUTE k USING @t, @abc, @n
+EXECUTE k USING @n, @f, @abc
+PREPARE k FROM 'SELECT CONCAT(?, 1), LENGTH(?), ? = 12'
+EXECUTE k USING @i, @i, @i
+EXECUTE k USING @x, @x, @x
+SHOW WARNINGS
+EXECUTE k USING @d, @d, @d
+EXECUTE k USING @x, @x, @x
+SHOW WARNINGS
+EXECUTE k USING @f, @f, @f
+EXECUTE k USING @x, @x, @x
+SHOW WARNINGS
+PREPARE k FROM 'INSERT INTO t (a, b) VALUES (?, ?)'
+EXECUTE k USING @abc, @abc
+EXECUTE k USING @x, @abc
+EXECUTE k USING @m, @i
+EXECUTE k USING @i, @x
+EXECUTE k USING @i, @d
+EXECUTE k USING @i, @x
+SELECT * FROM t
+PREPARE k FROM 'SELECT 1 LIMIT ?'
+EXECUTE k USING @d
+EXECUTE k USING @n
+EXECUTE k USING @u
+PREPARE k FROM 'SELECT' ' 1'
+PREPARE k FROM _utf8mb4'SELECT 1'
+PREPARE prepare FROM 'SELECT 1'
+EXECUTE prepare USING @@sql_mode
+EXECUTE prepare USING @n,
+DEALLOCATE PREPARE `No Pe`
+DROP DATABASE kv_kept
+PREPARE k FROM 'SELECT DATABASE()'
+USE information_schema
+EXECUTE k
+
+# The synonyms MySQL has deprecated, warned of as they are read, in the order
+# written with the names of character sets; what was read before a syntax
+# error too. (A value with a "|" cannot be recorded, so OR's is counted.)
+SELECT 1 && 0, _utf8'a', !1
+SHOW WARNINGS
+SELECT !_utf8'1' && _utf8mb3'1'
+SHOW WARNINGS
+SELECT BINARY '1' && BINARY '2'
+SHOW WARNINGS
+SELECT ! ! 1
+SHOW WARNINGS
+SELECT 1 || 0 || 1
+SELECT @@warning_count
+SELECT 1 && 0 FROM FROM
+SHOW WARNINGS
+SELECT _utf8'a' FROM FROM
+SHOW WARNINGS
+SELECT 1 && nosuch
+SHOW WARNINGS
+PREPARE k FROM 'SELECT 1 && 2 FROM FROM'
+SHOW WARNINGS
+PREPARE k FROM 'SELECT 1 && ?'
+SHOW WARNINGS
+SET @i = 1
+EXECUTE k USING @i
+SHOW WARNINGS
+# A LIMIT's parameter leaves the types of the others as they are, whether it
+# is taken or refused, a derived table's and a UNION's as the statement's own.
+# (Once another's type has changed MySQL takes a string, 1.5 or -1 there too;
+# Kvasir goes on refusing them, so none is recorded after that.)
+SET @s = '12x', @i = 5, @d = 1.5, @m = -1, @t = '3', @n = NULL
+PREPARE k FROM 'SELECT x + ? AS y FROM (SELECT 1 AS x LIMIT ?) AS q LIMIT ?'
+EXECUTE k USING @s, @i, @i
+SHOW WARNINGS
+EXECUTE k USING @d, @t, @i
+EXECUTE k USING @d, @i, @d
+EXECUTE k USING @d, @m, @i
+EXECUTE k USING @s, @i, @i
+SHOW WARNINGS
+EXECUTE k USING @d, @i, @i
+EXECUTE k USING @s, @i, @i
+EXECUTE k USING @d, @i, @n
+PREPARE k FROM 'SELECT 1 AS a UNION ALL SELECT ? LIMIT ?'
+EXECUTE k USING @i, @t
+EXECUTE k USING @i, @i
+# A parameter beside an integer column is an integer whichever table of a join,
+# or derived table, the column is of.
+CREATE DATABASE kv_inf
+USE kv_inf
+CREATE TABLE inf_a (i INT, s VARCHAR(9))
+CREATE TABLE inf_b (j BIGINT, w VARCHAR(9))
+INSERT INTO inf_a VALUES (1, '1')
+INSERT INTO inf_b VALUES (1, '1')
+PREPARE k FROM 'SELECT inf_a.i + ? AS y FROM inf_a JOIN inf_b'
+EXECUTE k USING @s
+SHOW WARNINGS
+PREPARE k FROM 'SELECT j + ? AS y FROM inf_a, inf_b'
+EXECUTE k USING @s
+SHOW WARNINGS
+PREPARE k FROM 'SELECT w + ? AS y FROM inf_a, inf_b'
+EXECUTE k USING @s
+SHOW WARNINGS
+PREPARE k FROM 'SELECT y + ? AS y FROM (SELECT i + 1 AS y FROM inf_a) q'
+EXECUTE k USING @s
+SHOW WARNINGS
+PREPARE k FROM 'SELECT q.i + ? AS y FROM (SELECT * FROM inf_a) q'
+EXECUTE k USING @s
+SHOW WARNINGS
+PREPARE k FROM 'SELECT y + ? AS y FROM (SELECT s AS y FROM inf_a) q'
+EXECUTE k USING @s
+SHOW WARNINGS
+PREPARE k FROM 'SELECT y + ? AS y FROM (SELECT 1 AS y UNION SELECT 2) q'
+EXECUTE k USING @s
+SHOW WARNINGS
+USE information_schema
+DROP DATABASE kv_inf
+PREPARE k FROM @@x
+EXECUTE k USING @i, @@global.x
+DEALLOCATE PREPARE k

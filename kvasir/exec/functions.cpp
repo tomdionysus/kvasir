@@ -403,11 +403,11 @@ Value Evaluator::hex_value(const Expr& x) {
 Value Evaluator::string_function_value(const Expr& e) {
   const auto& name = e.value;
   // An argument's text, or nothing for NULL.
-  const auto text = [&](const Expr& a) -> std::optional<std::string> { return to_text(value(a), type(a)); };
+  const auto text = [&](const Expr& a) -> std::optional<std::string> { return to_text(given(a), type(a)); };
   // The same as another collation's character set holds it, or 3854.
   const auto text_under = [&](const Expr& a, uint16_t collation) -> std::optional<std::string> {
     const auto t = type(a);
-    return to_text(under(value(a), a, t, collation), t);
+    return to_text(under(given(a), a, t, collation), t);
   };
   if (is_length(name)) {
     const auto t = type(*e.args[0]);

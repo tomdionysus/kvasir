@@ -300,8 +300,7 @@ void set_default(catalog::Column& column, const sql::Expr& e, const TableContext
     return;
   }
   Evaluator evaluator(context.eval);
-  const auto from = evaluator.type(e);
-  const auto value = evaluator.value(e);
+  const auto [value, from] = evaluator.stored(e);
   const auto stored = store(column.type, value, from, evaluator.text_charset(e));
   switch (stored.result) {
     case Stored::Result::truncated:

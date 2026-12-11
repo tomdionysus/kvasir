@@ -41,25 +41,25 @@ it. What landed, and how, is in `TODO/COMPLETED.md`; this file is the plan.
        SET CHARACTER SET from the database's pair. node-c, 2026-12-11: 491
        tests, 2670 of 2670 statements as MySQL.
      - In progress: PREPARE, EXECUTE and DEALLOCATE PREPARE as SQL, as the
-       notes say. All written, tests and docs with it, and built (on a
-       build machine, 2026-12-11: every test passes but the differential, 2817 of 2852
-       statements as MySQL); to be committed together. Put right since, not yet
-       built: the parameters' NUM flag; a LIMIT's parameter kept out of the
-       typing of the others, and refused before it; MySQL's 1287 warnings for
-       `||` as OR, `&&` and `!`; what was read before a syntax error warned
-       of; `@@x` after USING or FROM refused at its second `@`. Next: build
-       with `build/pi-build.sh` (two cores, queued), format, commit, forge,
-       then the gate (release and clang), which also covers ALTER DATABASE.
+       notes say. All written, tests and docs with it. Built on a
+       build machine, 2026-12-11: every test passes but the differential, 2889
+       of 2893 statements as MySQL. The four are put right since, not yet
+       built: a parameter beside a joined or derived table's integer column is
+       an integer (2919 statements now). Next: build with `build/pi-build.sh`,
+       format, forge, then the gate (release and clang), which also covers
+       ALTER DATABASE.
      - Then the protocol's prepared statements, by the rules EXECUTE has: kept
        parameter types (the notes' last section), the prepare's database, and
-       1295 for what cannot be prepared. Two tests are written
+       1295 for what cannot be prepared. Its two tests
        (`AParameterKeepsItsTypeFromOneExecuteToTheNext`,
-       `AStatementKeepsItsDatabase`), to be seen failing in the queued build.
-       The code waits in `build/apply_protocol_types.py` (untracked): run it
-       once they have failed, then declare `temporal_value` in `expression.h`
-       and `run_prepared` in `session.h`. It is not yet compiled. Commit it
-       apart from PREPARE as SQL.
+       `AStatementKeepsItsDatabase`) failed as they should before the code,
+       2026-12-11. A commit of its own, to be built with the one before.
      - Then merge to `develop` with the gate passed, and COMPLETED.md.
+     - After it: a parameter beside an operand that is not an integer column or
+       literal takes that operand's type in MySQL too (probed 2026-12-11:
+       `d + ?` and `1.5 + ?` are DECIMAL; `(i + 1) + ?`, `(1 + 1) + ?` and
+       `COUNT(*) + ?` integers; a string column's a DOUBLE). Kvasir types those
+       as strings, so '12x' there answers a DOUBLE.
   Decided 2026-12-11: a LIMIT's parameter that is not a whole number is
   refused at every EXECUTE (1210, or 1690 below 0). MySQL stops checking once
   another parameter's type has changed, and then reads -1 as no limit: what it

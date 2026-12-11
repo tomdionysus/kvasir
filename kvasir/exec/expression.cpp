@@ -19,6 +19,7 @@
 #include "kvasir/exec/charset.h"
 #include "kvasir/exec/collation.h"
 #include "kvasir/exec/literal.h"
+#include "kvasir/exec/number_text.h"
 #include "kvasir/exec/utf8.h"
 #include "kvasir/exec/variables.h"
 #include "kvasir/protocol/types.h"
@@ -493,6 +494,26 @@ ResultType Evaluator::typed(const Expr& e) const {
     default:
       not_yet("this expression");
   }
+}
+
+bool Parameter::unread() const noexcept { return string && std::holds_alternative<std::string>(value) && !is_string_type(type); }
+
+Value Evaluator::given(const Expr& e) {
+  if (e.kind == ExprKind::placeholder && parameter(e).unread()) return parameter(e).value;
+  return value(e);
+}
+
+Value Evaluator::shown(const Expr& e) { return e.kind == ExprKind::placeholder && parameter(e).type.field_type == f::newdecimal ? given(e) : value(e); }
+
+std::pair<Value, ResultType> Evaluator::stored(const Expr& e) {
+  if (e.kind != ExprKind::placeholder || !parameter(e).unread()) return {value(e), type(e)};
+  const auto& text = parameter(e).value;
+  ResultType t;
+  t.field_type = f::var_string;
+  t.collation = _settings.result_collation;
+  t.length = static_cast<uint32_t>(std::get<std::string>(text).size());
+  t.decimals = protocol::not_fixed_decimals;
+  return {text, t};
 }
 
 const Parameter& Evaluator::parameter(const Expr& e) const {
@@ -1129,9 +1150,10 @@ Value Evaluator::value(const Expr& e) {
     }
     case ExprKind::is: {
       const auto t = type(*e.args[0]);
-      const auto v = value(*e.args[0]);
+      const bool null = e.value == "NULL" || e.value == "UNKNOWN";
+      const auto v = null ? given(*e.args[0]) : value(*e.args[0]);
       bool result = false;
-      if (e.value == "NULL" || e.value == "UNKNOWN") {
+      if (null) {
         result = is_null(v);
       } else {
         const auto b = truth(v, t);
@@ -1202,12 +1224,12 @@ Value Evaluator::value(const Expr& e) {
       // The escape: one character, or none when empty; '\' when not given.
       std::string escape = "\\";
       if (e.args.size() > 2) {
-        const auto text = to_text(value(*e.args[2]), type(*e.args[2]));
+        const auto text = to_text(given(*e.args[2]), type(*e.args[2]));
         if (!text || characters(*text) > 1) throw SqlError(er_wrong_arguments, "HY000", "Incorrect arguments to ESCAPE");
         escape = *text;
       }
-      const auto a = value(*e.args[0]);
-      const auto b = value(*e.args[1]);
+      const auto a = given(*e.args[0]);
+      const auto b = given(*e.args[1]);
       if (is_null(a) || is_null(b)) return {};
       // Two strings match under the pair's collation; a number by its text,
       // under the other side's.
@@ -1251,8 +1273,23 @@ Value Evaluator::value(const Expr& e) {
     case ExprKind::system_variable:
       if (!_settings.variables) not_yet("variables");
       return _settings.variables->system_value(e.scope, e.value);
-    case ExprKind::placeholder:
-      return parameter(e).value;
+    case ExprKind::placeholder: {
+      const auto& p = parameter(e);
+      if (!p.unread()) return p.value;
+      const auto& text = std::get<std::string>(p.value);
+      const auto incorrect = [&](const char* type) {
+        _warnings.push_back({"Warning", er_truncated_wrong_value, std::string("Truncated incorrect ") + type + " value: '" + text + "'"});
+      };
+      if (p.type.field_type == f::double_) return real(p.value, stored(e).second);
+      if (p.type.field_type == f::newdecimal) {
+        const auto n = leading(text, true);
+        if (n.rest) incorrect("DECIMAL");
+        return read_decimal(n);
+      }
+      const auto n = leading_integer(text);
+      if (n.rest || n.over) incorrect("INTEGER");
+      return p.type.is_unsigned() ? Value{n.bits} : Value{static_cast<int64_t>(n.bits)};
+    }
     case ExprKind::column:
       type(e);
       if (_settings.columns && _settings.columns->find_column(e.path)) return _settings.columns->column_value(e.path);

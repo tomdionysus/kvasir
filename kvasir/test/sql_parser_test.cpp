@@ -161,6 +161,28 @@ TEST(SqlParser, IntroducersAndTheLiteralFunction) {
   EXPECT_EQ(seen, (std::vector<std::string>{":a", ":", ":b"}));
 }
 
+// MySQL warns of each as it reads it, so after the literals before it and
+// before those after; BINARY x is told of after a `||` that follows it, though
+// before a `&&` (observed on 8.4.13).
+TEST(SqlParser, DeprecatedSynonymsAreToldInTheOrderRead) {
+  std::vector<std::string> seen;
+  ParserOptions options;
+  options.literal = [&](Expr& e) { seen.push_back(e.kind == ExprKind::string ? e.value : "BINARY"); };
+  options.synonym = [&](std::string_view symbol) { seen.emplace_back(symbol); };
+  one("SELECT 'a' || 'b' || 'c' && !'d', 1 OR 2 AND NOT 3", options);
+  EXPECT_EQ(seen, (std::vector<std::string>{"a", "||", "b", "||", "c", "&&", "!", "d"}));
+  seen.clear();
+  one("SELECT BINARY 'a' || BINARY 'b'", options);
+  EXPECT_EQ(seen, (std::vector<std::string>{"a", "||", "BINARY", "b", "BINARY"}));
+  seen.clear();
+  one("SELECT BINARY 'a' && BINARY 'b'", options);
+  EXPECT_EQ(seen, (std::vector<std::string>{"a", "BINARY", "&&", "b", "BINARY"}));
+  seen.clear();
+  options.pipes_as_concat = true;
+  one("SELECT 'a' || 'b'", options);
+  EXPECT_EQ(seen, (std::vector<std::string>{"a", "b"}));
+}
+
 TEST(SqlParser, Names) {
   EXPECT_EQ(expr("t.c"), "t.c");
   EXPECT_EQ(expr("db.t.c"), "db.t.c");
@@ -526,6 +548,57 @@ TEST(SqlParser, ShowCreate) {
   EXPECT_EQ(error_at("SHOW CREATE TABLE t, u"), 19u);
   EXPECT_EQ(error_at("SHOW CREATE TABLE t LIKE 'a'"), 20u);
   EXPECT_EQ(error_at("SHOW CREATE DATABASE IF EXISTS d"), 24u);
+}
+
+// The manual's "PREPARE Statement", "EXECUTE Statement" and "DEALLOCATE
+// PREPARE Statement"; where each error stands, as MySQL 8.4.13 answers.
+TEST(SqlParser, Prepare) {
+  auto s = one("PREPARE Ps FROM 'SELECT ? + 1'");
+  EXPECT_EQ(s.kind, Kind::prepare);
+  EXPECT_EQ(s.prepared_name, "Ps");
+  EXPECT_EQ(s.prepared_text, "SELECT ? + 1");
+  EXPECT_EQ(s.prepared_variable, "");
+  s = one("prepare `a b` from @Text");
+  EXPECT_EQ(s.kind, Kind::prepare);
+  EXPECT_EQ(s.prepared_name, "a b");
+  EXPECT_FALSE(s.prepared_text.has_value());
+  EXPECT_EQ(s.prepared_variable, "Text");
+  // An empty text is the session's to refuse.
+  EXPECT_EQ(one("PREPARE execute FROM ''").prepared_text, "");
+  EXPECT_EQ(error_at("PREPARE"), 7u);
+  EXPECT_EQ(error_at("PREPARE s"), 9u);
+  EXPECT_EQ(error_at("PREPARE select FROM 'SELECT 1'"), 8u);
+  EXPECT_EQ(error_at("PREPARE s FROM 1"), 15u);
+  EXPECT_EQ(error_at("PREPARE s FROM N'SELECT 1'"), 15u);
+  EXPECT_EQ(error_at("PREPARE s FROM 'SELECT' ' 1'"), 24u);
+  EXPECT_EQ(error_at("PREPARE s FROM @a, @b"), 17u);
+}
+
+TEST(SqlParser, Execute) {
+  auto s = one("EXECUTE s");
+  EXPECT_EQ(s.kind, Kind::execute);
+  EXPECT_EQ(s.prepared_name, "s");
+  EXPECT_TRUE(s.using_variables.empty());
+  s = one("execute `a b` using @A, @b , @`c d`");
+  EXPECT_EQ(s.kind, Kind::execute);
+  EXPECT_EQ(s.prepared_name, "a b");
+  EXPECT_EQ(s.using_variables, (std::vector<std::string>{"A", "b", "c d"}));
+  EXPECT_EQ(error_at("EXECUTE"), 7u);
+  EXPECT_EQ(error_at("EXECUTE s USING"), 15u);
+  EXPECT_EQ(error_at("EXECUTE s USING 1"), 16u);
+  EXPECT_EQ(error_at("EXECUTE s USING @a,"), 19u);
+  EXPECT_EQ(error_at("EXECUTE s @a"), 10u);
+}
+
+TEST(SqlParser, DeallocatePrepare) {
+  for (const auto* text : {"DEALLOCATE PREPARE `S 1`", "drop prepare `S 1`"}) {
+    const auto s = one(text);
+    EXPECT_EQ(s.kind, Kind::deallocate) << text;
+    EXPECT_EQ(s.prepared_name, "S 1") << text;
+  }
+  EXPECT_EQ(error_at("DEALLOCATE s"), 11u);
+  EXPECT_EQ(error_at("DEALLOCATE PREPARE"), 18u);
+  EXPECT_EQ(error_at("DROP PREPARE IF EXISTS s"), 13u);
 }
 
 TEST(SqlParser, SeveralStatements) {

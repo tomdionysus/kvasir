@@ -159,6 +159,12 @@ bool is_aggregate(const sql::Expr& e);
 struct Parameter {
   ResultType type;
   Value value;
+  // Given as a string, whatever it is read as.
+  bool string = false;
+
+  // Given as a string that its numeric type could not take whole: `value` is
+  // that text, read as a number where it is used as one.
+  bool unread() const noexcept;
 };
 
 struct EvalSettings {
@@ -213,6 +219,14 @@ class Evaluator {
   // NULL with warning 1365, and a string read as a number with text left over
   // gives warning 1292.
   Value value(const sql::Expr& expr);
+  // The value as a use as text reads it: a parameter's text whole where its
+  // numeric type could not take it, with no warning; else value()'s.
+  Value given(const sql::Expr& expr);
+  // The value a select item shows: a DECIMAL parameter's text as given.
+  Value shown(const sql::Expr& expr);
+  // The value a column is to store, and the type it is stored from: an unread
+  // parameter's text is a string's.
+  std::pair<Value, ResultType> stored(const sql::Expr& expr);
 
   // A value read as a DOUBLE: a string by its longest numeric prefix, with
   // warning 1292 when anything but trailing space is left.
