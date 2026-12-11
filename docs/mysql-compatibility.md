@@ -99,6 +99,11 @@ tests do not check which is chosen. Certificates and sign-in are not changed by 
 - REPEAT of a utf8mb3 system variable past 16 MB is a LONG_BLOB (MySQL: a
   MEDIUM_BLOB).
 - A constant string read as an integer ('2x') warns once; MySQL twice.
+- AND and OR do not read their right where the left decides, and so not a
+  subquery there. MySQL reads one that names no outer column before any row,
+  so one of two rows is error 1242 there even when no row needs it.
+- NULLIF over a date or time is computed with as that date or time:
+  `NULLIF(dt, 1) + 0` is a LONGLONG, in MySQL a DOUBLE of the same value.
 - A parameter whose text is not wholly a number warns (1292) each time it is
   read, once a row. How often MySQL warns follows its plan: once for `d = ?`
   in WHERE, more than once a row for `i = ?`.
