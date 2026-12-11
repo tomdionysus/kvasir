@@ -72,11 +72,19 @@ it. What landed, and how, is in `TODO/COMPLETED.md`; this file is the plan.
        `tomcully-apt/incoming`); the release suite alone is the patch's gate;
        0.1.1 also carries the mend of the reads past 81 digits, as its own
        commit with tests.
-     - Left, in order: (1) that mend: 1dc076d's change to `to_tens` and ROUND
-       (`exec/functions.cpp`) and to the integer and decimal literals' types
-       and values (`exec/expression.cpp`; `held_literal` is in the patch's
-       `number_text` already), with statements for a literal of 82 digits or
-       more, a long fraction, and ROUND of 81 nines, red first; (2) the gate
+     - Left, in order: (1) that mend, in the working tree of the patch's
+       branch: literals (`exec/expression.cpp`), ROUND (`to_tens` in
+       `exec/functions.cpp`), both written; and a third place found
+       2026-12-11, `exact_decimal` in `exec/store.cpp`: 65 whole and 31
+       fraction digits are 96, so a string such as 60 digits, a point and 22
+       more, stored in any number column, reads a value never parsed. MySQL
+       (observed): into a DECIMAL column, a string whose written whole part
+       (leading zeros but one dropped) and fraction need more than nine words
+       of nine digits is 1366, the same after a negative exponent that leaves
+       a whole part; into an integer or DOUBLE column it is read, the rest
+       cut. The tests demand exact answers at 81, 82 and 90 digits, so that
+       none passes by chance; look for the same fault on develop and on this
+       branch (`store.cpp` there too); (2) the gate
        again; (3) LLMS.yaml for that tree (Dannan 0.9.2, no
        compatibility document, no MySQL C client test, no simulation) with
        `project.version` 0.1.1, the README's statement count, the record
