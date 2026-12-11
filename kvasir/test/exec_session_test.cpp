@@ -651,6 +651,36 @@ TEST(ExecSession, AFloatGoesWholeFromQueryToQuery) {
   }
 }
 
+// A locking read over a join has no rows of a derived table to lock: they are
+// the statement's own.
+struct JoinedDerivedBed : PreparedBed {
+  JoinedDerivedBed() {
+    run(s, "CREATE TABLE jt (a INT PRIMARY KEY, b INT)");
+    run(s, "INSERT INTO jt VALUES (1, 10), (2, 20)");
+  }
+  const std::string joined = "SELECT jt.a FROM jt JOIN (SELECT 2 AS two) AS d ON jt.a = d.two";
+};
+
+TEST(ExecSession, AnInsertReadsAJoinWithADerivedTable) {
+  JoinedDerivedBed b;
+  run(b.s, "CREATE TABLE copy (a INT)");
+  run(b.s, "INSERT INTO copy " + b.joined);
+  EXPECT_EQ(values(run(b.s, "SELECT a FROM copy")), (std::vector<std::optional<std::string>>{"2"}));
+}
+
+TEST(ExecSession, ForUpdateReadsAJoinWithADerivedTable) {
+  JoinedDerivedBed b;
+  EXPECT_EQ(values(run(b.s, b.joined + " FOR UPDATE")), (std::vector<std::optional<std::string>>{"2"}));
+}
+
+TEST(ExecSession, ASerializableTransactionReadsAJoinWithADerivedTable) {
+  JoinedDerivedBed b;
+  run(b.s, "SET transaction_isolation = 'SERIALIZABLE'");
+  run(b.s, "BEGIN");
+  EXPECT_EQ(values(run(b.s, b.joined)), (std::vector<std::optional<std::string>>{"2"}));
+  run(b.s, "COMMIT");
+}
+
 // A table with a column of each type a parameter can stand beside.
 struct NeighbourBed : PreparedBed {
   NeighbourBed() {

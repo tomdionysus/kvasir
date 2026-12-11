@@ -3041,8 +3041,9 @@ void Session::lock_join(JoinFrom& from, const std::vector<const sql::Select::Loc
   const bool gaps = !sql::same_word(level, "READ-COMMITTED") && !sql::same_word(level, "READ-UNCOMMITTED");
   for (size_t l = 0; l < from.leaves.size(); ++l) {
     const auto* clause = clauses[l];
-    if (!clause) continue;
     auto& leaf = *from.leaves[l];
+    // A view's rows, a derived table's too, are the statement's own.
+    if (!clause || leaf.view) continue;
     const auto blocked = [&](uint64_t holder) {
       if (clause->wait == Wait::nowait) throw SqlError(3572, "HY000", "Statement aborted because lock(s) could not be acquired immediately and NOWAIT is set.");
       throw LockWaitNeeded(t.id(), holder);
