@@ -53,21 +53,23 @@ it. What landed, and how, is in `TODO/COMPLETED.md`; this file is the plan.
      - Node-c, `/root/kvasir-work/kvasir-0.1.1`, warm (`sh build/pi.txt <ip>`
        in that worktree: sync, release build, suite; `build/release.log`).
        It fetches Dannan 0.9.2 from its tag and stays on it.
-     - Runs of 2026-12-11: unchanged 0.1.0, 380 of 380; the new tests over
-       its code, 379 of 382 (the differential and both new unit tests fail,
-       as they must); the mend, 381 of 382, 1035 of 1038 statements as
-       MySQL (`build/release-mend.log`). Committed on the branch locally, as
-       work in progress; squash, then push.
+     - Gate passed 2026-12-11 on c409e6d (the mend cdb83bf, then the
+       version), pushed to the forge: release suite 382 of 382, 1048 of 1048
+       statements. Before it, 0.1.0 unchanged gave 380 of 380, and the new
+       tests over its code 379 of 382. No clang or sanitizer build was run.
      - The rule, as the reference server answers: a constant beside a BIGINT
        column is taken as the nearest integer when that is in the column's
-       range and the same DOUBLE, else all is DOUBLE. 41e1415 demands a
-       whole number instead and needs the same correction.
-     - Left: a DECIMAL column BETWEEN two unlike strings (DOUBLE in MySQL);
-       two new statements that differ only in column flags or type, to be
-       reworded. Then clang-format, the gate, version 0.1.1, the changelog,
-       LLMS.yaml, and the question to the maintainer on moving `main`.
-     - A literal's 1292 warning was lost when the first row was NULL, so a
-       strict DELETE went ahead where MySQL refuses: mended in the patch.
+       range and the same DOUBLE, else all is DOUBLE; a DECIMAL column
+       BETWEEN two strings is DOUBLE unless they are one string, which is =.
+       41e1415 demands a whole number and takes a DECIMAL's ends: it needs
+       the patch's form of `taken_beside` and BETWEEN.
+     - Mended with it, proven red first: a string literal was marked as
+       reported when the first row was NULL, so a strict UPDATE or DELETE by
+       '12x' went ahead where MySQL gives 1292.
+     - Left: the maintainer's answers (moving `main`, the gate's extent, the
+       reads past 81 digits), then LLMS.yaml for that tree, the record entry
+       and release notes, the tag, both packages, the merge into develop.
+     - 0.1.0 is not in the apt tree, staged or published.
      - The fix is a subset of 41e1415 (`exec/number_text`, `Stands`,
        `taken_beside`, `compare_sides`), so the merge into the feature
        branch keeps the feature branch's form.
@@ -85,7 +87,7 @@ it. What landed, and how, is in `TODO/COMPLETED.md`; this file is the plan.
        check for it; LLMS.yaml; the packages' version.
      - **`main` moves only at the maintainer's word, and tags are cut from
        `main`: ask once the gate passes**, and ask then whether 0.1.1 also
-       carries 0.1.0's undefined reads past 81 digits (1014171, 557db68),
+       carries the mend (1dc076d) of 0.1.0's undefined reads past 81 digits,
        which any signed-in client can reach.
      - Tag, stage the packages of both architectures, send the coordinator
        the sha256s and whether any project or live node uses 0.1.0; merge
