@@ -28,6 +28,10 @@ it. What landed, and how, is in `TODO/COMPLETED.md`; this file is the plan.
 - **No push to the forge** until the coordinator says so (its nodes are being
   measured, since 13:18Z on 2026-12-11). Commits stay local; GitHub still waits
   for a passed gate. Then bring the forge level: every branch, never forced.
+- **Running (14:00Z, 2026-12-11)**: the release job of the collation branch,
+  with the mends of 73603cd and the simulator's schedules, none of them built
+  before, on a build machine (`build/gate-merge.out`, `build/merge-release.log`;
+  release the claim when it ends). Next: mend what it shows, then step e.
 
 - **Step 4, SQL character sets, is done** for utf8mb4, utf8mb3, latin1,
   ascii and binary, in tables and sessions (COMPLETED.md); others by demand.
@@ -532,9 +536,9 @@ The maintainer's, on the date given; relayed ones say who relayed them.
   fixed; disabling the workflow is only a stopgap. develop on GitHub builds
   against published packages, so a repin goes there once the version is on
   apt. It is never a gate. Both workflows are on; develop's run for bdd83c0
-  (2026-12-10) passed all nine jobs. Not settled: the coordinator's order keeps fuzzing
-  and the full matrix to the Pis, and Kvasir's CI has both, kept at the
-  maintainer's word of 2026-12-07.
+  (2026-12-10) passed all nine jobs. Not settled: the coordinator's order keeps the full
+  matrix to the Pis, and Kvasir's CI has it, kept at the maintainer's word of
+  2026-12-07.
 - **The stack is named the Tir stack** (the maintainer, relayed by Dannan,
   2026-12-10). No package, namespace or version changes.
 - **IoC by plain code** (absolute; also the maintainer's global rule; done
@@ -633,47 +637,18 @@ The maintainer's, on the date given; relayed ones say who relayed them.
 
 No loop over seeds, no repeated run, no soak. A race or fault is found by
 reading and forced by a test, red without the mend and green with it; where it
-cannot be forced, the missing seam is the work. Against it today: the four
-tests of `txn_commit_sim_test.cpp`, 40 seeds each. Each becomes named
-schedules, written down and run once, that force what the seeds searched for;
-the four names stay, new ones are added, and the step is a commit of its own
-on this branch, before its gate. Not settled: the hosted fuzz step, a minute a target on
-each push, kept at the maintainer's word of 2026-12-07.
+cannot be forced, the missing seam is the work. `txn_commit_sim_test.cpp`'s
+four tests of 40 seeds are now eight schedules, written down and run once, and
+each is run once more with its rule taken out, where it must fail. The four
+names stay; twelve tests in all (the coordinator agreed, 2026-12-11).
 
-The schedules (worked out from Dannan's code, not yet written). `World(1)`, no
-drops, delay 1 ms; the pinned 0.14.1 has `block`, `unblock_all`, `crash`,
-`restart`, `Store::sync`, `Store::state` and `recording`, but not `hold` or
-`altered`, and none is needed. Never rely on the one-round path: wait on what a
-store holds, or on the answers recorded. Each asserts its own result and ends
-with today's checks of the final state and the history.
+### Timed fuzzing is once a release (2026-12-11, the coordinator's reading)
 
-1. `OneRangeKeepsSerializability...`: every request twice; a commit from each
-   node, each node killed in turn between them, then two killed together:
-   every commit is in the final state once.
-2. New, two writers from one version (rows x, y and y, z), sent at once from
-   nodes 0 and 2: one commits, the other is refused whole.
-3. New, a proposer overtaken: node 0's promises recorded, then 0 to 1 and 0 to
-   2 blocked, so its accepts are lost; 2 to 0 blocked before node 2 commits
-   from the same version, or node 2 would adopt node 0's value; unblocked,
-   node 0 retries and is refused.
-4. New, an answer lost: once store 0 holds the append, block 1 to 0 and 2 to
-   0; the answer is unknown; unblocked, the same commit id from node 1 is
-   answered committed and is applied once.
-5. New, a proposer killed: 0 to 2 blocked, node 0 killed once store 0 holds
-   the append; once store 1 holds it, a stale writer on node 2 finishes it and
-   is itself refused.
-6. `AtDecided...`: one unsynced node killed, restarted not ready and caught up
-   loses nothing; two killed together unsynced, restarted not ready: the next
-   commit is not answered committed and the range does not settle.
-7. `ProposersOnEveryNode...`: three commits in one window are one batch; nodes
-   1 and 2 compete for one row and one commits; batches fewer than commits.
-8. `AChangeWithoutTheVersionCheck...`: schedule 2 with the unchecked change:
-   both commit, and the checks must report it.
-
-`TODO/2026-11-20-commit-protocol.md` ("every interleaving and fault the seeds
-reach", "Each runs over many seeds") changes with them. Then tell the
-coordinator: four tests looped over 40 seeds, what replaced them, and the
-hosted fuzz step as the one open question.
+The hosted `fuzz` step is gone; the suite's `FuzzSmoke` still runs each
+target's seeds once a build, and `tools/ci.sh fuzz` runs at a release. Why: the
+maintainer's "Releases ONLY. Once per release ONLY." (2026-12-01, relayed) and
+the order above. On 2026-12-07 the maintainer kept the hosted CI as a whole: to
+be told of this, and their word goes first.
 
 ### Signed `char` is part of the gate (2026-12-11, the coordinator's)
 
