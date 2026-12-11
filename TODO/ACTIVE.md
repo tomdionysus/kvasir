@@ -67,8 +67,14 @@ it. What landed, and how, is in `TODO/COMPLETED.md`; this file is the plan.
        CASE and NULLIF the chosen argument's, else to_text padded by that
        width; the string functions, CAST AS CHAR, LIKE, REGEXP and
        GROUP_CONCAT call it. to_text, which shows results, does not change.
-     - Written, not committed: 46 differential statements (3406 in all) with
-       MySQL's answers, to be seen failing first; then README's count.
+     - Written, not committed: the differential statements on `kv_zf` with
+       MySQL's answers, seen failing at 80ec105's code (26 of 46, some of
+       them naming what Kvasir does not have, taken out since: BIN, FIELD,
+       GREATEST, ANY_VALUE, GROUP_CONCAT, REGEXP, a column in VALUES).
+       README's count follows.
+     - Found on the way, its own commit: a user variable set from a
+       subquery's ZEROFILL INT is told as a BLOB, where MySQL tells BIGINT
+       UNSIGNED; INT, FLOAT and YEAR are being checked with it.
   4. TRUNCATE TABLE, which the parser refuses (1064). Probed 2026-12-11
      (`build/truncate.out`): `TRUNCATE [TABLE] t`, one table, no IF EXISTS;
      `truncate` stays a name. It commits first as DDL does, affects 0 rows,
