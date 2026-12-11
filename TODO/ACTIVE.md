@@ -288,7 +288,7 @@ it. What landed, and how, is in `TODO/COMPLETED.md`; this file is the plan.
   on every operand. This misled the first LOCATE probes.
 - **Release 0.1.0** (tag on `main`, 2026-11-20): one node, in memory,
   `ephemeral` only. A prototype until it has a durable store and has run on
-  a cluster; no package is published.
+  a cluster. 0.1.0 was never on apt; 0.1.1 is to be (Decisions).
 - **`develop`** is ahead of `main` by the SQL writes, SERIALIZABLE, joins,
   temporal types, set operations, derived tables and subqueries, and since
   2026-12-07 links libdannan-dev 0.14.1 from the apt repository and drives
@@ -615,6 +615,10 @@ The maintainer's, on the date given; relayed ones say who relayed them.
   packages, not published); the release suite alone is this patch's gate; it
   also carries the mend of numbers past 81 digits, with its own commit and
   tests, so that no known client input can crash it.
+- The maintainer, asked with the 2026-11-20 ruling in front of them: publish
+  0.1.1. The maintainer signs and publishes the staged packages. The ruling
+  (no package until a durable store and a tested cluster) ends for 0.1.x;
+  Kvasir stays marked a prototype that keeps nothing on disk.
 - Kvasir's own: the x86-64 package comes from a workflow started by hand, as
   Lir's and Lugh's do, since no build node is x86-64. The RSA gap stays out of
   the patch, because closing it needs a later Dannan.
