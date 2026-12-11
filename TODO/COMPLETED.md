@@ -2,6 +2,30 @@
 
 The record, newest first. Each entry says what landed, with its gate counts.
 
+## 2026-12-11: INSERT ... SELECT with parameters
+
+Gate: release and clang on a build machine at 64ec33e, each 517 tests and 3152
+of 3152 differential statements. MySQL's answers are in
+`TODO/2026-12-11-parameter-types-notes.md`, the choices in ACTIVE.md's
+Decisions, what still differs in `docs/mysql-compatibility.md`.
+
+- A prepared INSERT ... SELECT takes parameters, each typed by the column its
+  item goes to; an INSERT's columns, count, source and ON DUPLICATE KEY
+  UPDATE's names are checked at the prepare (fcb3107).
+- Text such a parameter's numeric type cannot take whole reaches the column as
+  text; a DATETIME stored in a DATE is worded in whole seconds (7c3f3de).
+- A set operation shows every DECIMAL at its column's scale, which a plain
+  `SELECT @h UNION SELECT 1` did not before either; 1366 shows a parameter's
+  bytes past printable ASCII as `\xHH` (4e7a107).
+- Seen failing first: the three new unit tests and 47 of the first 55
+  statements at 93b057a; 7 of 3099 at fcb3107 and 4 of 3129 at 7c3f3de led to
+  the later fixes. The 23 statements 4e7a107 added were written with its code
+  and not run without it.
+- Two statements new on this branch were rewritten before the gate: one used
+  TRUNCATE TABLE (plan), one a LIMIT given text, a difference already decided.
+- Branch deleted, merged: `feature/insert-select-parameters`, its tip the
+  commit that adds this entry (forge and local; it was never on GitHub).
+
 ## 2026-12-11: a parameter's type from what stands beside it
 
 Gate: release and clang on a build machine at 2f52bdb, each 514 tests and 3044
