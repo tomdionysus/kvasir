@@ -28,33 +28,29 @@ it. What landed, and how, is in `TODO/COMPLETED.md`; this file is the plan.
 - **No push to the forge** until the coordinator says so (its nodes are being
   measured, since 13:18Z on 2026-12-11). Commits stay local; GitHub still waits
   for a passed gate. Then bring the forge level: every branch, never forced.
-- **The release run of 14:00Z, 2026-12-11** (a build machine; the mends of
-  73603cd and the schedules; `build/merge-release.log`): 574 tests pass and 3
-  fail, 4872 of 4877 statements. No claim is held. To mend, then run again:
-  1. The overtaken proposer's schedule: **mended, not yet built or run.** A
-     strict read carries the value, so it sends accepts and leaves its node a
-     reserved ballot (Dannan 0.14.1, agreement.cpp:788: only a value-less read
-     reserves nothing); node 0's commit then took one round, before the block.
-     Node 2 now reads last, so the reservation is dead and node 0 prepares.
-  2. The runs with a rule taken out: **mended, not yet built or run.**
-     `Schedule` gives every failure, and each run names the one it expects.
-  3. Statements: **mended, not yet built or run**; 4882 recorded now. MySQL's
-     rules, from the reference server (`build/r2.out` to `r8.out`):
-     - DIV's result has at most 21 digits (length 22), on either domain.
-     - `a / b` has min(digits of a + decimals of b + increment, 65) digits.
-     - ROUND keeps the carry's digit when the result's scale, held to 30, is
-       below the argument's decimals.
-     - A derived table that is not merged holds DECIMALs as fields, values too:
-       at most 65 digits, then at most 30 decimals, rounded, the most it holds
-       past that, no warning. A whole SUM keeps its length (88). Not followed:
-       a negated literal of 80 digits is told as 61, where Kvasir says 57.
-     - `GROUP BY ... WITH ROLLUP` is not supported (1235): its statement in
-       session.sql gave way to six of the rules above.
-  Also: two sign-in tests drew hundreds of random nonces to gain confidence;
-  each byte value goes through the rule once now.
-  4. `ExecSessionTables.DoublesOfFixedDecimals` (exec_session_test.cpp:4424):
-     `d / 3 = p / 3` is 1 here, and the test said 0. The reference server
-     answers 1 (`build/r1.out`): the test is corrected, the code stands.
+- **The release run of 14:19Z, 2026-12-11** (node-b; `build/merge-release.log`):
+  577 tests pass and 2 fail, 4878 of 4882 statements. The commit schedules all
+  pass, each red run for its own reason. No claim is held. The simulator test is
+  committed; the decimal mends, their tests, the recording and the sign-in test
+  change are not (they go in separate commits once green). Three causes are
+  left, with MySQL's rules from the reference server (`build/s1.out`,
+  `build/s2.out`):
+  1. `Decimal::parse` counts the 0 before the point, so 81 decimals read as 82
+     digits and are refused: a derived table's value became 0. Zeros that lead
+     are not to be counted.
+  2. A remainder keeps 72 decimals, the rest shown as zeros, unless its first
+     nine decimals are zeros: then all 81.
+  3. Where a temporary table serves DISTINCT, GROUP BY or UNION, the field's
+     value is what MySQL shows, tells rows and groups apart by, sorts by and
+     reads in HAVING: rounded to 30 decimals, and past 65 digits the most it
+     holds, no warning. One helper, `as_field_value`, beside `as_field` in
+     session.cpp serves derived_view, the two DISTINCTs, select_groups (keys,
+     values, sort keys, HAVING's aliases) and UNION's `as_joined`. ORDER BY
+     alone over one table, and COUNT(DISTINCT), were seen as follows: the first
+     keeps every digit, the second counts by the field's value.
+  Not followed: a table WHERE makes one row by its key is not held
+  (`SELECT DISTINCT ... WHERE id = 1` keeps 40 decimals); DISTINCT over an
+  expression of aggregates under GROUP BY is held (length 57).
   Next, in order: two cores on any of the four build machines (waited for in
   the background, `build/wait.log`) and `sh build/gate.txt <ip> release`, whose
   format list names every file changed; then, all green, the clang job and the
