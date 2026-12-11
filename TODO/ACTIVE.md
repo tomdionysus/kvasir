@@ -245,6 +245,12 @@ The maintainer's, on the date given; relayed ones say who relayed them.
   machine. Origin still waits for a passed gate. Never forced. This
   supersedes "origin first" in the mirror answer above, for branches.
 
+### clang joins a step's gate (2026-12-11, Kvasir's own)
+
+- A step's gate is `tools/ci.sh release` and `tools/ci.sh clang`, both on a
+  Pi, before origin is pushed. Why: warnings are errors in both, and clang
+  has ones g++ lacks; b15c4cf passed the first and failed GitHub's clang job.
+
 ### The shape of the IoC step (2026-12-10, Kvasir's own)
 
 - `main` in `tools/kvasir_node.cpp` is the composition root: it makes the
