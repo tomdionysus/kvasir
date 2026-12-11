@@ -66,9 +66,23 @@ it. What landed, and how, is in `TODO/COMPLETED.md`; this file is the plan.
      - Mended with it, proven red first: a string literal was marked as
        reported when the first row was NULL, so a strict UPDATE or DELETE by
        '12x' went ahead where MySQL gives 1292.
-     - Left: the maintainer's answers (moving `main`, the gate's extent, the
-       reads past 81 digits), then LLMS.yaml for that tree, the record entry
-       and release notes, the tag, both packages, the merge into develop.
+     - The maintainer's answers, 2026-12-11: release it (fast-forward
+       `main` to the release commit, push `main` and the tag 0.1.1 to GitHub
+       and the forge, never forced, and stage both packages in
+       `tomcully-apt/incoming`); the release suite alone is the patch's gate;
+       0.1.1 also carries the mend of the reads past 81 digits, as its own
+       commit with tests.
+     - Left, in order: (1) that mend: 1dc076d's change to `to_tens` and ROUND
+       (`exec/functions.cpp`) and to the integer and decimal literals' types
+       and values (`exec/expression.cpp`; `held_literal` is in the patch's
+       `number_text` already), with statements for a literal of 82 digits or
+       more, a long fraction, and ROUND of 81 nines, red first; (2) the gate
+       again; (3) LLMS.yaml for that tree (Dannan 0.9.2, no
+       compatibility document, no MySQL C client test, no simulation) with
+       `project.version` 0.1.1, the README's statement count, the record
+       entry and the release notes; (4) main, tag, pushes, both packages
+       (`tools/ci.sh deb`, as root in a clean trixie), stage, hashes to the
+       coordinator; (5) merge into develop, then into this branch.
      - 0.1.0 is not in the apt tree, staged or published.
      - The fix is a subset of 41e1415 (`exec/number_text`, `Stands`,
        `taken_beside`, `compare_sides`), so the merge into the feature
