@@ -623,6 +623,178 @@ TEST(ExecSessionPrepared, EachParameterTypeAsBound) {
   EXPECT_EQ(values(z), (std::vector<std::optional<std::string>>{"0000-00-00", "0000-00-00 00:00:00.000000", "00:00:00.000000", std::nullopt, std::nullopt}));
 }
 
+// A table with a column of each type a parameter can stand beside.
+struct NeighbourBed : PreparedBed {
+  NeighbourBed() {
+    run(s,
+        "CREATE TABLE n (i INT, bu BIGINT UNSIGNED, d DECIMAL(10,2), r DOUBLE, fl FLOAT, s VARCHAR(20), sb VARCHAR(20) COLLATE utf8mb4_bin, "
+        "l VARCHAR(20) CHARACTER SET latin1, x TEXT, vb VARBINARY(20), bl BLOB, dt DATE, dm DATETIME(3), tm TIME(1), y YEAR)");
+    run(s, "INSERT INTO n (i, bu, d, r, s, dt, dm, tm) VALUES (1, 5, 1.50, 1.5, '1.5x', '2026-01-02', '2026-01-02 03:04:05.5', '03:04:05.5')");
+  }
+};
+
+// The parameters a client is told of, observed on 8.4.13.
+const Typed unsigned_param{f::longlong, binary_set, 21, 0, static_cast<uint16_t>(bin_flag | unsigned_flag)};
+const Typed decimal_param{f::newdecimal, binary_set, 67, 30, bin_flag};
+const Typed double_param{f::double_, binary_set, 23, 31, bin_flag};
+const Typed string_param{f::var_string, ai_ci, 65532, 31, 0};
+const Typed binary_param{f::var_string, binary_set, 65535, 31, bin_flag};
+const Typed date_param{f::date, ai_ci, 40, 0, 0};
+const Typed datetime_param{f::datetime, ai_ci, 104, 6, 0};
+const Typed time_param{f::time, ai_ci, 68, 6, 0};
+
+void expect_parameters(Session& s, const std::vector<std::pair<std::string, std::vector<Typed>>>& cases) {
+  for (const auto& [sql, want] : cases) {
+    SCOPED_TRACE(sql);
+    try {
+      const auto p = prepare(s, sql);
+      EXPECT_EQ(typed(p.params), want);
+      s.close_prepared(p.id);
+    } catch (const SqlError& e) {
+      ADD_FAILURE() << e.code() << " " << e.what();
+    }
+  }
+}
+
+TEST(ExecSessionPrepared, AParameterTakesItsNeighboursType) {
+  NeighbourBed b;
+  for (const std::string op : {"? = ", "? + ", "? <=> ", "? % "}) {
+    expect_parameters(b.s, {{"SELECT " + op + "i FROM n", {longlong_param}},
+                            {"SELECT " + op + "bu FROM n", {unsigned_param}},
+                            {"SELECT " + op + "d FROM n", {decimal_param}},
+                            {"SELECT " + op + "r FROM n", {double_param}},
+                            {"SELECT " + op + "fl FROM n", {double_param}},
+                            {"SELECT " + op + "s FROM n", {string_param}},
+                            {"SELECT " + op + "dt FROM n", {date_param}},
+                            {"SELECT " + op + "dm FROM n", {datetime_param}},
+                            {"SELECT " + op + "tm FROM n", {time_param}}});
+  }
+  expect_parameters(b.s, {{"SELECT sb = ? FROM n", {{f::var_string, ai_ci, 65532, 31, bin_flag}}},
+                          {"SELECT l = ? FROM n", {{f::var_string, ai_ci, 262140, 31, 0}}},
+                          {"SELECT x = ? FROM n", {{f::long_blob, ai_ci, 4294967295u, 31, 0}}},
+                          {"SELECT vb = ? FROM n", {binary_param}},
+                          {"SELECT bl = ? FROM n", {{f::long_blob, binary_set, 4294967295u, 31, bin_flag}}},
+                          {"SELECT y = ? FROM n", {{f::year, binary_set, 4, 0, static_cast<uint16_t>(bin_flag | unsigned_flag)}}},
+                          {"SELECT ? = 1.5", {decimal_param}},
+                          {"SELECT ? = 1e0", {double_param}},
+                          {"SELECT ? = d * 2 FROM n", {decimal_param}},
+                          {"SELECT ? = i / 2 FROM n", {decimal_param}},
+                          {"SELECT ? = LENGTH(s) FROM n", {longlong_param}},
+                          {"SELECT ? = NULL", {binary_param}},
+                          {"SELECT ? = X'41'", {binary_param}},
+                          {"SELECT ? = NOW()", {datetime_param}},
+                          {"SELECT ? = CURDATE()", {date_param}}});
+}
+
+TEST(ExecSessionPrepared, TheFirstKnownOperandTypesAParameter) {
+  NeighbourBed b;
+  expect_parameters(b.s, {{"SELECT ? IN (i, d) FROM n", {longlong_param}},
+                          {"SELECT ? IN (s, i) FROM n", {string_param}},
+                          {"SELECT ? IN (dt, s) FROM n", {date_param}},
+                          {"SELECT i IN (d, ?) FROM n", {longlong_param}},
+                          {"SELECT ? BETWEEN d AND i FROM n", {decimal_param}},
+                          {"SELECT dm BETWEEN ? AND ? FROM n", {datetime_param, datetime_param}},
+                          {"SELECT COALESCE(i, d, ?) FROM n", {longlong_param}},
+                          {"SELECT COALESCE(?, NULL, d) FROM n", {binary_param}},
+                          {"SELECT IFNULL(?, d), NULLIF(?, dt) FROM n", {decimal_param, date_param}},
+                          {"SELECT IF(?, ?, d) FROM n", {longlong_param, decimal_param}},
+                          {"SELECT CASE i WHEN ? THEN d WHEN 2 THEN ? ELSE s END FROM n", {longlong_param, decimal_param}},
+                          {"SELECT CASE WHEN ? THEN ? ELSE d END FROM n", {string_param, decimal_param}},
+                          {"SELECT CASE ? WHEN ? THEN 1 END", {string_param, string_param}},
+                          // Made of parameters alone, it takes what is beside it.
+                          {"SELECT (? + ?) + d FROM n", {decimal_param, decimal_param}},
+                          {"SELECT (? + 1) + 1.5", {longlong_param}},
+                          {"SELECT d + (? + i) FROM n", {longlong_param}},
+                          {"SELECT -? = d, ABS(?) = d, FLOOR(?) = 1.5 FROM n", {decimal_param, decimal_param, decimal_param}},
+                          {"SELECT COALESCE(?, ?) = i FROM n", {longlong_param, longlong_param}},
+                          {"SELECT IF(i, ?, ?) + d FROM n", {decimal_param, decimal_param}},
+                          {"SELECT (SELECT ?) + i FROM n", {string_param}},
+                          {"SELECT (? = ?) = d FROM n", {string_param, string_param}},
+                          {"SELECT (? AND i) + d FROM n", {longlong_param}},
+                          {"SELECT ROW(i, d) = ROW(?, ?) FROM n", {longlong_param, decimal_param}}});
+}
+
+TEST(ExecSessionPrepared, AParametersOwnPlaceTypesIt) {
+  NeighbourBed b;
+  expect_parameters(b.s, {{"SELECT -?, ? * ?, ? DIV ?, MOD(?, ?)",
+                           {double_param, double_param, double_param, longlong_param, longlong_param, double_param, double_param}},
+                          {"SELECT ~?, ? | ?", {binary_param, binary_param, binary_param}},
+                          {"SELECT ? << i, i << ? FROM n", {binary_param, longlong_param}},
+                          {"SELECT NOT ?, ? AND ?, ? XOR 1", {longlong_param, longlong_param, longlong_param, longlong_param}},
+                          {"SELECT ? IS NULL, ? LIKE ?", {string_param, string_param, string_param}},
+                          {"SELECT vb LIKE ? FROM n", {binary_param}},
+                          {"SELECT ROUND(?, ?), TRUNCATE(d, ?) FROM n", {decimal_param, longlong_param, longlong_param}},
+                          {"SELECT ABS(?), FLOOR(?), SIGN(?)", {double_param, double_param, double_param}},
+                          {"SELECT SUBSTRING(?, ?, ?), LEFT(s, ?) FROM n", {string_param, longlong_param, longlong_param, longlong_param}},
+                          {"SELECT REPEAT(?, ?), LPAD(?, ?, ?)", {string_param, longlong_param, string_param, longlong_param, string_param}},
+                          {"SELECT LOCATE(?, ?, ?)", {string_param, string_param, longlong_param}},
+                          {"SELECT CONCAT(?, i) + i, LENGTH(?), HEX(?) FROM n", {string_param, string_param, string_param}},
+                          {"SELECT SUM(?) + 1, AVG(?), MAX(?) + 1, COUNT(?) = ? FROM n", {double_param, double_param, string_param, string_param, longlong_param}},
+                          {"SELECT CAST(? AS SIGNED), CAST(? AS DECIMAL(5,2)), CAST(? AS CHAR), CAST(? AS BINARY)",
+                           {longlong_param, decimal_param, string_param, binary_param}},
+                          {"SELECT CAST(? AS DATE), CAST(? AS DATETIME), CAST(? AS TIME)", {date_param, datetime_param, datetime_param}},
+                          {"SELECT DATE_ADD(?, INTERVAL ? DAY), dm + INTERVAL ? SECOND FROM n", {date_param, longlong_param, decimal_param}},
+                          {"SELECT DATEDIFF(?, ?), YEAR(?), DATE_FORMAT(?, ?)", {datetime_param, datetime_param, datetime_param, datetime_param, string_param}},
+                          {"SELECT TIMESTAMPDIFF(DAY, ?, ?), UNIX_TIMESTAMP(?), FROM_UNIXTIME(?)",
+                           {datetime_param, datetime_param, datetime_param, decimal_param}}});
+}
+
+TEST(ExecSessionPrepared, AParameterIsTypedWhereverItStands) {
+  NeighbourBed b;
+  expect_parameters(b.s, {{"SELECT 1 FROM n WHERE d = ? AND dt > ?", {decimal_param, date_param}},
+                          {"SELECT 1 FROM n WHERE ?", {longlong_param}},
+                          {"SELECT 1 FROM n AS a JOIN n AS c ON a.d = ? AND c.dm < ?", {decimal_param, datetime_param}},
+                          {"SELECT d AS q FROM n HAVING q > ?", {decimal_param}},
+                          {"SELECT SUM(i) FROM n HAVING SUM(i) > ?", {decimal_param}},
+                          {"SELECT 1 FROM n ORDER BY d + ?", {decimal_param}},
+                          {"SELECT 1 FROM n ORDER BY ?", {string_param}},
+                          {"SELECT (SELECT 1 FROM t WHERE n.d = ? LIMIT 1) FROM n", {decimal_param}},
+                          {"SELECT EXISTS(SELECT 1 FROM n WHERE d = ?)", {decimal_param}},
+                          {"SELECT ? IN (SELECT d FROM n), ? = ANY (SELECT dt FROM n)", {decimal_param, date_param}},
+                          {"SELECT q.k = ? FROM (SELECT d + ? AS k FROM n) AS q", {decimal_param, decimal_param}},
+                          {"SELECT d + ? FROM n UNION SELECT ?", {decimal_param, string_param}},
+                          {"SELECT bu = ? FROM n LIMIT ?", {unsigned_param, unsigned_param}},
+                          {"INSERT INTO n (i, bu, d, r, s, vb, dt, dm, tm) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)",
+                           {longlong_param, unsigned_param, decimal_param, double_param, string_param, binary_param, date_param, datetime_param, time_param}},
+                          {"INSERT INTO n (d) VALUES (? + 1)", {longlong_param}},
+                          {"INSERT INTO n (i) VALUES (1) ON DUPLICATE KEY UPDATE d = ?", {decimal_param}},
+                          {"UPDATE n SET d = ?, dt = ? WHERE r = ? LIMIT ?", {decimal_param, date_param, double_param, unsigned_param}},
+                          {"UPDATE n, t SET n.d = ? WHERE n.dm = ? AND t.a = ?", {decimal_param, datetime_param, longlong_param}},
+                          {"DELETE FROM n WHERE d = ?", {decimal_param}}});
+}
+
+// A parameter beside an unsigned column is unsigned, and is no LIMIT's count:
+// it takes a value of another type as any other does.
+TEST(ExecSessionPrepared, AnUnsignedParameterIsNotALimit) {
+  NeighbourBed b;
+  run(b.s, "PREPARE k FROM 'SELECT bu = ?, bu + ? FROM n LIMIT ?'");
+  run(b.s, "SET @a = '5', @b = 1.5, @n = 1");
+  EXPECT_EQ(values(run(b.s, "EXECUTE k USING @a, @b, @n")), (std::vector<std::optional<std::string>>{"1", "6.5"}));
+}
+
+TEST(ExecSessionPrepared, ValuesReadAsTheTypeInferred) {
+  NeighbourBed b;
+  const auto answer = [&](const std::string& sql, const Parameter& p) {
+    const auto prepared = prepare(b.s, sql);
+    return values(b.s.execute_prepared(prepared.id, b.s.bind(prepared.id, {p}))).at(0);
+  };
+  const auto text = [](const char* v) { return bound(f::string, std::string(v)); };
+  EXPECT_EQ(answer("SELECT d + ? FROM n", text("2.25")), "3.750000000000000000000000000000");
+  EXPECT_EQ(answer("SELECT d + ? FROM n", bound(f::longlong, int64_t{1})), "2.500000000000000000000000000000");
+  EXPECT_EQ(answer("SELECT d + ? FROM n", bound(f::double_, 1.5)), "3");
+  EXPECT_EQ(answer("SELECT d = ? FROM n", text("1.5x")), "1");
+  EXPECT_EQ(answer("SELECT r + ? FROM n", text("1.5x")), "3");
+  EXPECT_EQ(answer("SELECT dt = ? FROM n", text("2026-01-02")), "1");
+  EXPECT_EQ(answer("SELECT dt = ? FROM n", bound(f::longlong, int64_t{20260102})), "1");
+  EXPECT_EQ(answer("SELECT dt = ? FROM n", text("2026-01-02 03:00:00")), "0");
+  EXPECT_EQ(answer("SELECT dt = ? FROM n", text("x")), std::nullopt);
+  EXPECT_EQ(answer("SELECT dm > ? FROM n", text("2026-01-02")), "1");
+  EXPECT_EQ(answer("SELECT tm = ? FROM n", text("03:04:05.5")), "1");
+  EXPECT_EQ(answer("SELECT IFNULL(?, dt) FROM n", text("x")), "2026-01-02");
+  EXPECT_EQ(answer("SELECT IFNULL(?, d) FROM n", text("x")), "0.000000000000000000000000000000");
+  EXPECT_EQ(answer("SELECT COALESCE(NULL, ?)", text("ab")), "ab");
+}
+
 TEST(ExecSessionPrepared, ChangesAndLimits) {
   PreparedBed b;
   auto p = prepare(b.s, "INSERT INTO t VALUES (?, ?)");
