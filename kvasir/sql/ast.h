@@ -27,7 +27,8 @@ enum class ExprKind : uint8_t {
   decimal,          // `value` as written
   floating,         // `value` as written
   string,           // `value` unescaped and joined, `path` its parts (MySQL names a column by the first);
-                    // `charset` an introducer's name, "national" for N''
+                    // `charset` an introducer's name, "national" for N'', whose `scope` is "N"
+                    // once it is read
   hex,              // `value` is the bytes (0x.., X'..')
   bits,             // `value` is the bytes (0b.., B'..')
   column,           // `path`: [schema.][table.]column

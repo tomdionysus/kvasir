@@ -19176,3 +19176,40 @@ column h % 1.5|DOUBLE|63|23|31|BINARY NUM
 end
 statement DROP DATABASE kv_mod
 end
+statement SELECT 9223372036854775807 + ('a\nb\r\t\0c"\Z' = 'a\nb\r\t\0c"\Z')
+error 1690|22003|BIGINT value is out of range in '(9223372036854775807 + ('a\nb\r	\0c"\Z' = 'a\nb\r	\0c"\Z'))'
+end
+statement SELECT 9223372036854775807 + ('a\\b' = 'a\\b')
+error 1690|22003|BIGINT value is out of range in '(9223372036854775807 + ('a\\b' = 'a\\b'))'
+end
+statement SELECT 9223372036854775807 + CAST(_utf8mb3'1' AS SIGNED)
+error 1690|22003|BIGINT value is out of range in '(9223372036854775807 + cast(_utf8mb3'1' as signed))'
+end
+statement SELECT 9223372036854775807 + CAST(_utf8mb4'1' AS SIGNED)
+error 1690|22003|BIGINT value is out of range in '(9223372036854775807 + cast(_utf8mb4'1' as signed))'
+end
+statement SELECT 9223372036854775807 + CAST(_utf8'1' AS SIGNED)
+error 1690|22003|BIGINT value is out of range in '(9223372036854775807 + cast(_utf8mb3'1' as signed))'
+end
+statement SELECT 9223372036854775807 + CAST(_binary'1' AS SIGNED)
+error 1690|22003|BIGINT value is out of range in '(9223372036854775807 + cast(_binary'1' as signed))'
+end
+statement SELECT 9223372036854775807 + (_latin1 x'E9' = 'b')
+column 9223372036854775807 + (_latin1 x'E9' = 'b')|LONGLONG|63|21|0|NOT_NULL BINARY NUM
+row 9223372036854775807
+end
+statement SELECT 9223372036854775807 + (_latin1 x'31' = '1')
+error 1690|22003|BIGINT value is out of range in '(9223372036854775807 + ('1' = '1'))'
+end
+statement SELECT 9223372036854775807 + (_latin1'é1' = _latin1'é1')
+error 1690|22003|BIGINT value is out of range in '(9223372036854775807 + (_latin1'é1' = _latin1'é1'))'
+end
+statement SELECT 9223372036854775807 + (N'é' = N'é')
+error 1690|22003|BIGINT value is out of range in '(9223372036854775807 + ('é' = 'é'))'
+end
+statement SELECT 9223372036854775807 + ('it''s' = 'it''s')
+error 1690|22003|BIGINT value is out of range in '(9223372036854775807 + ('it\'s' = 'it\'s'))'
+end
+statement SELECT 9223372036854775807 + ('a\\nb' = 'a\\nb')
+error 1690|22003|BIGINT value is out of range in '(9223372036854775807 + ('a\\nb' = 'a\\nb'))'
+end

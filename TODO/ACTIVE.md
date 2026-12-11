@@ -87,7 +87,7 @@ it. What landed, and how, is in `TODO/COMPLETED.md`; this file is the plan.
      a to c. (Done: the statements, the functions, the derived column.)
      d. Mend the ten, each probed (`collation-fn7.out`). All the edits are
         written (2026-12-11), with unit tests for the two older defects, and
-        `session.sql` has the statements of fn7 to fn9, recorded (4199).
+        `session.sql` has the statements of fn7 to fn9, recorded (4211).
         The last run on a build machine: 558 of 559 tests, 4081 of 4083
         statements. The two left (`p19.out` to `p22.out`) and what the
         probes of them showed, all mended in the code (2026-12-11):
@@ -126,14 +126,9 @@ it. What landed, and how, is in `TODO/COMPLETED.md`; this file is the plan.
            differs, and the overlong literals and ROUND should fail or end it.
         2. Seen failing, `python3 build/edit_lit.py` (written, not applied)
            mends both reads, in a commit of their own.
-        3. An introduced string in an error (`build/p29.out`, `p30.out`) is
-           `_latin1'1'`, `_utf8` as `_utf8mb3`; N'1' and `_latin1 x'31'` are
-           plain `'1'`; a quote or backslash is escaped (`'it\'s'`, `'a\\nb'`).
-           `mysql_text` writes the value bare. N'' is `utf8mb3` by then
-           (`settled` in `exec/literal.cpp`), so it needs a mark of its own; an
-           introduced hex literal has an empty `path`. One statement of p29 in
-           `session.sql` fails until it is done; add p30's.
-        4. Build and run until all match (4199 recorded; the eight's mend,
+        3. (A string as an error writes it: an introducer, and what is escaped,
+           in the code, not yet built.)
+        4. Build and run until all match (4211 recorded; the eight's mend,
            ad0dba3, is not yet built: a CAST, a COLLATE and a hex literal as an
            error writes them, the lengths of `%`, of NULL DIV and of a negated
            hex literal), then step e. The record's entry is drafted in

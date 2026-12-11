@@ -1858,6 +1858,27 @@ std::string cast_text(const ColumnSource* c, uint16_t set, const Expr& e) {
   return "cast(" + operand + " as " + to + ")";
 }
 
+// 'it\'s', _latin1'a' with an introducer, but N'a' and _latin1 x'61' as 'a'
+// (observed).
+std::string string_text(const Expr& e) {
+  std::string out = e.charset.empty() || e.path.empty() || e.scope == "N" ? "'" : "_" + e.charset + "'";
+  for (const char ch : e.value) {
+    if (ch == '\n')
+      out += "\\n";
+    else if (ch == '\r')
+      out += "\\r";
+    else if (ch == '\0')
+      out += "\\0";
+    else if (ch == '\x1a')
+      out += "\\Z";
+    else if (ch == '\\' || ch == '\'')
+      out += std::string("\\") + ch;
+    else
+      out.push_back(ch);
+  }
+  return out + "'";
+}
+
 // 0x0a, and X'' for none, a bit literal too (observed).
 std::string bytes_text(const std::string& bytes) {
   if (bytes.empty()) return "X''";
@@ -1888,7 +1909,7 @@ std::string mysql_text(const Expr& e, const ColumnSource* c, uint16_t set) {
     case ExprKind::floating:
       return e.value;
     case ExprKind::string:
-      return "'" + e.value + "'";
+      return string_text(e);
     case ExprKind::hex:
     case ExprKind::bits:
       return bytes_text(e.value);

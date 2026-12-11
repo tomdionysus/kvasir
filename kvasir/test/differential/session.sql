@@ -4295,3 +4295,16 @@ SELECT a % 7, b % 7, c % 7, d % 7, e % 7, a % 70000000000, b % c, d % c, y % 7, 
 SELECT a % x'41', a % 1.5, e % 0.0001, g % a, g % e, i % 7, d % i FROM fnm
 SELECT i % 1.5, b % 1.5, e % g, h % 7, 7 % h, e % e, h % 1.5 FROM fnm
 DROP DATABASE kv_mod
+# A string as MySQL writes it in an error
+SELECT 9223372036854775807 + ('a\nb\r\t\0c"\Z' = 'a\nb\r\t\0c"\Z')
+SELECT 9223372036854775807 + ('a\\b' = 'a\\b')
+SELECT 9223372036854775807 + CAST(_utf8mb3'1' AS SIGNED)
+SELECT 9223372036854775807 + CAST(_utf8mb4'1' AS SIGNED)
+SELECT 9223372036854775807 + CAST(_utf8'1' AS SIGNED)
+SELECT 9223372036854775807 + CAST(_binary'1' AS SIGNED)
+SELECT 9223372036854775807 + (_latin1 x'E9' = 'b')
+SELECT 9223372036854775807 + (_latin1 x'31' = '1')
+SELECT 9223372036854775807 + (_latin1'é1' = _latin1'é1')
+SELECT 9223372036854775807 + (N'é' = N'é')
+SELECT 9223372036854775807 + ('it''s' = 'it''s')
+SELECT 9223372036854775807 + ('a\\nb' = 'a\\nb')

@@ -97,6 +97,7 @@ void read_literal(sql::Expr& e, const std::string& client, const std::string& co
   }
 
   const auto& set = introduced(e.charset);
+  if (e.charset == "national") e.scope = "N";
   e.charset = settled(e.charset, warnings.deprecated);
   // x'..' and b'..' have no pieces: their bytes are the value.
   const auto bytes = e.path.empty() ? e.value : own_bytes(client, e.value);
