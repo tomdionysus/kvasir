@@ -34,8 +34,6 @@ using sql::Expr;
 using sql::ExprKind;
 
 constexpr uint16_t binary_collation = protocol::collation::binary;
-// utf8mb4's default collation, utf8mb4_0900_ai_ci.
-constexpr uint16_t utf8mb4_collation = 255;
 constexpr uint8_t any_decimals = protocol::not_fixed_decimals;
 // DECIMAL's limits, and its type's when CAST names no precision.
 constexpr uint64_t max_precision = 65;
