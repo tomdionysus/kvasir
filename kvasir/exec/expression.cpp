@@ -147,27 +147,6 @@ double parse_double(std::string_view text) {
   return v;
 }
 
-// A DECIMAL literal as MySQL holds it (observed): nine words of nine digits,
-// the whole part's first, the fraction cut to the words left; past 81 whole
-// digits, the largest DECIMAL of 65.
-struct HeldLiteral {
-  std::string text;
-  int whole = 0;
-  int fraction = 0;
-  bool over = false;
-};
-
-HeldLiteral held_literal(std::string_view text) {
-  constexpr size_t word = 9;
-  constexpr size_t words = static_cast<size_t>(decimal_max_digits) / word;
-  const auto point = std::min(text.find('.'), text.size());
-  const auto whole = text.substr(0, point);
-  const size_t taken = (whole.size() + word - 1) / word;
-  if (taken > words) return {std::string(static_cast<size_t>(decimal_max_precision), '9'), decimal_max_precision, 0, true};
-  const auto fraction = point == text.size() ? std::string_view() : text.substr(point + 1).substr(0, (words - taken) * word);
-  return {std::string(whole) + (fraction.empty() ? "" : "." + std::string(fraction)), static_cast<int>(whole.size()), static_cast<int>(fraction.size()), false};
-}
-
 }  // namespace
 
 bool is_string_type(const ResultType& t) { return is_string(t); }
@@ -966,12 +945,6 @@ Int as_int(const Value& v) {
   return 0;
 }
 
-// A number's text as a DECIMAL with every digit arithmetic can carry.
-Decimal carried(const Leading& n) {
-  const auto text = n.decimal();
-  return text.size() <= static_cast<size_t>(decimal_max_digits) ? *Decimal::parse(text) : read_decimal(n);
-}
-
 Decimal as_decimal(const Value& v) {
   if (const auto* d = std::get_if<Decimal>(&v)) return *d;
   if (const auto* i = std::get_if<int64_t>(&v)) return Decimal::from_int(*i);
@@ -1089,6 +1062,16 @@ std::optional<int> Evaluator::compare_values(const Value& x, const ResultType& t
     return a < b ? -1 : a > b ? 1 : 0;
   }
   return compare(as_decimal(x), as_decimal(y));
+}
+
+Decimal Evaluator::held(const Leading& number, const std::string* text) {
+  const auto read = hold_decimal(number);
+  const auto incorrect = [&](const std::string& what) {
+    _warnings.push_back({"Warning", er_truncated_wrong_value, "Truncated incorrect DECIMAL value: '" + what + "'"});
+  };
+  if (read.over) incorrect(read.written);
+  if (text && (number.rest || read.over || read.cut)) incorrect(*text);
+  return read.value;
 }
 
 Value Evaluator::value(const Expr& e) {
@@ -1233,12 +1216,10 @@ Value Evaluator::value(const Expr& e) {
       // DIV is worked in DECIMAL whatever its operands are (observed:
       // '9007199254740993' DIV 1 keeps every digit).
       const auto exact = [&](const Value& v, const ResultType& t) -> Decimal {
-        if (const auto* d = std::get_if<double>(&v)) return carried(leading(format_double(*d), true));
+        if (const auto* d = std::get_if<double>(&v)) return held(leading(format_double(*d), true), nullptr);
         const auto* text = std::get_if<std::string>(&v);
         if (!text || t.number_string) return as_decimal(v);
-        const auto n = leading(*text, true);
-        if (n.rest) _warnings.push_back({"Warning", er_truncated_wrong_value, "Truncated incorrect DECIMAL value: '" + *text + "'"});
-        return carried(n);
+        return held(leading(*text, true), text);
       };
       // The left string is read, and warned of, before the right one's NULL.
       if (op == "DIV" && is_null(b) && !is_null(a) && !is_temporal_type(ta)) exact(a, ta);
@@ -1259,6 +1240,12 @@ Value Evaluator::value(const Expr& e) {
       if (op == "DIV") {
         const char* range = t.is_unsigned() ? "BIGINT UNSIGNED" : "BIGINT";
         Int q = 0;
+        // What the DECIMAL was that no integer holds (observed).
+        std::optional<std::string> digits;
+        const auto beyond = [&]() {
+          if (digits) _warnings.push_back({"Warning", er_truncated_wrong_value, "Truncated incorrect DECIMAL value: '" + *digits + "'"});
+          return out_of_range(range);
+        };
         if (da != Domain::integer || db != Domain::integer) {
           // The left first: its warning comes first.
           const auto x = exact(a, ta);
@@ -1270,10 +1257,10 @@ Value Evaluator::value(const Expr& e) {
             throw out_of_range(range);
           }
           if (!quotient) return division_by_zero();
-          const auto digits = quotient->truncated(0).to_string();
-          const bool negative = digits[0] == '-';
-          const auto magnitude = parse_uint(std::string_view(digits).substr(negative ? 1 : 0));
-          if (!magnitude) throw out_of_range(range);
+          digits = quotient->truncated(0).to_string();
+          const bool negative = digits->front() == '-';
+          const auto magnitude = parse_uint(std::string_view(*digits).substr(negative ? 1 : 0));
+          if (!magnitude) throw beyond();
           q = negative ? -static_cast<Int>(*magnitude) : static_cast<Int>(*magnitude);
         } else {
           const Int y = as_int(b);
@@ -1281,10 +1268,10 @@ Value Evaluator::value(const Expr& e) {
           q = as_int(a) / y;
         }
         if (t.is_unsigned()) {
-          if (q < 0 || q > std::numeric_limits<uint64_t>::max()) throw out_of_range(range);
+          if (q < 0 || q > std::numeric_limits<uint64_t>::max()) throw beyond();
           return static_cast<uint64_t>(q);
         }
-        if (q < std::numeric_limits<int64_t>::min() || q > std::numeric_limits<int64_t>::max()) throw out_of_range(range);
+        if (q < std::numeric_limits<int64_t>::min() || q > std::numeric_limits<int64_t>::max()) throw beyond();
         return static_cast<int64_t>(q);
       }
       if (t.field_type == f::double_) {

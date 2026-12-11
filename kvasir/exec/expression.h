@@ -19,6 +19,7 @@
 
 #include "kvasir/exec/temporal.h"
 #include "kvasir/exec/value.h"
+#include "kvasir/protocol/types.h"
 #include "kvasir/sql/ast.h"
 
 // Typing and evaluating expressions with no table under them: literals,
@@ -235,6 +236,8 @@ struct EvalSettings {
 // bit literal as its bytes, big-endian.
 uint64_t bit_operand(const Value& v, const ResultType& from);
 
+struct Leading;
+
 class Evaluator {
  public:
   explicit Evaluator(EvalSettings settings = {});
@@ -281,6 +284,9 @@ class Evaluator {
   // A value read as a DOUBLE: a string by its longest numeric prefix, with
   // warning 1292 when anything but trailing space is left.
   double real(const Value& v, const ResultType& t);
+  // A number's text as a DECIMAL of every digit arithmetic carries, MySQL's
+  // warnings given of what it cannot hold; `text` the string it was read from.
+  Decimal held(const Leading& number, const std::string* text);
   // A value as a condition: nothing for NULL; a string read as real() reads
   // it.
   std::optional<bool> truth(const Value& v, const ResultType& t);

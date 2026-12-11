@@ -87,7 +87,7 @@ it. What landed, and how, is in `TODO/COMPLETED.md`; this file is the plan.
      a to c. (Done: the statements, the functions, the derived column.)
      d. Mend the ten, each probed (`collation-fn7.out`). All the edits are
         written (2026-12-11), with unit tests for the two older defects, and
-        `session.sql` has the statements of fn7 to fn9, recorded (4211).
+        `session.sql` has the statements of fn7 to fn9, recorded (4323).
         The last run on a build machine: 558 of 559 tests, 4081 of 4083
         statements. The two left (`p19.out` to `p22.out`) and what the
         probes of them showed, all mended in the code (2026-12-11):
@@ -101,8 +101,13 @@ it. What landed, and how, is in `TODO/COMPLETED.md`; this file is the plan.
           arithmetic, not its bytes.
         - A quotient of more than 81 whole digits is 1690; `Decimal::divide`
           gave it a negative scale (in 0.1.0 too).
-        - Not mended: what MySQL warns of for a string past a DECIMAL's range
-          ('1e100' DIV 1), a "1" of its own making.
+        - What MySQL warns of for a number past 81 digits is its digits as
+          written, without the exponent, 81 at most, then the whole string;
+          a quotient no BIGINT holds is warned of before its 1690.
+        - **CAST of such a number to a DECIMAL was wrong** (0.1.0 not yet
+          checked): '-1e100' lost its sign and a fraction of more than 81
+          digits gave the largest value. Mended: `hold_decimal`
+          (`exec/number_text.cpp`), CAST's and DIV's one reading.
         **A defect a client can reach, in 0.1.0 too (read in the code, not
         yet seen failing)**: `Decimal::parse` gives nothing past 81 digits and
         two callers dereference it unasked, which is undefined and may end the
@@ -120,15 +125,12 @@ it. What landed, and how, is in `TODO/COMPLETED.md`; this file is the plan.
           once a statement however many rows.
         - ROUND past 81 digits is NULL, no error.
         Next, in order:
-        1. The run in hand on a build machine (`build/run2.log`,
-           `build/tests2.log`) is of the source before ad0dba3 and
-           `edit_lit.py`: 4148 statements, the eight of ee46492 among what
-           differs, and the overlong literals and ROUND should fail or end it.
-        2. Seen failing, `python3 build/edit_lit.py` (written, not applied)
-           mends both reads, in a commit of their own.
+        1. (The 4148-statement run: `std::bad_alloc` at the first literal past
+           81 digits, as read in the code.)
+        2. (`edit_lit.py` applied, 1dc076d, in the run now in hand.)
         3. (A string as an error writes it: an introducer, and what is escaped,
            in the code, not yet built.)
-        4. Build and run until all match (4211 recorded; the eight's mend,
+        4. Build and run until all match (4323 recorded; the eight's mend,
            ad0dba3, is not yet built: a CAST, a COLLATE and a hex literal as an
            error writes them, the lengths of `%`, of NULL DIV and of a negated
            hex literal), then step e. The record's entry is drafted in

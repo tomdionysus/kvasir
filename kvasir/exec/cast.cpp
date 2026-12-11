@@ -476,15 +476,11 @@ Value Evaluator::cast_value(const Expr& e) {
   if (to == "DECIMAL") {
     const auto precision = static_cast<int>(t.precision);
     const int scale = t.decimals;
-    std::optional<Decimal> d;
+    Decimal d;
     if (string) {
-      const auto n = leading(*text, true);
-      if (n.rest) _warnings.push_back({"Warning", er_truncated_wrong_value, "Truncated incorrect DECIMAL value: '" + *text + "'"});
-      d = Decimal::parse(n.decimal());
+      d = held(leading(*text, true), &*text);
     } else if (const auto* r = std::get_if<double>(&v)) {
-      char buffer[400];
-      std::snprintf(buffer, sizeof buffer, "%.*f", scale + 1, *r);
-      d = Decimal::parse(buffer);
+      d = held(leading(format_double(*r), true), nullptr);
     } else if (const auto* x = std::get_if<Decimal>(&v)) {
       d = *x;
     } else if (const auto* i = std::get_if<int64_t>(&v)) {
@@ -500,10 +496,10 @@ Value Evaluator::cast_value(const Expr& e) {
     // CAST as written (observed).
     const std::string nines = std::string(static_cast<size_t>(precision - scale), '9') + (scale ? "." + std::string(static_cast<size_t>(scale), '9') : "");
     const auto largest = *Decimal::parse(nines.empty() ? "0" : nines);
-    const auto rounded = d ? d->rounded(scale) : largest;
-    const bool negative = d && d->negative();
+    const auto rounded = d.rounded(scale);
+    const bool negative = d.negative();
     const auto magnitude = negative ? rounded.negated() : rounded;
-    if (!d || compare(magnitude, largest) > 0) {
+    if (compare(magnitude, largest) > 0) {
       _warnings.push_back({"Warning", 1264, "Out of range value for column '" + e.path.at(0) + "' at row 1"});
       return negative ? largest.negated() : largest;
     }
