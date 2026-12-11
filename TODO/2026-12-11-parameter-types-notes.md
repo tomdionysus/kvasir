@@ -70,8 +70,11 @@ A user variable never set (`@u`) is not a known type: the place's default.
 - It holds in WHERE, ON, HAVING (an alias too), ORDER BY, subqueries (the
   outer query's columns too), derived tables and each part of a UNION. A bare
   `SELECT ?` in a UNION is a string.
-- `? IN (SELECT d ...)` and `? = ANY (SELECT d ...)` are DECIMAL; `(?, 1) IN
-  (SELECT d, i ...)` a string.
+- `? IN (SELECT d ...)`, `? = ANY`, `? > ALL` and `(?, 1) IN (SELECT d, i ...)`
+  are DECIMAL as a term of WHERE or ON, for a plain query; a string in a select
+  item, HAVING, ORDER BY, under OR or NOT, or for a UNION or an aggregate's
+  query. `? = (SELECT d ...)` is DECIMAL everywhere. Kvasir takes the
+  subquery's type everywhere (ACTIVE.md, Decisions).
 
 ## The shape for Kvasir (decided 2026-12-11, nothing written yet)
 
@@ -123,6 +126,25 @@ A user variable never set (`@u`) is not a known type: the place's default.
   long at the prepare and 21 after. 'x' there reads 0 with "INTEGER value".
 - COALESCE(NULL, ?): binary 65535, kept as such for 'ab'; after a 1 it is an
   integer, and 'ab' then 0 with 1292.
+
+## The functions (`build/param_fns.out`, `build/param_last.out`)
+
+- `HAVING ?`, `ON ?` and `? IS TRUE` are integers. A fixed type passes down as
+  a parent's does: `NOT (? + ?)`, `WHERE -?` and `LEFT('a', ? + ?)` integers,
+  `CONCAT(? + ?, 'a')` and `MAX(? + ?)` strings.
+- DATETIME: every date part, LAST_DAY, TO_DAYS, TO_SECONDS, WEEK's and
+  YEARWEEK's first (the mode an integer), TIME_FORMAT's first, EXTRACT, TIME(?),
+  CAST AS TIME. DATE: DATE(?). TIME: ADDTIME, SUBTIME, TIME_TO_SEC.
+- TIMEDIFF types its two together, a string when neither is known.
+- FROM_DAYS, MAKEDATE integers; MAKETIME two integers and a DECIMAL;
+  SEC_TO_TIME and FROM_UNIXTIME DECIMAL; STR_TO_DATE strings.
+- DATE_ADD's first: DATETIME for a unit with a time in it, else DATE. Its
+  count: DECIMAL for SECOND, a string for a compound unit, else an integer.
+- STRCMP types its two together. CEILING and FLOOR pass their parent's down;
+  SIGN is DOUBLE. STD, VARIANCE and kin DECIMAL; BIT_AND, BIT_OR and BIT_XOR a
+  binary string of 511.
+- CAST AS CHAR CHARACTER SET latin1 is 262140 long, as beside a latin1 column.
+  `? COLLATE utf8mb4_bin` is a string flagged BINARY.
 
 ## At the execute (probed 2026-12-11, `build/param_exec.py`)
 

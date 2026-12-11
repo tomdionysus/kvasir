@@ -28,6 +28,8 @@ differential statements. MySQL's answers are in
   2843eaf42255a517909b51b43d55af39bfbad996 (forge and local; it was never on
   GitHub).
 
+Hosted CI of `develop` at e347d64 (run 48709818989): all nine jobs passed.
+
 ## 2026-12-11: a dropped database is flagged
 
 Gate: release and clang on node-c, each 488 tests and 2454 of 2454
