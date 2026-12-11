@@ -80,6 +80,7 @@ add_library(kvasir STATIC
   exec/functions.cpp
   exec/information_schema.cpp
   exec/session.cpp
+  exec/show_create.cpp
   exec/rows.cpp
   exec/store.cpp
   exec/temporal.cpp

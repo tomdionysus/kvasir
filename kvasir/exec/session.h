@@ -224,6 +224,10 @@ class Session : private VariableSource {
   Outcome create_table(const sql::Statement& statement);
   Outcome drop_table(const sql::Statement& statement);
   Outcome show_tables(const sql::Statement& statement);
+  Outcome show_create_database(const sql::Statement& statement);
+  Outcome show_create_table(const sql::Statement& statement);
+  // SHOW CREATE's one row: what is named, and the statement that makes it.
+  Outcome created_by(const std::string& what, std::string name, std::string text) const;
   Outcome select_from_table(const sql::Select& select);
   // A derived table, `(query) AS alias`: its query run and read as a view
   // (1248 without an alias).

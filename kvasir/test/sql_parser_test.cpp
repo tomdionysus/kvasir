@@ -505,6 +505,26 @@ TEST(SqlParser, ShowWarningsAndErrors) {
   EXPECT_EQ(error_at("SHOW COUNT(1) WARNINGS"), 11u);
 }
 
+TEST(SqlParser, ShowCreate) {
+  auto s = one("SHOW CREATE DATABASE `a b`");
+  EXPECT_EQ(s.kind, Kind::show_create_database);
+  EXPECT_EQ(s.database, "a b");
+  EXPECT_FALSE(s.if_exists);
+  s = one("show create schema if not exists d");
+  EXPECT_EQ(s.kind, Kind::show_create_database);
+  EXPECT_EQ(s.database, "d");
+  EXPECT_TRUE(s.if_exists);
+  s = one("SHOW CREATE TABLE d.t");
+  EXPECT_EQ(s.kind, Kind::show_create_table);
+  ASSERT_EQ(s.tables.size(), 1u);
+  EXPECT_EQ(s.tables[0], (std::vector<std::string>{"d", "t"}));
+  EXPECT_EQ(error_at("SHOW CREATE"), 11u);
+  EXPECT_EQ(error_at("SHOW CREATE TABLE"), 17u);
+  EXPECT_EQ(error_at("SHOW CREATE TABLE t, u"), 19u);
+  EXPECT_EQ(error_at("SHOW CREATE TABLE t LIKE 'a'"), 20u);
+  EXPECT_EQ(error_at("SHOW CREATE DATABASE IF EXISTS d"), 24u);
+}
+
 TEST(SqlParser, SeveralStatements) {
   const std::string text = "SELECT 1; SELECT 2 ;\nSET @a=1;";
   const auto statements = parse(text);

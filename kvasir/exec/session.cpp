@@ -21,6 +21,7 @@
 #include "kvasir/exec/collation.h"
 #include "kvasir/exec/ddl.h"
 #include "kvasir/exec/rows.h"
+#include "kvasir/exec/show_create.h"
 #include "kvasir/exec/store.h"
 #include "kvasir/exec/temporal.h"
 #include "kvasir/protocol/messages.h"
@@ -945,6 +946,10 @@ Outcome Session::run(const sql::Statement& statement) {
       return drop_table(statement);
     case Kind::show_tables:
       return show_tables(statement);
+    case Kind::show_create_database:
+      return show_create_database(statement);
+    case Kind::show_create_table:
+      return show_create_table(statement);
     case Kind::insert:
       return insert(statement);
     case Kind::update:
@@ -4853,6 +4858,47 @@ Outcome Session::show_tables(const sql::Statement& statement) {
   Outcome outcome;
   outcome.result = std::move(result);
   return outcome;
+}
+
+Outcome Session::created_by(const std::string& what, std::string name, std::string text) const {
+  const auto e = eval_settings();
+  const auto type = [&](uint32_t characters) {
+    auto t = text_type(e, characters, true);
+    t.flags = c::not_null;
+    return t;
+  };
+  ResultSet result;
+  result.columns.push_back({what, type(64)});
+  result.columns.push_back({"Create " + what, type(1024)});
+  result.rows.push_back({std::move(name), std::move(text)});
+  Outcome outcome;
+  outcome.result = std::move(result);
+  return outcome;
+}
+
+Outcome Session::show_create_database(const sql::Statement& statement) {
+  const auto& name = statement.database;
+  // information_schema as SCHEMATA shows it, under the name as written
+  // (observed).
+  auto database = is_information_schema(name) ? std::optional(catalog::Database{name, "utf8mb3", "utf8mb3_general_ci"}) : _catalog.database(name);
+  if (!database) throw SqlError(er_bad_db_error, "42000", "Unknown database '" + name + "'");
+  return created_by("Database", name, create_database_text(*database, statement.if_exists));
+}
+
+Outcome Session::show_create_table(const sql::Statement& statement) {
+  const auto& written = statement.tables.front();
+  const auto database = database_of(written);
+  if (is_information_schema(database)) {
+    // 1109 for a view MySQL does not have.
+    information_schema_view(written.back(), _catalog);
+    throw SqlError(er_not_supported_yet, "42000", "This version of Kvasir doesn't yet support 'SHOW CREATE TABLE of a view'");
+  }
+  const auto table = _catalog.table({database, written.back()});
+  if (!table) {
+    if (!_catalog.database(database)) throw SqlError(er_bad_db_error, "42000", "Unknown database '" + database + "'");
+    throw SqlError(1146, "42S02", "Table '" + database + "." + written.back() + "' doesn't exist");
+  }
+  return created_by("Table", table->name, create_table_text(*table, _rows.next_auto(table->id, table->auto_increment)));
 }
 
 }  // namespace kvasir::exec

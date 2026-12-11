@@ -488,6 +488,12 @@ void Store::saw_auto(uint64_t table, uint64_t start, uint64_t value) {
   if (value >= rows.next_auto) rows.next_auto = value + 1;
 }
 
+uint64_t Store::next_auto(uint64_t table, uint64_t start) const {
+  dannan::contract::Lock lock(_mutex);
+  const auto found = _tables.find(table);
+  return found == _tables.end() ? start : std::max(found->second.next_auto, start);
+}
+
 uint64_t Store::next_row_id(uint64_t table) {
   dannan::contract::Lock lock(_mutex);
   return _tables[table].next_row_id++;

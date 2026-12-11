@@ -111,8 +111,13 @@ TEST(TxnStore, CountersAndDrops) {
   EXPECT_EQ(s.reserve_auto(1, 1, 1), 11u);
   s.saw_auto(1, 1, 3);
   EXPECT_EQ(s.reserve_auto(1, 1, 1), 12u);
-  // AUTO_INCREMENT = 5 as a table option.
+  // AUTO_INCREMENT = 5 as a table option. Reading the next value takes none.
+  EXPECT_EQ(s.next_auto(2, 5), 5u);
+  EXPECT_EQ(s.next_auto(2, 1), 1u);
   EXPECT_EQ(s.reserve_auto(2, 5, 1), 5u);
+  EXPECT_EQ(s.next_auto(2, 5), 6u);
+  EXPECT_EQ(s.next_auto(1, 1), 13u);
+  EXPECT_EQ(s.next_auto(1, 1), 13u);
   EXPECT_EQ(s.next_row_id(1), 1u);
   EXPECT_EQ(s.next_row_id(1), 2u);
   auto t = s.begin();

@@ -173,6 +173,8 @@ class Store {
   uint64_t reserve_auto(uint64_t table, uint64_t start, uint64_t count);
   // A value given explicitly: the counter moves past it.
   void saw_auto(uint64_t table, uint64_t start, uint64_t value);
+  // The value reserve_auto() would give next. The counter stays.
+  uint64_t next_auto(uint64_t table, uint64_t start) const;
   // The hidden row id of a table with no primary key.
   uint64_t next_row_id(uint64_t table);
 

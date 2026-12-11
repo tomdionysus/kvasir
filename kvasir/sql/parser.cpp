@@ -271,6 +271,22 @@ class Parser {
         if (peek().kind != TokenKind::string) fail(peek());
         s.like = take().value;
       }
+    } else if (word("SHOW") && word("CREATE", 1)) {
+      take();
+      take();
+      if (accept_word("TABLE")) {
+        s.kind = Statement::Kind::show_create_table;
+        s.tables.push_back(table_name());
+      } else {
+        if (!accept_word("DATABASE")) expect_word("SCHEMA");
+        s.kind = Statement::Kind::show_create_database;
+        if (accept_word("IF")) {
+          expect_word("NOT");
+          expect_word("EXISTS");
+          s.if_exists = true;
+        }
+        s.database = name();
+      }
     } else if (word("SHOW")) {
       s.kind = Statement::Kind::show_warnings;
       take();
