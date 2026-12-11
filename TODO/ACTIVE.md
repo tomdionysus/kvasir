@@ -311,6 +311,14 @@ it. What landed, and how, is in `TODO/COMPLETED.md`; this file is the plan.
   the table is in "With the other sessions"; the plan below is corrected
   to it.
 
+- **Dannan 0.9.0 to 0.14.2 can lose names on a slot move** where `char` is
+  signed (x86-64, macOS): one holding a byte of 0x80 or more is committed as
+  absent on the new set (the coordinator, 2026-12-11; found by reading, proof
+  to come). Kvasir 0.1.1 cannot meet it: its node runs no agreement, and
+  `RangeProposer` moves no slot. Ranges are not replicated, nor a member
+  changed, on a Dannan without the mend. Kvasir's own code was searched for
+  the same mistake and has none found.
+
 ## Next, in order
 
 1. **Dannan 0.15.0** when it is on apt: step 3 below (P0 crypto). Dagda:
@@ -616,6 +624,11 @@ The maintainer's, on the date given; relayed ones say who relayed them.
 - Kvasir's own: the x86-64 package comes from a workflow started by hand, as
   Lir's and Lugh's do, since no build node is x86-64. The RSA gap stays out of
   the patch, because closing it needs a later Dannan.
+
+### Signed `char` is part of the gate (2026-12-11, the coordinator's)
+
+A gate is not passed until the hosted x86-64 jobs pass and are read: the Pis'
+`char` is unsigned, and two machines must order the same keys alike.
 
 ### clang joins a step's gate (2026-12-11, Kvasir's own)
 
