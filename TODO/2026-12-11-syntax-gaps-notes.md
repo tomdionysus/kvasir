@@ -162,6 +162,32 @@ Second round, 2026-12-11:
   parameter's type is the one inferred at PREPARE.
 - DROP PREPARE says DEALLOCATE PREPARE in its 1243.
 
+Third round, 2026-12-11:
+
+- The database is the one current at PREPARE for the tables too: `SELECT
+  COUNT(*) FROM t` prepared in kv_p runs there from another database, and
+  the session's current database is not changed by it.
+- Strictness is the sql_mode's at EXECUTE (1406 though prepared under ''),
+  while how the text is read is the sql_mode's at PREPARE.
+- A DECIMAL variable bound to a bare `?` keeps its scale (1.50); in `? + 1`
+  it answers with 30 decimals.
+- Deprecation warnings of the text (1287 for `||`) are PREPARE's.
+
+Shape chosen:
+
+- The parser gives `Kind::prepare` (name; text or user variable),
+  `Kind::execute` (name; user variables) and `Kind::deallocate` (name).
+- The session keeps the names beside the protocol's ids (a map from the name,
+  compared without case, to an id), so both kinds count to
+  max_prepared_stmt_count, and both share `prepare`, `execute_prepared` and
+  `close_prepared`. COM_RESET_CONNECTION clears both.
+- A prepared statement keeps the database current at its PREPARE. To check:
+  the protocol's prepared statements should do the same.
+- PREPARE drops a statement of the same name first, whether or not the new
+  one is good (observed: 1243 after a failed PREPARE).
+- EXECUTE answers in the text protocol, as any statement sent as a query; a
+  lock wait runs the EXECUTE again from its text, as it does any query.
+
 ## GROUP_FLAG and a number cast to BINARY
 
 Probed on MySQL 8.4.13, 2026-12-11.
