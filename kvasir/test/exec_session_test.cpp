@@ -2439,6 +2439,27 @@ TEST(ExecSessionRows, Order) {
   EXPECT_EQ(run(b.s, "SELECT * FROM k").result->rows.size(), 4u);
 }
 
+// With autocommit each statement is a transaction, one whose only table is in
+// a subquery too: it ends with its statement, and the next reads what has
+// committed since.
+TEST(ExecSessionRows, ASubquerysTransactionEndsWithItsStatement) {
+  for (const std::string reading : {"SELECT (SELECT COUNT(*) FROM t)", "SET @x = (SELECT COUNT(*) FROM t)", "SELECT 1 WHERE EXISTS (SELECT * FROM t)",
+                                    "SELECT * FROM (SELECT COUNT(*) FROM t) AS d"}) {
+    SCOPED_TRACE(reading);
+    TableBed b;
+    auto other = b.other();
+    run(b.s, "CREATE TABLE t (a INT PRIMARY KEY)");
+    run(b.s, "INSERT INTO t VALUES (1)");
+    run(b.s, reading);
+    run(other, "INSERT INTO t VALUES (2)");
+    EXPECT_EQ(rows_of(run(b.s, "SELECT COUNT(*) FROM t")), (Rows{{"2"}}));
+    // One refused ends too.
+    EXPECT_EQ(refusal(b.s, "SELECT (SELECT a FROM t)").code, 1242);
+    run(other, "INSERT INTO t VALUES (3)");
+    EXPECT_EQ(rows_of(run(b.s, "SELECT COUNT(*) FROM t")), (Rows{{"3"}}));
+  }
+}
+
 // The manual's "Consistent Nonlocking Reads" across two sessions of one
 // node: what a transaction writes no one else sees until it commits; a
 // REPEATABLE READ transaction reads the snapshot of its first read;

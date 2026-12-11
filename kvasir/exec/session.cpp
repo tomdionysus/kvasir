@@ -994,6 +994,8 @@ Outcome Session::execute_whole(const sql::Statement& statement) {
   _statement_us = static_cast<int64_t>(_clock.unix_us());
   try {
     auto outcome = run(statement);
+    // One a subquery opened, in a statement with no table of its own.
+    end_statement(false);
     if (outcome.result) {
       _row_count = -1;
       _found_rows = outcome.result->rows.size();
@@ -1005,6 +1007,7 @@ Outcome Session::execute_whole(const sql::Statement& statement) {
     _warnings.insert(_warnings.begin(), literals.begin(), literals.end());
     return outcome;
   } catch (const SqlError& e) {
+    end_statement(true);
     _warnings.insert(_warnings.begin(), literals.begin(), literals.end());
     _warnings.insert(_warnings.end(), e.before().begin(), e.before().end());
     _warnings.push_back({"Error", e.code(), e.what()});
@@ -1012,6 +1015,7 @@ Outcome Session::execute_whole(const sql::Statement& statement) {
   } catch (const LockWaitNeeded&) {
     // Not run yet, as far as anyone can tell: the diagnostics stay the
     // statement before's.
+    end_statement(true);
     _warnings = std::move(_previous);
     throw;
   }
