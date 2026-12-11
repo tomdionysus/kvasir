@@ -31,13 +31,17 @@ it. What landed, and how, is in `TODO/COMPLETED.md`; this file is the plan.
   1. In progress, `feature/syntax-gaps` (local until its first
      part is green). MySQL's answers are in
      `TODO/2026-12-11-syntax-gaps-notes.md`; each part is tested first.
-     - The BINARY operator (`BINARY c`, which clients do send): written, its
-       tests seen failing without it (3 tests, 2461 of 2479 statements).
-       Left: the green run (488 tests, 2479 of 2479 expected), formatting,
-       the commit, and the gate of release and clang.
-     - SHOW CREATE DATABASE and SHOW CREATE TABLE, which mysqldump needs.
-       Every fact is in `catalog::Table`; the type's text is `column_type()`
-       in `exec/information_schema.cpp`, to be shared, not written again.
+     - The BINARY operator: committed locally, 487 tests of 488 and 2477 of
+       2479 statements. Left: the length of `BINARY -'1'` (23, Kvasir says
+       22) and the NUM flag MySQL gives a grouped `BINARY a`; then
+       formatting and the gate of release and clang.
+     - SHOW CREATE DATABASE and SHOW CREATE TABLE, which mysqldump needs: the
+       54 statements are recorded in `session.sql`, the code is not written.
+       Every fact is in `catalog::Table` but the AUTO_INCREMENT counter,
+       which needs a read in `txn::Store` that does not move it. The type's
+       text is `column_type()` in `exec/information_schema.cpp`, to be
+       shared, not written again. The recorder and the test now keep a
+       value's further lines (`more` lines); before, they were lost.
      - ALTER DATABASE, which needs an operation of its own in the catalog.
      - PREPARE, EXECUTE and DEALLOCATE PREPARE as SQL (the protocol's
        prepared statements work).

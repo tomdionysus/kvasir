@@ -28,7 +28,8 @@ whole output are in the ignored `build/capture/show-create.*` and
 ## SHOW CREATE TABLE
 
 - Columns `Table` (256) and `Create Table` (4096), VAR_STRING, NOT_NULL.
-- One line per column, two spaces in, then the keys (primary, unique, others),
+- One line per column, two spaces in, then the keys (primary, unique with no
+  nullable column, other unique, the rest, each in the order written),
   then `) ENGINE=InnoDB AUTO_INCREMENT=3 DEFAULT CHARSET=utf8mb4
   COLLATE=utf8mb4_0900_ai_ci COMMENT='tc'`.
 - A column: type, CHARACTER SET and COLLATE, NOT NULL, DEFAULT, ON UPDATE,
