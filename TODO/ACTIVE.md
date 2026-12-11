@@ -53,8 +53,15 @@ it. What landed, and how, is in `TODO/COMPLETED.md`; this file is the plan.
      (`build/set-transaction2.out` to `5.out`.) Found on the way: START
      TRANSACTION READ ONLY is read today but refuses no write, and SET
      SESSION's level changes the transaction under way.
-     The shape, settled (2026-12-11). The parser and its tests are written and
-     not yet built; the rest is not written:
+     The shape, settled (2026-12-11). Written, not committed: the parser, every
+     test (parser, variables, session) and 87 differential statements, whose
+     answers from MySQL are in `build/session.expected.new` (3345 statements,
+     no earlier answer changed), not yet copied over `session.expected`. The
+     tests are being run to see them fail. Still to write, in this order: the
+     subquery's leaked transaction (its own commit), SessionVariables, the
+     session, the 0x2000 status flag; then `session.expected`, README's
+     statement count and `docs/mysql-compatibility.md` (it says SET
+     TRANSACTION is not read):
      - Parser (written): `SET [scope] TRANSACTION` (TRANSACTION not followed by = or :=)
        becomes one or two Assignments to `transaction_isolation` and
        `transaction_read_only`, with a flag `next_transaction` when no scope
@@ -65,7 +72,7 @@ it. What landed, and how, is in `TODO/COMPLETED.md`; this file is the plan.
      - Session: the next transaction's level and access, and those of the
        transaction under way, fixed as it opens (BEGIN, or `transaction()`)
        and gone as it ends; every reader of `transaction_isolation` reads
-       those. A statement that must wait for a lock and is run again gets the
+       those. SET checks every system variable's value before it assigns any. A statement that must wait for a lock and is run again gets the
        next transaction's back. `_read_only_transaction` goes.
      - 1792: ahead of the table's lookup in INSERT, UPDATE and DELETE (1044
        for information_schema first), in a SELECT from a table FOR UPDATE, and
@@ -76,6 +83,8 @@ it. What landed, and how, is in `TODO/COMPLETED.md`; this file is the plan.
        FROM t)`, `SET @x = (SELECT ...)`) leaves its transaction open, and the
        next statement reads the old snapshot. The end of every statement is
        to end it; its own commit.
+     - Recorded: a DELETE naming a table with no current database is 1046
+       ahead of 1792.
      - Probed (`build/set-transaction6.out`): DDL refused by 1792 has already
        committed what came before. FOR UPDATE on information_schema is 1142
        in any transaction; Kvasir does not refuse it, left for later.
