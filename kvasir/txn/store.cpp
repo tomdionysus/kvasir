@@ -114,7 +114,9 @@ void Store::release(Transaction& t) {
   std::erase_if(_ranges, [&](const RangeLock& r) { return r.holder == t._id; });
   t._locks.clear();
   t._writes.clear();
-  t._statement_undo.clear();
+  t._undo.clear();
+  t._statement_start = 0;
+  t._savepoints = false;
   t._statement_locks.clear();
   t._statement_ranges.clear();
   t._snapshot.reset();
@@ -245,7 +247,50 @@ void Store::rollback(Transaction& t) {
 
 void Store::begin_statement(Transaction& t) {
   dannan::contract::Lock lock(_mutex);
-  t._statement_undo.clear();
+  if (!t._savepoints) t._undo.clear();
+  t._statement_start = t._undo.size();
+  t._statement_locks.clear();
+  t._statement_ranges.clear();
+}
+
+void Store::undo_writes(Transaction& t, size_t place) {
+  while (t._undo.size() > place) {
+    auto& undo = t._undo.back();
+    auto& writes = t._writes[undo.table];
+    if (undo.before) {
+      writes[undo.key] = std::move(*undo.before);
+    } else {
+      writes.erase(undo.key);
+    }
+    if (writes.empty()) t._writes.erase(undo.table);
+    t._undo.pop_back();
+  }
+}
+
+size_t Store::savepoint(Transaction& t) {
+  dannan::contract::Lock lock(_mutex);
+  // The undo of the statement before the first savepoint is of no more use.
+  if (!t._savepoints) t._undo.clear();
+  t._savepoints = true;
+  t._statement_start = t._undo.size();
+  t._statement_locks.clear();
+  t._statement_ranges.clear();
+  return t._undo.size();
+}
+
+void Store::rollback_to(Transaction& t, size_t place) {
+  dannan::contract::Lock lock(_mutex);
+  undo_writes(t, place);
+  t._statement_start = t._undo.size();
+  t._statement_locks.clear();
+  t._statement_ranges.clear();
+}
+
+void Store::forget_savepoints(Transaction& t) {
+  dannan::contract::Lock lock(_mutex);
+  t._undo.clear();
+  t._statement_start = 0;
+  t._savepoints = false;
   t._statement_locks.clear();
   t._statement_ranges.clear();
 }
@@ -254,15 +299,7 @@ void Store::undo_statement(Transaction& t) {
   std::vector<std::function<void()>> wakes;
   {
     dannan::contract::Lock lock(_mutex);
-    for (auto undo = t._statement_undo.rbegin(); undo != t._statement_undo.rend(); ++undo) {
-      auto& writes = t._writes[undo->table];
-      if (undo->before) {
-        writes[undo->key] = std::move(*undo->before);
-      } else {
-        writes.erase(undo->key);
-      }
-      if (writes.empty()) t._writes.erase(undo->table);
-    }
+    undo_writes(t, t._statement_start);
     // Each lock as it was before the statement, newest first.
     for (auto taken = t._statement_locks.rbegin(); taken != t._statement_locks.rend(); ++taken) {
       const auto& [name, had_shared] = *taken;
@@ -283,7 +320,6 @@ void Store::undo_statement(Transaction& t) {
                   [&](const RangeLock& r) { return std::find(t._statement_ranges.begin(), t._statement_ranges.end(), r.id) != t._statement_ranges.end(); });
     // Those waiting may find what they wanted free now.
     if (!t._statement_locks.empty() || !t._statement_ranges.empty()) wakes = waking(t._id);
-    t._statement_undo.clear();
     t._statement_locks.clear();
     t._statement_ranges.clear();
   }
@@ -365,7 +401,7 @@ void Store::write(Transaction& t, uint64_t table, const std::string& key, Transa
   auto& writes = t._writes[table];
   std::optional<Transaction::Pending> before;
   if (const auto p = writes.find(key); p != writes.end()) before = p->second;
-  t._statement_undo.push_back({table, key, std::move(before)});
+  t._undo.push_back({table, key, std::move(before)});
   writes[key] = std::move(pending);
 }
 

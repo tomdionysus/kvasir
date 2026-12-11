@@ -379,6 +379,20 @@ class Parser {
       s.kind = Statement::Kind::rollback;
       take();
       accept_word("WORK");
+      if (accept_word("TO")) {
+        s.kind = Statement::Kind::rollback_to;
+        accept_word("SAVEPOINT");
+        s.savepoint_name = name();
+      }
+    } else if (word("SAVEPOINT")) {
+      s.kind = Statement::Kind::savepoint;
+      take();
+      s.savepoint_name = name();
+    } else if (word("RELEASE")) {
+      s.kind = Statement::Kind::release_savepoint;
+      take();
+      expect_word("SAVEPOINT");
+      s.savepoint_name = name();
     } else {
       fail(peek());
     }

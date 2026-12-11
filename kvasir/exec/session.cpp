@@ -519,10 +519,56 @@ void Session::begin_definition() {
 void Session::rollback() {
   if (_transaction) _rows.rollback(*_transaction);
   _transaction.reset();
+  _savepoints.clear();
   _in_transaction = false;
   _current = {};
   _next = {};
 }
+
+namespace {
+
+// A savepoint's name as names compare: without case or accents, trailing
+// spaces counting (observed).
+std::string savepoint_key(const std::string& name) { return collation_by_id(system_collation)->sort_key(name); }
+
+}  // namespace
+
+std::vector<Session::Savepoint>::iterator Session::find_savepoint(const std::string& name) {
+  const auto key = savepoint_key(name);
+  const auto it = std::find_if(_savepoints.begin(), _savepoints.end(), [&](const Savepoint& s) { return s.name == key; });
+  if (it == _savepoints.end()) throw SqlError(1305, "42000", "SAVEPOINT " + name + " does not exist");
+  return it;
+}
+
+void Session::drop_savepoints(std::vector<Savepoint>::iterator first) {
+  _savepoints.erase(first, _savepoints.end());
+  // Those with a place come after those without.
+  if (_transaction && (_savepoints.empty() || !_savepoints.back().place)) _rows.forget_savepoints(*_transaction);
+}
+
+void Session::set_savepoint(const std::string& name) {
+  // A statement that is its own transaction ends with its savepoint.
+  if (!_in_transaction && _variables.number("autocommit")) return;
+  Savepoint s{savepoint_key(name), std::nullopt};
+  std::erase_if(_savepoints, [&](const Savepoint& other) { return other.name == s.name; });
+  if (_transaction) s.place = _rows.savepoint(*_transaction);
+  _savepoints.push_back(std::move(s));
+}
+
+void Session::rollback_to(const std::string& name) {
+  const auto it = find_savepoint(name);
+  // With no table used before it, MySQL's storage engine ends its transaction,
+  // locks and snapshot with it; the session's stays open (observed).
+  if (it->place) {
+    _rows.rollback_to(*_transaction, *it->place);
+  } else if (_transaction) {
+    _rows.rollback(*_transaction);
+    _transaction.reset();
+  }
+  drop_savepoints(it + 1);
+}
+
+void Session::release_savepoint(const std::string& name) { drop_savepoints(find_savepoint(name)); }
 
 EvalSettings Session::eval_settings() const {
   EvalSettings e;
@@ -914,6 +960,7 @@ sql::ParserOptions Session::parser_options() {
 void Session::commit() {
   const bool refused = _transaction && !_rows.commit(*_transaction);
   _transaction.reset();
+  _savepoints.clear();
   _in_transaction = false;
   _current = {};
   _next = {};
@@ -1156,6 +1203,15 @@ Outcome Session::run(const sql::Statement& statement) {
       return {};
     case Kind::rollback:
       rollback();
+      return {};
+    case Kind::savepoint:
+      set_savepoint(statement.savepoint_name);
+      return {};
+    case Kind::rollback_to:
+      rollback_to(statement.savepoint_name);
+      return {};
+    case Kind::release_savepoint:
+      release_savepoint(statement.savepoint_name);
       return {};
     case Kind::create_table:
       begin_definition();
@@ -5115,7 +5171,10 @@ void Session::set(const std::vector<sql::Assignment>& assignments) {
           _warnings.push_back({"Warning", 1681, "Updating '" + lower(a.name) + "' is deprecated. It will be made read-only in a future release."});
         }
         // Autocommit turned on, not set on again, commits what is open.
-        if (!was_on && _variables.number("autocommit") && _in_transaction) commit();
+        if (!was_on && _variables.number("autocommit")) {
+          if (_in_transaction) commit();
+          _savepoints.clear();
+        }
         break;
       }
       case Target::names: {
@@ -5384,7 +5443,8 @@ Prepared Session::add_prepared(sql::Statement statement) {
     std::vector<Warning> ignored;
     read_database_options(statement.database_options, ignored);
   }
-  for (const auto kind : {Kind::prepare, Kind::execute, Kind::deallocate, Kind::use, Kind::begin, Kind::show_warnings, Kind::alter_database})
+  for (const auto kind : {Kind::prepare, Kind::execute, Kind::deallocate, Kind::use, Kind::begin, Kind::savepoint, Kind::rollback_to, Kind::release_savepoint,
+                          Kind::show_warnings, Kind::alter_database})
     if (statement.kind == kind) throw unpreparable();
   if (!statement.unsupported.empty())
     throw SqlError(er_not_supported_yet, "42000", "This version of Kvasir doesn't yet support '" + statement.unsupported + "'");

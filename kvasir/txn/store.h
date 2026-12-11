@@ -65,8 +65,7 @@ class Transaction {
   struct Undo {
     uint64_t table;
     std::string key;
-    // What the transaction had written there before the statement, if
-    // anything.
+    // What the transaction had written there before, if anything.
     std::optional<Pending> before;
   };
   // The commit sequence it reads at, once it has read.
@@ -75,8 +74,11 @@ class Transaction {
   std::map<uint64_t, std::map<std::string, Pending>> _writes;
   // Lock names it holds.
   std::set<std::string> _locks;
-  // What the statement under way changed, undone in reverse if it fails.
-  std::vector<Undo> _statement_undo;
+  // What it changed, oldest first, undone in reverse: the statement's under way
+  // from `_statement_start` on, and what came before it while `_savepoints`.
+  std::vector<Undo> _undo;
+  size_t _statement_start = 0;
+  bool _savepoints = false;
   // Lock names the statement took, each with whether the transaction held it
   // shared before (a statement that took it exclusively gives back only
   // that).
@@ -101,6 +103,13 @@ class Store {
   // Marks the start of a statement: what it adds can be undone alone.
   void begin_statement(Transaction& t);
   void undo_statement(Transaction& t);
+  // A place in the transaction, between statements, that rollback_to() can
+  // undo its writes back to. It keeps its locks and its snapshot. Places after
+  // the one rolled back to no longer stand.
+  size_t savepoint(Transaction& t);
+  void rollback_to(Transaction& t, size_t place);
+  // No place given so far is needed again: what they kept is dropped.
+  void forget_savepoints(Transaction& t);
 
   enum class Inserted : uint8_t { inserted, duplicate, locked };
   // Inserts a row under `key`, locking it and each name in `unique` (the
@@ -259,6 +268,8 @@ class Store {
   // Sets what `t` has written under a key, keeping what was there for the
   // statement's undo.
   void write(Transaction& t, uint64_t table, const std::string& key, Transaction::Pending pending) DANNAN_REQUIRES(_mutex);
+  // Its writes from `place` in its undo on undone, newest first.
+  void undo_writes(Transaction& t, size_t place) DANNAN_REQUIRES(_mutex);
   void release(Transaction& t) DANNAN_REQUIRES(_mutex);
   // False when `t` is refused, its writes not made visible.
   bool commit_locked(Transaction& t) DANNAN_REQUIRES(_mutex);

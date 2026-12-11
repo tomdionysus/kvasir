@@ -79,10 +79,10 @@ node.
 
 Kvasir is "MySQL compatible, not MySQL based": the MySQL 8.4 Reference Manual and its
 client/server protocol are the specification, and nothing of MySQL is copied. Each
-behaviour is tested, and a differential gate replays 3534 statements, among them what
+behaviour is tested, and a differential gate replays 3667 statements, among them what
 Connector/J, Python's and Go's drivers send as they connect and the queries behind
 Connector/J's metadata calls, and compares every column's type, length, flags,
-value and error with what a MySQL 8.4.13 server answered: all 3534 match.
+value and error with what a MySQL 8.4.13 server answered: all 3667 match.
 Connector/J's `getTables` and `getColumns` against a running node answer as
 MySQL's do, field for field.
 
@@ -114,7 +114,7 @@ MySQL's do, field for field.
 
 Not yet built, and refused, as not supported (1235) or as a syntax error (1064):
 ALTER TABLE, foreign keys and CHECK constraints, common table expressions, window
-functions, savepoints, views, stored programs, users and grants, and the BIT, ENUM,
+functions, views, stored programs, users and grants, and the BIT, ENUM,
 SET, JSON and spatial types. `docs/mysql-compatibility.md` has the full coverage and
 the known differences.
 

@@ -25,6 +25,8 @@ a syntax error (1064).
   locking reads, the lock wait timeout and deadlock detection. READ UNCOMMITTED
   is served as READ COMMITTED. SET TRANSACTION, for the session or the next
   transaction alone, and READ ONLY transactions, which refuse writes (1792).
+  START TRANSACTION WITH CONSISTENT SNAPSHOT. SAVEPOINT, ROLLBACK TO and
+  RELEASE SAVEPOINT, which keep the locks MySQL keeps.
 - **Prepared statements**, through the protocol's commands and as SQL: PREPARE,
   EXECUTE ... USING and DEALLOCATE PREPARE.
 - **Types.** The integer, decimal, floating-point, character, binary, text, blob
@@ -52,7 +54,9 @@ a syntax error (1064).
 - Common table expressions, window functions, GROUP_CONCAT, the JSON aggregates,
   WITH ROLLUP and regular expressions.
 - Views, stored programs and triggers.
-- Savepoints, UPDATE IGNORE and EXPLAIN.
+- UPDATE IGNORE and EXPLAIN.
+- The functions COLLATION, CHARSET and COERCIBILITY.
+- COMMIT's and ROLLBACK's AND CHAIN and RELEASE.
 - Users, roles and grants. Accounts come from the node's settings.
 - Full-text and spatial indexes.
 - The BIT, ENUM, SET, JSON, VECTOR and spatial types.

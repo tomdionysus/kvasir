@@ -16357,3 +16357,364 @@ row -1
 end
 statement DROP DATABASE kv_rc
 end
+statement CREATE DATABASE kv_sp
+end
+statement USE kv_sp
+end
+statement CREATE TABLE t (id INT PRIMARY KEY AUTO_INCREMENT, v INT, UNIQUE KEY (v))
+end
+statement BEGIN
+end
+statement INSERT INTO t (v) VALUES (1)
+end
+statement SET autocommit = 1
+end
+statement ROLLBACK
+end
+statement SELECT COUNT(*) FROM t
+column COUNT(*)|LONGLONG|63|21|0|NOT_NULL BINARY NUM
+row 0
+end
+statement SET autocommit = 0
+end
+statement INSERT INTO t (v) VALUES (1)
+end
+statement SET autocommit = 0
+end
+statement ROLLBACK
+end
+statement SELECT COUNT(*) FROM t
+column COUNT(*)|LONGLONG|63|21|0|NOT_NULL BINARY NUM
+row 0
+end
+statement SET autocommit = 1
+end
+statement START TRANSACTION WITH CONSISTENT SNAPSHOT
+end
+statement SHOW WARNINGS
+column Level|VAR_STRING|255|28|31|NOT_NULL
+column Code|LONG|63|5|0|NOT_NULL UNSIGNED BINARY NUM
+column Message|VAR_STRING|255|2048|31|NOT_NULL
+end
+statement ROLLBACK
+end
+statement SET TRANSACTION ISOLATION LEVEL READ COMMITTED
+end
+statement START TRANSACTION WITH CONSISTENT SNAPSHOT, READ ONLY
+end
+statement SHOW WARNINGS
+column Level|VAR_STRING|255|28|31|NOT_NULL
+column Code|LONG|63|5|0|NOT_NULL UNSIGNED BINARY NUM
+column Message|VAR_STRING|255|2048|31|NOT_NULL
+row Warning	138	InnoDB: WITH CONSISTENT SNAPSHOT was ignored because this phrase can only be used with REPEATABLE READ isolation level.
+end
+statement INSERT INTO t (v) VALUES (1)
+error 1792|25006|Cannot execute statement in a READ ONLY transaction.
+end
+statement ROLLBACK
+end
+statement SET TRANSACTION ISOLATION LEVEL SERIALIZABLE
+end
+statement START TRANSACTION READ WRITE, WITH CONSISTENT SNAPSHOT
+end
+statement SHOW WARNINGS
+column Level|VAR_STRING|255|28|31|NOT_NULL
+column Code|LONG|63|5|0|NOT_NULL UNSIGNED BINARY NUM
+column Message|VAR_STRING|255|2048|31|NOT_NULL
+row Warning	138	InnoDB: WITH CONSISTENT SNAPSHOT was ignored because this phrase can only be used with REPEATABLE READ isolation level.
+end
+statement ROLLBACK
+end
+statement SET TRANSACTION ISOLATION LEVEL READ UNCOMMITTED
+end
+statement START TRANSACTION WITH CONSISTENT SNAPSHOT
+end
+statement SHOW WARNINGS
+column Level|VAR_STRING|255|28|31|NOT_NULL
+column Code|LONG|63|5|0|NOT_NULL UNSIGNED BINARY NUM
+column Message|VAR_STRING|255|2048|31|NOT_NULL
+row Warning	138	InnoDB: WITH CONSISTENT SNAPSHOT was ignored because this phrase can only be used with REPEATABLE READ isolation level.
+end
+statement ROLLBACK
+end
+statement TRUNCATE TABLE t
+end
+statement SAVEPOINT a
+end
+statement ROLLBACK TO a
+error 1305|42000|SAVEPOINT a does not exist
+end
+statement SHOW WARNINGS
+column Level|VAR_STRING|255|28|31|NOT_NULL
+column Code|LONG|63|5|0|NOT_NULL UNSIGNED BINARY NUM
+column Message|VAR_STRING|255|2048|31|NOT_NULL
+row Error	1305	SAVEPOINT a does not exist
+end
+statement RELEASE SAVEPOINT a
+error 1305|42000|SAVEPOINT a does not exist
+end
+statement BEGIN
+end
+statement INSERT INTO t (v) VALUES (1)
+end
+statement SAVEPOINT a
+end
+statement INSERT INTO t (v) VALUES (2)
+end
+statement SAVEPOINT b
+end
+statement UPDATE t SET v = 10 WHERE v = 1
+end
+statement DELETE FROM t WHERE v = 2
+end
+statement SELECT * FROM t ORDER BY id
+column id|LONG|63|11|0|NOT_NULL PRI_KEY AUTO_INCREMENT NUM PART_KEY
+column v|LONG|63|11|0|UNIQUE_KEY NUM PART_KEY
+row 1	10
+end
+statement ROLLBACK TO SAVEPOINT b
+end
+statement SELECT * FROM t ORDER BY id
+column id|LONG|63|11|0|NOT_NULL PRI_KEY AUTO_INCREMENT NUM PART_KEY
+column v|LONG|63|11|0|UNIQUE_KEY NUM PART_KEY
+row 1	1
+row 2	2
+end
+statement ROLLBACK WORK TO A
+end
+statement SELECT * FROM t ORDER BY id
+column id|LONG|63|11|0|NOT_NULL PRI_KEY AUTO_INCREMENT NUM PART_KEY
+column v|LONG|63|11|0|UNIQUE_KEY NUM PART_KEY
+row 1	1
+end
+statement ROLLBACK TO b
+error 1305|42000|SAVEPOINT b does not exist
+end
+statement INSERT INTO t (v) VALUES (3)
+end
+statement SELECT * FROM t ORDER BY id
+column id|LONG|63|11|0|NOT_NULL PRI_KEY AUTO_INCREMENT NUM PART_KEY
+column v|LONG|63|11|0|UNIQUE_KEY NUM PART_KEY
+row 1	1
+row 3	3
+end
+statement SAVEPOINT a
+end
+statement INSERT INTO t (v) VALUES (4)
+end
+statement INSERT INTO t (v) VALUES (5), (4)
+error 1062|23000|Duplicate entry '4' for key 't.v'
+end
+statement SELECT * FROM t ORDER BY id
+column id|LONG|63|11|0|NOT_NULL PRI_KEY AUTO_INCREMENT NUM PART_KEY
+column v|LONG|63|11|0|UNIQUE_KEY NUM PART_KEY
+row 1	1
+row 3	3
+row 4	4
+end
+statement ROLLBACK TO a
+end
+statement SELECT * FROM t ORDER BY id
+column id|LONG|63|11|0|NOT_NULL PRI_KEY AUTO_INCREMENT NUM PART_KEY
+column v|LONG|63|11|0|UNIQUE_KEY NUM PART_KEY
+row 1	1
+row 3	3
+end
+statement RELEASE SAVEPOINT a
+end
+statement ROLLBACK TO a
+error 1305|42000|SAVEPOINT a does not exist
+end
+statement SAVEPOINT x
+end
+statement SAVEPOINT y
+end
+statement SAVEPOINT z
+end
+statement RELEASE SAVEPOINT y
+end
+statement ROLLBACK TO z
+error 1305|42000|SAVEPOINT z does not exist
+end
+statement SELECT ROW_COUNT()
+column ROW_COUNT()|LONGLONG|63|21|0|NOT_NULL BINARY NUM
+row -1
+end
+statement ROLLBACK TO x
+end
+statement SELECT ROW_COUNT()
+column ROW_COUNT()|LONGLONG|63|21|0|NOT_NULL BINARY NUM
+row 0
+end
+statement COMMIT
+end
+statement ROLLBACK TO x
+error 1305|42000|SAVEPOINT x does not exist
+end
+statement SELECT * FROM t ORDER BY id
+column id|LONG|63|11|0|NOT_NULL PRI_KEY AUTO_INCREMENT NUM PART_KEY
+column v|LONG|63|11|0|UNIQUE_KEY NUM PART_KEY
+row 1	1
+row 3	3
+end
+statement BEGIN
+end
+statement SAVEPOINT a
+end
+statement INSERT INTO t (v) VALUES (6)
+end
+statement UPDATE t SET id = id + 100 WHERE v = 1
+end
+statement REPLACE INTO t VALUES (3, 6)
+end
+statement ROLLBACK TO a
+end
+statement SELECT * FROM t ORDER BY id
+column id|LONG|63|11|0|NOT_NULL PRI_KEY AUTO_INCREMENT NUM PART_KEY
+column v|LONG|63|11|0|UNIQUE_KEY NUM PART_KEY
+row 1	1
+row 3	3
+end
+statement INSERT INTO t VALUES (50, 6)
+end
+statement ROLLBACK TO a
+end
+statement ROLLBACK TO a
+end
+statement COMMIT
+end
+statement SELECT * FROM t ORDER BY id
+column id|LONG|63|11|0|NOT_NULL PRI_KEY AUTO_INCREMENT NUM PART_KEY
+column v|LONG|63|11|0|UNIQUE_KEY NUM PART_KEY
+row 1	1
+row 3	3
+end
+statement BEGIN
+end
+statement SAVEPOINT `é`
+end
+statement ROLLBACK TO e
+end
+statement ROLLBACK TO É
+end
+statement ROLLBACK TO `é `
+error 1305|42000|SAVEPOINT é  does not exist
+end
+statement SAVEPOINT `x `
+end
+statement ROLLBACK TO x
+error 1305|42000|SAVEPOINT x does not exist
+end
+statement SAVEPOINT ``
+end
+statement ROLLBACK TO ``
+end
+statement SAVEPOINT savepoint
+end
+statement ROLLBACK TO SAVEPOINT savepoint
+end
+statement ROLLBACK TO savepoint
+error 1064|42000|You have an error in your SQL syntax; check the manual that corresponds to your MySQL server version for the right syntax to use near '' at line 1
+end
+statement SAVEPOINT release
+error 1064|42000|You have an error in your SQL syntax; check the manual that corresponds to your MySQL server version for the right syntax to use near 'release' at line 1
+end
+statement SAVEPOINT a.b
+error 1064|42000|You have an error in your SQL syntax; check the manual that corresponds to your MySQL server version for the right syntax to use near '.b' at line 1
+end
+statement SAVEPOINT 'a'
+error 1064|42000|You have an error in your SQL syntax; check the manual that corresponds to your MySQL server version for the right syntax to use near ''a'' at line 1
+end
+statement SAVEPOINT
+error 1064|42000|You have an error in your SQL syntax; check the manual that corresponds to your MySQL server version for the right syntax to use near '' at line 1
+end
+statement ROLLBACK TO
+error 1064|42000|You have an error in your SQL syntax; check the manual that corresponds to your MySQL server version for the right syntax to use near '' at line 1
+end
+statement RELEASE a
+error 1064|42000|You have an error in your SQL syntax; check the manual that corresponds to your MySQL server version for the right syntax to use near 'a' at line 1
+end
+statement ROLLBACK TO e AND CHAIN
+error 1064|42000|You have an error in your SQL syntax; check the manual that corresponds to your MySQL server version for the right syntax to use near 'AND CHAIN' at line 1
+end
+statement BEGIN
+end
+statement ROLLBACK TO e
+error 1305|42000|SAVEPOINT e does not exist
+end
+statement SAVEPOINT d
+end
+statement CREATE TABLE u (a INT)
+end
+statement ROLLBACK TO d
+error 1305|42000|SAVEPOINT d does not exist
+end
+statement START TRANSACTION READ ONLY
+end
+statement SAVEPOINT r
+end
+statement SELECT COUNT(*) FROM t
+column COUNT(*)|LONGLONG|63|21|0|NOT_NULL BINARY NUM
+row 2
+end
+statement ROLLBACK TO r
+end
+statement INSERT INTO t (v) VALUES (9)
+error 1792|25006|Cannot execute statement in a READ ONLY transaction.
+end
+statement RELEASE SAVEPOINT r
+end
+statement COMMIT
+end
+statement SET autocommit = 0
+end
+statement SAVEPOINT a
+end
+statement SET TRANSACTION ISOLATION LEVEL READ COMMITTED
+end
+statement SET autocommit = 0
+end
+statement INSERT INTO t (v) VALUES (7)
+end
+statement ROLLBACK TO a
+end
+statement SET TRANSACTION READ ONLY
+error 1568|25001|Transaction characteristics can't be changed while a transaction is in progress
+end
+statement SELECT COUNT(*) FROM t
+column COUNT(*)|LONGLONG|63|21|0|NOT_NULL BINARY NUM
+row 2
+end
+statement ROLLBACK TO a
+end
+statement COMMIT
+end
+statement ROLLBACK TO a
+error 1305|42000|SAVEPOINT a does not exist
+end
+statement SAVEPOINT a
+end
+statement SET autocommit = 1
+end
+statement SET autocommit = 0
+end
+statement ROLLBACK TO a
+error 1305|42000|SAVEPOINT a does not exist
+end
+statement SET autocommit = 1
+end
+statement SELECT 1 AS savepoint
+column savepoint|LONGLONG|63|2|0|NOT_NULL BINARY NUM
+row 1
+end
+statement PREPARE p FROM 'SAVEPOINT a'
+error 1295|HY000|This command is not supported in the prepared statement protocol yet
+end
+statement PREPARE p FROM 'ROLLBACK TO a'
+error 1295|HY000|This command is not supported in the prepared statement protocol yet
+end
+statement PREPARE p FROM 'RELEASE SAVEPOINT a'
+error 1295|HY000|This command is not supported in the prepared statement protocol yet
+end
+statement DROP DATABASE kv_sp
+end

@@ -318,6 +318,9 @@ struct Statement {
     begin,
     commit,
     rollback,
+    savepoint,
+    rollback_to,
+    release_savepoint,
     show_warnings,
     create_database,
     alter_database,
@@ -368,6 +371,8 @@ struct Statement {
   std::optional<bool> read_only;
   // START TRANSACTION WITH CONSISTENT SNAPSHOT.
   bool consistent_snapshot = false;
+  // SAVEPOINT, ROLLBACK TO and RELEASE SAVEPOINT: its name as written.
+  std::string savepoint_name;
   // PREPARE, EXECUTE and DEALLOCATE PREPARE: the prepared statement's name as
   // written; PREPARE's text, or the user variable that holds it; the user
   // variables EXECUTE's USING names.

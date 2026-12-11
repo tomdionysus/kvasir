@@ -477,6 +477,22 @@ class Session : private VariableSource {
   // What the literals of the statement last parsed warned of, until it runs.
   LiteralWarnings _literals;
   bool _in_transaction = false;
+  // The transaction's savepoints, oldest first: each one's name as names
+  // compare, and its place in the store's transaction, none where the session
+  // had not used a table yet and so had none.
+  struct Savepoint {
+    std::string name;
+    std::optional<size_t> place;
+  };
+  std::vector<Savepoint> _savepoints;
+  void set_savepoint(const std::string& name);
+  void rollback_to(const std::string& name);
+  void release_savepoint(const std::string& name);
+  // Throws SqlError 1305 when there is none of the name.
+  std::vector<Savepoint>::iterator find_savepoint(const std::string& name);
+  // The savepoints from `first` on dropped, and what the store kept for them
+  // once none needs it.
+  void drop_savepoints(std::vector<Savepoint>::iterator first);
   // A transaction's isolation level and access mode, where they are not the
   // session's variables'.
   struct Characteristics {

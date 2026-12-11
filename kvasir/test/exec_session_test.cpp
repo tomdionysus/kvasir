@@ -3055,6 +3055,153 @@ TEST(ExecSessionRows, ConsistentSnapshot) {
   }
 }
 
+// Savepoints (the manual, "SAVEPOINT, ROLLBACK TO SAVEPOINT, and RELEASE
+// SAVEPOINT Statements"): ROLLBACK TO undoes the rows after it and drops the
+// savepoints after it; RELEASE drops it and those after it and undoes nothing;
+// one set again moves to the end; the transaction's end drops them all.
+TEST(ExecSessionRows, Savepoints) {
+  TableBed b;
+  run(b.s, "CREATE TABLE sp (id INT PRIMARY KEY, n INT, UNIQUE KEY (n))");
+  const auto missing = [&](const std::string& sql, const std::string& name) {
+    const auto r = refusal(b.s, sql);
+    EXPECT_EQ(r.code, 1305) << sql;
+    EXPECT_EQ(r.sqlstate, "42000") << sql;
+    EXPECT_EQ(r.message, "SAVEPOINT " + name + " does not exist") << sql;
+  };
+  const auto all = [&] { return rows_of(run(b.s, "SELECT id, n FROM sp ORDER BY id")); };
+
+  // Its own transaction, under autocommit, ends with it.
+  run(b.s, "SAVEPOINT a");
+  EXPECT_FALSE(b.s.in_transaction());
+  missing("ROLLBACK TO a", "a");
+  missing("RELEASE SAVEPOINT a", "a");
+
+  run(b.s, "BEGIN");
+  run(b.s, "INSERT INTO sp VALUES (1, 1)");
+  run(b.s, "SAVEPOINT a");
+  run(b.s, "INSERT INTO sp VALUES (2, 2)");
+  run(b.s, "SAVEPOINT b");
+  run(b.s, "UPDATE sp SET n = 10, id = 11 WHERE id = 1");
+  run(b.s, "DELETE FROM sp WHERE id = 2");
+  EXPECT_EQ(all(), (Rows{{"11", "10"}}));
+  run(b.s, "ROLLBACK TO SAVEPOINT b");
+  EXPECT_EQ(all(), (Rows{{"1", "1"}, {"2", "2"}}));
+  run(b.s, "ROLLBACK WORK TO A");
+  EXPECT_EQ(all(), (Rows{{"1", "1"}}));
+  missing("ROLLBACK TO b", "b");
+  EXPECT_TRUE(b.s.in_transaction());
+
+  // A statement that fails undoes itself alone and leaves the savepoints.
+  run(b.s, "INSERT INTO sp VALUES (3, 3)");
+  EXPECT_EQ(refusal(b.s, "INSERT INTO sp VALUES (4, 4), (5, 3)").code, 1062);
+  EXPECT_EQ(all(), (Rows{{"1", "1"}, {"3", "3"}}));
+  run(b.s, "SAVEPOINT b");
+  // Set again, a stands after b.
+  run(b.s, "SAVEPOINT a");
+  run(b.s, "INSERT INTO sp VALUES (6, 6)");
+  run(b.s, "ROLLBACK TO b");
+  missing("ROLLBACK TO a", "a");
+  EXPECT_EQ(all(), (Rows{{"1", "1"}, {"3", "3"}}));
+
+  run(b.s, "SAVEPOINT c");
+  run(b.s, "INSERT INTO sp VALUES (7, 7)");
+  run(b.s, "RELEASE SAVEPOINT b");
+  missing("ROLLBACK TO c", "c");
+  EXPECT_EQ(all(), (Rows{{"1", "1"}, {"3", "3"}, {"7", "7"}}));
+  // With none left, a failed statement still undoes itself alone.
+  EXPECT_EQ(refusal(b.s, "INSERT INTO sp VALUES (8, 8), (9, 7)").code, 1062);
+  run(b.s, "SAVEPOINT d");
+  run(b.s, "COMMIT");
+  EXPECT_EQ(all(), (Rows{{"1", "1"}, {"3", "3"}, {"7", "7"}}));
+  run(b.s, "BEGIN");
+  missing("ROLLBACK TO d", "d");
+  run(b.s, "SAVEPOINT d");
+  run(b.s, "ROLLBACK");
+  run(b.s, "BEGIN");
+  missing("ROLLBACK TO d", "d");
+  run(b.s, "SAVEPOINT d");
+  run(b.s, "BEGIN");
+  missing("ROLLBACK TO d", "d");
+  run(b.s, "SAVEPOINT d");
+  run(b.s, "CREATE TABLE sp2 (a INT)");
+  missing("ROLLBACK TO d", "d");
+}
+
+// A savepoint's name is told from others as utf8mb3_general_ci tells them, its
+// trailing spaces counting; an empty quoted one is a name, and an unquoted
+// `savepoint` is one too (observed).
+TEST(ExecSessionRows, SavepointNames) {
+  TableBed b;
+  run(b.s, "BEGIN");
+  run(b.s, "SAVEPOINT `\xC3\xA9`");
+  run(b.s, "ROLLBACK TO e");
+  run(b.s, "ROLLBACK TO \xC3\x89");
+  EXPECT_EQ(refusal(b.s, "ROLLBACK TO `e `").message, "SAVEPOINT e  does not exist");
+  run(b.s, "SAVEPOINT ``");
+  run(b.s, "ROLLBACK TO ``");
+  run(b.s, "SAVEPOINT savepoint");
+  run(b.s, "ROLLBACK TO SAVEPOINT savepoint");
+  EXPECT_THROW(run(b.s, "ROLLBACK TO savepoint"), sql::SyntaxError);
+  for (const char* text : {"SAVEPOINT a", "ROLLBACK TO a", "RELEASE SAVEPOINT a"})
+    EXPECT_EQ(refusal(b.s, std::string("PREPARE p FROM '") + text + "'").code, 1295) << text;
+}
+
+// With autocommit off a savepoint stands before any transaction is open, and
+// opens none; turning autocommit on drops them, even then (observed).
+TEST(ExecSessionRows, SavepointsWithoutAutocommit) {
+  TableBed b;
+  run(b.s, "CREATE TABLE sa (id INT PRIMARY KEY)");
+  run(b.s, "SET autocommit = 0");
+  run(b.s, "SAVEPOINT a");
+  EXPECT_FALSE(b.s.in_transaction());
+  run(b.s, "SET TRANSACTION ISOLATION LEVEL READ COMMITTED");
+  run(b.s, "SET autocommit = 0");
+  run(b.s, "INSERT INTO sa VALUES (1)");
+  run(b.s, "ROLLBACK TO a");
+  EXPECT_TRUE(b.s.in_transaction());
+  EXPECT_EQ(refusal(b.s, "SET TRANSACTION READ ONLY").code, 1568);
+  EXPECT_EQ(rows_of(run(b.s, "SELECT id FROM sa")), (Rows{}));
+  run(b.s, "COMMIT");
+  EXPECT_EQ(refusal(b.s, "ROLLBACK TO a").code, 1305);
+  run(b.s, "SAVEPOINT a");
+  run(b.s, "SET autocommit = 1");
+  run(b.s, "SET autocommit = 0");
+  EXPECT_EQ(refusal(b.s, "ROLLBACK TO a").code, 1305);
+}
+
+// What ROLLBACK TO keeps, as two sessions saw it on MySQL 8.4.13: where the
+// transaction had used a table before the savepoint, every lock taken since
+// and its snapshot; where it had not, neither.
+TEST(ExecSessionRows, SavepointsAndLocks) {
+  TableBed b;
+  auto other = b.other();
+  run(b.s, "CREATE TABLE sl (id INT PRIMARY KEY, n INT)");
+  run(b.s, "INSERT INTO sl VALUES (1, 1), (2, 2)");
+  run(b.s, "BEGIN");
+  EXPECT_EQ(rows_of(run(b.s, "SELECT COUNT(*) FROM sl")), (Rows{{"2"}}));
+  run(b.s, "SAVEPOINT a");
+  run(b.s, "UPDATE sl SET n = 5 WHERE id = 1");
+  run(b.s, "INSERT INTO sl VALUES (3, 3)");
+  run(b.s, "ROLLBACK TO a");
+  EXPECT_THROW(run(other, "UPDATE sl SET n = 6 WHERE id = 1"), LockWaitNeeded);
+  EXPECT_THROW(run(other, "INSERT INTO sl VALUES (3, 3)"), LockWaitNeeded);
+  run(other, "INSERT INTO sl VALUES (4, 4)");
+  EXPECT_EQ(rows_of(run(b.s, "SELECT COUNT(*) FROM sl")), (Rows{{"2"}}));
+  run(b.s, "COMMIT");
+  run(other, "INSERT INTO sl VALUES (3, 3)");
+
+  run(b.s, "BEGIN");
+  run(b.s, "SAVEPOINT a");
+  run(b.s, "UPDATE sl SET n = 5 WHERE id = 1");
+  EXPECT_THROW(run(other, "UPDATE sl SET n = 6 WHERE id = 1"), LockWaitNeeded);
+  run(b.s, "ROLLBACK TO a");
+  run(other, "UPDATE sl SET n = 6 WHERE id = 1");
+  EXPECT_EQ(rows_of(run(b.s, "SELECT n FROM sl WHERE id = 1")), (Rows{{"6"}}));
+  EXPECT_TRUE(b.s.in_transaction());
+  run(b.s, "ROLLBACK TO a");
+  run(b.s, "COMMIT");
+}
+
 // An upsert whose row another transaction holds waits for it; an INSERT ...
 // SELECT whose source fails leaves nothing.
 TEST(ExecSessionRows, UpsertsWaitAndSourcesFail) {
