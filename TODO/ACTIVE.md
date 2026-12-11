@@ -48,51 +48,10 @@ it. What landed, and how, is in `TODO/COMPLETED.md`; this file is the plan.
      48745232363 passed, all 9 jobs.)
   6. (An expression's COLLATE with utf8's older names: done and merged,
      COMPLETED.md; hosted run 48749453450 passed, all 9 jobs.)
-  7. **In progress, branch `feature/savepoints`** (the same worktree). All of
-     it is written and passes a release build's suite: 551 tests, 3667 of 3667
-     statements. Every new test was seen failing first: the six session tests
-     and 3652 of 3653 without the code, and (z)'s test and 3664 of 3667
-     without its fix. Split into four commits, z, a, b and c, and on the forge
-     at c49ebcc. Its gate is running on node-c, release and clang (551 tests,
-     3667 statements expected; `build/gate.log`). Left, in order: the gate, the
-     record, the merge, the pushes and the branch's deletion.
-     z. ROW_COUNT() is -1 after any failed statement; Kvasir kept the count of
-        the statement before. FOUND_ROWS() stays (`build/rowcount.out`). In
-        0.1.0 too.
-     a. `SET autocommit = 1` with autocommit already on commits the open
-        transaction, so `BEGIN; INSERT; SET autocommit = 1; ROLLBACK` keeps the
-        row. MySQL commits only where it was off (`build/sp3.out`). In 0.1.0
-        too.
-     b. `START TRANSACTION WITH CONSISTENT SNAPSHOT` takes no snapshot until
-        the first read. MySQL takes it there under REPEATABLE READ, and
-        otherwise ignores the phrase with warning 138.
-     c. SAVEPOINT, ROLLBACK [WORK] TO [SAVEPOINT] and RELEASE SAVEPOINT, which
-        ORMs use for nested transactions. MySQL's answers
-        (`build/savepoint.sql` and `.out` in the worktree):
-     - Names compare without case; an empty quoted one is taken. A savepoint
-       set again under its name moves to the end.
-     - ROLLBACK TO undoes the rows after it, drops the savepoints after it and
-       keeps itself; RELEASE drops it and those after it, and undoes nothing.
-       No such savepoint is 1305 (42000), "SAVEPOINT a does not exist", the
-       name as written, and leaves the transaction open.
-     - Outside a transaction under autocommit, SAVEPOINT is taken and holds
-       nothing: ROLLBACK TO is then 1305. COMMIT, ROLLBACK, DDL and BEGIN drop
-       them all. A READ ONLY transaction takes them.
-     - AUTO_INCREMENT values used after it are not given back.
-     - `savepoint` stays a name; `release` is reserved. PREPARE refuses all
-       three (1295).
-     - Names compare as utf8mb3_general_ci, trailing spaces counting.
-     - If the transaction had used a table before the savepoint (a read, or a
-       consistent snapshot), ROLLBACK TO keeps every lock taken since, an undone
-       INSERT's too, and the snapshot. If it had not, it lets go of every lock
-       and the snapshot (`build/sp-locks.out`, `sp-snap.out`; the manual says
-       only that InnoDB keeps the locks).
-     - With autocommit off, SAVEPOINT holds before any transaction is open and
-       opens none: SET TRANSACTION is still taken after it.
-     The design: a savepoint is a position in an undo log the store keeps for
-     the whole transaction, or no position where the store has no transaction
-     yet; rolling back to the latter ends the store's and leaves the session's
-     open.
+  7. (Savepoints, with ROW_COUNT() after an error, SET autocommit = 1 and WITH
+     CONSISTENT SNAPSHOT: done and merged, COMPLETED.md. 0.1.0 has the first
+     two defects, and a ROLLBACK after the second undoes nothing. The next
+     release carries the fixes.)
   8. **Next**: COLLATION(), CHARSET() and COERCIBILITY(), now 1235. Nothing is
      written. MySQL's answers are in `build/collation-fn.out` (the worktree):
      - The first two are VAR_STRING of 64 utf8mb3 characters, coercibility 4;
@@ -115,7 +74,7 @@ it. What landed, and how, is in `TODO/COMPLETED.md`; this file is the plan.
   2026-12-07 links libdannan-dev 0.14.1 from the apt repository and drives
   its client tests with Debian's MariaDB client (step 1, done;
   COMPLETED.md), which found and fixed the OK packet's info encoding. Last
-  gate: release and clang, **542 tests, 3520 of 3520** differential
+  gate: release and clang, **551 tests, 3667 of 3667** differential
   statements each (2026-12-11); ASan and TSan last at 449 tests, before step 4.
 - **Dannan 0.15.0 to read ahead of its tag** (Dannan, 2026-12-11): atomic
   commit and node admission are on its `feature/crypto-ports` at ebdc4da, not

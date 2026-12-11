@@ -2,6 +2,36 @@
 
 The record, newest first. Each entry says what landed, with its gate counts.
 
+## 2026-12-11: Savepoints, and three transaction and error defects
+
+Gate: release and clang on a build machine at c49ebcc, each 551 tests and 3667
+of 3667 differential statements. MySQL's answers are in `build/savepoint.out`,
+`sp3.out`, `sp-locks.out`, `sp-snap.out` and `rowcount.out` (the worktree
+`build/wt-upsert`).
+
+- SAVEPOINT, ROLLBACK [WORK] TO [SAVEPOINT] and RELEASE SAVEPOINT. The store
+  keeps one undo log for the whole transaction, and a savepoint is a place in
+  it; one set before the transaction used a table has no place, and rolling
+  back to it ends the store's transaction and leaves the session's open.
+- Names compare as utf8mb3_general_ci; one set again moves to the end; no such
+  name is 1305 and leaves the transaction open. COMMIT, ROLLBACK, DDL and BEGIN
+  drop them all. PREPARE refuses all three (1295).
+- ROLLBACK TO keeps the locks and the snapshot where the transaction had used
+  a table before the savepoint, and lets go of both where it had not, as the
+  server does (Decisions).
+- `SET autocommit = 1` with autocommit already on no longer commits the open
+  transaction. In 0.1.0 it does, and a ROLLBACK after it undoes nothing.
+- START TRANSACTION WITH CONSISTENT SNAPSHOT takes its snapshot there, not at
+  the first read; at any level but REPEATABLE READ it is ignored with warning
+  138.
+- ROW_COUNT() is -1 after any failed statement; it kept the count of the one
+  before, in 0.1.0 too. FOUND_ROWS() stays.
+- Seen failing first: six session tests, then the differential at 3652 of 3653
+  with savepoints written, which found ROW_COUNT()'s; its own test and 3664 of
+  3667 without that fix.
+- Branch deleted, merged: `feature/savepoints`, its tip the commit that adds
+  this entry (forge and local; it was never on GitHub).
+
 ## 2026-12-11: An expression's COLLATE with utf8's older names
 
 Gate: release and clang on a build machine at 207eb8e, each 542 tests and 3520
