@@ -50,14 +50,26 @@ it. What landed, and how, is in `TODO/COMPLETED.md`; this file is the plan.
      collation, as in CREATE TABLE. In MySQL the COLLATE itself gives no
      warning, and 1253 and 1273 quote the name as written
      (`build/collate-utf8-expr.out`, main checkout). Seven differential
-     statements are recorded (3520 in all); their run on the unchanged code is
-     `build/run2.log` and `build/tests2.log` in the worktree. The fix, not yet
-     built: `Evaluator::explicit_collation` reads the name through
-     `without_utf8_alias`, and `utf8` leaves `other_charsets` (variables.cpp),
-     where it stood only for this, or `utf8_nosuch` would be 1253.
-     Left, in order: the build and suite, the gate, the record, the merge.
-     After it, nothing is chosen: the next item is whatever under "Next" waits
-     on nobody, unless Dannan 0.15.0 has landed.
+     statements are recorded (3520 in all); five failed on the unchanged code.
+     The fix is 658440d; its gate is running (`build/gate.log` there).
+     Left, in order: the gate, the record, the merge.
+  7. **Next**: SAVEPOINT, ROLLBACK [WORK] TO [SAVEPOINT] and RELEASE SAVEPOINT,
+     which ORMs use for nested transactions. Nothing is written. MySQL's
+     answers (`build/savepoint.sql` and `.out` in the worktree):
+     - Names compare without case; an empty quoted one is taken. A savepoint
+       set again under its name moves to the end.
+     - ROLLBACK TO undoes the rows after it, drops the savepoints after it and
+       keeps itself; RELEASE drops it and those after it, and undoes nothing.
+       No such savepoint is 1305 (42000), "SAVEPOINT a does not exist", the
+       name as written, and leaves the transaction open.
+     - Outside a transaction under autocommit, SAVEPOINT is taken and holds
+       nothing: ROLLBACK TO is then 1305. COMMIT, ROLLBACK, DDL and BEGIN drop
+       them all. A READ ONLY transaction takes them.
+     - AUTO_INCREMENT values used after it are not given back.
+     - `savepoint` stays a name; `release` is reserved. PREPARE refuses all
+       three (1295).
+     Not probed yet: whether rows locked after the savepoint stay locked (the
+     manual says InnoDB keeps the locks), and a deadlock's rollback.
 - Probing a collation: a literal with an introducer (`_utf8mb4 0x...`) has
   the character set's default collation, not the connection's; state COLLATE
   on every operand. This misled the first LOCATE probes.
