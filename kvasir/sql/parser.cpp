@@ -278,6 +278,11 @@ class Parser {
         while (symbol(",") && (take(), true));
         if (!accept_word("RESTRICT")) accept_word("CASCADE");
       }
+    } else if (word("TRUNCATE")) {
+      take();
+      s.kind = Statement::Kind::truncate_table;
+      accept_word("TABLE");
+      s.tables.push_back(table_name());
     } else if (word("PREPARE")) {
       take();
       s.kind = Statement::Kind::prepare;

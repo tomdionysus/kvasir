@@ -241,6 +241,7 @@ class Session : private VariableSource {
   Outcome show_databases(const sql::Statement& statement);
   Outcome create_table(const sql::Statement& statement);
   Outcome drop_table(const sql::Statement& statement);
+  Outcome truncate_table(const sql::Statement& statement);
   Outcome show_tables(const sql::Statement& statement);
   Outcome show_create_database(const sql::Statement& statement);
   Outcome show_create_table(const sql::Statement& statement);

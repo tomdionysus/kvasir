@@ -44,7 +44,7 @@ a syntax error (1064).
 
 ## SQL not covered
 
-- ALTER TABLE, CREATE INDEX, TRUNCATE TABLE and temporary tables.
+- ALTER TABLE, CREATE INDEX and temporary tables.
 - A database's ENCRYPTION 'Y' and READ ONLY = 1.
 - SHOW CREATE TABLE of one of information_schema's views.
 - Foreign keys, CHECK constraints, generated columns and partitioning.
@@ -129,10 +129,9 @@ tests do not check which is chosen. Certificates and sign-in are not changed by 
   locks; MySQL keeps them.
 - Locking reads lock the rows WHERE keeps; only a single-column integer
   primary key's bounds narrow a range lock.
-- TRUNCATE TABLE is not read (1064).
-- DROP TABLE and DROP DATABASE do not wait for the transactions using a table;
-  MySQL's wait on a metadata lock, up to lock_wait_timeout. Instead a
-  transaction that wrote the table, or locked rows of it, is refused at its
+- DROP TABLE, TRUNCATE TABLE and DROP DATABASE do not wait for the
+  transactions using a table; MySQL's wait on a metadata lock, up to
+  lock_wait_timeout. Instead a transaction that wrote the table, or locked rows of it, is refused at its
   commit and rolled back whole (1213), and one whose snapshot is older than a
   table made since cannot read it (1412, as MySQL).
 - SET GLOBAL TRANSACTION, as every SET GLOBAL, is refused (1235).

@@ -319,6 +319,7 @@ struct Statement {
     show_databases,
     create_table,
     drop_table,
+    truncate_table,
     show_tables,
     show_create_database,
     show_create_table,

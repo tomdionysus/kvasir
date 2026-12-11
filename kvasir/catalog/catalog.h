@@ -67,6 +67,9 @@ class Catalog {
   // given. With `if_exists` the ones found are dropped all the same;
   // without, nothing is dropped when any is missing.
   std::vector<TableName> drop_tables(const std::vector<TableName>& names, bool if_exists);
+  // Makes the table anew, as another of the same definition: a new id, and
+  // AUTO_INCREMENT from 1. The id it had; nothing when there is no such table.
+  std::optional<uint64_t> truncate_table(const TableName& name);
   std::optional<Table> table(const TableName& name) const;
   // The database's tables' names in byte order; nothing when there is no
   // such database.
