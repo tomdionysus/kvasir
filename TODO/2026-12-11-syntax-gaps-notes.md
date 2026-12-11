@@ -280,6 +280,42 @@ Where the code goes:
   in `functions.cpp` (about line 406), the SELECT list under DECIMAL, and
   the columns INSERT and UPDATE write, with a string's type.
 
+- A variable's string of any character set is given as text in the
+  connection's set and collation, VAR_STRING 65532 (probed: `X'41'` is 'A',
+  `_latin1 X'E9'` is the same letter in utf8mb4, a utf8mb4_bin string reports
+  the connection's collation). Under a kept integer COLLATION(?) is `binary`,
+  and 'A' reads 0, HEX(?) too.
+
+The re-typing rule, as one function:
+
+- Each value is met against its parameter's type in force. A string that
+  converts whole to that type counts as that type ('2.7' under an integer
+  counts as DECIMAL); any other string as a string.
+- When a value's class is later than the type in force (string, integer,
+  DECIMAL, DOUBLE, in that order), or an integer's signedness differs, every
+  parameter is typed again: a number by its own type, NULL by its inferred
+  type, a string by the type in force if that is a string (65532 stays
+  65532), else a string of length 262140.
+- Otherwise the types stay and each value is converted to its own.
+
+How a string held under a numeric type is read:
+
+- `Parameter` gains a flag: the value was given as a string. `limit_of()`
+  refuses such a value under EXECUTE (1210), even '5' held as an integer.
+- `Evaluator::value()` reads it by the type, with that type's 1292: an
+  integer's leading digits, DECIMAL's and DOUBLE's leading number, with
+  `leading()` of `cast.cpp`, which leaves its anonymous namespace for this and
+  for the test whether a string is a whole number. `HEX(?)`, arithmetic,
+  comparison and `SET @o = ?` use `value()`.
+- A second reader gives the text as given: for a function's text arguments,
+  LIKE, IS NULL, and what INSERT and UPDATE store from a bare `?` (with a
+  string's type). A bare `?` in a SELECT list under DECIMAL shows that text
+  too; under an integer or DOUBLE it shows `value()`.
+- The sites: `to_text(evaluator.value(...))` in `session.cpp` where a row is
+  sent (a table's SELECT, a join's, a SELECT without FROM, the grouped one);
+  `stored_text(...)`'s callers (INSERT, ON DUPLICATE KEY UPDATE, `assign()`)
+  and `ddl.cpp`'s.
+
 ## GROUP_FLAG and a number cast to BINARY
 
 Probed on MySQL 8.4.13, 2026-12-11.

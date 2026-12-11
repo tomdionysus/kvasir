@@ -42,7 +42,7 @@ it. What landed, and how, is in `TODO/COMPLETED.md`; this file is the plan.
        tests, 2670 of 2670 statements as MySQL.
      - In progress: PREPARE, EXECUTE and DEALLOCATE PREPARE as SQL. All the
        probing is done and the shape chosen, with where each change goes, in
-       the notes ("Shape chosen" and "Where the code goes"). Its statements
+       the notes ("Shape chosen" to the end of that section). Its statements
        (from "# PREPARE, EXECUTE" to the end of `session.sql`) and MySQL's
        answers in `session.expected` are written, not committed: they go in
        with the code. Next, in order: parser and session tests, seen
