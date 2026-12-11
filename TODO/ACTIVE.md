@@ -182,6 +182,11 @@ The maintainer's, on the date given; relayed ones say who relayed them.
 
 ### Kvasir's own, not the maintainer's
 
+- A collation of a character set Kvasir does not convert, with no character set
+  given before it, is refused for a table with 1235 as it already was for a
+  database: the two read their options with one function, so that MySQL's rules
+  for them are kept once (2026-12-11).
+
 - 2026-12-11: a commit refused because a table it wrote or locked rows of was
   dropped since answers 1213 (40001) with its own message. The transaction is
   rolled back whole, which 1213 tells a client and its driver to retry; 1412
@@ -473,10 +478,6 @@ typing a second time.
   DNS; the system resolver, or Dannan's DNS client.
 - **Order of the SQL work** (2026-11-22, -23): the writes, then joins, then
   temporal types, then subqueries and UNION; then character sets.
-- A collation of a character set Kvasir does not convert, with no character set
-  given before it, is refused for a table with 1235 as it already was for a
-  database: the two read their options with one function, so that MySQL's rules
-  for them are kept once (2026-12-11).
 
 ## Crypto inventory (2026-12-07; its fixes are step 3 of "Next")
 
