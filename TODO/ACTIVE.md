@@ -59,8 +59,9 @@ it. What landed, and how, is in `TODO/COMPLETED.md`; this file is the plan.
      (`build/set-transaction2.out` to `5.out`.) Found on the way: START
      TRANSACTION READ ONLY is read today but refuses no write, and SET
      SESSION's level changes the transaction under way.
-     The shape, settled and not written yet:
-     - Parser: `SET [scope] TRANSACTION` (TRANSACTION not followed by = or :=)
+     The shape, settled (2026-12-11). The parser and its tests are written and
+     not yet built; the rest is not written:
+     - Parser (written): `SET [scope] TRANSACTION` (TRANSACTION not followed by = or :=)
        becomes one or two Assignments to `transaction_isolation` and
        `transaction_read_only`, with a flag `next_transaction` when no scope
        is given, which a bare `@@name` sets too. Statement::read_only becomes
