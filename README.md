@@ -24,9 +24,20 @@ nodes, so everything is lost when the node stops. It therefore starts only at th
 what it is, how to integrate with it, the standards it follows and where the
 documentation is.
 
+## Install
+
+The 0.1 releases, from 0.1.1 on, are for Debian 13 (x86-64 or arm64) in the
+tomcully.com apt repository. They are the same prototype: one node, in memory.
+
+```
+sudo curl -fsSLo /etc/apt/sources.list.d/tomcully.sources https://tomcully.com/apt/tomcully.sources
+sudo apt update
+sudo apt install kvasir
+```
+
 ## Build
 
-Kvasir is not published as a package; build it from source. It needs a C++20
+What this branch adds since the last release is built from source. It needs a C++20
 compiler (GCC 14 or Clang 19), CMake 3.24 or later, OpenSSL 3, Dannan's
 development package (`libdannan-dev` 0.14, which brings the Boost, 1.92.0, and
 yaml-cpp it was built with) from the tomcully.com apt repository, and
@@ -79,10 +90,10 @@ node.
 
 Kvasir is "MySQL compatible, not MySQL based": the MySQL 8.4 Reference Manual and its
 client/server protocol are the specification, and nothing of MySQL is copied. Each
-behaviour is tested, and a differential gate replays 3667 statements, among them what
+behaviour is tested, and a differential gate replays 3941 statements, among them what
 Connector/J, Python's and Go's drivers send as they connect and the queries behind
 Connector/J's metadata calls, and compares every column's type, length, flags,
-value and error with what a MySQL 8.4.13 server answered: all 3667 match.
+value and error with what a MySQL 8.4.13 server answered: all 3941 match.
 Connector/J's `getTables` and `getColumns` against a running node answer as
 MySQL's do, field for field.
 
@@ -154,8 +165,8 @@ conventions and no duplicated code:
 `tools/ci.sh` runs one step at a time: `check` (header blocks and formatting),
 `release`, `clang`, `tidy`, `coverage`, `fuzz` and `deb`, which CI runs on each push,
 and `asan` and `tsan`, run before a release. `deb` builds a Debian package
-(`docs/packaging.md`) to keep the packaging working; no package is published while
-Kvasir is a prototype. Build options are
+(`docs/packaging.md`) to keep the packaging working; only a release's are published.
+Build options are
 `KVASIR_BUILD_TESTING`, `KVASIR_BUILD_FUZZING` (clang with libFuzzer),
 `KVASIR_WARNINGS_AS_ERRORS` and `KVASIR_DANNAN_VERSION` (the Dannan release).
 

@@ -65,6 +65,8 @@ struct Column {
   std::string table;
   std::string original_table;
   std::string original_name;
+  // A table's own column, not an expression's, even through a derived table.
+  bool field = false;
 };
 
 struct ResultSet {

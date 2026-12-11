@@ -51,6 +51,8 @@ struct View {
   std::vector<txn::Row> rows;
   // A derived table's rows, not one of information_schema's views.
   bool derived = false;
+  // Of a derived table, which columns compare as a table's own do.
+  std::vector<bool> fields;
 };
 
 // The view `name` names (in any case), built from `catalog` now. Throws

@@ -132,6 +132,9 @@ tests do not check which is chosen. Certificates and sign-in are not changed by 
   smaller.
 - A statement that waited for a lock releases and retakes its earlier
   locks; MySQL keeps them.
+- A row compared with a row of constants reads a quoted number beside a BIGINT
+  as a DOUBLE, so past 2^53 `(b, 1) = ('9007199254740993', 1)` also matches
+  the neighbour; MySQL compares that exactly.
 - Locking reads lock the rows WHERE keeps; only a single-column integer
   primary key's bounds narrow a range lock.
 - DROP TABLE, TRUNCATE TABLE and DROP DATABASE do not wait for the

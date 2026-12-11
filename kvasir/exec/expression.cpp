@@ -147,11 +147,11 @@ double parse_double(std::string_view text) {
   return v;
 }
 
-int written_digits(std::string_view text) {
-  int n = 0;
-  for (const char ch : text)
-    if (ch >= '0' && ch <= '9') ++n;
-  return n;
+// A DECIMAL literal's text as MySQL reads it: of the zeros it starts with, one
+// is kept (observed: 007.5 has the digits of 07.5).
+HeldLiteral written_literal(std::string_view text) {
+  while (text.starts_with("00")) text.remove_prefix(1);
+  return held_literal(text);
 }
 
 }  // namespace
@@ -334,11 +334,11 @@ ResultType Evaluator::typed(const Expr& e) const {
       const auto v = parse_uint(digits);
       if (v && *v <= static_cast<uint64_t>(std::numeric_limits<int64_t>::max())) return integer_type(precision, false, true);
       if (v) return integer_type(precision, true, true);
-      return decimal_type(precision, 0, true);
+      return decimal_type(held_literal(digits).over ? decimal_max_precision : precision, 0, true);
     }
     case ExprKind::decimal: {
-      const auto point = e.value.find('.');
-      return decimal_type(written_digits(e.value), static_cast<int>(e.value.size() - point - 1), true);
+      const auto held = written_literal(e.value);
+      return decimal_type(held.whole + held.fraction, held.fraction, true);
     }
     case ExprKind::floating:
       return double_type(static_cast<uint32_t>(e.value.size()), true);
@@ -1012,6 +1012,76 @@ std::optional<int> Evaluator::compare_values(const Value& x, const ResultType& t
   return compare(as_decimal(x), as_decimal(y));
 }
 
+Evaluator::Stands Evaluator::stands(const Expr& e) const {
+  if (e.kind == ExprKind::column) {
+    auto found = _settings.columns ? _settings.columns->find_column(e.path) : std::nullopt;
+    if (!found && _settings.outer) found = _settings.outer->find_column(e.path);
+    return found && found->field ? Stands::field : Stands::varying;
+  }
+  // A subquery of no table is its constant; one that reads any is not, though
+  // it gives the same throughout (observed).
+  if (e.kind == ExprKind::subquery) {
+    const auto& q = *e.query;
+    const bool bare = e.value.empty() && !q.set && q.from.empty() && !q.where && !q.having && !q.limit && q.items.size() == 1 && q.items[0].expr;
+    return bare && stands(*q.items[0].expr) == Stands::constant ? Stands::constant : Stands::varying;
+  }
+  if (e.kind == ExprKind::user_variable || e.kind == ExprKind::system_variable || is_aggregate(e)) return Stands::varying;
+  // A function with no arguments is the session's (USER()).
+  if (e.kind == ExprKind::call && e.args.empty()) return Stands::varying;
+  const auto constant = [&](const sql::ExprPtr& a) { return !a || stands(*a) == Stands::constant; };
+  return std::all_of(e.args.begin(), e.args.end(), constant) && constant(e.operand) && constant(e.otherwise) ? Stands::constant : Stands::varying;
+}
+
+std::optional<Evaluator::Typed> Evaluator::taken_beside(const Side& constant, const Side& other) {
+  if (is_null(constant.value) || is_null(other.value) || constant.type.number_string || other.type.number_string) return std::nullopt;
+  if (is_temporal_type(constant.type) || is_temporal_type(other.type)) return std::nullopt;
+  const auto* text = std::get_if<std::string>(&constant.value);
+  const auto* number = std::get_if<double>(&constant.value);
+  const bool beside_decimal = other.type.field_type == f::newdecimal;
+  if (beside_decimal ? !text : (!text && !number) || domain_of(other.type) != Domain::integer) return std::nullopt;
+  if (stands(*constant.expr) != Stands::constant) return std::nullopt;
+  const auto other_stands = stands(*other.expr);
+  if (other_stands == Stands::constant || (!beside_decimal && other_stands != Stands::field)) return std::nullopt;
+
+  const auto read = leading(text ? *text : format_double(*number), true);
+  const auto exact = hold_decimal(read);
+  if (beside_decimal) {
+    const auto incorrect = [&](const std::string& what) {
+      if (!constant.quiet) _warnings.push_back({"Warning", er_truncated_wrong_value, "Truncated incorrect DECIMAL value: '" + what + "'"});
+    };
+    if (exact.over) incorrect(exact.written);
+    if (read.rest || exact.over || exact.cut) incorrect(*text);
+    return Typed{exact.value, decimal_type(decimal_max_precision, 0, true), read.rest};
+  }
+  if (exact.over) return std::nullopt;
+  const auto nearest = exact.value.rounded(0);
+  const auto digits = nearest.to_string();
+  const bool negative = digits.front() == '-';
+  const auto magnitude = parse_uint(std::string_view(digits).substr(negative ? 1 : 0));
+  if (!magnitude) return std::nullopt;
+  const Int whole = negative ? -static_cast<Int>(*magnitude) : static_cast<Int>(*magnitude);
+  const bool is_unsigned = other.type.is_unsigned();
+  if (is_unsigned ? whole < 0 : whole < std::numeric_limits<int64_t>::min() || whole > std::numeric_limits<int64_t>::max()) return std::nullopt;
+  // Reading it as a DOUBLE warns of what is left over.
+  const auto before = _warnings.size();
+  const bool same = real(constant.value, constant.type) == nearest.to_double();
+  if (!same || constant.quiet) _warnings.erase(_warnings.begin() + static_cast<std::ptrdiff_t>(before), _warnings.end());
+  if (!same) return std::nullopt;
+  if (is_unsigned) return Typed{*magnitude, integer_type(20, true, true), read.rest};
+  return Typed{static_cast<int64_t>(whole), integer_type(19, false, true), read.rest};
+}
+
+Evaluator::Side Evaluator::side(const Expr& e, std::optional<uint16_t> collation) {
+  const auto t = type(e);
+  return {&e, under(value(e), e, t, collation), t};
+}
+
+std::optional<int> Evaluator::compare_sides(const Side& x, const Side& y, std::optional<uint16_t> collation) {
+  if (const auto taken = taken_beside(x, y)) return compare_values(taken->value, taken->type, y.value, y.type, std::nullopt);
+  if (const auto taken = taken_beside(y, x)) return compare_values(x.value, x.type, taken->value, taken->type, std::nullopt);
+  return compare_values(x.value, x.type, y.value, y.type, collation, x.quiet, y.quiet);
+}
+
 Value Evaluator::value(const Expr& e) {
   const auto to_double = [&](const Value& v, const ResultType& t) -> double { return real(v, t); };
   const auto boolean = [](std::optional<bool> b) -> Value {
@@ -1026,6 +1096,14 @@ Value Evaluator::value(const Expr& e) {
     return SqlError(er_data_out_of_range, "22003", std::string(what) + " value is out of range in '" + mysql_text(e, _settings.columns) + "'");
   };
 
+  const auto literal = [&](const HeldLiteral& held) -> Value {
+    // Read once for the statement, so warned of once (observed).
+    if (held.over && _converted.insert(&e).second)
+      _warnings.push_back({"Warning", er_truncated_wrong_value,
+                           "Truncated incorrect DECIMAL value: '" + e.value.substr(0, static_cast<size_t>(decimal_max_digits)) + "'", true});
+    return *Decimal::parse(held.text);
+  };
+
   switch (e.kind) {
     case ExprKind::null:
       return {};
@@ -1036,10 +1114,10 @@ Value Evaluator::value(const Expr& e) {
       const auto v = parse_uint(digits);
       if (v && *v <= static_cast<uint64_t>(std::numeric_limits<int64_t>::max())) return static_cast<int64_t>(*v);
       if (v) return *v;
-      return *Decimal::parse(digits);
+      return literal(held_literal(digits));
     }
     case ExprKind::decimal:
-      return *Decimal::parse(e.value);
+      return literal(written_literal(e.value));
     case ExprKind::floating:
       return parse_double(e.value);
     case ExprKind::string:
@@ -1127,10 +1205,11 @@ Value Evaluator::value(const Expr& e) {
         }
         // A literal is converted once for the statement (observed: WHERE
         // a > '1x' over three rows warns once, where a + '1x' warns thrice).
-        const auto once = [&](const Expr& arg) { return arg.kind == ExprKind::string && !_converted.insert(&arg).second; };
+        const auto once = [&](const Expr& arg) { return arg.kind == ExprKind::string && !is_null(a) && !is_null(b) && !_converted.insert(&arg).second; };
         const bool quiet_a = once(*e.args[0]), quiet_b = once(*e.args[1]);
         const auto collation = string_collation({{e.args[0].get(), ta}, {e.args[1].get(), tb}}, op);
-        const auto c3 = compare_values(under(a, *e.args[0], ta, collation), ta, under(b, *e.args[1], tb, collation), tb, collation, quiet_a, quiet_b);
+        const auto c3 = compare_sides({e.args[0].get(), under(a, *e.args[0], ta, collation), ta, quiet_a},
+                                      {e.args[1].get(), under(b, *e.args[1], tb, collation), tb, quiet_b}, collation);
         if (!c3) return {};
         const int r = *c3;
         bool result = false;
@@ -1255,16 +1334,17 @@ Value Evaluator::value(const Expr& e) {
       std::vector<Operand> operands;
       for (const auto& arg : e.args) operands.push_back({arg.get(), type(*arg)});
       const auto collation = string_collation(operands, " IN ");
-      // IN ( query ): each row's value, NULL as unknown.
+      const auto a = side(*e.args[0], collation);
+      // IN ( query ): each row's value, NULL as unknown. A query of no table
+      // is its constant, and compared as = has it (observed).
       if (e.args.size() == 2 && e.args[1]->kind == ExprKind::subquery) {
         const auto rows = subquery_rows(*e.args[1]);
         const auto tb = operands[1].type;
-        const auto a = under(value(*e.args[0]), *e.args[0], ta, collation);
         if (rows.empty()) return int64_t{e.negated ? 1 : 0};
-        if (is_null(a)) return {};
+        if (is_null(a.value)) return {};
         bool saw_null = false;
         for (const auto& row : rows) {
-          const auto r = compare_values(a, ta, under(row[0], *e.args[1], tb, collation), tb, collation);
+          const auto r = compare_sides(a, {e.args[1].get(), under(row[0], *e.args[1], tb, collation), tb}, collation);
           if (!r) {
             saw_null = true;
           } else if (*r == 0) {
@@ -1274,13 +1354,19 @@ Value Evaluator::value(const Expr& e) {
         if (saw_null) return {};
         return int64_t{e.negated ? 1 : 0};
       }
-      const auto a = under(value(*e.args[0]), *e.args[0], ta, collation);
-      if (is_null(a)) return {};
+      if (is_null(a.value)) return {};
+      // One element is compared as = has it; of more, only an integer column
+      // beside constant strings alone is (observed).
+      const bool as_equal = e.args.size() == 2 || (domain_of(ta) == Domain::integer && stands(*a.expr) == Stands::field &&
+                                                   std::all_of(operands.begin() + 1, operands.end(), [&](const Operand& o) {
+                                                     return is_string(o.type) && !o.type.number_string && stands(*o.expr) == Stands::constant;
+                                                   }));
       bool saw_null = false;
       for (size_t i = 1; i < e.args.size(); ++i) {
         const auto own = reread(*e.args[0], {operands[i].type});
-        const auto r = compare_values(own ? own->value : a, own ? own->type : ta, under(value(*e.args[i]), *e.args[i], operands[i].type, collation),
-                                      operands[i].type, collation);
+        const Side x = own ? Side{a.expr, own->value, own->type} : a;
+        const auto b = side(*e.args[i], collation);
+        const auto r = as_equal ? compare_sides(x, b, collation) : compare_values(x.value, x.type, b.value, b.type, collation);
         if (!r) {
           saw_null = true;
         } else if (*r == 0) {
@@ -1291,15 +1377,58 @@ Value Evaluator::value(const Expr& e) {
       return int64_t{e.negated ? 1 : 0};
     }
     case ExprKind::between: {
-      auto ta = type(*e.args[0]);
-      const auto tl = type(*e.args[1]), th = type(*e.args[2]);
-      const auto collation = string_collation({{e.args[0].get(), ta}, {e.args[1].get(), tl}, {e.args[2].get(), th}}, "between");
+      const auto collation =
+          string_collation({{e.args[0].get(), type(*e.args[0])}, {e.args[1].get(), type(*e.args[1])}, {e.args[2].get(), type(*e.args[2])}}, "between");
+      auto a = side(*e.args[0], collation);
+      auto l = side(*e.args[1], collation), h = side(*e.args[2], collation);
       // Both ends are compared as one type (observed).
-      const auto own = reread(*e.args[0], {tl, th});
-      const auto a = own ? own->value : under(value(*e.args[0]), *e.args[0], ta, collation);
-      if (own) ta = own->type;
-      const auto low = compare_values(a, ta, under(value(*e.args[1]), *e.args[1], tl, collation), tl, collation);
-      const auto high = compare_values(a, ta, under(value(*e.args[2]), *e.args[2], th, collation), th, collation);
+      if (auto own = reread(*e.args[0], {l.type, h.type})) {
+        a.value = std::move(own->value);
+        a.type = own->type;
+      }
+      const auto once = [&](Side& end) { end.quiet = end.expr->kind == ExprKind::string && !_converted.insert(end.expr).second; };
+      // Between one string and itself is = (observed beside a DECIMAL, where
+      // any other string makes DOUBLEs of all three).
+      if (!e.negated && domain_of(a.type) == Domain::decimal && l.expr->kind == ExprKind::string && h.expr->kind == ExprKind::string &&
+          l.expr->value == h.expr->value) {
+        if (is_null(a.value)) return {};
+        once(l);
+        const auto equal = compare_sides(a, l, collation);
+        return boolean(equal ? std::optional<bool>(*equal == 0) : std::nullopt);
+      }
+      // Beside an integer column a constant is taken as an integer when both
+      // ends are whole; else one string or DOUBLE makes DOUBLEs of all three.
+      // An end with text left over is taken only beside another string
+      // (observed).
+      // Beside a date or time each end is compared as = has it.
+      const bool temporal = is_temporal_type(a.type) || is_temporal_type(l.type) || is_temporal_type(h.type);
+      const bool beside_integer = !temporal && domain_of(a.type) == Domain::integer;
+      if (beside_integer && !is_null(a.value) && stands(*a.expr) == Stands::field) once(l), once(h);
+      const auto before = _warnings.size();
+      auto taken_low = beside_integer ? taken_beside(l, a) : std::nullopt;
+      auto taken_high = beside_integer ? taken_beside(h, a) : std::nullopt;
+      if (taken_low && taken_low->rest && !is_string(h.type)) taken_low.reset();
+      if (taken_high && taken_high->rest && !is_string(l.type)) taken_high.reset();
+      const auto is_real = [](const Side& s) { return s.type.field_type != f::null && domain_of(s.type) == Domain::real; };
+      const auto whole = [](const Side& s, const std::optional<Typed>& taken) {
+        if (taken) return true;
+        if (const auto* d = std::get_if<Decimal>(&s.value)) return compare(*d, d->truncated(0)) == 0;
+        return !std::holds_alternative<std::string>(s.value) && !std::holds_alternative<double>(s.value);
+      };
+      const bool exact = temporal || (!is_real(l) && !is_real(h)) || (beside_integer && whole(l, taken_low) && whole(h, taken_high));
+      if (!exact) {
+        _warnings.erase(_warnings.begin() + static_cast<std::ptrdiff_t>(before), _warnings.end());
+        if (!collation && !is_null(a.value) && !is_real(a)) {
+          a.value = real(a.value, a.type);
+          a.type = double_type(double_length, true);
+        }
+      }
+      const auto beside = [&](const Side& end, const std::optional<Typed>& taken) {
+        if (exact && taken) return compare_values(a.value, a.type, taken->value, taken->type, std::nullopt);
+        return compare_values(a.value, a.type, end.value, end.type, collation, false, end.quiet);
+      };
+      const auto low = beside(l, taken_low);
+      const auto high = beside(h, taken_high);
       // a >= low AND a <= high, with NULL as unknown.
       const std::optional<bool> x = low ? std::optional<bool>(*low >= 0) : std::nullopt;
       const std::optional<bool> y = high ? std::optional<bool>(*high <= 0) : std::nullopt;
@@ -1681,7 +1810,7 @@ Value Evaluator::nullif_value(const Expr& e) {
   const auto a = value(*e.args[0]);
   if (is_null(a)) return {};
   const auto collation = string_collation({{e.args[0].get(), ta}, {e.args[1].get(), tb}}, "nullif");
-  const auto order = compare_values(under(a, *e.args[0], ta, collation), ta, under(value(*e.args[1]), *e.args[1], tb, collation), tb, collation);
+  const auto order = compare_sides({e.args[0].get(), under(a, *e.args[0], ta, collation), ta}, side(*e.args[1], collation), collation);
   return order && *order == 0 ? Value{} : a;
 }
 

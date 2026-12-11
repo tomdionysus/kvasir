@@ -1320,7 +1320,7 @@ class TableColumns : public IndexedColumns {
   std::optional<Found> find_column(const std::vector<std::string>& path) const override {
     const auto i = index(path);
     if (!i) return std::nullopt;
-    return Found{type_at(*i, false), column_collation_id(_table.columns[*i])};
+    return Found{type_at(*i, false), column_collation_id(_table.columns[*i]), field_at(*i)};
   }
 
   // The column's type: as an expression reads it, or (`output`) as a result
@@ -1332,6 +1332,10 @@ class TableColumns : public IndexedColumns {
     if (!_view->refused[i].empty()) throw SqlError(er_not_supported_yet, "42000", "This version of Kvasir doesn't yet support '" + _view->refused[i] + "'");
     return output && _view_ordered ? _view->ordered[i] : _view->types[i];
   }
+
+  // Whether a column is a table's own: a derived table's may be an
+  // expression's.
+  bool field_at(size_t i) const { return !_view || !_view->derived || _view->fields[i]; }
 
   Value column_value(const std::vector<std::string>& path) const override {
     const auto i = index(path);
@@ -1437,6 +1441,7 @@ class TableColumns : public IndexedColumns {
     out.table = qualifier();
     out.original_table = _table.name;
     out.original_name = _table.columns[i].name;
+    out.field = field_at(i);
     const bool string = is_string_type(out.type);
     out.text.derivation = {string ? out.type.collation : uint16_t{0}, implicit_coercibility};
     const auto* info = string ? find_collation(out.type.collation) : nullptr;
@@ -1529,7 +1534,8 @@ class JoinedColumns : public ColumnSource {
   std::optional<Found> find_column(const std::vector<std::string>& path) const override {
     const auto p = place(path);
     if (!p) return std::nullopt;
-    return Found{type_at(*p), _leaves[p->leaf]->columns->collation_at(p->column)};
+    const auto& columns = *_leaves[p->leaf]->columns;
+    return Found{type_at(*p), columns.collation_at(p->column), columns.field_at(p->column)};
   }
   Value column_value(const std::vector<std::string>& path) const override {
     const auto p = place(path);
@@ -2044,7 +2050,7 @@ class HavingColumns : public ColumnSource {
     if (!e) return std::nullopt;
     if (!*e) return _table->find_column(path);
     const auto type = _items.type(**e);
-    return Found{type, key_collation(**e, type, _table, _results)};
+    return Found{type, key_collation(**e, type, _table, _results), (*e)->kind == sql::ExprKind::column};
   }
   Value column_value(const std::vector<std::string>& path) const override {
     const auto e = resolve(path);
@@ -2404,6 +2410,9 @@ View Session::derived_view(const sql::TableRef& from) {
     view.types.push_back(type);
     view.ordered.push_back(type);
     view.refused.emplace_back();
+    // Merged, a column is its item still; materialised, the temporary
+    // table's own (observed: b + 0 beside a quoted number).
+    view.fields.push_back(!merged || result.columns[i].field);
   }
   for (auto& row : result.rows) view.rows.push_back(std::move(row));
   return view;
@@ -4585,7 +4594,8 @@ Outcome Session::change_rows(const sql::Statement& statement) {
       const bool b = holds(evaluator, *c.where);
       if (strict)
         for (size_t k = held; k < evaluator.warnings().size(); ++k)
-          if (evaluator.warnings()[k].code == er_truncated_wrong_value) throw SqlError(er_truncated_wrong_value, "22007", evaluator.warnings()[k].message);
+          if (evaluator.warnings()[k].code == er_truncated_wrong_value && !evaluator.warnings()[k].of_literal)
+            throw SqlError(er_truncated_wrong_value, "22007", evaluator.warnings()[k].message);
       return b;
     };
     std::optional<bool> constant_where;

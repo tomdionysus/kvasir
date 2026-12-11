@@ -78,6 +78,9 @@ struct Warning {
   std::string level;  // "Note", "Warning" or "Error"
   uint16_t code = 0;
   std::string message;
+  // MySQL cuts a literal as it reads the statement, before strict mode has a
+  // say: a warning of it is never made an error (observed).
+  bool of_literal = false;
 };
 
 // A statement could not be carried out: its MySQL error, and the warnings

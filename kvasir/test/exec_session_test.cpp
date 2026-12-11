@@ -578,6 +578,22 @@ TEST(ExecSessionPrepared, ASelectWithParameters) {
   EXPECT_EQ(values(o), (std::vector<std::optional<std::string>>{"2", "y"}));
 }
 
+// Drivers send a number past 2^53 as a string: it names its own row only.
+TEST(ExecSessionPrepared, AStringParameterIsComparedExactly) {
+  PreparedBed b;
+  run(b.s, "CREATE TABLE w (id INT PRIMARY KEY, b BIGINT, d DECIMAL(30,2))");
+  run(b.s, "INSERT INTO w VALUES (1, 9007199254740992, 9007199254740992), (2, 9007199254740993, 9007199254740993)");
+  for (const std::string column : {"b", "d"}) {
+    SCOPED_TRACE(column);
+    const auto p = prepare(b.s, "SELECT id FROM w WHERE " + column + " = ?");
+    const auto o = b.s.execute_prepared(p.id, b.s.bind(p.id, {bound(f::string, std::string("9007199254740993"))}));
+    ASSERT_EQ(o.result->rows.size(), 1u);
+    EXPECT_EQ(values(o), (std::vector<std::optional<std::string>>{"2"}));
+  }
+  const auto p = prepare(b.s, "DELETE FROM w WHERE b = ?");
+  EXPECT_EQ(b.s.execute_prepared(p.id, b.s.bind(p.id, {bound(f::string, std::string("9007199254740992"))})).affected_rows, 1u);
+}
+
 TEST(ExecSessionPrepared, EachParameterTypeAsBound) {
   PreparedBed b(45);
   const auto p = prepare(b.s, "SELECT ?, ? + 1, CONCAT(?, 'x'), ?");
@@ -2884,6 +2900,80 @@ TEST(ExecSessionRows, UpdateAndDelete) {
   EXPECT_EQ(rows_of(run(b.s, "SELECT * FROM n")), (Rows{{"2", "10"}, {"2", "30"}}));
   run(b.s, "UPDATE n SET b = a, a = b");
   EXPECT_EQ(rows_of(run(b.s, "SELECT * FROM n")), (Rows{{"2", "2"}, {"2", "2"}}));
+}
+
+// Arithmetic carries 81 digits. A literal past them is held as MySQL holds it,
+// never read beyond what was parsed (observed on MySQL 8.4.13, 2026-12-11).
+TEST(ExecSessionRows, ALiteralPastTheDigitsCarriedIsHeldNotMisread) {
+  TableBed b;
+  const std::string long_whole(90, '9');
+  const std::string largest(65, '9');
+  EXPECT_EQ(rows_of(run(b.s, "SELECT " + long_whole)), (Rows{{largest}}));
+  const auto warnings = rows_of(run(b.s, "SHOW WARNINGS"));
+  ASSERT_EQ(warnings.size(), 1u);
+  EXPECT_EQ(warnings[0][2], "Truncated incorrect DECIMAL value: '" + std::string(81, '9') + "'");
+  EXPECT_EQ(rows_of(run(b.s, "SELECT -" + long_whole + ".5")), (Rows{{"-" + largest}}));
+  // Nine words of nine digits: a written 0 takes one of them; cut, not rounded.
+  EXPECT_EQ(rows_of(run(b.s, "SELECT 0." + std::string(90, '6'))), (Rows{{"0." + std::string(72, '6')}}));
+  EXPECT_EQ(rows_of(run(b.s, "SELECT " + std::string(90, '0') + "7.5")), (Rows{{"7.5"}}));
+
+  run(b.s, "CREATE TABLE t (id INT PRIMARY KEY, d DECIMAL(10,2))");
+  run(b.s, "INSERT INTO t VALUES (1, 0." + std::string(90, '3') + "), (2, 5)");
+  EXPECT_EQ(rows_of(run(b.s, "SELECT id, d FROM t WHERE d < " + long_whole)), (Rows{{"1", "0.33"}, {"2", "5.00"}}));
+  EXPECT_EQ(rows_of(run(b.s, "SHOW WARNINGS")).size(), 1u);
+
+  // A string stored in a column of numbers is bounded too: 60 digits, a point
+  // and 22 more are ten words.
+  run(b.s, "CREATE TABLE h (id INT PRIMARY KEY, a DECIMAL(65,0), b BIGINT)");
+  const std::string fours(60, '4');
+  EXPECT_EQ(refusal(b.s, "INSERT INTO h (id, a) VALUES (1, '" + fours + "." + std::string(22, '5') + "')").code, 1366);
+  EXPECT_EQ(refusal(b.s, "INSERT INTO h (id, b) VALUES (1, '" + fours + "." + std::string(22, '5') + "')").code, 1264);
+  run(b.s, "INSERT INTO h (id, a) VALUES (1, '" + fours + "." + std::string(18, '5') + "')");
+  run(b.s, "INSERT INTO h (id, b) VALUES (2, '-1." + std::string(90, '6') + "')");
+  EXPECT_EQ(rows_of(run(b.s, "SELECT a FROM h WHERE id = 1")), (Rows{{fours.substr(1) + "5"}}));
+  EXPECT_EQ(rows_of(run(b.s, "SELECT b FROM h WHERE id = 2")), (Rows{{"-2"}}));
+
+  // ROUND past them is NULL, and no error.
+  const std::string widest(81, '9');
+  EXPECT_EQ(rows_of(run(b.s, "SELECT ROUND(" + widest + ", -1) IS NULL, ROUND(" + widest + ", -82)")), (Rows{{"1", "0"}}));
+}
+
+// A quoted number beside a BIGINT or DECIMAL column is compared exactly, not
+// as a DOUBLE, whose 53 bits hold 9007199254740992 and not the number after
+// it (observed on MySQL 8.4.13, 2026-12-11). A statement that matched the
+// neighbour too would change or delete a row it does not name.
+TEST(ExecSessionRows, AQuotedNumberNamesItsOwnRowOnly) {
+  TableBed b;
+  run(b.s, "CREATE TABLE t (id INT PRIMARY KEY, b BIGINT, u BIGINT UNSIGNED, d DECIMAL(30,2), n INT DEFAULT 0)");
+  run(b.s,
+      "INSERT INTO t (id, b, u, d) VALUES (1, 9007199254740992, 18446744073709551614, 9007199254740992), "
+      "(2, 9007199254740993, 18446744073709551615, 9007199254740993)");
+  const auto ids = [&](const std::string& where) { return rows_of(run(b.s, "SELECT id FROM t WHERE " + where)); };
+  for (const std::string column : {"b", "d"}) {
+    SCOPED_TRACE(column);
+    EXPECT_EQ(ids(column + " = '9007199254740992'"), (Rows{{"1"}}));
+    EXPECT_EQ(ids("'9007199254740993' = " + column), (Rows{{"2"}}));
+    EXPECT_EQ(ids(column + " > '9007199254740992'"), (Rows{{"2"}}));
+    EXPECT_EQ(ids(column + " != '9007199254740993'"), (Rows{{"1"}}));
+    EXPECT_EQ(ids(column + " IN ('9007199254740993')"), (Rows{{"2"}}));
+    EXPECT_EQ(ids(column + " BETWEEN '9007199254740993' AND '9007199254740993'"), (Rows{{"2"}}));
+    EXPECT_EQ(ids("NULLIF(" + column + ", '9007199254740993') IS NULL"), (Rows{{"2"}}));
+  }
+  EXPECT_EQ(ids("u = '18446744073709551615'"), (Rows{{"2"}}));
+  EXPECT_EQ(ids("b BETWEEN '9007199254740993' AND '9007199254740994'"), (Rows{{"2"}}));
+  // MySQL compares these as DOUBLE: a computed BIGINT, and a DECIMAL beside
+  // more than one element or between two unlike strings.
+  EXPECT_EQ(ids("d BETWEEN '9007199254740993' AND '9007199254740994'"), (Rows{{"1"}, {"2"}}));
+  EXPECT_EQ(ids("b + 0 = '9007199254740992'"), (Rows{{"1"}, {"2"}}));
+  EXPECT_EQ(ids("d IN ('9007199254740992', '1')"), (Rows{{"1"}, {"2"}}));
+
+  EXPECT_EQ(run(b.s, "UPDATE t SET n = n + 1 WHERE b = '9007199254740993'").affected_rows, 1u);
+  EXPECT_EQ(run(b.s, "UPDATE t SET n = n + 1 WHERE d = '9007199254740993'").affected_rows, 1u);
+  EXPECT_EQ(rows_of(run(b.s, "SELECT id, n FROM t")), (Rows{{"1", "0"}, {"2", "2"}}));
+  EXPECT_EQ(run(b.s, "DELETE FROM t WHERE d = '9007199254740992.5'").affected_rows, 0u);
+  EXPECT_EQ(run(b.s, "DELETE FROM t WHERE b = '9007199254740993'").affected_rows, 1u);
+  EXPECT_EQ(rows_of(run(b.s, "SELECT id FROM t")), (Rows{{"1"}}));
+  EXPECT_EQ(run(b.s, "DELETE FROM t WHERE d = '9007199254740993'").affected_rows, 0u);
 }
 
 // UPDATE and DELETE in transactions: they build on the latest commit, not
