@@ -173,3 +173,5 @@ tests do not check which is chosen. Certificates and sign-in are not changed by 
   for the constant it is, and gives its value even when no row is found.
 - IFNULL and COALESCE of a derived table's NULL and a DATETIME show the DATETIME
   with the digits it has. MySQL shows 31 zeros after the point.
+- DIV of a string past a DECIMAL's range ('1e100' DIV 1) does not give MySQL's
+  warnings, which name a "1" of its own making.

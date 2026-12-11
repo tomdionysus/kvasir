@@ -120,19 +120,29 @@ it. What landed, and how, is in `TODO/COMPLETED.md`; this file is the plan.
           once a statement however many rows.
         - ROUND past 81 digits is NULL, no error.
         Next, in order:
-        1. Read `build/tests2.log` of the run at ee46492 and mend what differs.
-        2. p23 to p25 are in `session.sql` (not `1e400`, 1367). See the run
-           fail with them, then `python3 build/edit_lit.py` mends both reads
-           (written, not applied), in a commit of their own.
-        3. Build and run until all match, then step e. The record's entry is
-           drafted in `build/completed-entry.md`, these defects in it.
-        The run at ee46492 was 4109 of 4117; the eight are mended (a CAST, a
-        COLLATE and a hex literal as an error writes them, the length of `%`,
-        of NULL DIV and of a negated hex literal), not yet built.
-        Arithmetic with NULL is a DOUBLE as long as its other operand, with
-        its decimals (`build/p29.out`); Kvasir gives 23 and 31. After the merge.
-        4. After the merge: ROUND of a BIGINT near its limits to a negative
+        1. The run in hand on a build machine (`build/run2.log`,
+           `build/tests2.log`) is of the source before ad0dba3 and
+           `edit_lit.py`: 4148 statements, the eight of ee46492 among what
+           differs, and the overlong literals and ROUND should fail or end it.
+        2. Seen failing, `python3 build/edit_lit.py` (written, not applied)
+           mends both reads, in a commit of their own.
+        3. An introduced string in an error (`build/p29.out`, `p30.out`) is
+           `_latin1'1'`, `_utf8` as `_utf8mb3`; N'1' and `_latin1 x'31'` are
+           plain `'1'`; a quote or backslash is escaped (`'it\'s'`, `'a\\nb'`).
+           `mysql_text` writes the value bare. N'' is `utf8mb3` by then
+           (`settled` in `exec/literal.cpp`), so it needs a mark of its own; an
+           introduced hex literal has an empty `path`. One statement of p29 in
+           `session.sql` fails until it is done; add p30's.
+        4. Build and run until all match (4199 recorded; the eight's mend,
+           ad0dba3, is not yet built: a CAST, a COLLATE and a hex literal as an
+           error writes them, the lengths of `%`, of NULL DIV and of a negated
+           hex literal), then step e. The record's entry is drafted in
+           `build/completed-entry.md`, the DIV and literal defects in it; add
+           the `%` lengths and the spellings.
+        5. After the merge: ROUND of a BIGINT near its limits to a negative
            place multiplies past 64 bits (`exec/functions.cpp`); probe it.
+           Arithmetic with a bare NULL is as long as its other operand, with
+           its decimals (`build/p29.out`): a known difference until then.
         - **An older defect, on `develop`, not in 0.1.0** (no TIME there):
           TIME values sorted, and MIN and MAX chose, as text, so a negative
           one or one of 100 hours and more went wrong.
