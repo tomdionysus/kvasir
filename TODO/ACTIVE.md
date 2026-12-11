@@ -39,8 +39,9 @@ it. What landed, and how, is in `TODO/COMPLETED.md`; this file is the plan.
        `build/release-0.1.1`.
      - **`develop` is merged into this branch (10c3a92).** The first build
        stopped at `compare_elements`: a row side now carries its elements'
-       expressions (`RowSide::exprs`). Next: build and test it, release only
-       (`sh build/gate.txt <ip> release`, then `clang` at the last gate).
+       expressions (`RowSide::exprs`). bdb0e8e is building on node-a since
+       13:06Z (`build/merge-release.log`; release only; `clang` at the last
+       gate).
      - Rows beside rows of constants past 2^53 are left for later
        (docs/mysql-compatibility.md): MySQL's `(b, 1) = ('...993', 1)` is
        exact, its IN reads the string as a DOUBLE and answers with the
@@ -157,10 +158,25 @@ it. What landed, and how, is in `TODO/COMPLETED.md`; this file is the plan.
               added (4794) and a unit test,
               `AComputedDoubleIsRoundedOnlyAsText`, not seen failing first.
               README's "all 4794 match" is true only once the gate passes.
-           f. A literal past 81 digits is written in an error as its 65 nines.
-           g. `.666...` (81 digits) `+ 0` keeps 72: a sum's fraction has the
-              words its whole part leaves of nine.
-           h. `_latin1'...'` in an error shows the bytes as they were given.
+           f. Probed (`build/h2.out`): an error writes a DECIMAL or integer
+              literal as it is held (`written_literal(...).text`): 65 nines past
+              81 whole digits, else its fraction cut, `.5` as 0.5, `0001.50` as
+              1.50. `mysql_text`, `exec/expression.cpp`.
+           g. Probed (`build/h1.out`, `h3.out`): a DECIMAL sum has nine words of
+              nine digits. Its whole part takes the larger operand's words, and
+              one more where the two top words add past 999999998; both
+              fractions are cut, not rounded, to the words left, then added;
+              ten words is 1690. A zero has one whole word in an addition; a
+              value below 1 has none. A subtraction (signs that differ) counts
+              no word for a zero and carries none. `operator+`,
+              `exec/decimal.cpp`. Left: `0.5` written with its 0 counts one
+              (`.1..1 + 0.5` keeps 72), `F % 1` is padded with zeros past 72,
+              GREATEST(F, 1) has 72 decimals.
+           h. Probed (`h2.out`): an error writes `_latin1'...'` with the bytes
+              as sent, each that is no utf8mb4 as `?`; a warning converts them
+              (`Ã©1`), as Kvasir does. `string_text`, `exec/expression.cpp`.
+              Left: beside an unmarked string MySQL drops the introducer and
+              converts; `_latin1 x'E9'` is written `_latin1'?'`.
            i. Mended, not built (`View::merged`; `build/gb2.out`, `gb3.out`): a
               derived table MySQL merges has its constants fixed whatever is
               grouped; one it holds (no FROM, LIMIT, DISTINCT, an aggregate)
