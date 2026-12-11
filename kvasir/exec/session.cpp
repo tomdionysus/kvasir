@@ -11,6 +11,7 @@
 #include <cctype>
 #include <charconv>
 #include <cstdlib>
+#include <exception>
 #include <limits>
 #include <map>
 #include <set>
@@ -598,6 +599,28 @@ EvalSettings Session::eval_settings() const {
   e.outer = _outer;
   return e;
 }
+
+namespace {
+
+// A statement that fails keeps what its expressions warned of before the
+// error (observed: SHOW WARNINGS lists them, then the error). Declared after
+// the evaluator it reads, so that it ends first.
+class WarningsOfAFailure {
+ public:
+  WarningsOfAFailure(std::vector<Warning>& to, const Evaluator& from) : _to(to), _from(from) {}
+  ~WarningsOfAFailure() {
+    if (std::uncaught_exceptions() > _exceptions) _to.insert(_to.end(), _from.warnings().begin(), _from.warnings().end());
+  }
+  WarningsOfAFailure(const WarningsOfAFailure&) = delete;
+  WarningsOfAFailure& operator=(const WarningsOfAFailure&) = delete;
+
+ private:
+  std::vector<Warning>& _to;
+  const Evaluator& _from;
+  const int _exceptions = std::uncaught_exceptions();
+};
+
+}  // namespace
 
 ResultSet Session::select_with_text(const sql::Select& query) {
   struct Restore {
@@ -2503,6 +2526,7 @@ Outcome Session::select_from_table(const sql::Select& select) {
   TableColumns columns(*table, database, from.alias, settings, _view, through_temporary_table(select));
   settings.columns = &columns;
   Evaluator evaluator(settings);
+  const WarningsOfAFailure evaluator_failed(_warnings, evaluator);
   ResultSet result;
   // What each result column is made of: a table column, or an expression.
   struct Output {
@@ -3353,6 +3377,7 @@ Outcome Session::select_joined(const sql::Select& select) {
   const JoinedColumns& columns = *from->columns;
   settings.columns = &columns;
   Evaluator evaluator(settings);
+  const WarningsOfAFailure evaluator_failed(_warnings, evaluator);
   const auto set_joined = [&](const Joined* joined) { from->set(joined); };
   using Place = JoinedColumns::Place;
   // Each star item's columns: `*` the join's, `t.*` the table's own.
@@ -3596,6 +3621,7 @@ Outcome Session::select_groups(const sql::Select& select, const catalog::Table* 
   // Reads each row: WHERE, the group's values, aggregates' arguments. An
   // aggregate here is 1111.
   Evaluator rows(settings);
+  const WarningsOfAFailure rows_failed(_warnings, rows);
   if (select.where)
     in_clause("where clause", [&] {
       rows.settle(*select.where, true);
@@ -3698,6 +3724,7 @@ Outcome Session::select_groups(const sql::Select& select, const catalog::Table* 
   auto group_settings = settings;
   group_settings.aggregates = &aggregates;
   Evaluator items(group_settings);
+  const WarningsOfAFailure items_failed(_warnings, items);
   for (size_t i = 0; i < outputs.size(); ++i) {
     auto& o = outputs[i];
     o.type = o.column ? columns->column(*o.column, o.name).type : item_type(items, *o.expr, i);
@@ -3706,6 +3733,7 @@ Outcome Session::select_groups(const sql::Select& select, const catalog::Table* 
   auto having_settings = group_settings;
   having_settings.columns = &having_columns;
   Evaluator having(having_settings);
+  const WarningsOfAFailure having_failed(_warnings, having);
   if (select.having)
     in_clause("having clause", [&] {
       having.settle(*select.having, true);
@@ -4091,6 +4119,7 @@ Outcome Session::insert(const sql::Statement& statement) {
   auto upsert_settings = upsert_settings_base;
   upsert_settings.columns = &upsert;
   Evaluator upserting(upsert_settings);
+  const WarningsOfAFailure upserting_failed(_warnings, upserting);
   struct UpsertSet {
     size_t column;
     const sql::Expr* value;
@@ -4123,6 +4152,7 @@ Outcome Session::insert(const sql::Statement& statement) {
   size_t records = in.rows.size();
   try {
     Evaluator evaluator(eval_settings());
+    const WarningsOfAFailure evaluator_failed(_warnings, evaluator);
     // INSERT ... SELECT: the source read whole first, inside this statement
     // and as FOR SHARE (so a table may feed itself, as in MySQL).
     std::optional<ResultSet> source;
@@ -4434,6 +4464,7 @@ Outcome Session::change_joined(const sql::Statement& statement) {
   const JoinedColumns& columns = *from->columns;
   settings.columns = &columns;
   Evaluator evaluator(settings);
+  const WarningsOfAFailure evaluator_failed(_warnings, evaluator);
   if (!deleting && !c.order.empty()) throw SqlError(1221, "HY000", "Incorrect usage of UPDATE and ORDER BY");
   if (!deleting && c.limit) throw SqlError(1221, "HY000", "Incorrect usage of UPDATE and LIMIT");
 
@@ -4498,7 +4529,14 @@ Outcome Session::change_joined(const sql::Statement& statement) {
       const bool b = holds(evaluator, *c.where);
       if (strict)
         for (size_t k = held; k < evaluator.warnings().size(); ++k)
-          if (evaluator.warnings()[k].code == er_truncated_wrong_value) throw SqlError(er_truncated_wrong_value, "22007", evaluator.warnings()[k].message);
+          if (evaluator.warnings()[k].code == er_truncated_wrong_value) {
+            // It is the error now, and no warning as well.
+            const std::vector<Warning> before(evaluator.warnings().begin(), evaluator.warnings().begin() + static_cast<std::ptrdiff_t>(k));
+            const std::string message = evaluator.warnings()[k].message;
+            evaluator.clear_warnings();
+            evaluator.add_warnings(before);
+            throw SqlError(er_truncated_wrong_value, "22007", message);
+          }
       return b;
     };
     std::optional<bool> constant_where;
@@ -4588,6 +4626,7 @@ Outcome Session::change_rows(const sql::Statement& statement) {
   TableColumns columns(*table, database, c.table.alias, settings);
   settings.columns = &columns;
   Evaluator evaluator(settings);
+  const WarningsOfAFailure evaluator_failed(_warnings, evaluator);
   // SET's columns, and its values typed (an unknown column is in the field
   // list).
   struct Set {
@@ -4637,7 +4676,14 @@ Outcome Session::change_rows(const sql::Statement& statement) {
       const bool b = holds(evaluator, *c.where);
       if (strict)
         for (size_t k = held; k < evaluator.warnings().size(); ++k)
-          if (evaluator.warnings()[k].code == er_truncated_wrong_value) throw SqlError(er_truncated_wrong_value, "22007", evaluator.warnings()[k].message);
+          if (evaluator.warnings()[k].code == er_truncated_wrong_value) {
+            // It is the error now, and no warning as well.
+            const std::vector<Warning> before(evaluator.warnings().begin(), evaluator.warnings().begin() + static_cast<std::ptrdiff_t>(k));
+            const std::string message = evaluator.warnings()[k].message;
+            evaluator.clear_warnings();
+            evaluator.add_warnings(before);
+            throw SqlError(er_truncated_wrong_value, "22007", message);
+          }
       return b;
     };
     std::optional<bool> constant_where;
@@ -4759,6 +4805,7 @@ Outcome Session::select_set(const sql::Select& query) {
   }
   const auto settings = eval_settings();
   Evaluator evaluator(settings);
+  const WarningsOfAFailure evaluator_failed(_warnings, evaluator);
   // Each column: the first part's name, the parts' types joined, strings
   // under their collations aggregated.
   ResultSet result;
@@ -4922,6 +4969,7 @@ Outcome Session::select_set(const sql::Select& query) {
   auto sort_settings = settings;
   sort_settings.columns = &columns;
   Evaluator sorter(sort_settings);
+  const WarningsOfAFailure sorter_failed(_warnings, sorter);
   struct Sort {
     const sql::Expr* expr = nullptr;
     std::optional<size_t> position;
@@ -5054,6 +5102,7 @@ Outcome Session::select(const sql::Select& select) {
   if (!select.from.empty()) return select_from_table(select);
   if (is_grouped(select)) return select_groups(select, nullptr, "");
   Evaluator evaluator(eval_settings());
+  const WarningsOfAFailure evaluator_failed(_warnings, evaluator);
   ResultSet result;
   for (const auto& item : select.items) {
     if (item.star) throw SqlError(er_no_tables_used, "HY000", "No tables used");
@@ -5102,6 +5151,7 @@ Outcome Session::select(const sql::Select& select) {
 void Session::set(const std::vector<sql::Assignment>& assignments) {
   using Target = sql::Assignment::Target;
   Evaluator evaluator(eval_settings());
+  const WarningsOfAFailure evaluator_failed(_warnings, evaluator);
   struct Pending {
     Value value;
     ResultType type;
