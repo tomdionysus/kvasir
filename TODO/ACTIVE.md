@@ -87,8 +87,8 @@ it. What landed, and how, is in `TODO/COMPLETED.md`; this file is the plan.
   statements each, on node-c (2026-12-10); ASan and TSan last at 449 tests, before step 4.
 - **Waits on Dannan**: 0.15.0 on apt, which brings P0 crypto (step 3); it
   goes ahead of everything else the day it lands.
-- **Lugh** 0.8.0 is tagged (2026-12-10, a repin; arm64 only so far) and
-  waits on the maintainer to sign it onto apt. Item 3
+- **Lugh** 0.8.0 is on apt for arm64, with lugh-dev and lugh-topics-dev
+  (the coordinator, 2026-12-11); amd64 is still to be built. Item 3
   (`ApiClient::verify_app_password`), with Kvasir's contract as given
   2026-12-07, comes after its P8.1, beside item 2.
 - **Dependency audit** (the coordinator's order, 2026-12-07, read only):
@@ -141,11 +141,8 @@ it. What landed, and how, is in `TODO/COMPLETED.md`; this file is the plan.
    space and eight. Kvasir's provisional answer to it: one space with its
    slots run at once; failing that, eight spaces over one shared log, and no
    shared log built for Kvasir before the figures.
-   Before the repin: Dagda's LLMS.yaml (read 2026-12-10, a working branch's
-   copy) lists its packages for arm64 only, while Kvasir's hosted CI and
-   package also build on amd64 and would stop building once Dagda is linked.
-   Ask Dagda for amd64 packages, or settle it with the maintainer ("arm64
-   only" is already a ruling).
+   Dagda 0.8.2 is on apt for arm64 and amd64 (the coordinator,
+   2026-12-11), so linking it no longer stops the amd64 builds.
 6. **Commits across ranges** on Dannan 0.15.0's `transact()` (its item 26,
    design at `../dannan/TODO/2026-11-29-atomic-commit.md`, confirmed
    2026-12-10). Until then such a transaction is refused (1235).
@@ -214,8 +211,8 @@ The maintainer's, on the date given; relayed ones say who relayed them.
   interface entry per contract, a conformance note of a sentence, and the
   detail in the document it points to; a missing document is planned, not
   written out there. The size limit is 1 MB.
-  The format is 0.7.0: `project.manifest` is in, and the file passes that
-  project's checker. Before the next tag: `project.checked_against`, and
+  The format is 0.8.0 (0.7.0 when last checked): `project.manifest` is in, and the file passes that
+  project's checker. Before the next tag: `project.version`, `project.checked_against`, and
   `manifest` and `provided_by` for each project that by then gives its own
   file's URL (none did on 2026-12-10).
   **No tag, patch releases included, until LLMS.yaml is updated and
