@@ -15,6 +15,14 @@ bool Catalog::create_database(Database database) {
   return _databases.emplace(name, std::move(database)).second;
 }
 
+bool Catalog::alter_database(Database database) {
+  dannan::contract::Lock lock(_mutex);
+  const auto it = _databases.find(database.name);
+  if (it == _databases.end()) return false;
+  it->second = std::move(database);
+  return true;
+}
+
 bool Catalog::drop_database(const std::string& name, size_t* tables) {
   dannan::contract::Lock lock(_mutex);
   if (_databases.erase(name) == 0) return false;

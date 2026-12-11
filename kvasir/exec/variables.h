@@ -138,5 +138,7 @@ bool charset_not_converted(std::string_view charset);
 std::string without_utf8_alias(std::string_view name);
 // The warning naming a character set earns: 3719 for utf8, 1287 for utf8mb3.
 std::optional<Warning> charset_warning(std::string_view name);
+// The warning a collation of utf8mb3 earns, 3778.
+std::optional<Warning> collation_warning(const CollationInfo& collation);
 
 }  // namespace kvasir::exec

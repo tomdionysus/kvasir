@@ -197,6 +197,13 @@ std::optional<Warning> charset_warning(std::string_view name) {
   return std::nullopt;
 }
 
+std::optional<Warning> collation_warning(const CollationInfo& collation) {
+  if (collation.charset != "utf8mb3") return std::nullopt;
+  return Warning{
+      "Warning", 3778,
+      "'" + collation.name + "' is a collation of the deprecated character set UTF8MB3. Please consider using UTF8MB4 with an appropriate collation instead."};
+}
+
 std::vector<std::string> ack_level_names() {
   const auto names = dannan::contract::ack_level_names();
   return {names.begin(), names.end()};
@@ -475,11 +482,7 @@ void SessionVariables::set(std::string_view scope, std::string_view name, const 
       const auto* collation = find_collation(without_utf8_alias(*str));
       if (!collation) throw SqlError(1273, "HY000", "Unknown collation: '" + *str + "'");
       result = collation->name;
-      if (collation->charset == "utf8mb3")
-        warnings.push_back(
-            {"Warning", 3778,
-             "'" + collation->name +
-                 "' is a collation of the deprecated character set UTF8MB3. Please consider using UTF8MB4 with an appropriate collation instead."});
+      if (auto w = collation_warning(*collation)) warnings.push_back(std::move(*w));
       break;
     }
   }

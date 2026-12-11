@@ -30,6 +30,23 @@ TEST(CatalogCatalog, DatabasesAreCreatedOnceAndDropped) {
   EXPECT_FALSE(c.database("d"));
 }
 
+// ALTER DATABASE gives a database other defaults; its tables keep theirs.
+TEST(CatalogCatalog, AlteringADatabaseChangesItsDefaultsOnly) {
+  Catalog c;
+  EXPECT_FALSE(c.alter_database({"d", "latin1", "latin1_bin"}));
+  EXPECT_FALSE(c.database("d"));
+  ASSERT_TRUE(c.create_database({"d", "utf8mb4", "utf8mb4_bin"}));
+  Table t;
+  t.name = "t";
+  t.collation = "utf8mb4_bin";
+  ASSERT_EQ(c.create_table("d", t), Catalog::Created::created);
+  EXPECT_TRUE(c.alter_database({"d", "latin1", "latin1_bin"}));
+  EXPECT_EQ(c.database("d")->charset, "latin1");
+  EXPECT_EQ(c.database("d")->collation, "latin1_bin");
+  ASSERT_TRUE(c.table({"d", "t"}));
+  EXPECT_EQ(c.table({"d", "t"})->collation, "utf8mb4_bin");
+}
+
 // lower_case_table_names = 0: names are bytes, case and all (observed).
 TEST(CatalogCatalog, NamesAreComparedAsBytesInByteOrder) {
   Catalog c;

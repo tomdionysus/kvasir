@@ -36,16 +36,13 @@ it. What landed, and how, is in `TODO/COMPLETED.md`; this file is the plan.
        2556 of 2556 statements; COMPLETED.md has them when the branch merges.
      - BINARY, SHOW CREATE and the flags passed the gate, release and clang:
        489 tests, 2556 of 2556 statements.
-     - In progress: ALTER DATABASE, the options CREATE DATABASE shares, and
-       CHAR SET wherever CHARACTER SET is taken. Built on node-c
-       (2026-12-11), in the working tree, not yet committed: 490 unit tests
-       pass, 2669 of 2670 statements as MySQL. The last is put right but not
-       built: SET CHARACTER SET takes the database's character set and
-       collation as they were before the statement. Next: build and test
-       again under a claim, clang-format, commit, then the gate.
-     - Then PREPARE, EXECUTE and DEALLOCATE PREPARE as SQL (the protocol's
+     - Done, its gate to be run with the next: ALTER DATABASE, the options
+       CREATE DATABASE shares, CHAR SET wherever CHARACTER SET is taken, and
+       SET CHARACTER SET from the database's pair. node-c, 2026-12-11: 491
+       tests, 2670 of 2670 statements as MySQL.
+     - In progress: PREPARE, EXECUTE and DEALLOCATE PREPARE as SQL (the protocol's
        prepared statements work; `Session::prepare`, `bind` and `execute`).
-       Probed, in the notes; nothing written yet.
+       Probed, and the shape chosen, in the notes.
      - Then merge to `develop` with the gate passed, and COMPLETED.md.
   Decided 2026-12-11: CREATE and ALTER DATABASE's options are checked before
   the open transaction is committed, as MySQL checks them while parsing; a

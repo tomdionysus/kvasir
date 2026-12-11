@@ -48,6 +48,9 @@ class Catalog {
  public:
   // False, and nothing changed, when a database of that name exists.
   bool create_database(Database database);
+  // Gives the database of that name these defaults; its tables keep theirs.
+  // False, and nothing changed, when none of that name exists.
+  bool alter_database(Database database);
   // False when none of that name exists. Its tables go with it; `tables`,
   // when given, is set to how many.
   bool drop_database(const std::string& name, size_t* tables = nullptr);
