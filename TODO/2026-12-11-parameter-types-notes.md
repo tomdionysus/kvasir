@@ -134,6 +134,43 @@ A user variable never set (`@u`) is not a known type: the place's default.
   then gives 65532 and 262140. YEAR runs as an unsigned integer.
 - `info`'s order of types must not matter: a slot once settled stays.
 
+### Where the session calls it (read 2026-12-11, before any code)
+
+- `type()` settles before its shortcut for leaves: a bare `?` is a leaf.
+- With `condition`: the WHERE of `select_from_table`, `select_joined`,
+  `select_groups`, `change_rows` and `change_joined`; the ON in `join_from`;
+  HAVING. A SELECT without FROM never types its WHERE while describing: it
+  must settle it.
+- `select_groups` types an aggregate's arguments alone, before the call: it
+  must settle the whole call first, over the rows, or SUM(?) is a string.
+  It also types WHERE, then GROUP BY, before the select items.
+- `EXISTS` returns a boolean without typing its query: settling asks for its
+  columns. ORDER BY and HAVING through an alias reach an expression already
+  settled.
+- `add_prepared()` fills `params` before the SELECT is described: after it,
+  from the told types. A LIMIT's `?` is known today by its unsigned type;
+  beside an unsigned column that is no longer so, and the statement keeps a
+  mark for each (`AnUnsignedParameterIsNotALimit`).
+- INSERT, UPDATE and DELETE are not run at the prepare: an evaluator over
+  `TableColumns`, `join_from` or `UpsertColumns` settles their values, SET, ON
+  DUPLICATE KEY UPDATE and WHERE. A bare `?` given to a column takes the
+  column's type. An error met there is left to the execute, but for a table or
+  a SET column that is not there, refused at the prepare as now.
+
+### What each operator gives and passes down
+
+- Passing the parent's type down, with the default when there is none: unary
+  minus, ABS, FLOOR, CEILING, + - * / % (DOUBLE); COALESCE, IFNULL, NULLIF,
+  IF's and CASE's results (string).
+- By their own operands alone: comparisons, IN, BETWEEN, STRCMP, TIMEDIFF, a
+  CASE's operand with its WHENs (first known, else string); DIV (else
+  integer); `| & ^` (else binary 65535).
+- Fixed: SIGN, SQRT, POW DOUBLE; ROUND and TRUNCATE DECIMAL, then integer;
+  `~` binary; `<< >>` binary, then integer; AND, OR, XOR, NOT, IS TRUE, IF's
+  condition integer; IS NULL, LIKE, its ESCAPE, a searched CASE's WHEN string
+  (LIKE beside a binary operand, binary). `@z := ?` a string.
+- Rows compare element by element. A type does not pass into a subquery.
+
 ## Settled by a third probe (`build/param_more.py`, `.out`)
 
 - SUM and AVG give DOUBLE whatever their parent is; MAX, MIN and COUNT a
