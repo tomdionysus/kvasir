@@ -2303,6 +2303,57 @@ TEST(ExecSessionTables, ASnapshotOlderThanATableCannotReadIt) {
   run(b.s, "COMMIT");
 }
 
+// TRUNCATE TABLE: the manual's "drops and re-creates the table" (observed:
+// 0 rows affected, AUTO_INCREMENT from 1 whatever CREATE gave).
+TEST(ExecSessionTables, TruncateEmptiesATable) {
+  TableBed b;
+  run(b.s, "CREATE TABLE t (id INT AUTO_INCREMENT PRIMARY KEY, a INT, UNIQUE KEY (a)) AUTO_INCREMENT = 7 COMMENT 'kept'");
+  run(b.s, "INSERT INTO t (a) VALUES (1), (2)");
+  EXPECT_EQ(run(b.s, "TRUNCATE TABLE t").affected_rows, 0u);
+  EXPECT_EQ(column_of(run(b.s, "SELECT COUNT(*) FROM t")), (std::vector<std::string>{"0"}));
+  // Its rows' unique values are free again, its definition as it was.
+  run(b.s, "INSERT INTO t (a) VALUES (2)");
+  EXPECT_EQ(column_of(run(b.s, "SELECT id FROM t")), (std::vector<std::string>{"1"}));
+  b.expect_refused("INSERT INTO t (a) VALUES (2)", 1062, "23000", "Duplicate entry '2' for key 't.a'");
+  EXPECT_NE(column_of(run(b.s, "SHOW CREATE TABLE t"), 1).at(0).find("COMMENT='kept'"), std::string::npos);
+  run(b.s, "TRUNCATE pt.t");
+  EXPECT_EQ(column_of(run(b.s, "SELECT COUNT(*) FROM t")), (std::vector<std::string>{"0"}));
+  b.expect_refused("TRUNCATE nope", 1146, "42S02", "Table 'pt.nope' doesn't exist");
+  b.expect_refused("TRUNCATE nodb.t", 1146, "42S02", "Table 'nodb.t' doesn't exist");
+  EXPECT_EQ(refusal(b.s, "TRUNCATE information_schema.tables").code, 1044);
+  // It commits what is open, and is refused where nothing may be written.
+  run(b.s, "CREATE TABLE u (i INT)");
+  run(b.s, "START TRANSACTION");
+  run(b.s, "INSERT INTO u VALUES (1)");
+  run(b.s, "TRUNCATE t");
+  run(b.s, "ROLLBACK");
+  EXPECT_EQ(column_of(run(b.s, "SELECT i FROM u")), (std::vector<std::string>{"1"}));
+  run(b.s, "SET SESSION TRANSACTION READ ONLY");
+  b.expect_refused("TRUNCATE u", 1792, "25006", "Cannot execute statement in a READ ONLY transaction.");
+  EXPECT_EQ(column_of(run(b.s, "SELECT i FROM u")), (std::vector<std::string>{"1"}));
+}
+
+// Beside another transaction it is a DROP and a CREATE.
+TEST(ExecSessionTables, TruncateBesideATransaction) {
+  TableBed b;
+  auto other = b.other();
+  run(b.s, "CREATE TABLE t (i INT)");
+  run(b.s, "INSERT INTO t VALUES (1)");
+  run(b.s, "START TRANSACTION");
+  run(b.s, "INSERT INTO t VALUES (2)");
+  run(other, "TRUNCATE t");
+  run(b.s, "INSERT INTO t VALUES (3)");
+  b.expect_refused("COMMIT", 1213, "40001", "Table definition has changed; try restarting transaction");
+  EXPECT_EQ(column_of(run(b.s, "SELECT COUNT(*) FROM t")), (std::vector<std::string>{"0"}));
+  run(b.s, "INSERT INTO t VALUES (4)");
+  run(b.s, "START TRANSACTION");
+  run(b.s, "SELECT * FROM t");
+  run(other, "TRUNCATE t");
+  b.expect_refused("SELECT * FROM t", 1412, "HY000", "Table definition has changed, please retry transaction");
+  run(b.s, "COMMIT");
+  EXPECT_EQ(column_of(run(b.s, "SELECT COUNT(*) FROM t")), (std::vector<std::string>{"0"}));
+}
+
 TEST(ExecSessionTables, ShowAndDropTables) {
   TableBed b;
   for (const char* name : {"t1", "T1", "t10", "t2", "t3", "t4"}) run(b.s, std::string("CREATE TABLE ") + name + " (a INT)");

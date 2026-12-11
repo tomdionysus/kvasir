@@ -15861,3 +15861,109 @@ row 000042	000042	000042
 end
 statement DROP DATABASE kv_zf
 end
+statement CREATE DATABASE kv_tt
+end
+statement CREATE TABLE kv_tt.n (k INT AUTO_INCREMENT PRIMARY KEY, i INT, UNIQUE KEY (i)) AUTO_INCREMENT = 50 COMMENT 'kept'
+end
+statement INSERT INTO kv_tt.n (i) VALUES (1), (2)
+end
+statement TRUNCATE TABLE kv_tt.n
+end
+statement SELECT ROW_COUNT()
+column ROW_COUNT()|LONGLONG|63|21|0|NOT_NULL BINARY NUM
+row 0
+end
+statement SELECT COUNT(*) FROM kv_tt.n
+column COUNT(*)|LONGLONG|63|21|0|NOT_NULL BINARY NUM
+row 0
+end
+statement SHOW CREATE TABLE kv_tt.n
+column Table|VAR_STRING|255|256|31|NOT_NULL
+column Create Table|VAR_STRING|255|4096|31|NOT_NULL
+row n	CREATE TABLE `n` (
+more   `k` int NOT NULL AUTO_INCREMENT,
+more   `i` int DEFAULT NULL,
+more   PRIMARY KEY (`k`),
+more   UNIQUE KEY `i` (`i`)
+more ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_0900_ai_ci COMMENT='kept'
+end
+statement INSERT INTO kv_tt.n (i) VALUES (2)
+end
+statement SELECT * FROM kv_tt.n
+column k|LONG|63|11|0|NOT_NULL PRI_KEY AUTO_INCREMENT NUM PART_KEY
+column i|LONG|63|11|0|UNIQUE_KEY NUM PART_KEY
+row 1	2
+end
+statement truncate kv_tt.n
+end
+statement SELECT * FROM kv_tt.n
+column k|LONG|63|11|0|NOT_NULL PRI_KEY AUTO_INCREMENT NUM PART_KEY
+column i|LONG|63|11|0|UNIQUE_KEY NUM PART_KEY
+end
+statement TRUNCATE kv_tt.nope
+error 1146|42S02|Table 'kv_tt.nope' doesn't exist
+end
+statement TRUNCATE kv_nodb.n
+error 1146|42S02|Table 'kv_nodb.n' doesn't exist
+end
+statement TRUNCATE kv_tt.n, kv_tt.n
+error 1064|42000|You have an error in your SQL syntax; check the manual that corresponds to your MySQL server version for the right syntax to use near ', kv_tt.n' at line 1
+end
+statement TRUNCATE kv_tt.n WHERE i = 1
+error 1064|42000|You have an error in your SQL syntax; check the manual that corresponds to your MySQL server version for the right syntax to use near 'WHERE i = 1' at line 1
+end
+statement TRUNCATE TABLE IF EXISTS kv_tt.n
+error 1064|42000|You have an error in your SQL syntax; check the manual that corresponds to your MySQL server version for the right syntax to use near 'IF EXISTS kv_tt.n' at line 1
+end
+statement TRUNCATE
+error 1064|42000|You have an error in your SQL syntax; check the manual that corresponds to your MySQL server version for the right syntax to use near '' at line 1
+end
+statement TRUNCATE TABLE
+error 1064|42000|You have an error in your SQL syntax; check the manual that corresponds to your MySQL server version for the right syntax to use near '' at line 1
+end
+statement SELECT 1 AS truncate
+column truncate|LONGLONG|63|2|0|NOT_NULL BINARY NUM
+row 1
+end
+statement CREATE TABLE kv_tt.truncate (truncate INT)
+end
+statement INSERT INTO kv_tt.truncate VALUES (1)
+end
+statement TRUNCATE kv_tt.truncate
+end
+statement SELECT truncate FROM kv_tt.truncate
+column truncate|LONG|63|11|0|NUM
+end
+statement START TRANSACTION
+end
+statement INSERT INTO kv_tt.truncate VALUES (5)
+end
+statement TRUNCATE kv_tt.n
+end
+statement ROLLBACK
+end
+statement SELECT * FROM kv_tt.truncate
+column truncate|LONG|63|11|0|NUM
+row 5
+end
+statement START TRANSACTION READ ONLY
+end
+statement TRUNCATE kv_tt.truncate
+end
+statement ROLLBACK
+end
+statement SELECT * FROM kv_tt.truncate
+column truncate|LONG|63|11|0|NUM
+end
+statement PREPARE kv_tt_p FROM 'TRUNCATE TABLE kv_tt.truncate'
+end
+statement EXECUTE kv_tt_p
+end
+statement DEALLOCATE PREPARE kv_tt_p
+end
+statement SELECT COUNT(*) FROM kv_tt.truncate
+column COUNT(*)|LONGLONG|63|21|0|NOT_NULL BINARY NUM
+row 0
+end
+statement DROP DATABASE kv_tt
+end
