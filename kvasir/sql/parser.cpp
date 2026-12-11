@@ -1131,6 +1131,7 @@ class Parser {
       if (accept_word("WITH")) {
         expect_word("CONSISTENT");
         expect_word("SNAPSHOT");
+        s.consistent_snapshot = true;
       } else if (accept_word("READ")) {
         const bool only = accept_word("ONLY");
         if (!only) expect_word("WRITE");

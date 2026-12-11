@@ -511,6 +511,8 @@ TEST(SqlParser, Transactions) {
   EXPECT_EQ(one("COMMIT /*+ SET_VAR(ack_level='ephemeral') */").hint, " SET_VAR(ack_level='ephemeral') ");
   EXPECT_EQ(one("ROLLBACK").kind, Kind::rollback);
   EXPECT_EQ(one("rollback work").kind, Kind::rollback);
+  EXPECT_TRUE(one("START TRANSACTION READ ONLY, WITH CONSISTENT SNAPSHOT").consistent_snapshot);
+  EXPECT_FALSE(one("START TRANSACTION READ ONLY").consistent_snapshot);
 }
 
 // Each characteristic once, in either order; with no scope, the next

@@ -1143,6 +1143,13 @@ Outcome Session::run(const sql::Statement& statement) {
       open_characteristics();
       if (statement.read_only) _current.read_only = statement.read_only;
       _in_transaction = true;
+      if (statement.consistent_snapshot) {
+        if (sql::same_word(isolation(), "REPEATABLE-READ"))
+          _rows.take_snapshot(transaction(), false);
+        else
+          _warnings.push_back(
+              {"Warning", 138, "InnoDB: WITH CONSISTENT SNAPSHOT was ignored because this phrase can only be used with REPEATABLE READ isolation level."});
+      }
       return {};
     case Kind::commit:
       commit();
