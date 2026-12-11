@@ -44,15 +44,22 @@ it. What landed, and how, is in `TODO/COMPLETED.md`; this file is the plan.
      0.1.0 has the defect it fixed: a transaction kept in part beside a DROP
      and CREATE. The next release carries the fix.)
   4. (TRUNCATE TABLE: done and merged, COMPLETED.md.)
-  5. (CREATE TABLE's utf8 names: done and merged, COMPLETED.md.)
+  5. (CREATE TABLE's utf8 names: done and merged, COMPLETED.md; hosted run
+     48745232363 passed, all 9 jobs.)
   6. **In progress, branch `feature/collate-utf8`** (worktree
      `build/wt-upsert`): an expression's `COLLATE utf8_bin` names utf8mb3's
      collation, as in CREATE TABLE. In MySQL the COLLATE itself gives no
      warning, and 1253 and 1273 quote the name as written
      (`build/collate-utf8-expr.out`, main checkout). Seven differential
      statements are recorded (3520 in all); five failed on the unchanged code.
-     The fix is 658440d; its gate is running (`build/gate.log` there).
-     Left, in order: the gate, the record, the merge.
+     The fix is 658440d. Its release gate failed, 3516 of 3520 (541 of 542
+     tests; clang's half was still running): two of the seven statements call
+     `COLLATION()`, which Kvasir does not support (1235), so they and their
+     SHOW WARNINGS differ; the COLLATE itself answers right. Left, in order:
+     reword the two without `COLLATION()` on `feature/collate-utf8` and record
+     them again, the gate (release and clang), the record, the merge; then
+     merge the branch into `feature/savepoints`. `COLLATION()` and `CHARSET()`
+     are gaps of their own, after item 7.
   7. **In progress, branch `feature/savepoints`** (the same worktree; started
      from `feature/collate-utf8`). Two defects found while probing come first,
      each in its own commit; neither is fixed yet:
@@ -201,11 +208,15 @@ The maintainer's, on the date given; relayed ones say who relayed them.
 
 ### Kvasir's own, not the maintainer's
 
+- **Savepoints keep MySQL's observed locks, not the manual's** (2026-12-11):
+  ROLLBACK TO keeps every lock where the transaction had used a table before the
+  savepoint, and ends the store's transaction, locks and snapshot, where it had
+  not. The differential gate is against the server; keeping a lock too long is
+  safe, and with nothing used before there is nothing left to protect.
 - A collation of a character set Kvasir does not convert, with no character set
   given before it, is refused for a table with 1235 as it already was for a
   database: the two read their options with one function, so that MySQL's rules
   for them are kept once (2026-12-11).
-
 - 2026-12-11: a commit refused because a table it wrote or locked rows of was
   dropped since answers 1213 (40001) with its own message. The transaction is
   rolled back whole, which 1213 tells a client and its driver to retry; 1412
