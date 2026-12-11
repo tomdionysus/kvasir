@@ -104,12 +104,12 @@ it. What landed, and how, is in `TODO/COMPLETED.md`; this file is the plan.
         - What MySQL warns of for a number past 81 digits is its digits as
           written, without the exponent, 81 at most, then the whole string;
           a quotient no BIGINT holds is warned of before its 1690.
-        - **CAST of such a number to a DECIMAL was wrong** (0.1.0 not yet
-          checked): '-1e100' lost its sign and a fraction of more than 81
+        - **CAST of such a number to a DECIMAL was wrong** (not in 0.1.0,
+          which has no CAST): '-1e100' lost its sign and a fraction of more than 81
           digits gave the largest value. Mended: `hold_decimal`
           (`exec/number_text.cpp`), CAST's and DIV's one reading.
-        **A defect a client can reach, in 0.1.0 too (read in the code, not
-        yet seen failing)**: `Decimal::parse` gives nothing past 81 digits and
+        **A defect a client can reach, in 0.1.0 too (seen failing, and by
+        blame), mended**: `Decimal::parse` gives nothing past 81 digits and
         two callers dereference it unasked, which is undefined and may end the
         node: a literal of more than 81 digits (`Evaluator::value`, integer
         and decimal, `exec/expression.cpp`), and ROUND of 81 nines to a
@@ -125,17 +125,24 @@ it. What landed, and how, is in `TODO/COMPLETED.md`; this file is the plan.
           once a statement however many rows.
         - ROUND past 81 digits is NULL, no error.
         Next, in order:
-        1. (The 4148-statement run: `std::bad_alloc` at the first literal past
-           81 digits, as read in the code.)
-        2. (`edit_lit.py` applied, 1dc076d, in the run now in hand.)
-        3. (A string as an error writes it: an introducer, and what is escaped,
-           in the code, not yet built.)
-        4. Build and run until all match (4323 recorded; the eight's mend,
-           ad0dba3, is not yet built: a CAST, a COLLATE and a hex literal as an
-           error writes them, the lengths of `%`, of NULL DIV and of a negated
-           hex literal), then step e. The record's entry is drafted in
-           `build/completed-entry.md`, the DIV and literal defects in it; add
-           the `%` lengths and the spellings.
+        1. Read `build/run2.log` and `build/tests2.log` of the run at bd01c7f
+           (4323 statements, 559 tests; the first build since ad0dba3). It holds
+           the eight's mend (a CAST, a COLLATE and a hex literal as an error
+           writes them; the lengths of `%`, NULL DIV and a negated hex literal),
+           strings in errors (4b7864a), the literals and ROUND (1dc076d) and
+           CAST past 81 digits (bd01c7f). The statements past 81 digits were
+           seen to fail first: `std::bad_alloc` at the first literal.
+        2. Mend what differs. Comparisons with a string past a DECIMAL's range
+           and an INSERT of one (p32, p34) were recorded and not worked on: a
+           wrong value is mended; a warning only may go to
+           `docs/mysql-compatibility.md` and out of `session.sql`.
+        3. When all match, step e. The record's entry is drafted in
+           `build/completed-entry.md`.
+        4. At the merge tell the maintainer what 0.1.0 has of these: the
+           overlong literal and ROUND (undefined, any signed-in client), DIV
+           past 2^53, the quotient past 81 digits, GROUP BY and ORDER BY under a
+           COLLATE, a variable set to NULL; and recommend a 0.1.1, whose merge
+           to `main` is theirs to say.
         5. After the merge: ROUND of a BIGINT near its limits to a negative
            place multiplies past 64 bits (`exec/functions.cpp`); probe it.
            Arithmetic with a bare NULL is as long as its other operand, with
