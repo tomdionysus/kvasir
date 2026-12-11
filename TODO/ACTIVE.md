@@ -25,6 +25,10 @@ it. What landed, and how, is in `TODO/COMPLETED.md`; this file is the plan.
 
 ## Resume here (2026-12-11)
 
+- **No push to the forge** until the coordinator says so (its nodes are being
+  measured, since 13:18Z on 2026-12-11). Commits stay local; GitHub still waits
+  for a passed gate. Then bring the forge level: every branch, never forced.
+
 - **Step 4, SQL character sets, is done** for utf8mb4, utf8mb3, latin1,
   ascii and binary, in tables and sessions (COMPLETED.md); others by demand.
   Step 1 waits on Dannan 0.15.0, not tagged yet; it goes first when it lands.
