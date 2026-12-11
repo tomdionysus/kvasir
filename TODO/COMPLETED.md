@@ -24,6 +24,9 @@ differential statements.
   fix. `ExecSession.SubqueriesNestDeeply`, twelve shapes 24 deep, was never
   run on code without the fix; the doubling it guards against was seen by
   timing, in the MAX shape only.
+- Branch deleted, merged: `feature/type-once`,
+  9eb0d61dfdf2a8b3056c906f2850824fdc6673e8 (forge and local; it was never on
+  GitHub).
 
 ## 2026-12-10: sessions that speak latin1, ascii and utf8mb3
 
