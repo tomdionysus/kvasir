@@ -86,9 +86,9 @@ it. What landed, and how, is in `TODO/COMPLETED.md`; this file is the plan.
      item. Kvasir reads all of these as 2. Steps, in order:
      a to c. (Done: the statements, the functions, the derived column.)
      d. Mend the ten, each probed (`collation-fn7.out`). All the edits are
-        written (2026-12-11) and none is built or run yet. Next: re-record
-        `session.sql`, which now has the statements of fn7 to fn9; unit tests
-        for the two older defects; build and run; see whether TIME sorts as
+        written (2026-12-11), with unit tests for the two older defects, and
+        `session.sql` has the statements of fn7 to fn9, recorded (3993).
+        Next: build and run until all match; see whether TIME sorts as
         time (`ORDER BY b` in fn8), not as text, and whether the GROUP_FLAG
         line shows as a mismatch. The rules:
         - **An older defect, wrong rows**: GROUP BY, DISTINCT (an aggregate's
@@ -121,12 +121,15 @@ it. What landed, and how, is in `TODO/COMPLETED.md`; this file is the plan.
           count, and with no GROUP BY nothing does (`collation-fn9.out`).
         - GROUP BY repeating an item with COLLATE in full, not by its alias,
           does not set the item's GROUP_FLAG.
-     e. README's count; clang-format;
+     e. clang-format;
         the gate (release and clang); the record, which names both defects as
         in 0.1.0; merge to `develop`, push, watch the hosted run, delete the
         branch. (`docs/mysql-compatibility.md` no longer lists the three.)
 - Not in Kvasir's grammar (found 2026-12-11): `SELECT ... INTO @x`. It sets
   the variable's type as SET does, and INTO a NULL keeps the earlier one.
+- The reference server once answered 1146 for `SHOW CREATE TABLE
+  information_schema.nope`, and 1109 every other time: record again before
+  believing a changed line.
 - Probing a collation: a literal with an introducer (`_utf8mb4 0x...`) has
   the character set's default collation, not the connection's; state COLLATE
   on every operand. This misled the first LOCATE probes.
