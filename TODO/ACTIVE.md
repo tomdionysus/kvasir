@@ -636,8 +636,44 @@ reading and forced by a test, red without the mend and green with it; where it
 cannot be forced, the missing seam is the work. Against it today: the four
 tests of `txn_commit_sim_test.cpp`, 40 seeds each. Each becomes named
 schedules, written down and run once, that force what the seeds searched for;
-the four names stay. Not settled: the hosted fuzz step, a minute a target on
+the four names stay, new ones are added, and the step is a commit of its own
+on this branch, before its gate. Not settled: the hosted fuzz step, a minute a target on
 each push, kept at the maintainer's word of 2026-12-07.
+
+The schedules (worked out from Dannan's code, not yet written). `World(1)`, no
+drops, delay 1 ms; the pinned 0.14.1 has `block`, `unblock_all`, `crash`,
+`restart`, `Store::sync`, `Store::state` and `recording`, but not `hold` or
+`altered`, and none is needed. Never rely on the one-round path: wait on what a
+store holds, or on the answers recorded. Each asserts its own result and ends
+with today's checks of the final state and the history.
+
+1. `OneRangeKeepsSerializability...`: every request twice; a commit from each
+   node, each node killed in turn between them, then two killed together:
+   every commit is in the final state once.
+2. New, two writers from one version (rows x, y and y, z), sent at once from
+   nodes 0 and 2: one commits, the other is refused whole.
+3. New, a proposer overtaken: node 0's promises recorded, then 0 to 1 and 0 to
+   2 blocked, so its accepts are lost; 2 to 0 blocked before node 2 commits
+   from the same version, or node 2 would adopt node 0's value; unblocked,
+   node 0 retries and is refused.
+4. New, an answer lost: once store 0 holds the append, block 1 to 0 and 2 to
+   0; the answer is unknown; unblocked, the same commit id from node 1 is
+   answered committed and is applied once.
+5. New, a proposer killed: 0 to 2 blocked, node 0 killed once store 0 holds
+   the append; once store 1 holds it, a stale writer on node 2 finishes it and
+   is itself refused.
+6. `AtDecided...`: one unsynced node killed, restarted not ready and caught up
+   loses nothing; two killed together unsynced, restarted not ready: the next
+   commit is not answered committed and the range does not settle.
+7. `ProposersOnEveryNode...`: three commits in one window are one batch; nodes
+   1 and 2 compete for one row and one commits; batches fewer than commits.
+8. `AChangeWithoutTheVersionCheck...`: schedule 2 with the unchecked change:
+   both commit, and the checks must report it.
+
+`TODO/2026-11-20-commit-protocol.md` ("every interleaving and fault the seeds
+reach", "Each runs over many seeds") changes with them. Then tell the
+coordinator: four tests looped over 40 seeds, what replaced them, and the
+hosted fuzz step as the one open question.
 
 ### Signed `char` is part of the gate (2026-12-11, the coordinator's)
 
