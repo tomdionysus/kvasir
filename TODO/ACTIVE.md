@@ -43,26 +43,14 @@ it. What landed, and how, is in `TODO/COMPLETED.md`; this file is the plan.
      (A transaction beside a DROP or CREATE: done and merged, COMPLETED.md.
      0.1.0 has the defect it fixed: a transaction kept in part beside a DROP
      and CREATE. The next release carries the fix.)
-  4. **In progress**: TRUNCATE TABLE. The catalog gives the table a new id,
-     its definition kept with AUTO_INCREMENT's start at 1, and the store drops
-     the old id and creates the new: DROP's path, so the rules above cover a
-     transaction beside it. Probed 2026-12-11
-     (`build/truncate.out`): `TRUNCATE [TABLE] t`, one table, no IF EXISTS;
-     `truncate` stays a name. It commits first as DDL does, affects 0 rows,
-     and sets AUTO_INCREMENT back to 1, whatever CREATE gave. 1146 for no such
-     table, database or a view; 1044 for information_schema; 1792 only where
-     the session is READ ONLY: a READ ONLY transaction is committed first, and
-     the TRUNCATE runs (`build/truncate-ro.out`, main checkout).
-     On `feature/truncate-table`, in the worktree `build/wt-upsert`: written,
-     its tests seen failing first, the suite passing (541 tests, 3454 of 3454).
-     At 63de2eb the release gate passed (541 tests, 3454 of 3454); the clang
-     one is running (`build/gate.log` in the worktree). Left: its result, the
-     record, the merge.
+  4. (TRUNCATE TABLE: done and merged, COMPLETED.md.)
   5. **In progress, branch `feature/create-table-charset`** (from 63de2eb):
      CREATE TABLE takes `CHARSET utf8` and `utf8_*` collations as utf8mb3, as
      SET and CREATE DATABASE do, and gives MySQL's warnings for them. The
-     differential statements (database kv_u8, 3509 in all) are recorded; the
-     code is written in the worktree and not yet built or committed. How
+     differential statements (database kv_u8, 3509 in all) are recorded, and
+     fail with the parser's test on the unchanged code (2 of 542 tests); the
+     code is written in the worktree `build/wt-upsert`, its first build and
+     suite running (`build/run2.log` there), not yet committed. How
      MySQL reads them (observed 2026-12-11, `build/charset-utf8*.out`, main
      checkout):
      - Each name is checked, and warns, as it is read, in text order, ahead of
@@ -78,10 +66,8 @@ it. What landed, and how, is in `TODO/COMPLETED.md`; this file is the plan.
        (1064 else), then one COLLATE ("Multiple COLLATE clauses").
      - BINARY holds over a COLLATE: `BINARY COLLATE utf8_general_ci` makes a
        utf8mb3_bin column. Kvasir let the COLLATE win until now.
-     Left, in order: see the new tests fail on the unchanged code
-     (`build/run.log` in the worktree; a run started there ahead of the code),
-     build and run with the code, clang-format, commit, the gate, the record,
-     the merge after item 4's.
+     Left, in order: the suite with the code, commit, the gate, the record,
+     the merge.
      Found on the way, for later: an expression's `COLLATE utf8_bin` is
      refused in the name written, where MySQL takes it as utf8mb3's.
 - Probing a collation: a literal with an introducer (`_utf8mb4 0x...`) has
@@ -95,7 +81,7 @@ it. What landed, and how, is in `TODO/COMPLETED.md`; this file is the plan.
   2026-12-07 links libdannan-dev 0.14.1 from the apt repository and drives
   its client tests with Debian's MariaDB client (step 1, done;
   COMPLETED.md), which found and fixed the OK packet's info encoding. Last
-  gate: release and clang, **537 tests, 3417 of 3417** differential
+  gate: release and clang, **541 tests, 3454 of 3454** differential
   statements each (2026-12-11); ASan and TSan last at 449 tests, before step 4.
 - **Dannan 0.15.0 to read ahead of its tag** (Dannan, 2026-12-11): atomic
   commit and node admission are on its `feature/crypto-ports` at ebdc4da, not
@@ -487,6 +473,10 @@ typing a second time.
   DNS; the system resolver, or Dannan's DNS client.
 - **Order of the SQL work** (2026-11-22, -23): the writes, then joins, then
   temporal types, then subqueries and UNION; then character sets.
+- A collation of a character set Kvasir does not convert, with no character set
+  given before it, is refused for a table with 1235 as it already was for a
+  database: the two read their options with one function, so that MySQL's rules
+  for them are kept once (2026-12-11).
 
 ## Crypto inventory (2026-12-07; its fixes are step 3 of "Next")
 
