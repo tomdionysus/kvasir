@@ -169,11 +169,12 @@ ResultType decimal_parameter() {
 
 // The classes of a parameter's type, in the order MySQL 8.4.13 moves one from
 // a narrower to a wider (observed).
-enum class ParameterClass { string, integer, decimal, real };
+enum class ParameterClass { string, integer, decimal, real, temporal };
 
 ParameterClass class_of(const ResultType& t) {
   if (t.field_type == f::longlong) return ParameterClass::integer;
   if (t.field_type == f::newdecimal) return ParameterClass::decimal;
+  if (is_temporal_type(t)) return ParameterClass::temporal;
   return t.field_type == f::double_ ? ParameterClass::real : ParameterClass::string;
 }
 
@@ -204,6 +205,36 @@ Value widened(const Value& v, ParameterClass to) {
   return v;
 }
 
+// A value as a parameter of a date's or time's type: what it is as one, or its
+// text as given where it is none whole, to be read with a warning. A DATE is a
+// DATETIME at midnight.
+Parameter as_temporal(const Parameter& given, const ResultType& kept) {
+  using temporal::Kind;
+  const auto kind = kept.field_type == f::date ? Kind::date : kept.field_type == f::time ? Kind::time : Kind::datetime;
+  const int fsp = kept.decimals;
+  if (is_null(given.value)) return {kept, Value{}};
+  const auto* text = std::get_if<std::string>(&given.value);
+  std::optional<temporal::Moment> moment;
+  if (is_temporal_type(given.type)) {
+    if (given.type.field_type == kept.field_type) return {kept, given.value};
+    moment = temporal::parse_text(*text, Kind::date);
+  } else if (text) {
+    const auto read = kind == Kind::time ? temporal::read_time(*text, fsp) : temporal::read_datetime(*text, kind == Kind::date ? -1 : fsp);
+    if (!read.truncated && !read.clamped && read.superfluous.empty()) moment = read.moment;
+  } else {
+    moment = temporal::from_number(number_text(given.value), kind, fsp);
+  }
+  if (!moment) return {kept, text ? *text : *to_text(given.value, given.type), true};
+  if (kind == Kind::date) temporal::round(*moment, kind, 0);
+  return {kept, temporal::text(*moment, kind, fsp)};
+}
+
+// Whether a date or time is held by the type kept. MySQL 8.4.13 keeps a
+// DATETIME over a TIME and a TIME over a DATETIME too, and loses the date.
+bool holds_temporal(const ResultType& kept, const ResultType& own) {
+  return kept.field_type == own.field_type || (kept.field_type == f::datetime && own.field_type == f::date);
+}
+
 // The values an EXECUTE gives, each in its parameter's type, as MySQL 8.4.13
 // types them (observed): `kept` holds from one EXECUTE to the next, until a
 // value is of a wider class than its own or an integer of the other
@@ -211,26 +242,33 @@ Value widened(const Value& v, ParameterClass to) {
 // `inferred` at PREPARE. `given` are the values by their own types, a string
 // in the connection's character set. A LIMIT's count, the one parameter
 // inferred unsigned, has no part in that: an integer or NULL whatever the
-// others are, and anything else refused before a type is changed.
+// others are, and anything else refused before a type is changed; the
+// protocol's is left to limit_of(), which reads a string there.
 std::vector<Parameter> typed_parameters(const std::vector<Parameter>& given, const std::vector<ResultType>& inferred, std::vector<ResultType>& kept,
-                                        const EvalSettings& eval) {
+                                        const EvalSettings& eval, bool protocol) {
   const auto is_limit = [&](size_t i) { return inferred[i].is_unsigned(); };
   std::vector<Parameter> out;
   bool again = false;
   for (size_t i = 0; i < given.size(); ++i) {
     const auto held = class_of(kept[i]);
     Parameter p = given[i];
-    if (is_limit(i)) {
+    if (is_limit(i) && !protocol) {
       if (const auto* n = std::get_if<int64_t>(&p.value); n && *n < 0)
         throw SqlError(er_data_out_of_range, "22003", "unsigned integer value is out of range in 'EXECUTE'");
       if (!is_null(p.value) && class_of(p.type) != ParameterClass::integer) throw SqlError(er_wrong_arguments, "HY000", "Incorrect arguments to EXECUTE");
       out.push_back(std::move(p));
       continue;
     }
+    const auto given_class = class_of(p.type);
+    if (is_limit(i) || is_null(p.value) || given_class == ParameterClass::temporal || held == ParameterClass::temporal) {
+      again = again || (!is_limit(i) && !is_null(p.value) && given_class == ParameterClass::temporal && !holds_temporal(kept[i], p.type));
+      out.push_back(std::move(p));
+      continue;
+    }
     if (const auto* text = std::get_if<std::string>(&p.value)) {
       if (auto number = whole_number(*text, kept[i])) p = std::move(*number);
     }
-    const bool number = !is_null(p.value) && !std::holds_alternative<std::string>(p.value);
+    const bool number = !std::holds_alternative<std::string>(p.value);
     if (number) {
       const auto own = class_of(p.type);
       again = again || own > held || (own == ParameterClass::integer && held == own && p.type.is_unsigned() != kept[i].is_unsigned());
@@ -240,7 +278,9 @@ std::vector<Parameter> typed_parameters(const std::vector<Parameter>& given, con
   for (size_t i = 0; i < out.size(); ++i) {
     auto& p = out[i];
     if (is_limit(i)) continue;
-    if (!again) {
+    if (!again && class_of(kept[i]) == ParameterClass::temporal) {
+      p = as_temporal(p, kept[i]);
+    } else if (!again) {
       p.type = kept[i];
       p.value = widened(p.value, class_of(kept[i]));
     } else if (is_null(p.value)) {
@@ -650,51 +690,13 @@ Prepared Session::prepare(sql::Statement statement) {
   }
 }
 
-Prepared Session::add_prepared(sql::Statement statement) {
-  if (_prepared.size() >= max_prepared_statements)
-    throw SqlError(1461, "42000", "Can't create more than max_prepared_stmt_count statements (current value: " + std::to_string(max_prepared_statements) + ")");
-  if (!statement.unsupported.empty())
-    throw SqlError(er_not_supported_yet, "42000", "This version of Kvasir doesn't yet support '" + statement.unsupported + "'");
-  // A SELECT source's parameters are not yet typed at the prepare.
-  if (statement.kind == sql::Statement::Kind::insert && statement.insert.select)
-    throw SqlError(er_not_supported_yet, "42000",
-                   std::string("This version of Kvasir doesn't yet support '") + (statement.insert.replace ? "REPLACE" : "INSERT") + " ... SELECT'");
-  // What it reads is described with no row read, each parameter NULL.
-  std::vector<Parameter> unbound(statement.placeholders, Parameter{string_parameter(eval_settings()), Value{}});
-  struct Restore {
-    Session& s;
-    ~Restore() {
-      s._parameters = nullptr;
-      s._describing = false;
-    }
-  } restore{*this};
-  _parameters = &unbound;
-  _describing = true;
-  auto params = infer_parameters(statement);
-  Prepared p;
-  // Each parameter as the client is told it; a NULL bound later takes it.
-  const auto results = results_collation();
-  for (const auto& t : params) p.params.push_back({"?", reported(t, results)});
-  if (statement.kind == sql::Statement::Kind::select) {
-    // Typed with each parameter as prepared, and stopped before any row.
-    for (size_t i = 0; i < params.size(); ++i) unbound[i].type = params[i];
-    auto outcome = select(statement.select);
-    send_columns(*outcome.result);
-    p.columns = std::move(outcome.result->columns);
-  }
-  p.id = _next_prepared++;
-  auto types = params;
-  _prepared.emplace(p.id, PreparedStatement{std::move(statement), std::move(params), std::move(types), _database});
-  return p;
-}
-
 const std::vector<ResultType>& Session::parameter_types(uint32_t id, const std::string& command) const {
   const auto it = _prepared.find(id);
   if (it == _prepared.end()) throw SqlError(1243, "HY000", "Unknown prepared statement handler (" + std::to_string(id) + ") given to " + command);
   return it->second.params;
 }
 
-std::vector<Parameter> Session::bind(uint32_t id, const std::vector<protocol::BoundValue>& values) const {
+std::vector<Parameter> Session::bind(uint32_t id, const std::vector<protocol::BoundValue>& values) {
   const auto& prepared = parameter_types(id, "mysqld_stmt_execute");
   const auto e = eval_settings();
   const auto client = _variables.text("character_set_client");
@@ -729,12 +731,13 @@ std::vector<Parameter> Session::bind(uint32_t id, const std::vector<protocol::Bo
         p.value = parsed ? Value{*parsed} : Value{bytes};
       } else {
         p.type = string_parameter(e);
+        p.string = true;
         p.value = from_client(client, connection, from_charset(client, bytes));
       }
     }
     out.push_back(std::move(p));
   }
-  return out;
+  return typed_parameters(out, prepared, _prepared.at(id).types, e, true);
 }
 
 Outcome Session::execute_prepared(uint32_t id, const std::vector<Parameter>& parameters) {
@@ -745,12 +748,33 @@ Outcome Session::execute_prepared(uint32_t id, const std::vector<Parameter>& par
     _warnings = {{"Error", unknown.code(), unknown.what()}};
     throw unknown;
   }
-  _parameters = &parameters;
-  struct Restore {
-    Session& s;
-    ~Restore() { s._parameters = nullptr; }
-  } restore{*this};
-  return execute(it->second.statement);
+  return run_prepared(it->second, parameters, &Session::execute);
+}
+
+Outcome Session::run_prepared(const PreparedStatement& prepared, const std::vector<Parameter>& parameters, Outcome (Session::*runs)(const sql::Statement&)) {
+  const auto& inner = prepared.statement;
+  // It runs in the database current at its prepare (observed).
+  const bool in_dropped = inner.kind == sql::Statement::Kind::drop_database && (prepared.database == inner.database || _database == inner.database);
+  Outcome outcome;
+  {
+    struct Restore {
+      Session& s;
+      const std::vector<Parameter>* parameters;
+      std::optional<std::string> database;
+      ~Restore() {
+        s._parameters = parameters;
+        s._database = std::move(database);
+      }
+    } restore{*this, _parameters, _database};
+    _parameters = &parameters;
+    _database = prepared.database;
+    outcome = (this->*runs)(inner);
+  }
+  if (in_dropped) {
+    if (_database == inner.database) _database.reset();
+    follow_database();
+  }
+  return outcome;
 }
 
 void Session::close_prepared(uint32_t id) { _prepared.erase(id); }
@@ -894,7 +918,8 @@ sql::ParserOptions Session::parser_options() {
   o.synonym = [this](std::string_view symbol) {
     const std::string shown = symbol == "||" ? "|| as a synonym for OR" : std::string(symbol);
     const std::string instead = symbol == "||" ? "OR" : symbol == "&&" ? "AND" : "NOT";
-    _literals.deprecated.push_back({"Warning", 1287, "'" + shown + "' is deprecated and will be removed in a future release. Please use " + instead + " instead"});
+    _literals.deprecated.push_back(
+        {"Warning", 1287, "'" + shown + "' is deprecated and will be removed in a future release. Please use " + instead + " instead"});
   };
   return o;
 }
@@ -4977,8 +5002,58 @@ std::string Session::connection_text(const Value& value, const ResultType& type)
   return converted(info->charset, connection, *text);
 }
 
-void Session::prepare_named(const sql::Statement& statement) {
+namespace {
+
+SqlError unpreparable() { return {1295, "HY000", "This command is not supported in the prepared statement protocol yet"}; }
+
+}  // namespace
+
+Prepared Session::add_prepared(sql::Statement statement) {
   using Kind = sql::Statement::Kind;
+  if (_prepared.size() >= max_prepared_statements)
+    throw SqlError(1461, "42000", "Can't create more than max_prepared_stmt_count statements (current value: " + std::to_string(max_prepared_statements) + ")");
+  if (statement.kind == Kind::alter_database) {
+    std::vector<Warning> ignored;
+    read_database_options(statement.database_options, ignored);
+  }
+  for (const auto kind : {Kind::prepare, Kind::execute, Kind::deallocate, Kind::use, Kind::begin, Kind::show_warnings, Kind::alter_database})
+    if (statement.kind == kind) throw unpreparable();
+  if (!statement.unsupported.empty())
+    throw SqlError(er_not_supported_yet, "42000", "This version of Kvasir doesn't yet support '" + statement.unsupported + "'");
+  // A SELECT source's parameters are not yet typed at the prepare.
+  if (statement.kind == sql::Statement::Kind::insert && statement.insert.select)
+    throw SqlError(er_not_supported_yet, "42000",
+                   std::string("This version of Kvasir doesn't yet support '") + (statement.insert.replace ? "REPLACE" : "INSERT") + " ... SELECT'");
+  // What it reads is described with no row read, each parameter NULL.
+  std::vector<Parameter> unbound(statement.placeholders, Parameter{string_parameter(eval_settings()), Value{}});
+  struct Restore {
+    Session& s;
+    ~Restore() {
+      s._parameters = nullptr;
+      s._describing = false;
+    }
+  } restore{*this};
+  _parameters = &unbound;
+  _describing = true;
+  auto params = infer_parameters(statement);
+  Prepared p;
+  // Each parameter as the client is told it; a NULL bound later takes it.
+  const auto results = results_collation();
+  for (const auto& t : params) p.params.push_back({"?", reported(t, results)});
+  if (statement.kind == sql::Statement::Kind::select) {
+    // Typed with each parameter as prepared, and stopped before any row.
+    for (size_t i = 0; i < params.size(); ++i) unbound[i].type = params[i];
+    auto outcome = select(statement.select);
+    send_columns(*outcome.result);
+    p.columns = std::move(outcome.result->columns);
+  }
+  p.id = _next_prepared++;
+  auto types = params;
+  _prepared.emplace(p.id, PreparedStatement{std::move(statement), std::move(params), std::move(types), _database});
+  return p;
+}
+
+void Session::prepare_named(const sql::Statement& statement) {
   // One of the same name is gone, whatever becomes of this (observed).
   const auto name = lower(statement.prepared_name);
   if (const auto it = _named.find(name); it != _named.end()) {
@@ -4995,7 +5070,6 @@ void Session::prepare_named(const sql::Statement& statement) {
   }
   // Blanks, or one semicolon among them, are no statement; a comment alone is
   // one that cannot be prepared (observed).
-  const auto unpreparable = [] { return SqlError(1295, "HY000", "This command is not supported in the prepared statement protocol yet"); };
   const auto blank = [](char ch) { return std::isspace(static_cast<unsigned char>(ch)) != 0; };
   if (std::count(text.begin(), text.end(), ';') <= 1 && std::all_of(text.begin(), text.end(), [&](char ch) { return ch == ';' || blank(ch); }))
     throw SqlError(sql::er_empty_query, "42000", "Query was empty");
@@ -5009,12 +5083,6 @@ void Session::prepare_named(const sql::Statement& statement) {
   }
   const auto literals = std::exchange(_literals, {}).all();
   try {
-    if (read.kind == Kind::alter_database) {
-      std::vector<Warning> ignored;
-      read_database_options(read.database_options, ignored);
-    }
-    for (const auto kind : {Kind::prepare, Kind::execute, Kind::deallocate, Kind::use, Kind::begin, Kind::show_warnings, Kind::alter_database})
-      if (read.kind == kind) throw unpreparable();
     _named[name] = add_prepared(std::move(read)).id;
   } catch (const SqlError&) {
     _warnings.insert(_warnings.begin(), literals.begin(), literals.end());
@@ -5050,30 +5118,8 @@ Outcome Session::execute_named(const sql::Statement& statement) {
     }
     given.push_back(std::move(p));
   }
-  const auto parameters = typed_parameters(given, prepared.params, prepared.types, eval);
-  const auto& inner = prepared.statement;
-  // It runs in the database current at its PREPARE (observed).
-  const bool in_dropped = inner.kind == sql::Statement::Kind::drop_database && (prepared.database == inner.database || _database == inner.database);
-  Outcome outcome;
-  {
-    struct Restore {
-      Session& s;
-      const std::vector<Parameter>* parameters;
-      std::optional<std::string> database;
-      ~Restore() {
-        s._parameters = parameters;
-        s._database = std::move(database);
-      }
-    } restore{*this, _parameters, _database};
-    _parameters = &parameters;
-    _database = prepared.database;
-    outcome = run(inner);
-  }
-  if (in_dropped) {
-    if (_database == inner.database) _database.reset();
-    follow_database();
-  }
-  return outcome;
+  const auto parameters = typed_parameters(given, prepared.params, prepared.types, eval, false);
+  return run_prepared(prepared, parameters, &Session::run);
 }
 
 void Session::deallocate_named(const sql::Statement& statement) {

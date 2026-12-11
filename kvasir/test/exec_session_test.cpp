@@ -697,6 +697,108 @@ TEST(ExecSessionPrepared, LimitParameters) {
   EXPECT_EQ(refusal_of([&] { from(bound(f::longlong, int64_t{-5})); }).code, 1690);
 }
 
+// A parameter keeps the type an execute gave it until a value is of a wider
+// class, an integer of the other signedness, or a date or time it could not
+// hold (observed on 8.4.13 through COM_STMT_EXECUTE, as under EXECUTE).
+TEST(ExecSessionPrepared, AParameterKeepsItsTypeFromOneExecuteToTheNext) {
+  PreparedBed b;
+  const Typed string_param{f::var_string, ai_ci, 65532, 31, 0}, double_param{f::double_, binary_set, 23, 31, bin_flag},
+      decimal_param{f::newdecimal, binary_set, 67, 30, bin_flag},
+      unsigned_param{f::longlong, binary_set, 21, 0, static_cast<uint16_t>(bin_flag | unsigned_flag)}, date_param{f::date, binary_set, 10, 0, bin_flag},
+      datetime_param{f::datetime, binary_set, 26, 6, bin_flag}, time_param{f::time, binary_set, 17, 6, bin_flag};
+  const auto integer = [](int64_t v) { return bound(f::longlong, v); };
+  const auto text = [](const char* v) { return bound(f::var_string, std::string(v)); };
+  const auto real = [](double v) { return bound(f::double_, v); };
+  const auto null = bound(f::null, std::monostate{});
+  const auto date = bound(f::date, std::string("\xea\x07\x0c\x0b", 4));
+  const auto datetime = bound(f::datetime, std::string("\xe8\x07\x02\x1d\x0c\x22\x38", 7));
+  const auto time = bound(f::time, std::string("\x00\x00\x00\x00\x00\x02\x03\x04", 8));
+  struct Step {
+    protocol::BoundValue given;
+    Typed type;
+    std::optional<std::string> value;
+    std::string warning;
+  };
+  const auto follow = [&](const std::vector<Step>& steps) {
+    const auto p = prepare(b.s, "SELECT ?");
+    for (size_t i = 0; i < steps.size(); ++i) {
+      SCOPED_TRACE("execute " + std::to_string(i));
+      const auto o = b.s.execute_prepared(p.id, b.s.bind(p.id, {steps[i].given}));
+      EXPECT_EQ(typed(o.result->columns), (std::vector<Typed>{steps[i].type}));
+      EXPECT_EQ(values(o), (std::vector<std::optional<std::string>>{steps[i].value}));
+      EXPECT_EQ(b.s.warnings().empty() ? "" : b.s.warnings()[0].message, steps[i].warning);
+    }
+  };
+  follow({{integer(1), longlong_param, "1", ""},
+          {text("x"), longlong_param, "0", "Truncated incorrect INTEGER value: 'x'"},
+          {text("7"), longlong_param, "7", ""},
+          {null, longlong_param, std::nullopt, ""},
+          {real(1.5), double_param, "1.5", ""},
+          {integer(1), double_param, "1", ""},
+          {text("2x"), double_param, "2", "Truncated incorrect DOUBLE value: '2x'"},
+          {bound(f::newdecimal, std::string("1.25")), double_param, "1.25", ""}});
+  follow({{integer(1), longlong_param, "1", ""}, {text("1.5"), decimal_param, "1.5", ""}, {integer(1), decimal_param, "1", ""}});
+  follow({{text("a"), string_param, "a", ""}, {integer(1), longlong_param, "1", ""}});
+  follow({{bound(f::longlong, uint64_t{5}, true), unsigned_param, "5", ""}, {integer(-1), longlong_param, "-1", ""}});
+  follow({{integer(1), longlong_param, "1", ""},
+          {date, date_param, "2026-12-11", ""},
+          {text("2026-01-02"), date_param, "2026-01-02", ""},
+          {integer(20260102), date_param, "2026-01-02", ""},
+          {text("x"), date_param, std::nullopt, "Incorrect datetime value: 'x'"},
+          {real(1.5), date_param, std::nullopt, "Incorrect datetime value: '1.5'"},
+          {null, date_param, std::nullopt, ""}});
+  // MySQL keeps a DATETIME over a TIME and a TIME over a DATETIME, and loses
+  // the date; a value here keeps its own type then.
+  follow({{date, date_param, "2026-12-11", ""},
+          {datetime, datetime_param, "2024-02-29 12:34:56.000000", ""},
+          {date, datetime_param, "2026-12-11 00:00:00.000000", ""},
+          {time, time_param, "02:03:04.000000", ""},
+          {integer(1), time_param, "00:00:01.000000", ""},
+          {text("x"), time_param, std::nullopt, "Truncated incorrect time value: 'x'"},
+          {datetime, datetime_param, "2024-02-29 12:34:56.000000", ""}});
+
+  // Every parameter is typed again with the one that has to be.
+  const auto p = prepare(b.s, "SELECT ?, ?, ?");
+  const auto types = [&](std::vector<protocol::BoundValue> given) {
+    return typed(b.s.execute_prepared(p.id, b.s.bind(p.id, std::move(given))).result->columns);
+  };
+  EXPECT_EQ(types({integer(1), text("x"), date}), (std::vector<Typed>{longlong_param, string_param, date_param}));
+  EXPECT_EQ(types({text("2"), text("x"), null}), (std::vector<Typed>{longlong_param, string_param, date_param}));
+  EXPECT_EQ(types({real(1.5), integer(1), null}), (std::vector<Typed>{double_param, longlong_param, string_param}));
+
+  // A LIMIT's count is refused whatever was bound before.
+  const auto q = prepare(b.s, "SELECT ? LIMIT ?");
+  const auto rows = [&](protocol::BoundValue v, protocol::BoundValue n) {
+    return b.s.execute_prepared(q.id, b.s.bind(q.id, {std::move(v), std::move(n)})).result->rows.size();
+  };
+  EXPECT_EQ(rows(integer(1), integer(1)), 1u);
+  EXPECT_EQ(rows(text("x"), text("1x")), 1u);
+  EXPECT_EQ(refusal_of([&] { rows(integer(1), integer(-1)); }).code, 1690);
+  EXPECT_EQ(refusal_of([&] { rows(integer(1), real(1.5)); }).code, 1210);
+}
+
+// In the database current at its prepare, whatever is current since
+// (observed); and no statement that would change what that is.
+TEST(ExecSessionPrepared, AStatementKeepsItsDatabase) {
+  PreparedBed b;
+  const auto p = prepare(b.s, "SELECT DATABASE(), b FROM t WHERE a = ?");
+  run(b.s, "CREATE DATABASE other");
+  run(b.s, "USE other");
+  EXPECT_EQ(values(b.s.execute_prepared(p.id, b.s.bind(p.id, {bound(f::longlong, int64_t{2})}))), (std::vector<std::optional<std::string>>{"kv_prep", "y"}));
+  EXPECT_EQ(row(run(b.s, "SELECT DATABASE()")), (std::vector<std::string>{"other"}));
+  const auto drop = prepare(b.s, "DROP DATABASE other");
+  b.s.execute_prepared(drop.id, {});
+  EXPECT_EQ(row(run(b.s, "SELECT DATABASE()")), (std::vector<std::string>{"NULL"}));
+  for (const char* text : {"USE kv_prep", "BEGIN", "START TRANSACTION", "SHOW WARNINGS", "ALTER DATABASE kv_prep CHARACTER SET utf8mb4",
+                           "PREPARE p FROM 'SELECT 1'", "EXECUTE p", "DEALLOCATE PREPARE p"}) {
+    SCOPED_TRACE(text);
+    const auto r = refusal_of([&] { prepare(b.s, text); });
+    EXPECT_EQ(r.code, 1295);
+    EXPECT_EQ(r.sqlstate, "HY000");
+    EXPECT_EQ(r.message, "This command is not supported in the prepared statement protocol yet");
+  }
+}
+
 TEST(ExecSessionPrepared, WhatIsRefused) {
   PreparedBed b;
   // A table that is not there, at the prepare.

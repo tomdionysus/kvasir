@@ -155,9 +155,10 @@ class Session : private VariableSource {
   const std::vector<ResultType>& parameter_types(uint32_t id, const std::string& command) const;
   // The values a COM_STMT_EXECUTE bound, as the statement reads them
   // (observed): an integer LONGLONG, a FLOAT or DOUBLE DOUBLE, a DECIMAL
-  // NEWDECIMAL, anything else a string in the connection's collation, NULL
-  // its prepared type. Throws SqlError 1235 for a date or time value.
-  std::vector<Parameter> bind(uint32_t id, const std::vector<protocol::BoundValue>& values) const;
+  // NEWDECIMAL, a date or time its own, anything else a string in the
+  // connection's collation; each kept as the type an earlier execute gave its
+  // parameter while that holds it, as EXECUTE's are.
+  std::vector<Parameter> bind(uint32_t id, const std::vector<protocol::BoundValue>& values);
   // Runs a prepared statement with its parameters, as execute() runs one.
   // Throws SqlError 1243 for an id not prepared.
   Outcome execute_prepared(uint32_t id, const std::vector<Parameter>& parameters);
@@ -366,6 +367,9 @@ class Session : private VariableSource {
   std::map<uint32_t, PreparedStatement> _prepared;
   // The ids of those PREPARE named, by the name in lower case.
   std::map<std::string, uint32_t> _named;
+  // Runs one with its parameters, in its own database, through run() or
+  // execute().
+  Outcome run_prepared(const PreparedStatement& prepared, const std::vector<Parameter>& parameters, Outcome (Session::*runs)(const sql::Statement&));
   // The one of that name; throws SqlError 1243, naming `command`.
   PreparedStatement& named(const std::string& name, const char* command);
   uint32_t _next_prepared = 1;
