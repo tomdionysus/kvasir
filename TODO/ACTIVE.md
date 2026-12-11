@@ -43,75 +43,26 @@ it. What landed, and how, is in `TODO/COMPLETED.md`; this file is the plan.
        fail, 4769 of 4794 statements (`build/merge-release.log`, 2026-12-11).
        Causes f to h are written since (bd63a9d), not built. The other
        failures are to be mended next.
-       All probed (`build/m1.out` to `m4.out`); none is mended yet. In
-       `exec/expression.cpp` unless named:
-       1. `b = '9007199254740992x'` beside a column is 0 in MySQL: the branch
-          is right and the unit test from develop wrong
-          (`AQuotedNumberIsComparedExactly`, its fourth line: expect 1, 0, 1).
-       2. A constant of an IN, ANY or ALL query is compared exactly only by =
-          and != (IN, NOT IN and any of ANY and ALL) over a query with no
-          UNION and no HAVING; else as a DOUBLE, as `<` and `>` always are.
-          A scalar subquery is as it was (`stands_afresh`, `compare_sides`'
-          callers for ANY, ALL and IN).
-       3. A constant string of an IN list compared as = warns once a
-          statement (quiet by `_converted`, as `=` does). So does USER(), and
-          `DATE = 'abc'` warns once before its 1525: that one is given again
-          where a failure's warnings are kept (`WarningsOfAFailure`).
-       4. '-1e100' stored in a DECIMAL is 1366, not 1264 (the storing code's
-          reading of a number's text).
-       5. NULLIF('5', b) beside a BIGINT column, where `taken_beside` takes the
-          constant, is BIGINT(22) of decimals 0, UNSIGNED as the column, and
-          its value the integer ('' and 'abc' are 0); a string no BIGINT holds
-          stays text.
-       6. Fixed-decimals DOUBLEs. Compared with any operand of fixed decimals
-          (a DECIMAL, an integer, another), two values nearer than
-          0.5 * 10^-(the most decimals of the two) are equal, for = < > <=>
-          BETWEEN, NULLIF, rows, joins, HAVING and IN of one element; not for
-          IN of several, CASE x WHEN, a FLOAT column, or a DOUBLE without fixed
-          decimals. In text (`to_text`) the shortest digits are padded with
-          zeros where they have no more decimals than it, else rounded:
-          -18446744073709552000. Every DOUBLE's text is 22 characters long
-          (`merged`, and `longest` in `exec/functions.cpp`), fixed or not; a
-          FLOAT's is its length. DIV: a DOUBLE left of fixed decimals counts 22
-          less them, with the right's decimals, 22 long at most; a FLOAT's is
-          its length less its decimals. A set operation's column takes the
-          decimals (`joined_type`) and its values are rounded to them.
-       7. A derived NULL (`told_as`) has 31 decimals in arithmetic, SUM and
-          ABS: DOUBLE(23); a bare NULL none: -NULL is DOUBLE(17)
-          (`real_decimals`, the unary minus, ABS).
-       More, probed 2026-12-11 (`build/m5.out`, `m6.out`):
-       a. Once a statement warn: any constant string read as a number (a
-          literal, CONCAT('1','x'), DATABASE(), a constant subquery of one
-          row), in = < >, IN of one or several, IN (SELECT), NULLIF; BETWEEN
-          beside a DOUBLE column warns for each row, as it does now. The 1525's
-          warnings come twice because `compare_temporal` (`cast.cpp`) gives
-          them in its SqlError and `WarningsOfAFailure` adds them again.
-       b. A DECIMAL column refuses a number's text of more than 81 whole
-          digits, its exponent counted (1e81 is 1366, 1e80 1264); IGNORE
-          stores the limit with 1264 either way. In `exec/store.cpp`,
-          `exact_decimal` and `store_decimal`. A DOUBLE 1e100 is 1264.
-       c. A set operation's DOUBLE has the most decimals of its parts (an
-          integer's or NULL's none) and the widest whole part plus them: (10,2)
-          with INT is (13,2), with BIGINT (22,2), with DECIMAL(8,4) (12,4),
-          FLOAT(7,3) with itself FLOAT(7,3); 31 and 23 if one has none fixed.
-          Joined with a string, or a DOUBLE of none fixed, its values are
-          whole: d/3 is 0.4166666666666667 and a DOUBLE(10,2)'s 1.5 is 1.5.
-          A computed DOUBLE reaches `as_joined` (`session.cpp`) whole already
-          (`held_text`), a column's padded: its default case writes a DOUBLE
-          afresh with `format_double`, fitted to the part's length (14 for
-          d/3) beside a binary string as a FLOAT is. A part's whole digits
-          are its length less its decimals, a DECIMAL's too; a FLOAT(7,3)
-          beside a string counts 7, not 12 (`text_chars`, `joined_type.cpp`).
-       d. NULLIF of a constant string beside a BIGINT column is also so in
-          CONCAT ('abc' is "0": `text_of` reads the first argument's text) and
-          for '1e1'; '5.4' stays text.
-       How b is to be written: a new `Parse` and `Stored::Result` value for a
-       number past what MySQL reads, which `checked` in `session.cpp` (the
-       switch on `stored.result`) refuses with 1366 and, ignoring errors,
-       stores as 1264; integer columns and DOUBLE values keep 1264. How a is:
-       only `compare_temporal` gives up its SqlError's warnings, as every
-       evaluator in `session.cpp` that runs a statement has the guard (the two
-       near 5484 only type parameters).
+       The eight causes are mended (1132bf8, with 47 statements and three unit
+       tests more). That code, without those unit tests, built on node-c the
+       same day: 563 tests pass and 2 fail, 4849 of 4858 statements. What is
+       left, probed (`build/m7.out`, `m8.out`), not mended yet:
+       a. A DECIMAL's text is padded to its type's decimals only as far as
+          nine words of nine digits go, its whole part's counted, one at the
+          least (IFNULL(1.5, a number of 81 decimals) has 72); and a sum cut
+          to fit (`operator+`, `exec/decimal.cpp`) is not padded at all, nor
+          through IFNULL or CONCAT: `Decimal` is to mark it, and `to_text`
+          to ask it for its text.
+       b. `x - 0` counts as a difference, which keeps 81 decimals: `operator-`
+          negates its zero, which then has the sign of a sum.
+       c. SUM and AVG of a DECIMAL are not held to 65 digits (`aggregate.cpp`):
+          SUM(DECIMAL(50,2)) is 74 long, AVG(DECIMAL(65,30)) 71. What is made of
+          them is: SUM + 1 is 68, * 2, / 3, IFNULL, ROUND, a derived column and
+          a set operation 67. -SUM is 74, and CONCAT 296.
+       d. BETWEEN has no tolerance: `compare_fixed` goes from its `beside`.
+          Where both ends are one constant it is `=`, and then has it
+          (d / 3 BETWEEN 0.4166667 AND 0.4166667 is 1).
+       Then: the release job again, and README's 4811 (twice) becomes 4858.
        Seen, not for this branch: DATE BETWEEN 'abc' AND 'abd' is 0 with
        warnings 1292 in MySQL, not 1525; r = IFNULL(NULL, '1x') does not warn.
        8. Statements to alter, not code: those using SQRT, GREATEST and FORMAT,
