@@ -50,8 +50,8 @@ it. What landed, and how, is in `TODO/COMPLETED.md`; this file is the plan.
      16). `GROUP BY ... WITH ROLLUP` is not supported (1235): that statement
      goes, the code does not change.
   4. `ExecSessionTables.DoublesOfFixedDecimals` (exec_session_test.cpp:4424):
-     `d / 3 = p / 3` is 1 here and the test says 0. Ask the reference server
-     before altering either.
+     `d / 3 = p / 3` is 1 here, and the test said 0. The reference server
+     answers 1 (`build/r1.out`): the test is corrected, the code stands.
 - **Step 4, SQL character sets, is done** for utf8mb4, utf8mb3, latin1,
   ascii and binary, in tables and sessions (COMPLETED.md); others by demand.
   Step 1 waits on Dannan 0.15.0, not tagged yet; it goes first when it lands.

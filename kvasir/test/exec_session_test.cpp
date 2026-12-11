@@ -4421,7 +4421,7 @@ TEST(ExecSessionTables, DoublesOfFixedDecimals) {
   TableBed b;
   run(b.s, "CREATE TABLE d (id INT PRIMARY KEY, d DOUBLE(10,2), e DOUBLE(8,3), p DOUBLE, i INT)");
   run(b.s, "INSERT INTO d VALUES (1, 1.25, 1.125, 1.25, 1)");
-  EXPECT_EQ(rows_of(run(b.s, "SELECT d / 3 = 0.4166667, d / 3 = 0.42, d / 3 = p / 3 FROM d")), (Rows{{"1", "0", "0"}}));
+  EXPECT_EQ(rows_of(run(b.s, "SELECT d / 3 = 0.4166667, d / 3 = 0.42, d / 3 = p / 3 FROM d")), (Rows{{"1", "0", "1"}}));
   EXPECT_EQ(rows_of(run(b.s, "SELECT CONCAT(d), CONCAT(d / 3), CONCAT(e) FROM d")), (Rows{{"1.25", "0.416667", "1.125"}}));
   const auto both = run(b.s, "SELECT d FROM d UNION SELECT e FROM d");
   EXPECT_EQ(both.result->columns[0].type.length, 11u);
