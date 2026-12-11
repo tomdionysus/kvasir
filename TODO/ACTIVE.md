@@ -33,8 +33,7 @@ it. What landed, and how, is in `TODO/COMPLETED.md`; this file is the plan.
   1. **In progress, first: patch 0.1.1**, branch
      `fix/quoted-number-comparison` off the tag 0.1.0 (`main`), worktree
      `build/wt-0.1.1`: 65 statements added to its differential session and
-     answered by the reference server, uncommitted; next the unit test, the
-     red run, the mend. The coordinator asked for it
+     two unit tests. The coordinator asked for it
      (2026-12-11): a DELETE that can match the wrong row does not wait for a
      feature. Its steps:
      - Red tests on 0.1.0's code: BIGINT and DECIMAL columns beside a quoted
@@ -51,10 +50,19 @@ it. What landed, and how, is in `TODO/COMPLETED.md`; this file is the plan.
        column is not a field. Tests: `exec_session_test.cpp` beside
        `UpdateAndDelete` (1404), and `differential/session.sql` before its
        last DROP DATABASE.
-     - Building cold on node-c in `/root/kvasir-work/kvasir-0.1.1`, unchanged
-       0.1.0 first (`sh build/pi.txt <ip>` in that worktree: sync, release
-       build, suite; logs `build/run-base.log`, `build/release.log`). It
-       fetches Dannan 0.9.2 from its tag and stays on it.
+     - Node-c, `/root/kvasir-work/kvasir-0.1.1`, warm (`sh build/pi.txt <ip>`
+       in that worktree: sync, release build, suite; `build/release.log`).
+       It fetches Dannan 0.9.2 from its tag and stays on it.
+     - Runs of 2026-12-11: unchanged 0.1.0, 380 of 380; the new tests over
+       its code, 379 of 382 (the differential and both new unit tests fail,
+       as they must); the mend, 381 of 382, six differential statements
+       still differing (`build/release-mend.log`). The mend is committed on
+       the branch locally (amend it, then push).
+     - The fix is a subset of 41e1415 (`exec/number_text`, `Stands`,
+       `taken_beside`, `compare_sides`), so the merge into the feature
+       branch keeps the feature branch's form.
+     - Nothing uses 0.1.0 that was found: no package or process on the four
+       build machines, and no sibling's plan links or runs it.
      - Hosted CI needs no change: 0.1.0's workflow builds Dannan from its
        tag, and develop's takes `libdannan-dev` with no version, so Dannan
        0.14.2 on apt breaks neither (checked 2026-12-11).
