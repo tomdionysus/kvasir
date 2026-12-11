@@ -98,7 +98,8 @@ std::vector<Case> load(const std::string& name) {
   return cases;
 }
 
-// Kvasir's answer, in the recorder's lines.
+// Kvasir's answer, in the recorder's lines: each further line of a value is
+// a "more" line.
 std::vector<std::string> answer(exec::Session& session, const std::string& statement) {
   std::vector<std::string> out;
   try {
@@ -110,7 +111,12 @@ std::vector<std::string> answer(exec::Session& session, const std::string& state
     for (const auto& row : outcome.result->rows) {
       std::string line = "row ";
       for (size_t i = 0; i < row.size(); ++i) line += (i ? "\t" : "") + (row[i] ? trimmed(*row[i]) : std::string("\\N"));
-      out.push_back(line);
+      size_t start = 0;
+      for (size_t end = line.find('\n'); end != std::string::npos; end = line.find('\n', start)) {
+        out.push_back((start ? "more " : "") + line.substr(start, end - start));
+        start = end + 1;
+      }
+      out.push_back((start ? "more " : "") + line.substr(start));
     }
   } catch (const exec::SqlError& e) {
     out.push_back("error " + std::to_string(e.code()) + "|" + e.sqlstate() + "|" + session.for_client(e.what()));
