@@ -35,14 +35,14 @@ it. What landed, and how, is in `TODO/COMPLETED.md`; this file is the plan.
      known, as in MySQL. MySQL's answers and the design are in
      `TODO/2026-12-11-parameter-types-notes.md`. The seven tests in
      `exec_session_test.cpp` were seen to fail without the code. Last
-     built at 1250bdd: 510 tests pass, 1 fails, 3003 of 3009 statements answer
-     as MySQL does. The six that differed (types and a warning count, no
-     value) are put right in the code, not yet built: a date held as text is
-     told so (`ResultType::told_as`, `told()`), and AND and OR do not read
-     their right where the left decides. Next: alter the semijoin statement
-     (`SELECT i + 0 ... WHERE i IN (SELECT ...)`) to `SELECT COUNT(*)`, add the
-     statements the notes list under "How a date held as text is told",
-     record, build, run the suite, put right what fails.
+     built at cc4d753: 510 tests pass, 1 fails, 3030 of 3036 statements answer
+     as MySQL does. The six that differed at 1250bdd are put right (one by
+     asking COUNT(*) instead: the semijoin's dropped BINARY flag is not
+     followed). The six left are new statements and differ only in flags and
+     decimals: NUM told of NULLIF over a date and of a subquery's MAX of a
+     DATETIME, and, over a derived table's plain date, CONCAT's decimals (31)
+     and the BINARY flag of `a + 0`. Next: put those right, add unit tests for
+     the told form and for AND and OR.
      Then clang-format, the gate, the merge. The docs and README are done.
      After it, INSERT ... SELECT with parameters (refused at the prepare,
      1235) has what it lacked.
