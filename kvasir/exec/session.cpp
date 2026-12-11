@@ -3979,7 +3979,7 @@ Outcome Session::select_groups(const sql::Select& select, const catalog::Table* 
     if (select.distinct) {
       std::vector<uint16_t> collations;
       for (const auto& o : outputs)
-        collations.push_back(o.column ? columns->collation_at(*o.column) : key_collation(*o.expr, o.type, columns, settings.result_collation));
+        collations.push_back(o.column ? columns->collation_at(*o.column) : items.compared_under(*o.expr));
       std::set<std::vector<Value>, ValuesLess> seen(ValuesLess{&collations});
       std::vector<Chosen> kept;
       for (auto& ch : chosen)
