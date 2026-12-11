@@ -61,20 +61,56 @@ it. What landed, and how, is in `TODO/COMPLETED.md`; this file is the plan.
      - IF, CASE and NULLIF read as text give the text of the argument they
        take, not of their merged type: CONCAT(IF(1, 1, 1.5)) is 1, where
        CONCAT(IFNULL(1, 1.5)) is 1.0.
-     - The shape: ResultType carries the width to fill to, as it does
-       `own_scale`, set from a ZEROFILL column and passed on by grouped MAX
-       and MIN. One `Evaluator` method reads an expression as text: for IF,
-       CASE and NULLIF the chosen argument's, else to_text padded by that
-       width; the string functions, CAST AS CHAR, LIKE, REGEXP and
-       GROUP_CONCAT call it. to_text, which shows results, does not change.
+     - Probed again 2026-12-11 (`build/zerofill5.out` in the main checkout):
+       NULLIF(IF(1, i, i), 1) keeps them, so NULLIF too reads its argument's
+       own text (the manual: it evaluates it twice). MAX(p) of a FLOAT is the
+       whole double with no GROUP BY and 0.2 with one; MAX of NULLIF or IF
+       loses them, grouped too. IFNULL(IF(1, i, i), 'a') keeps, IFNULL(IFNULL(i,
+       1), 'a') and IFNULL(subquery, 'a') lose them. YEAR 0 reads as 0000. A
+       TEXT set from NULLIF(i, 1) loses them, from a YEAR column keeps them.
+       CONCAT(IF(1, f, f)) counts 23 characters, CONCAT of a DOUBLE column 22.
+     - A derived table's expression: kept when MySQL merges the derived table,
+       lost when it is materialised (LIMIT); MAX(i) in one, grouped or not, is
+       a ZEROFILL field and kept. Kvasir will lose the first, and the ungrouped
+       MAX; to be listed in docs/mysql-compatibility.md unless it comes free.
+     - The shape, settled, no code yet:
+       - `value.h`, `ResultType`: `uint32_t zero_fill` (an expression's width,
+         where the flag is gone) and `bool whole_float` (a FLOAT read as its
+         whole double). A function beside to_text, `read_text(value, type)`:
+         to_text, or format_double when `whole_float`, filled with zeros to
+         `length` when the type has the zerofill flag, else to `zero_fill`; a
+         string as it is. to_text, which shows results, does not change.
+       - `expression.cpp`: column_as_expression sets `zero_fill` from the
+         flag (`merged` builds fresh types, so IFNULL over numbers loses it
+         by itself); subquery_type drops the flag and `zero_fill` and sets
+         `whole_float` for a FLOAT. flow_value is split: a method gives the
+         argument IF, CASE or NULLIF takes, or none, and
+         `Evaluator::text_of(e, collation)` reads that argument's text in its
+         turn where e is a number from one of them, else read_text of
+         under(given(e)). LIKE, COLLATE, `converted` to a string, and
+         flow_value's own string results use it.
+       - `functions.cpp`: `text` and `text_under` in string_function_value call
+         text_of; `longest` and cast_type count a FLOAT as 12, not 22.
+       - `cast.cpp` cast_value: CHAR and BINARY of a number call text_of.
+       - `aggregate.cpp`, MIN and MAX: the spec is told whether there is a
+         GROUP BY (session.cpp, `specs.emplace_back`); with one, a column's
+         `zero_fill` stays; with none it goes and a FLOAT is `whole_float`.
+       - Stores, `session.cpp`: where the source is a table's column (`field`
+         in INSERT ... SELECT, a column expression in `assign` and the upsert)
+         and the target a TEXT or BLOB, the number is stored as its read_text;
+         anything else as now. `stored_text`'s `field` also chooses 1265 over
+         1406, so the conversion is made before the call, not by that flag.
      - Written, not committed: the differential statements on `kv_zf` with
        MySQL's answers, seen failing at 80ec105's code (26 of 46, some of
        them naming what Kvasir does not have, taken out since: BIN, FIELD,
        GREATEST, ANY_VALUE, GROUP_CONCAT, REGEXP, a column in VALUES).
        README's count follows.
-     - Found on the way, its own commit: a user variable set from a
-       subquery's ZEROFILL INT is told as a BLOB, where MySQL tells BIGINT
-       UNSIGNED; INT, FLOAT and YEAR are being checked with it.
+     - Found on the way, its own commit: `user_variable_type` (session.cpp:78)
+       takes only BIGINT, DECIMAL and DOUBLE for numbers, so a user variable
+       set from a subquery's INT, YEAR or FLOAT is told as a BLOB. MySQL: an
+       INT is BIGINT, unsigned as it was; a YEAR BIGINT UNSIGNED; a FLOAT
+       DOUBLE, the whole double. `unassigned_type` beside it lists the same
+       three types. The statement `SELECT @zf, ...` holds the answers.
   4. TRUNCATE TABLE, which the parser refuses (1064). Probed 2026-12-11
      (`build/truncate.out`): `TRUNCATE [TABLE] t`, one table, no IF EXISTS;
      `truncate` stays a name. It commits first as DDL does, affects 0 rows,
@@ -183,6 +219,12 @@ The maintainer's, on the date given; relayed ones say who relayed them.
 
 ### Kvasir's own, not the maintainer's
 
+- **Reading a number as text is apart from showing it** (2026-12-11): one
+  `Evaluator` method for CONCAT, CAST AS CHAR, LIKE and the rest, beside
+  to_text, which shows results. MySQL's answers differ: a result shows IF(1,
+  1, 1.5) in the merged type, CONCAT reads the argument taken; and ZEROFILL's
+  zeros survive only some expressions, so they travel on the type, not in the
+  value.
 - **The statement's end, in one place, ends its transaction** (2026-12-11),
   whatever opened it: `execute_whole`, at the top level, answered, refused or
   waiting for a lock. Why: each kind of statement ending its own missed the

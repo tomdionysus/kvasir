@@ -3439,3 +3439,47 @@ SET @left_g = _latin1'x', @left_h = NULL, @left_i = x'41', @left_j = 1.5, @@sql_
 SELECT @left_g, @left_h, @left_i, @left_j
 SET @left_k = (SELECT 1 UNION SELECT 2), @left_l = nosuch
 SELECT @left_k
+CREATE DATABASE kv_zf
+CREATE TABLE kv_zf.z (k INT, i INT(6) ZEROFILL, d DECIMAL(8,2) ZEROFILL, f FLOAT ZEROFILL, g DOUBLE ZEROFILL, b BIGINT ZEROFILL, p FLOAT, m FLOAT(7,3) ZEROFILL, y YEAR, q DOUBLE)
+INSERT INTO kv_zf.z VALUES (1, 42, 1.5, 0.1, 0.1, 7, 0.1, 1.5, 2001, 0.1), (1, 43, 2.5, 0.2, 0.2, 8, 0.2, 2.5, 2002, 0.2)
+SELECT CONCAT(i), CONCAT(d), CONCAT(f), CONCAT(g), CONCAT(b) FROM kv_zf.z
+SELECT CONCAT(p), CONCAT(m), CONCAT(y), CONCAT(q) FROM kv_zf.z
+SELECT CAST(i AS CHAR), CAST(f AS CHAR), CAST(p AS CHAR), CAST(m AS CHAR), CAST(q AS CHAR), CONVERT(d, CHAR) FROM kv_zf.z
+SELECT CAST(i AS CHAR(3)), CAST(i AS BINARY), CAST(f AS BINARY), CAST(p AS BINARY) FROM kv_zf.z
+SELECT CONCAT_WS('-', i, f), REVERSE(f), UPPER(f), LENGTH(f), LEFT(f, 3), REPLACE(f, '0', 'x'), LPAD(f, 3, 'x'), TRIM(f), CHAR_LENGTH(g) FROM kv_zf.z
+SELECT INSTR(i, '4'), LOCATE('42', i), FIND_IN_SET(i, '42,000042'), ELT(1, i), MD5(i) = MD5('000042') FROM kv_zf.z
+SELECT HEX(i), HEX(f), FORMAT(i, 2), QUOTE(i), ASCII(i), BIT_LENGTH(i), STRCMP(i, '000042') FROM kv_zf.z
+SELECT i LIKE '0000%', i LIKE '42', d LIKE '1.50', i LIKE 42, f LIKE '0000%' FROM kv_zf.z
+SELECT i = '000042', i = '42', i IN ('000042'), CONCAT(i) = i, CONCAT(i) = '42' FROM kv_zf.z
+SELECT i FROM kv_zf.z WHERE i LIKE '0%2'
+SELECT CONCAT(i + 0), CONCAT(-i), CONCAT(ABS(i)), CONCAT(ROUND(d, 1)), CONCAT(IFNULL(i, 1)), CONCAT(COALESCE(i)) FROM kv_zf.z
+SELECT CONCAT(IF(1, i, i)), CONCAT(IF(1, f, f)), CONCAT(IF(1, d, d)), CONCAT(CASE WHEN 1 THEN i END), CONCAT(NULLIF(i, 1)), CONCAT(NULLIF(f, 1)) FROM kv_zf.z
+SELECT CONCAT(IF(1, i, 1.5)), CONCAT(IF(0, i, 1.5)), CONCAT(CASE i WHEN 42 THEN i ELSE d END) FROM kv_zf.z
+SELECT CONCAT(IF(1, 1, 1.5)), CONCAT(CASE WHEN 1 THEN 1 ELSE 1e0 END), CONCAT(IFNULL(1, 1.5))
+SELECT IFNULL(i, 'a'), COALESCE(i, 'a'), IF(1, i, 'a'), CASE WHEN 1 THEN i ELSE 'a' END, NULLIF(i, 'a'), IFNULL(f, 'a') FROM kv_zf.z
+SELECT IF(1, i, i), CASE WHEN 1 THEN i END, NULLIF(i, 1), IFNULL(i, 1) FROM kv_zf.z
+SELECT CONCAT(MAX(i)), CONCAT(MIN(d)), CONCAT(MAX(f)), CONCAT(MAX(g)), CONCAT(MAX(b)) FROM kv_zf.z
+SELECT CONCAT(MAX(i)), CONCAT(MIN(d)), CONCAT(MAX(f)), CONCAT(MAX(g)), CONCAT(MAX(b)) FROM kv_zf.z GROUP BY k
+SELECT CONCAT(SUM(i)), CONCAT(AVG(i)) FROM kv_zf.z
+SELECT CONCAT(f), COUNT(*) FROM kv_zf.z GROUP BY f ORDER BY f
+SELECT MAX(i), MAX(d), MAX(f) FROM kv_zf.z
+SELECT CONCAT(x.i), CONCAT(x.f) FROM (SELECT i, f FROM kv_zf.z) AS x
+SELECT CONCAT((SELECT i FROM kv_zf.z WHERE i = 42)), CONCAT((SELECT f FROM kv_zf.z WHERE i = 42))
+SET @zf = (SELECT i FROM kv_zf.z WHERE i = 42), @zk = (SELECT k FROM kv_zf.z WHERE i = 42), @zp = (SELECT p FROM kv_zf.z WHERE i = 42), @zy = (SELECT y FROM kv_zf.z WHERE i = 42)
+SELECT @zf, CONCAT(@zf), @zk, @zp, @zy
+CREATE TABLE kv_zf.c (k INT AUTO_INCREMENT PRIMARY KEY, v VARCHAR(30), c CHAR(30), t TEXT, b VARBINARY(30), l BLOB)
+INSERT INTO kv_zf.c (v, c, t, b, l) SELECT i, i, i, i, i FROM kv_zf.z WHERE i = 42
+INSERT INTO kv_zf.c (v, c, t, b, l) SELECT d, d, d, d, d FROM kv_zf.z WHERE i = 42
+INSERT INTO kv_zf.c (v, c, t, b, l) SELECT f, f, f, f, f FROM kv_zf.z WHERE i = 42
+INSERT INTO kv_zf.c (v, c, t, b, l) SELECT m, m, m, m, m FROM kv_zf.z WHERE i = 42
+INSERT INTO kv_zf.c (v, c, t, b, l) SELECT b, b, b, b, b FROM kv_zf.z WHERE i = 42
+INSERT INTO kv_zf.c (v, t) SELECT p, p FROM kv_zf.z WHERE i = 42
+INSERT INTO kv_zf.c (v, t) SELECT MAX(i), MAX(i) FROM kv_zf.z
+INSERT INTO kv_zf.c (v, t) SELECT IF(1, i, i), IF(1, i, i) FROM kv_zf.z WHERE i = 42
+INSERT INTO kv_zf.c (v, t) SELECT x.i, x.i FROM (SELECT i FROM kv_zf.z) AS x WHERE x.i = 42
+SELECT * FROM kv_zf.c ORDER BY k
+CREATE TABLE kv_zf.w (i INT(6) ZEROFILL, v VARCHAR(30), t TEXT)
+INSERT INTO kv_zf.w (i) VALUES (42)
+UPDATE kv_zf.w SET t = i, v = CONCAT(i)
+SELECT * FROM kv_zf.w
+DROP DATABASE kv_zf
