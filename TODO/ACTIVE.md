@@ -99,8 +99,40 @@ it. What landed, and how, is in `TODO/COMPLETED.md`; this file is the plan.
      - On the same branch, commits of their own: a user variable takes a
        number's type from any integer, YEAR or FLOAT, and ABS, SIGN, FLOOR,
        CEILING, ROUND and TRUNCATE take a YEAR as an integer.
-     - Next: both gates, the merge, the record.
-  4. TRUNCATE TABLE, which the parser refuses (1064). Probed 2026-12-11
+     - Next: both gates (running 2026-12-11 on 9739e5b, `build/gate.log` in
+       the worktree), the merge, the record.
+     **Then, before TRUNCATE: a transaction beside a DROP or CREATE**, on
+     `feature/changed-tables` (from the branch above; same worktree). A defect
+     found 2026-12-11: `Store::commit_locked` passes over the writes of a table
+     dropped since, and the commit succeeds. After another session's DROP and
+     CREATE of `t`, a transaction keeps its later rows in `t` and loses its
+     earlier ones: part of a transaction. The design's DDL ruling says the
+     commit is refused. MySQL's answers: `build/ddl-probe.out` in the worktree
+     (two sessions, `build/ddl-probe.txt`).
+     - Tests written, not yet run: `ExecSessionTables.ACommitIsRefusedWhenIts
+       TableIsGone` and `.ASnapshotOlderThanATableCannotReadIt`. See them fail
+       on the unchanged code once the gate ends, then write the code.
+     - `Store::drop_table(id)` marks every other transaction holding a lock or
+       range on the table (`_locks` from `lock_name(id, "")`, and `_ranges`);
+       every write holds one. `Store::commit` of a marked one rolls it back
+       and returns false; `release` clears the mark. The session then throws
+       1213, 40001, "Table definition has changed; try restarting
+       transaction", its own state cleared first, from `Session::commit()` and
+       `end_statement`.
+     - `Store::create_table(id)` stamps the table with a new commit number;
+       `Session::create_table` calls it with the new table's id. Under
+       REPEATABLE READ and SERIALIZABLE, a read of a table newer than the
+       transaction's snapshot is 1412, HY000, "Table definition has changed,
+       please retry transaction": at `_rows.rows` and `_rows.current` in
+       `locked_rows`, the two plain reads, `read_join` and `change_rows`.
+       INSERT's duplicate checks are left alone (a plain INSERT succeeds).
+     - List in docs/mysql-compatibility.md: MySQL makes the DDL wait for the
+       transaction (a metadata lock, `lock_wait_timeout`); Kvasir runs it and
+       refuses the commit.
+  4. TRUNCATE TABLE, which the parser refuses (1064). The catalog gives the
+     table a new id, its definition kept with AUTO_INCREMENT's start at 1, and
+     the store drops the old id and creates the new: DROP's path, so the rules
+     above cover a transaction beside it. Probed 2026-12-11
      (`build/truncate.out`): `TRUNCATE [TABLE] t`, one table, no IF EXISTS;
      `truncate` stays a name. It commits first as DDL does, affects 0 rows,
      and sets AUTO_INCREMENT back to 1, whatever CREATE gave. 1146 for no such
@@ -219,6 +251,14 @@ it. What landed, and how, is in `TODO/COMPLETED.md`; this file is the plan.
 The maintainer's, on the date given; relayed ones say who relayed them.
 
 ### Kvasir's own, not the maintainer's
+
+- 2026-12-11: a commit refused because a table it wrote or locked rows of was
+  dropped since answers 1213 (40001) with its own message. The transaction is
+  rolled back whole, which 1213 tells a client and its driver to retry; 1412
+  does not end a transaction. Rows only locked count too: a SERIALIZABLE
+  transaction that read the old table could otherwise commit beside what came
+  after the DROP. Statements of a node run on one thread (`node.cpp`), so no
+  DDL runs inside another's statement; step 2b must keep that true by version.
 
 - **NULLIF evaluates its first argument once for its value** (2026-12-11),
   and again only where the argument's own text is read. MySQL evaluates it
