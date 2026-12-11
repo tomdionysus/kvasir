@@ -163,8 +163,8 @@ conventions and no duplicated code:
 ## Development
 
 `tools/ci.sh` runs one step at a time: `check` (header blocks and formatting),
-`release`, `clang`, `tidy`, `coverage`, `fuzz` and `deb`, which CI runs on each push,
-and `asan` and `tsan`, run before a release. `deb` builds a Debian package
+`release`, `clang`, `tidy`, `coverage` and `deb`, which CI runs on each push,
+and `fuzz`, `asan` and `tsan`, run before a release. `deb` builds a Debian package
 (`docs/packaging.md`) to keep the packaging working; only a release's are published.
 Build options are
 `KVASIR_BUILD_TESTING`, `KVASIR_BUILD_FUZZING` (clang with libFuzzer),
