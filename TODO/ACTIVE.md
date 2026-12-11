@@ -36,10 +36,9 @@ it. What landed, and how, is in `TODO/COMPLETED.md`; this file is the plan.
      COUNT(*) read an index and have not), so giving it here would report
      what MySQL would have done, not what was done. The probe's statements
      are in the ignored `build/capture/flags.txt` and `.out`.
-     Written, not committed: `ServerCommands.ADroppedDatabaseIsFlagged`,
-     being run on node-c without the code (`build/red.log`), and the code
-     (`Outcome::status`, added to the session's flags by `CommandPhase::ok`).
-     Left: the red and green runs, the two-step gate, merge and record.
+     Committed (72f5aac): 488 tests and 2454 of 2454 statements on node-c;
+     `ServerCommands.ADroppedDatabaseIsFlagged` seen failing first. Left:
+     the two-step gate (`build/gate-flags.log`), merge and record.
   2. Syntax found missing, to plan: PREPARE, EXECUTE and DEALLOCATE PREPARE
      as SQL (found 2026-12-11; the protocol's prepared statements work); the BINARY operator
      (`BINARY c`, which clients do send), SHOW CREATE TABLE and SHOW CREATE
