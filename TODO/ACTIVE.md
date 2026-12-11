@@ -127,7 +127,11 @@ it. What landed, and how, is in `TODO/COMPLETED.md`; this file is the plan.
   worked out again at a load, or a forgotten name can come back); a value that comes with `replaces` replaces
   what is held, and `replaces` is never stored. Call `txn_sweep()`, or dead
   owners' records are kept. `HlcClock::now()` can refuse (ClockOutOfBounds)
-  past 5 s ahead of the machine's clock. Design: its
+  past 5 s ahead of the machine's clock. From 42600fc a transaction's own
+  record (a name under `agree::reserved_prefix()`) is not given to
+  `on_register` or told as a repair; a value from a notice, a repair or
+  `recover()` may be an intent, so check `agree::is_intent()` before taking it,
+  and keep its version (its docs/guide/transactions.md). Design: its
   `TODO/2026-11-29-atomic-commit.md`; interface `dannan/agree/transaction.h`.
 - **Waits on Dannan**: 0.15.0 on apt, which brings P0 crypto (step 3); it
   goes ahead of everything else the day it lands.
