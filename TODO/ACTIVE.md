@@ -40,9 +40,13 @@ it. What landed, and how, is in `TODO/COMPLETED.md`; this file is the plan.
        CREATE DATABASE shares, CHAR SET wherever CHARACTER SET is taken, and
        SET CHARACTER SET from the database's pair. node-c, 2026-12-11: 491
        tests, 2670 of 2670 statements as MySQL.
-     - In progress: PREPARE, EXECUTE and DEALLOCATE PREPARE as SQL (the protocol's
-       prepared statements work; `Session::prepare`, `bind` and `execute`).
-       Probed, and the shape chosen, in the notes.
+     - In progress: PREPARE, EXECUTE and DEALLOCATE PREPARE as SQL. Probed,
+       and the shape chosen, in the notes. Its statements are at the end of
+       `session.sql` (from "# PREPARE, EXECUTE"), uncommitted, MySQL's
+       answers in `build/session.expected.new`; no unit tests or code yet.
+       Found by them: a parameter keeps the type an earlier EXECUTE gave it
+       (the notes' matrix), which the protocol's prepared statements must
+       follow too.
      - Then merge to `develop` with the gate passed, and COMPLETED.md.
   Decided 2026-12-11: CREATE and ALTER DATABASE's options are checked before
   the open transaction is committed, as MySQL checks them while parsing; a
