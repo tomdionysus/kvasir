@@ -321,6 +321,10 @@ classical certificates; without this none could connect.
 
 ### Relayed by the coordinator, 2026-12-22
 
+- Dagda's DurableStore comes first, as Dagda 0.9.0 on Dannan 0.15.0; its
+  v20 and P0 stages 2 to 4 become 0.10.0, which is one-way. Dagda sends its
+  keeps-a-second bench (one space and eight); the coordinator says when
+  0.9.0 lands. Step 2b ("each node's state in Dagda") waits on 0.9.0.
 - **Rewrite every commit's author** ("Rewrite everything"): done that day,
   trees unchanged, force-with-lease to both servers. The old history's
   bundle is kept until main is green after a merge.
