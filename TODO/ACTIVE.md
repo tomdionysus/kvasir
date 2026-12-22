@@ -46,11 +46,13 @@ it. What landed, and how, is in `TODO/COMPLETED.md`; this file is the plan.
 - **In progress: `feature/collation-functions`**, gated green on node-b
   2026-12-22 (release and clang, 584 tests, 4996 of 4996 statements; entry
   in COMPLETED.md). Next, in order:
-  5. Merge develop in, then merge to develop. Push to GitHub and the forge,
-     and read the hosted run. Delete the merged branch on both servers,
-     recording it first.
-  6. Apply `build/edit37-after-merge.txt`: ROUND and TRUNCATE of a BIGINT to
-     a negative place answer 1690 on overflow. See its statements fail first.
+  5. Done 2026-12-22: merged as e6fc16c, on both servers; the branch is
+     deleted (recorded in build/deleted-branches.txt). Develop's CI was red
+     because the apt repository serves Dannan 0.15.0; at the maintainer's
+     word CI installs through tools/install_dannan.sh (ccc5a0f, 8 of 8 green).
+  6. In progress on `feature/round-overflow` (this worktree): the statements
+     and recording are committed (ea34329, 5017 statements); next, the red run,
+     then `build/edit37-after-merge.txt`, then green.
   7. Tell the maintainer what 0.1.0 and 0.1.1 have of these defects:
      - a literal or ROUND past 81 digits;
      - DIV past 2^53;
@@ -751,6 +753,10 @@ what it describes. Each is to be closed, or kept by a decision.
 
 ## How work is done
 
+- Record MySQL's answers on a warm server: the first recording after the
+  container starts answered `SHOW CREATE TABLE information_schema.nope` with
+  1146 where a warm server, and every recording before, gives 1109
+  (2026-12-22). Record twice after a start and take the second.
 - No builds or tests on the Mac. Every build runs on a build node under a
   claim-board claim with only the cores `-j` needs, `nice 19`, released
   between steps. Any node with free cores; never ASan on node-d. Addresses
