@@ -30,24 +30,15 @@ it. What landed, and how, is in `TODO/COMPLETED.md`; this file is the plan.
   Push every commit to the forge, and to GitHub after a passed gate, never
   forced. Today's finished work (author rewrite, CodeQL and CI fixes,
   collation functions, ROUND overflow) is in COMPLETED.md.
-- **In progress: the Dannan 0.15.0 port, as 0.2.0** (worktree
-  `build/wt-repin`, branch feature/dannan-0.15, develop merged in as
-  5eebbfe, on the forge). Preparation needs no word.
-  - First build, node-a: compiled clean against 0.15.0; 589 tests passed,
-    1 failed, 5018 of 5018 statements. The failure was the test's own:
-    OpenSSL 3.5 names the classical group "x25519", and group names are
-    caseless, so the group tests compare without case. The WARN count of
-    exactly 1 and txn_commit_sim_test held.
-  - Green 2026-12-22 on node-e, release and clang: 590 tests, 5018 of
-    5018 (entry in COMPLETED.md). `sh build/repin-build.txt <ip>` from the
-    main checkout builds Dannan 0.15.0 from its tag into
-    `/root/kvasir-work/dannan-0.15.0-prefix`, never system-wide.
-  - Now: ASan and TSan once (`tools/ci.sh asan`, `tsan`), as CONTRIBUTING
-    asks before a feature with code changes merges; then merge to develop.
-  - Then ask the maintainer for the 0.2.0 yes (version, tag, release,
-    merge to main, packages). What 0.15.0 breaks is the 0.15.0 section of
-    Dannan's CHANGELOG.md.
-  - Custody and cluster key v2 need nothing: Kvasir uses neither yet.
+- **Done: the Dannan 0.15.0 port**, merged to develop 2026-12-22 (entry in
+  COMPLETED.md): release, clang, ASan+UBSan and TSan, each 590 tests and
+  5018 of 5018. `sh build/repin-build.txt <ip>` from the main checkout
+  builds Dannan 0.15.0 from its tag into a prefix, never system-wide.
+- **Next: 0.2.0**, which waits on the maintainer's yes (the version, the
+  tag, the release, the merge to main, the packages). What 0.15.0 breaks
+  for a host is the 0.15.0 section of Dannan's CHANGELOG.md: a 0.1 node's
+  settings carry over, and the two new options are refusals, off by
+  default.
 - **Next after 0.2.0:** step 2b waits on Dagda 0.9.0 (DurableStore on Dannan
   0.15.0; custody v2, one-way, 0.8.x cannot read it). The coordinator says
   when it lands. Dagda 0.10.0 (v20) is a second one-way move.

@@ -2,11 +2,13 @@
 
 The record, newest first. Each entry says what landed, with its gate counts.
 
-## 2026-12-22: the Dannan 0.15.0 port (feature/dannan-0.15, not yet merged)
+## 2026-12-22: the Dannan 0.15.0 port, merged to develop
 
 Gate: release and clang on node-e against Dannan 0.15.0 built from its tag
 into a prefix, each 590 tests and 5018 of 5018 differential statements, no
-warnings. First build on node-a: 589 passed, 1 failed (the test compared
+warnings; ASan+UBSan and TSan once each on node-e (`tools/ci.sh`, Dannan
+sanitized from its tag), 590 tests and 5018 of 5018, nothing reported.
+First build on node-a: 589 passed, 1 failed (the test compared
 OpenSSL's group name with case; 3.5 gives "x25519").
 
 - CMake pins 0.15.0 and OpenSSL 3.5; debian/control takes libdannan-dev
@@ -21,6 +23,7 @@ OpenSSL's group name with case; 3.5 gives "x25519").
 - Six new tests (the agreed group, the WARNs, groups refused, RSA refused,
   the two settings). Docs: README, CONTRIBUTING, packaging, the manual
   page, mysql-compatibility.md and LLMS.yaml.
+- Branch deleted, merged: `feature/dannan-0.15` (forge and local).
 
 ## 2026-12-22: ROUND of a BIGINT to a negative place overflows with 1690
 
