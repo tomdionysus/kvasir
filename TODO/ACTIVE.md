@@ -91,10 +91,21 @@ it. What landed, and how, is in `TODO/COMPLETED.md`; this file is the plan.
      `dannan::crypto::openssl::SystemEntropy` (`crypto/openssl/adapters.h`).
      The ioc check's exemption for system_entropy goes, and
      `StandardSuite` and `ProcessEnvironment` join its concrete names.
-     Done, committed as WIP (96aa1b3); node.h/.cpp still to follow in step 4.
-     Begun in step 3: NodeSettings keeps the two Relaxations, and
-     `add_node_settings(reader)` replaces `node_settings()`, with tests
-     (uncommitted in wt-repin when this was written).
+     Done, committed as WIP (96aa1b3).
+     Steps 3 and 4 written (uncommitted in wt-repin, unbuilt): NodeSettings
+     keeps the two Relaxations; `add_node_settings(reader)` replaces
+     `node_settings()`; the root makes clocks, ProcessEnvironment and
+     StandardSuite in main; Node takes the Suite's TlsAlgorithms and a
+     ScopedLogger. Found in the tag: a context that lists a classical group
+     under a refused Relaxation fails to build, so Node lists the classical
+     groups and signature schemes only while their Relaxation admits them
+     (refused: post-quantum only). The pool checker test hands ClassGates and
+     WorkerPool the clock. Step 5's tests are in server_mysql_client_test
+     (agreed group through a raw SSLRequest client, groups refused, RSA
+     refused at start); still to do there: use Dannan's
+     `dannan/test/fixtures/recording_sink.h` in place of the local sink, the
+     raw client signing in as an unknown user so the WARN is known written,
+     and the sim Time in txn_commit_sim_test.
   3. The root (tools/kvasir_node.cpp) makes, in main:
      - SteadyTimeSource and SystemWallClock (the classes remain; only the
        functions went);
@@ -297,6 +308,15 @@ to the coordinator with its cause and layer before any fix.
 ## Decisions
 
 The maintainer's, on the date given; relayed ones say who relayed them.
+
+### The MySQL listener's classical TLS (2026-12-22, the maintainer, question tool)
+
+Admitted, WARNed at each handshake that uses it, and refusable: the
+Relaxations `mysql.groups` and `mysql.certificate`, refused by
+`--tls-relaxations-mysql-groups-refuse` and
+`--tls-relaxations-mysql-certificate-refuse`. RSA stays refused either way.
+Why: today's MySQL clients offer only classical groups and check only
+classical certificates; without this none could connect.
 
 ### Relayed by the coordinator, 2026-12-22
 
