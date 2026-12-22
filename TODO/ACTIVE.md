@@ -92,20 +92,21 @@ it. What landed, and how, is in `TODO/COMPLETED.md`; this file is the plan.
      The ioc check's exemption for system_entropy goes, and
      `StandardSuite` and `ProcessEnvironment` join its concrete names.
      Done, committed as WIP (96aa1b3).
-     Steps 3 and 4 written (uncommitted in wt-repin, unbuilt): NodeSettings
-     keeps the two Relaxations; `add_node_settings(reader)` replaces
-     `node_settings()`; the root makes clocks, ProcessEnvironment and
-     StandardSuite in main; Node takes the Suite's TlsAlgorithms and a
-     ScopedLogger. Found in the tag: a context that lists a classical group
-     under a refused Relaxation fails to build, so Node lists the classical
-     groups and signature schemes only while their Relaxation admits them
-     (refused: post-quantum only). The pool checker test hands ClassGates and
-     WorkerPool the clock. Step 5's tests are in server_mysql_client_test
-     (agreed group through a raw SSLRequest client, groups refused, RSA
-     refused at start); still to do there: use Dannan's
-     `dannan/test/fixtures/recording_sink.h` in place of the local sink, the
-     raw client signing in as an unknown user so the WARN is known written,
-     and the sim Time in txn_commit_sim_test.
+     Steps 3 to 6 written and pushed to the forge, unbuilt (02f0f73,
+     e351b84): NodeSettings keeps the two Relaxations; `add_node_settings`
+     replaces `node_settings()`; the root makes the clocks,
+     ProcessEnvironment and StandardSuite in main; Node takes the Suite's
+     TlsAlgorithms and a ScopedLogger. Found in the tag: a context listing a
+     classical group under a refused Relaxation fails to build, so Node lists
+     classical groups and signature schemes only while admitted (refused:
+     post-quantum only). Tests in server_mysql_client_test (a raw SSLRequest
+     client reads the agreed group, then signs in as an unknown user so the
+     WARN is known written; groups refused; RSA refused at start), and in
+     server_node_settings_test. Docs: mysql-compatibility.md and LLMS.yaml.
+     Next: build on a Pi after the collation branch lands. The sim's Time
+     lives in Dannan's fixtures; the build shows whether it touches Kvasir.
+     Kvasir uses no custody or cluster key yet (single node), so v2 needs
+     nothing here. Then rebase onto develop, and ask for the 0.2.0 yes.
   3. The root (tools/kvasir_node.cpp) makes, in main:
      - SteadyTimeSource and SystemWallClock (the classes remain; only the
        functions went);
