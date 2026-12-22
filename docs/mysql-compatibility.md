@@ -80,10 +80,21 @@ Sign-in happens only over TLS 1.2 or later. The exchange that sends a password
 under an RSA key is refused, and so are certificates, key exchange and signatures
 that use RSA. Stored credentials are Argon2id hashes, not MySQL's format.
 
-A node names no key exchange groups of its own, so OpenSSL's defaults apply. With
-Debian 13's OpenSSL 3.5, TLS 1.3 clients that support it can agree the
-post-quantum hybrid X25519MLKEM768; others use a classical exchange. Kvasir's
-tests do not check which is chosen. Certificates and sign-in are not changed by it.
+Key exchange is post-quantum first: a node offers Dannan's Suite, the hybrid
+X25519MLKEM768, before anything else, and a client that offers it agrees it.
+Today's MySQL clients offer only classical groups (X25519, P-256, P-384) and check
+only classical certificates (ECDSA or Ed25519), so the node also takes these,
+each under a named Relaxation that is WARNed at every handshake using it:
+
+| Relaxation | What it lets through | Refused by |
+|---|---|---|
+| `mysql.groups` | a classical key exchange group | `--tls-relaxations-mysql-groups-refuse` |
+| `mysql.certificate` | the node's own classical certificate | `--tls-relaxations-mysql-certificate-refuse` |
+
+With `mysql.groups` refused the node serves post-quantum key exchange only, and
+a client offering only classical groups fails its handshake. With
+`mysql.certificate` refused, a node whose certificate is classical does not
+start; give it an ML-DSA certificate. RSA is refused in either case.
 
 ## Known differences
 

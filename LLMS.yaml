@@ -62,6 +62,12 @@ project:
       - Clients sign in only over TLS, and only with caching_sha2_password.
       - Certificates and handshakes that use RSA are refused.
       - >-
+        Key exchange is post-quantum first (X25519MLKEM768). Classical groups
+        and an ECDSA or Ed25519 certificate are taken for today's MySQL
+        clients, each WARNed per handshake and refused by
+        tls.relaxations.mysql.groups.refuse or
+        tls.relaxations.mysql.certificate.refuse.
+      - >-
         Accounts come from the settings and are read when the node starts.
         There are no SQL accounts, roles or privileges.
       - The only time zone besides numeric offsets is UTC. Named zones are refused.
@@ -122,7 +128,8 @@ integration:
     requirements:
       - Debian 13 on arm64 or amd64.
       - A C++20 compiler (GCC 14 or Clang 19) and CMake 3.24 or later.
-      - Dannan's development package, 0.14.1 or a later 0.14 release.
+      - Dannan's development package, 0.15.0 or a later 0.15 release.
+      - OpenSSL 3.5 or later (ML-KEM and ML-DSA).
       - A TLS certificate and key for the node, not RSA.
   - kind: package
     name: Debian package built from source
@@ -318,7 +325,7 @@ dependencies:
     kind: project
     relationship: requires
     needed_for: [build, runtime, test]
-    version: "0.14.1 or a later 0.14 release"
+    version: "0.15.0 or a later 0.15 release"
     url: https://github.com/tomdionysus/dannan
     description: >-
       The listener, TLS, password hashing, sign-in back-off, settings, logging,
