@@ -4429,6 +4429,115 @@ TEST(ExecSessionTables, DoublesOfFixedDecimals) {
   EXPECT_EQ(rows_of(run(b.s, "SELECT d / 3 FROM d UNION SELECT 'a'")), (Rows{{"0.4166666666666667"}, {"a"}}));
 }
 
+// The digits a quotient and a ROUND are told with where the operands carry more
+// decimals than a column may (observed).
+TEST(ExecSessionTables, LengthsPastADecimalsThirtyPlaces) {
+  TableBed b;
+  run(b.s, "CREATE TABLE n (a DECIMAL(20,0), d DECIMAL(40,28))");
+  run(b.s, "INSERT INTO n VALUES (1, 1)");
+  const std::string forty = ".1234567890123456789012345678901234567890", thirty_one = ".1234567890123456789012345678901";
+  const auto lengths = [&](const std::string& items) {
+    std::vector<uint32_t> out;
+    const auto answer = run(b.s, "SELECT " + items + " FROM n");
+    for (const auto& column : answer.result->columns) out.push_back(column.type.length);
+    return out;
+  };
+  EXPECT_EQ(lengths("a DIV 1, a DIV 1.5, a DIV 1.25, 1 DIV " + thirty_one), (std::vector<uint32_t>{21, 22, 22, 22}));
+  EXPECT_EQ(lengths(forty + " / 3, d / 3, 3 / d, 1 / " + forty + ", a / " + thirty_one), (std::vector<uint32_t>{46, 46, 35, 47, 57}));
+  EXPECT_EQ(lengths("ROUND(" + thirty_one + ", 31), ROUND(" + thirty_one + ", 90), ROUND(.123456789012345678901234567890, 30)"),
+            (std::vector<uint32_t>{33, 33, 32}));
+}
+
+// A derived table that is not merged holds its DECIMALs as fields: 30 decimals,
+// rounded, and 65 digits at the most; merged, they are as computed (observed).
+TEST(ExecSessionTables, ADerivedTablesDecimalsAreFields) {
+  TableBed b;
+  run(b.s, "CREATE TABLE n (b DECIMAL(20,0), h DECIMAL(65,0))");
+  run(b.s, "INSERT INTO n VALUES (1, 1)");
+  const std::string forty = ".1234567890123456789012345678901234567890",
+                    sixes = ".666666666666666666666666666666666666666666666666666666666666666666666666666666666";
+  const auto held = run(b.s, "SELECT * FROM (SELECT " + sixes + " x, 12" + forty + " y, " + std::string(69, '9') + ".5 z) q");
+  EXPECT_EQ(rows_of(held), (Rows{{"0.666666666666666666666666666667", "12.123456789012345678901234567890", std::string(64, '9') + ".9"}}));
+  EXPECT_EQ(held.result->columns[0].type.length, 32u);
+  EXPECT_EQ(held.result->columns[0].type.decimals, 30);
+  EXPECT_EQ(held.result->columns[1].type.length, 34u);
+  EXPECT_EQ(held.result->columns[2].type.length, 67u);
+  EXPECT_EQ(rows_of(run(b.s, "SELECT x = " + sixes + ", x = .666666666666666666666666666667 FROM (SELECT " + sixes + " x) q")), (Rows{{"0", "1"}}));
+  const auto sums = run(b.s, "SELECT * FROM (SELECT SUM(" + forty + ") s, SUM(" + sixes +
+                                 ") t, SUM(h) u, SUM(b + .12345678901234567890123456789012345678901234567890) v FROM n) q");
+  EXPECT_EQ(sums.result->columns[0].type.length, 54u);
+  EXPECT_EQ(sums.result->columns[1].type.length, 67u);
+  EXPECT_EQ(sums.result->columns[2].type.length, 88u);
+  EXPECT_EQ(sums.result->columns[3].type.length, 47u);
+  const auto merged = run(b.s, "SELECT * FROM (SELECT 12" + forty + " y FROM n) q");
+  EXPECT_EQ(rows_of(merged), (Rows{{"12" + forty}}));
+  EXPECT_EQ(merged.result->columns[0].type.length, 44u);
+}
+
+// What a temporary table holds is a DECIMAL field's value: DISTINCT, GROUP BY
+// and UNION tell rows apart by it, sort by it and show it (observed).
+TEST(ExecSessionTables, ATemporaryTablesDecimalsAreFields) {
+  TableBed b;
+  run(b.s, "CREATE TABLE n (id INT PRIMARY KEY, a DECIMAL(65,2))");
+  run(b.s, "INSERT INTO n VALUES (1, 1), (2, 1)");
+  const std::string e = "a + IF(id = 1, .1234567890123456789012345678901234567890, .1234567890123456789012345678901)";
+  const std::string held = "1.123456789012345678901234567890";
+  EXPECT_EQ(rows_of(run(b.s, "SELECT DISTINCT " + e + " h FROM n")), (Rows{{held}}));
+  EXPECT_EQ(rows_of(run(b.s, "SELECT " + e + " h, COUNT(*) FROM n GROUP BY h")), (Rows{{held, "2"}}));
+  EXPECT_EQ(rows_of(run(b.s, "SELECT " + e + " h FROM n GROUP BY h HAVING h = " + held)), (Rows{{held}}));
+  EXPECT_EQ(rows_of(run(b.s, "SELECT " + e + " h FROM n UNION SELECT " + e + " FROM n")), (Rows{{held}}));
+  EXPECT_EQ(rows_of(run(b.s,
+                        "SELECT DISTINCT x.id, x.a * 0 + IF(x.id = 1, .1234567890123456789012345678901234567890, 0) h "
+                        "FROM n x JOIN n y ON x.id = y.id ORDER BY x.id")),
+            (Rows{{"1", "0.123456789012345678901234567890"}, {"2", "0.000000000000000000000000000000"}}));
+  EXPECT_EQ(rows_of(run(b.s, "SELECT COUNT(DISTINCT " + e + "), MAX(DISTINCT " + e + ") FROM n")), (Rows{{"1", "1.1234567890123456789012345678901234567890"}}));
+  const std::string forty = ".1234567890123456789012345678901234567890", thirty_one = ".1234567890123456789012345678901";
+  const auto joined = run(b.s, "SELECT " + forty + " h UNION SELECT " + thirty_one);
+  EXPECT_EQ(rows_of(joined), (Rows{{"0.123456789012345678901234567890"}}));
+  EXPECT_EQ(joined.result->columns[0].type.length, 57u);
+  EXPECT_EQ(joined.result->columns[0].type.decimals, 30);
+  // Of 31 decimals, all its digits count as whole ones beside another.
+  EXPECT_EQ(run(b.s, "SELECT IF(id = 1, " + forty + ", " + thirty_one + ") FROM n").result->columns[0].type.length, 67u);
+  EXPECT_EQ(run(b.s, "SELECT IF(id = 1, " + thirty_one + ", " + thirty_one + ") FROM n").result->columns[0].type.length, 64u);
+  EXPECT_EQ(run(b.s, "SELECT IF(id = 1, " + forty + ", .123456789012345678901234567890) FROM n").result->columns[0].type.length, 42u);
+  // A sum of them shows all 31, whatever its values had.
+  EXPECT_EQ(rows_of(run(b.s, "SELECT SUM(IF(id < 0, " + thirty_one + ", 1)) / COUNT(*), SUM(DISTINCT IF(id < 0, " + thirty_one + ", 1)) FROM n"))[0][1],
+            "1." + std::string(31, '0'));
+  // The most a field holds follows its own digits, not always 65.
+  const std::string whole = "1234567890123456789012345678901234567890";
+  EXPECT_EQ(rows_of(run(b.s, "SELECT " + whole + thirty_one + " h UNION SELECT " + whole + thirty_one)),
+            (Rows{{std::string(34, '9') + "." + std::string(30, '9')}}));
+  EXPECT_EQ(rows_of(run(b.s, "SELECT " + whole.substr(0, 34) + forty + " h UNION SELECT " + whole.substr(0, 34) + forty)),
+            (Rows{{std::string(25, '9') + "." + std::string(30, '9')}}));
+  // Past 65 digits, the most it holds.
+  const std::string most = std::string(63, '9') + ".99";
+  run(b.s, "CREATE TABLE m (id INT PRIMARY KEY, a DECIMAL(65,2))");
+  run(b.s, "INSERT INTO m VALUES (1, " + std::string(63, '9') + ".98), (2, " + most + ")");
+  EXPECT_EQ(rows_of(run(b.s, "SELECT DISTINCT a + id FROM m")), (Rows{{most}}));
+  EXPECT_EQ(rows_of(run(b.s, "SELECT a + id h, COUNT(*) FROM m GROUP BY h")), (Rows{{most, "2"}}));
+  EXPECT_EQ(rows_of(run(b.s, "SELECT a + id FROM m UNION SELECT a + id FROM m")), (Rows{{most}}));
+}
+
+// A quotient carries more digits than it shows: rows are told apart, and sorted,
+// by those it shows, and groups add up those alone (observed).
+TEST(ExecSessionTables, QuotientsAreGroupedAndSortedAsShown) {
+  TableBed b;
+  run(b.s, "CREATE TABLE q (id INT PRIMARY KEY, a DECIMAL(20,6), g INT)");
+  run(b.s, "INSERT INTO q VALUES (1, 1, 1), (2, 1.000001, 1), (3, 2, 2), (4, 1, 2)");
+  EXPECT_EQ(rows_of(run(b.s, "SELECT DISTINCT a / 300000 FROM q")), (Rows{{"0.0000033333"}, {"0.0000066667"}}));
+  EXPECT_EQ(rows_of(run(b.s, "SELECT a / 300000 h, COUNT(*) FROM q GROUP BY h")), (Rows{{"0.0000033333", "3"}, {"0.0000066667", "1"}}));
+  EXPECT_EQ(rows_of(run(b.s, "SELECT COUNT(DISTINCT a / 300000), SUM(DISTINCT a / 300000), SUM(a / 300000) FROM q")),
+            (Rows{{"2", "0.0000100000", "0.0000166667"}}));
+  EXPECT_EQ(rows_of(run(b.s, "SELECT g, SUM(a / 300000), AVG(a / 300000) FROM q GROUP BY g")),
+            (Rows{{"1", "0.0000066666", "0.00000333330000"}, {"2", "0.0000100000", "0.00000500000000"}}));
+  EXPECT_EQ(rows_of(run(b.s, "SELECT id FROM q ORDER BY a / 300000 DESC, id DESC")), (Rows{{"3"}, {"4"}, {"2"}, {"1"}}));
+  EXPECT_EQ(rows_of(run(b.s, "SELECT x.id FROM q x JOIN q y ON x.id = y.id ORDER BY x.a / 300000 DESC, y.id DESC")), (Rows{{"3"}, {"4"}, {"2"}, {"1"}}));
+  // An AVG is worked out from what is held, and is not itself held.
+  run(b.s, "CREATE TABLE r (id INT PRIMARY KEY, a DECIMAL(20,6), g INT)");
+  run(b.s, "INSERT INTO r VALUES (1, 1, 1), (2, 0, 1), (3, 0, 1)");
+  EXPECT_EQ(rows_of(run(b.s, "SELECT g, AVG(a) v FROM r GROUP BY g HAVING v > 0.3333333333")), (Rows{{"1", "0.3333333333"}}));
+}
+
 // A DECIMAL column refuses a number of more than 81 whole digits as one it
 // cannot read, and stores its limit for one when errors are ignored (observed).
 TEST(ExecSessionTables, ANumberTooLongForADecimalToRead) {

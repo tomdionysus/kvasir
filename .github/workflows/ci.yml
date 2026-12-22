@@ -47,21 +47,17 @@ jobs:
         run: |
           apt-get update
           apt-get install -y --no-install-recommends curl ca-certificates
-          # The stack's apt repository; Dannan is installed after the checkout,
-          # at the version debian/control admits (tools/install_dannan.sh).
+          # Dannan's packages, from the stack's apt repository.
           curl -fsSLo /etc/apt/sources.list.d/tomcully.sources https://tomcully.com/apt/tomcully.sources
           apt-get update
           apt-get install -y --no-install-recommends \
             g++ clang clang-format clang-tidy cmake ninja-build pkg-config git openssl \
-            libssl-dev libgtest-dev libmariadb-dev zlib1g-dev
+            libdannan-dev libssl-dev libgtest-dev libmariadb-dev zlib1g-dev
 
       - uses: actions/checkout@v4
 
       - name: Trust the checkout
         run: git config --global --add safe.directory "$GITHUB_WORKSPACE"
-
-      - name: Install Dannan
-        run: sh tools/install_dannan.sh
 
       - name: ${{ matrix.step }}
         run: tools/ci.sh ${{ matrix.step }}
@@ -107,22 +103,18 @@ jobs:
         run: |
           apt-get update
           apt-get install -y --no-install-recommends curl ca-certificates
-          # The stack's apt repository; Dannan is installed after the checkout,
-          # at the version debian/control admits (tools/install_dannan.sh).
+          # Dannan's packages, from the stack's apt repository.
           curl -fsSLo /etc/apt/sources.list.d/tomcully.sources https://tomcully.com/apt/tomcully.sources
           apt-get update
           apt-get install -y --no-install-recommends \
             g++ cmake ninja-build pkg-config git openssl \
-            libssl-dev libgtest-dev libmariadb-dev lcov \
+            libdannan-dev libssl-dev libgtest-dev libmariadb-dev lcov \
             curl gnupg  # Codecov's uploader verifies its own signature
 
       - uses: actions/checkout@v4
 
       - name: Trust the checkout
         run: git config --global --add safe.directory "$GITHUB_WORKSPACE"
-
-      - name: Install Dannan
-        run: sh tools/install_dannan.sh
 
       - name: Build and test
         run: tools/ci.sh coverage

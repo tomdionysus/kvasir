@@ -41,6 +41,12 @@ project:
     principles:
       - No node is special. There is no leader, no election and no failover procedure.
       - Compatibility is what the MySQL 8.4 manual documents and a MySQL 8.4 server answers, tested statement by statement.
+      - >-
+        MySQL 8.4 is the reference and the floor: anything a client can do
+        against it is to work against Kvasir at the same scale, MySQL's own
+        limits are the only limits, and a cap that comes from a lower layer is
+        that layer's defect to fix. Each gap is a defect with its cause and
+        layer, never a scoping choice.
       - An acknowledgement level weaker than replicated is a stated choice, never a hidden default.
       - Bytes from outside the process are untrusted, bounded, and refused when not understood.
     audience:
@@ -224,7 +230,7 @@ standards:
       Partial, checked statement by statement against a MySQL 8.4.13 server.
       The largest gaps are ALTER TABLE, foreign keys, common table
       expressions, window functions and the JSON type. What is not covered is
-      refused.
+      refused, and each gap is a defect to close.
     references:
       path: docs/mysql-compatibility.md
       title: What is covered, what is not, and the known differences

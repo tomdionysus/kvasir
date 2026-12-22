@@ -23,134 +23,140 @@ it. What landed, and how, is in `TODO/COMPLETED.md`; this file is the plan.
    `TODO/2026-12-11-syntax-gaps-notes.md`,
    `TODO/2026-12-11-parameter-types-notes.md`.
 
-## Resume here (2026-12-22)
+## Resume here (2026-12-22, evening)
 
-- **Resumed 2026-12-22** at the maintainer's "Resume all" (stopped from
-  2026-12-11). What changed meanwhile (the coordinator's
-  `build/resume-all-2026-12-13.md` and orders beside it, read 2026-12-22):
-  - There never was a forge hold: the forge is a copy of everything. Push
-    every branch and tag to both, as before; check neither has a branch
-    named HEAD.
-  - No tag, version bump, release or package staging without the
-    coordinator's fresh yes (2026-12-13).
-  - Dannan 0.15.0 is on apt.
-  - The author rewrite, done 2026-12-22 at the maintainer's "Rewrite
-    everything": all 552 commits and both tags rewritten to the
-    tomcully.com address with git filter-repo, every tree id unchanged,
-    0.1.0 and 0.1.1 re-cut with their messages, force-with-lease to both
-    servers. Commit ids in older notes are from before the rewrite; the
-    map is `build/author-rewrite-commit-map.txt`, and the old history is
-    kept in `build/before-author-fix.bundle` until both servers are seen
-    right. The apt packages are unchanged. GitHub's own refs/pull/1-3
-    cannot be rewritten and keep the old ids.
-  - Building on Dannan 0.15.0 is allowed (2026-12-22): this branch releases
-    on it; transactions across ranges stay on 0.16.0. The release waits
-    for the maintainer's yes, after LLMS.yaml.
-  - The coordinator's "named schedules before the gate" is done on this
-    branch (a319d48, 1f2fdf9): each schedule run once, and each fails for
-    its own rule's reason with that rule out.
-  - Owed replies: the capability principle (a line in CLAUDE.md, and a
-    report of every limit that exists only because of how Kvasir is built,
-    with its cause and layer, before fixing); a post-quantum inventory;
-    Dagda's GC rule (Kvasir runs no collector of its own).
-  - Build machines: only node-a and node-c are left (one retired, node-b
-    down since 2026-12-18); Tir ML holds their cores and yields.
-- **Next, in order:** one release run of this branch
-  (cores waited for in the background); clang; the steps below.
-- **No push to the forge** until the coordinator lifts the hold for all. It
-  released one push (14:48Z, c3b040c..1f2e68a, no error). Commits stay local;
-  GitHub still waits for a passed gate. Then bring the forge level: every
-  branch, never forced.
-- **In progress: `feature/collation-functions`** (the worktree). All its code is
-  written. Uncommitted: the mends of DECIMALs in temporary tables, their tests
-  and recording.
-  The release run at 15:26Z, 2026-12-11: 582 tests pass, 2 fail, 4989 of 4993
-  statements. Its four had two causes, mended since: the 0 before a point was
-  counted as a digit, and a SUM of 31 decimals was not padded. The next run,
-  over 4996 statements, was cut off twice while compiling (15:33Z, its claim on the
-  cores having gone; 15:35Z, the order above) and is still to be run. Its
-  output: `build/gate-merge.out`, `build/merge-release.log`.
-  Next, in order:
-  1. That run green: commit the decimal mends with their tests and statements.
-  2. `sh build/gate.txt <ip> clang`, and the check. No release run again
-     unless code changes.
-  3. README's 4811 (twice) becomes the final count; COMPLETED.md's entry from
-     `build/completed-entry.md`; this section shortened.
-  4. Merge to `develop`, push GitHub, read the hosted run (its x86-64 jobs have
-     a signed `char`); when the hold is lifted, the forge. Delete the merged
-     branch on both servers, recorded first.
-  5. Tell the maintainer what 0.1.0 and 0.1.1 have of these defects: a literal
-     or ROUND past 81 digits (undefined, any signed-in client can reach it);
-     DIV past 2^53; a quotient past 81 digits; a computed DOUBLE's text
-     (mended in bdb0e8e, in no tag); quotients grouped, sorted and added up by
-     digits not shown. Say too that timed fuzzing left hosted pushes.
-  6. Drop the scratch database `probe_m` from the reference server.
-  Not followed, observed: a table WHERE makes one row by its key is not held
-  (`SELECT DISTINCT ... WHERE id = 1` keeps 40 decimals); DISTINCT over an
-  expression of aggregates under GROUP BY is held (length 57).
-  Found, for later: index hints (USE, IGNORE, FORCE INDEX) and SQL_BIG_RESULT
-  are refused with 1064; `b IN (SELECT '...' HAVING 1)` is a DOUBLE comparison
-  in MySQL and exact here; ROUND and TRUNCATE of a BIGINT near its limits to a
-  negative place give wrapped numbers, or undefined ones, where MySQL answers
-  1690 (`build/t1.out`, `t2.out`; the mend is written and not applied,
-  `build/edit37-after-merge.txt`: the first step after the merge, its
-  statements seen failing before it); `0.5` written with its 0 counts one whole word
-  in a sum (`.1..1 + 0.5` keeps 72 decimals); beside an unmarked string MySQL
-  drops an introducer in an error's text; arithmetic with a bare NULL is as long
-  as its other operand (`build/p29.out`).
-- **Step 4, SQL character sets, is done** for utf8mb4, utf8mb3, latin1,
-  ascii and binary, in tables and sessions (COMPLETED.md); others by demand.
-  Step 1 waits on Dannan 0.15.0, not tagged yet; it goes first when it lands.
-  The syntax gaps (BINARY, SHOW CREATE, ALTER DATABASE, PREPARE as SQL) and
-  INSERT ... SELECT with parameters are done and merged (COMPLETED.md). Next, in order:
-  1. **Release 0.1.1 and its mends.**
-     - 0.1.1 is tagged (394788f) and its packages are staged in
-       `../tomcully-apt/incoming/kvasir/0.1.1/`. **Waits on the maintainer:
-       sign and publish** (decided).
-     - Its mends are on `develop` (177fbf6; GitHub and the forge), and every
-       job of its hosted run passed. Its logs: the main checkout's
-       `build/release-0.1.1`.
-     - Seen, not for this branch: DATE BETWEEN 'abc' AND 'abd' is
-       0 with warnings 1292 in MySQL, not 1525; r = IFNULL(NULL, '1x') does
-       not warn.
-     - Rows beside rows of constants past 2^53 are left for later
-       (docs/mysql-compatibility.md): MySQL's `(b, 1) = ('...993', 1)` is
-       exact, its IN reads the string as a DOUBLE and answers with the
-       neighbour alone. = ANY of a constant query was not probed there.
-     - The rule of comparison, as the reference server answers: a constant
-       beside a BIGINT column is taken as the nearest integer when that is in
-       the column's range and the same DOUBLE, else all is DOUBLE; a DECIMAL
-       column BETWEEN two strings is DOUBLE unless they are one string.
-     - A cut literal's warning 1292 is never made an error by strict mode:
-       MySQL cuts it as it reads the statement (`Warning::of_literal`).
-  2. Done and merged (COMPLETED.md): the upsert over a SELECT's columns, SET
-     TRANSACTION and READ ONLY, ZEROFILL as text, a transaction beside a DROP
-     or CREATE, TRUNCATE TABLE, the utf8 names, savepoints. 0.1.0 has three of
-     the defects they fixed: a transaction kept in part beside a DROP and
-     CREATE, ROW_COUNT() after an error, and SET autocommit = 1 (a ROLLBACK
-     after it undoes nothing). Left for later: FOR UPDATE on
-     information_schema is 1142 in MySQL and not refused here
-     (`build/set-transaction6.out`); the zeros of a derived table's
-     expression (docs/mysql-compatibility.md).
-     Never probe SET PERSIST or SET GLOBAL on the reference server: one did
-     change it (put back 2026-12-11).
-  3. This branch, as above.
+- **Resumed 2026-12-22** at the maintainer's "Resume all". Tags, version
+  bumps, releases, package staging and deploys each wait for his fresh yes.
+  Push every commit to the forge, and to GitHub after a passed gate, never
+  forced.
+- **Done today:**
+  - The author rewrite: 552 commits and both tags moved to the tomcully.com
+    address, every tree id unchanged, on both servers (the map is
+    `build/author-rewrite-commit-map.txt`). The old history's bundle was
+    deleted at the coordinator's word, main being green. GitHub's
+    refs/pull/1-3 keep the old ids.
+  - The CodeQL fix on develop (e878f0b). Red first: run 50984156778 on
+    0ba39eb found Dannan 0.15.0 where 0.14.1 was asked for. Then green: run
+    50984440404 installed 0.14.2 through `tools/install_dannan.sh`. ci.yml is
+    left alone, because tools/ci.sh builds the pinned tag. Main's CI
+    (50983451101) and CodeQL (50983450972) are green.
+  - Sent to the coordinator: the post-quantum inventory and the capability
+    audit. The README and LLMS.yaml name MySQL 8.4 as the reference and
+    the floor.
+- **In progress: `feature/collation-functions`**, gated green on node-b
+  2026-12-22 (release and clang, 584 tests, 4996 of 4996 statements; entry
+  in COMPLETED.md). Next, in order:
+  5. Merge develop in, then merge to develop. Push to GitHub and the forge,
+     and read the hosted run. Delete the merged branch on both servers,
+     recording it first.
+  6. Apply `build/edit37-after-merge.txt`: ROUND and TRUNCATE of a BIGINT to
+     a negative place answer 1690 on overflow. See its statements fail first.
+  7. Tell the maintainer what 0.1.0 and 0.1.1 have of these defects:
+     - a literal or ROUND past 81 digits;
+     - DIV past 2^53;
+     - a quotient past 81 digits;
+     - a computed DOUBLE's text;
+     - quotients grouped, sorted or added up by digits not shown.
+  8. Drop the scratch database `probe_m` on the reference server.
+- **Then: the Dannan 0.15.0 repin, as 0.2.0** (worktree `build/wt-repin`,
+  branch feature/dannan-0.15). Preparation needs no word. The version, the
+  release and the merge to main wait for the maintainer's yes, and
+  LLMS.yaml is to be updated before it. It needs:
+  - OpenSSL 3.5, and debian/control's libdannan range;
+  - the Suite, entropy, clocks, file system, environment and log sinks from
+    the root;
+  - TLS groups named, classical ones only to MySQL clients under a
+    Relaxation, and a test that reads the agreed group;
+  - custody and cluster key v2: none (Kvasir uses neither; checked).
+  What 0.15.0 breaks is the 0.15.0 section of Dannan's CHANGELOG.md. The
+  tag's sources are unpacked for reading in the main checkout's
+  `build/dannan-0.15.0/`.
+  The map, worked out 2026-12-22, applied in order in wt-repin:
+  1. CMake pin 0.15.0, `find_package(OpenSSL 3.5)`; debian/control
+     libdannan-dev [0.15.0, 0.16~), libssl-dev (>= 3.5). Done, committed
+     as WIP.
+  2. Kvasir's own `server/entropy.h` and `system_entropy.*` go. Their users
+     take `dannan::crypto::Entropy&` (`dannan/crypto/ports.h`, the same
+     shape): connection, sign_in, node, and the tests. The tests use
+     `dannan::crypto::openssl::SystemEntropy` (`crypto/openssl/adapters.h`).
+     The ioc check's exemption for system_entropy goes, and
+     `StandardSuite` and `ProcessEnvironment` join its concrete names.
+     Done, committed as WIP (96aa1b3).
+     Steps 3 to 6 written and pushed to the forge, unbuilt (02f0f73,
+     e351b84): NodeSettings keeps the two Relaxations; `add_node_settings`
+     replaces `node_settings()`; the root makes the clocks,
+     ProcessEnvironment and StandardSuite in main; Node takes the Suite's
+     TlsAlgorithms and a ScopedLogger. Found in the tag: a context listing a
+     classical group under a refused Relaxation fails to build, so Node lists
+     classical groups and signature schemes only while admitted (refused:
+     post-quantum only). Tests in server_mysql_client_test (a raw SSLRequest
+     client reads the agreed group, then signs in as an unknown user so the
+     WARN is known written; groups refused; RSA refused at start), and in
+     server_node_settings_test. Docs: mysql-compatibility.md and LLMS.yaml.
+     Next: build on a Pi after the collation branch lands. The sim's Time
+     lives in Dannan's fixtures; the build shows whether it touches Kvasir.
+     Kvasir uses no custody or cluster key yet (single node), so v2 needs
+     nothing here. Then rebase onto develop, and ask for the 0.2.0 yes.
+  3. The root (tools/kvasir_node.cpp) makes, in main:
+     - SteadyTimeSource and SystemWallClock (the classes remain; only the
+       functions went);
+     - `console_sink(format, level, wall)`;
+     - `config::ProcessEnvironment`, with `reader.environment = &env`;
+     - `crypto::openssl::StandardSuite`, whose `suite().entropy` and
+       `suite().tls` it hands to Node.
+  4. Node takes `const crypto::TlsAlgorithms&` and a ScopedLogger.
+     - `ClassGates(&time)` and `WorkerPool(config, gates, &time)`.
+     - `StreamListener(io, config, &time)`.
+     - `config.tls.tuning.groups` is the Suite's plus
+       ":X25519:secp256r1:secp384r1"; its `signature_algorithms` is the
+       Suite's plus the ECDSA P-256/384/521 and ed25519 schemes.
+     - `tuning.classical` = {logger, groups, certificate}, each a
+       Relaxation read through `supervise::add_relaxation_setting(reader,
+       "KVASIR", "mysql.groups" / "mysql.certificate", ...)` and
+       `supervise::relaxation_setting` (both are in libdannan), and kept in
+       NodeSettings. Default: admitted, WARNed per handshake. The default is
+       for the maintainer, and admitted is the recommendation.
+  5. Tests: a handshake's `Stream::group()` is X25519MLKEM768 where the
+     client offers it. A classical group or certificate refused by its
+     setting is refused. An RSA certificate is refused at start.
+     `txn_commit_sim_test`'s sim Time takes a non-const World&.
+     Check that `caching_sha2.cpp`'s calls into `identity/crypto.h` are
+     unchanged.
+  6. Docs: mysql-compatibility.md, LLMS.yaml (lines 125 and 321 still say
+     0.14.1), the README, CONTRIBUTING.md and packaging.md.
+- **Waiting on the maintainer, through the coordinator:**
+  - his yes to 0.2.0;
+  - whether MySQL clients may agree a classical group by default
+    (recommended: yes, WARNed, refusable by a setting);
+  - the order for fixing the capability gaps.
+- Kvasir runs no collector of its own; Dagda's runs always (Dagda's rule).
+- Found, for later:
+  - Index hints and SQL_BIG_RESULT are refused with 1064.
+  - `b IN (SELECT '...' HAVING 1)` compares as DOUBLE in MySQL and exactly
+    here.
+  - `0.5` written with its 0 counts as a whole word in a sum.
+  - MySQL drops an introducer in an error's text when it stands beside an
+    unmarked string.
+  - Arithmetic with a bare NULL is as long as its other operand
+    (`build/p29.out`).
+  - A WHERE that picks one row by its key is not used to keep that row
+    (`SELECT DISTINCT ... WHERE id = 1`).
+  - DATE BETWEEN 'abc' AND 'abd' is 0 with warning 1292 in MySQL.
+  - IFNULL(NULL, '1x') does not warn.
+  - FOR UPDATE on information_schema is 1142 in MySQL.
+  - `SELECT ... INTO @x` is not in the grammar.
+- Never probe SET PERSIST or SET GLOBAL on the reference server. Record again
+  before believing a changed line (it once answered 1146 where it answers
+  1109). When probing a collation, state COLLATE on every operand.
+
 - A merged derived table's constant items are constants to the outer query
   (found 2026-12-11; `build/p15.out`, `p16.out`): `SELECT MAX(x), x FROM
   (SELECT 1 x FROM t) q` is no 1140, x stays NOT NULL and is 1 even of no rows,
   through nesting and joins (NULL where an outer join finds nothing). One that
   is materialised (no FROM, LIMIT) is 1140 as now. Kvasir refuses them all.
-- Not in Kvasir's grammar (found 2026-12-11): `SELECT ... INTO @x`. It sets
-  the variable's type as SET does, and INTO a NULL keeps the earlier one.
-- The reference server once answered 1146 for `SHOW CREATE TABLE
-  information_schema.nope`, and 1109 every other time: record again before
-  believing a changed line.
-- Probing a collation: a literal with an introducer (`_utf8mb4 0x...`) has
-  the character set's default collation, not the connection's; state COLLATE
-  on every operand. This misled the first LOCATE probes.
 - **Release 0.1.0** (tag on `main`, 2026-11-20): one node, in memory,
   `ephemeral` only. A prototype until it has a durable store and has run on
-  a cluster. 0.1.0 was never on apt; 0.1.1 is to be (Decisions).
+  a cluster. 0.1.0 was never on apt. 0.1.1 (main, 2026-12-11) is.
 - **`develop`** is ahead of `main` by the SQL writes, SERIALIZABLE, joins,
   temporal types, set operations, derived tables and subqueries, and since
   2026-12-07 links libdannan-dev 0.14.1 from the apt repository and drives
@@ -158,9 +164,8 @@ it. What landed, and how, is in `TODO/COMPLETED.md`; this file is the plan.
   COMPLETED.md), which found and fixed the OK packet's info encoding. Last
   gate: release and clang, **551 tests, 3667 of 3667** differential
   statements each (2026-12-11); ASan and TSan last at 449 tests, before step 4.
-- **Dannan 0.15.0 to read ahead of its tag** (Dannan, 2026-12-11): atomic
-  commit and node admission are on its `feature/crypto-ports` at ebdc4da, not
-  to be pinned. TxnId begins with the begin stamp, and a hosted resolver is
+- **For the repin, from Dannan's notes before 0.15.0 was tagged** (Dannan,
+  2026-12-11): TxnId begins with the begin stamp, and a hosted resolver is
   called for every part given, one whose lay never arrived included. Keep
   `AcceptorState::set_version` with a state (one stored before 0.15.0 is
   given its slot's `served` version once, durably, for every name of the slot,
@@ -174,15 +179,12 @@ it. What landed, and how, is in `TODO/COMPLETED.md`; this file is the plan.
   `recover()` may be an intent, so check `agree::is_intent()` before taking it,
   and keep its version (its docs/guide/transactions.md). Design: its
   `TODO/2026-11-29-atomic-commit.md`; interface `dannan/agree/transaction.h`.
-- **Waits on Dannan**: 0.15.0 on apt, which brings P0 crypto (step 3); it
-  goes ahead of everything else the day it lands.
 - **Lugh** 0.8.0 is on apt for arm64 and amd64, with lugh-dev and
   lugh-topics-dev (2026-12-11). Item 3 (`ApiClient::verify_app_password`),
   with Kvasir's contract as given 2026-12-07, comes after its P8.1, beside
   item 2.
 - **Dagda**: link 0.8.5 or later, over fresh stores only, and never 0.8.4
   (on apt for amd64 by accident, the coordinator, 2026-12-11).
-- Nothing in progress waits on the maintainer.
 - **Dependency audit** (the coordinator's order, 2026-12-07, read only):
   the table is in "With the other sessions"; the plan below is corrected
   to it.
@@ -297,6 +299,43 @@ to the coordinator with its cause and layer before any fix.
 ## Decisions
 
 The maintainer's, on the date given; relayed ones say who relayed them.
+
+### The MySQL listener's classical TLS (2026-12-22, the maintainer, question tool)
+
+Admitted, WARNed at each handshake that uses it, and refusable: the
+Relaxations `mysql.groups` and `mysql.certificate`, refused by
+`--tls-relaxations-mysql-groups-refuse` and
+`--tls-relaxations-mysql-certificate-refuse`. RSA stays refused either way.
+Why: today's MySQL clients offer only classical groups and check only
+classical certificates; without this none could connect.
+
+### Relayed by the coordinator, 2026-12-22
+
+- Dagda's DurableStore comes first, as Dagda 0.9.0 on Dannan 0.15.0. Both
+  0.9.0 and 0.10.0 (v20, P0 stages 2 to 4) are one-way: 0.9.0 wraps with
+  custody v2, which 0.8.x cannot read, so moving to it stops the whole
+  cluster and cannot be undone. Dagda sends its
+  keeps-a-second bench (one space and eight); the coordinator says when
+  0.9.0 lands. Step 2b ("each node's state in Dagda") waits on 0.9.0.
+- **Rewrite every commit's author** ("Rewrite everything"): done that day,
+  trees unchanged, force-with-lease to both servers. The old history's
+  bundle is kept until main is green after a merge.
+- **This branch builds and releases on Dannan 0.15.0**; transactions across
+  ranges wait for 0.16.0. The release waits for the maintainer's yes, after
+  LLMS.yaml is updated.
+- **CodeQL installs the libdannan-dev that debian/control admits; ci.yml is
+  left alone**, because tools/ci.sh builds the pinned tag. See it red, then
+  green, by hand. Nothing is switched off. The reason: apt's newest Dannan
+  had broken configure on a 0.14-pinned tree since 2026-12-14.
+- **0.2.0 is the Dannan 0.15.0 repin** and waits for the maintainer's yes,
+  as does merging to main.
+- **The capability principle** (2026-12-13): MySQL 8.4 is the reference and
+  the floor, and MySQL's limits are the only limits. A cap from a lower
+  layer is fixed in that layer. Every gap is a defect, with its cause and
+  layer.
+- **Post-quantum wherever we hold both ends**, with minimal fallbacks that
+  are later retired. Classical key agreement is allowed only to MySQL
+  clients, as the external exception.
 
 ### Kvasir's own, not the maintainer's
 

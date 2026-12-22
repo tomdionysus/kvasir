@@ -351,6 +351,34 @@ std::optional<std::string> padded_double(double v, int decimals) {
 
 }  // namespace
 
+ResultType held_decimal(ResultType t, bool literal) {
+  const bool past = t.decimals > decimal_max_scale && (literal || t.decimals <= decimal_max_precision);
+  const auto drop = [&] {
+    t.length -= t.decimals - uint32_t{decimal_max_scale};
+    t.precision -= t.decimals - decimal_max_scale;
+    t.decimals = decimal_max_scale;
+  };
+  if (past && literal) drop();
+  t.precision = std::min(t.precision, static_cast<int>(decimal_max_precision));
+  if (t.decimals > 0) t.length = std::min(t.length, uint32_t{decimal_max_precision + 2});
+  if (past && !literal) drop();
+  t.decimals = std::min<uint8_t>(t.decimals, decimal_max_scale);
+  return t;
+}
+
+Value as_field_value(Value value, const ResultType& type) {
+  const auto* d = std::get_if<Decimal>(&value);
+  if (!d || type.field_type != f::newdecimal) return value;
+  const auto field = held_decimal(type);
+  return d->held(field.decimals, field.precision);
+}
+
+Value as_sort_key(Value value, const ResultType& type) {
+  const auto* d = std::get_if<Decimal>(&value);
+  if (!d || type.field_type != f::newdecimal || d->frac() <= type.decimals) return value;
+  return d->rounded(type.decimals);
+}
+
 std::optional<std::string> to_text(const Value& value, const ResultType& type) {
   struct Visitor {
     const ResultType& type;
@@ -504,6 +532,8 @@ ResultType Evaluator::typed(const Expr& e) const {
       const bool decimal = !real && (da == Domain::decimal || db == Domain::decimal);
       const bool divides = op == "/" || op == "DIV" || op == "%";
       const bool result_not_null = both && !divides;
+      // The digits a whole quotient has at the most (observed).
+      constexpr int quotient_digits = 21;
       const int pa = a.precision, pb = b.precision;
       const int sa = da == Domain::decimal ? a.decimals : 0, sb = db == Domain::decimal ? b.decimals : 0;
       if (op == "DIV") {
@@ -516,7 +546,7 @@ ResultType Evaluator::typed(const Expr& e) const {
           return t;
         };
         if (real) {
-          constexpr int most = 21;
+          constexpr int most = quotient_digits;
           const auto digits = [&](const ResultType& t, int own) {
             if (t.field_type == f::null) return 0;
             if (is_string(t) && !t.number_string) return static_cast<int>(std::min<uint32_t>(t.length / widest_character(t.collation), most));
@@ -530,7 +560,7 @@ ResultType Evaluator::typed(const Expr& e) const {
           };
           return quotient(std::min(digits(a, pa - sa) + digits(b, sb), most));
         }
-        return quotient(pa - sa + sb);
+        return quotient(std::min(pa - sa + sb, quotient_digits));
       }
       if (real) {
         // Room for the wider whole part, a quotient for its left's, and the
@@ -541,8 +571,11 @@ ResultType Evaluator::typed(const Expr& e) const {
       }
       const int ca = counted_precision(*e.args[0], a), cb = counted_precision(*e.args[1], b);
       if (op == "/") {
-        const int scale = std::min(sa + _settings.div_precision_increment, static_cast<int>(decimal_max_scale));
-        return decimal_type(std::min(ca - sa + sb + scale, static_cast<int>(decimal_max_precision)), scale, false);
+        // The digits are counted with every decimal, those past the scale a
+        // DECIMAL stops at too (observed).
+        const int increment = _settings.div_precision_increment;
+        const int scale = std::min(sa + increment, static_cast<int>(decimal_max_scale));
+        return decimal_type(std::min(ca + sb + increment, static_cast<int>(decimal_max_precision)), scale, false);
       }
       if (op == "%") {
         // As precise as the more precise of the two, a sign's place beside it
@@ -1836,7 +1869,9 @@ Evaluator::Merged Evaluator::merged(const std::vector<Operand>& operands, const 
     int whole = 0, scale = 0;
     for (const auto& a : types) {
       if (a.field_type == f::newdecimal) {
-        whole = std::max(whole, a.precision - a.decimals);
+        // Of 31 decimals, the mark of a number whose decimals are not fixed,
+        // every digit counts as a whole one (observed).
+        whole = std::max(whole, a.decimals == any_decimals ? a.precision : a.precision - a.decimals);
         scale = std::max(scale, static_cast<int>(a.decimals));
       } else {
         whole = std::max(whole, a.precision);

@@ -112,25 +112,40 @@ bool Accumulator::TupleLess::operator()(const std::vector<Value>& a, const std::
   return false;
 }
 
-Accumulator::Accumulator(const AggregateSpec& spec) : _spec(&spec), _seen(TupleLess{&spec.collations()}) {}
+Accumulator::Accumulator(const AggregateSpec& spec, bool held) : _spec(&spec), _held(held), _seen(TupleLess{&spec.collations()}) {}
 
 void Accumulator::add(const std::vector<Value>& args, Evaluator& evaluator) {
   for (const auto& v : args)
     if (is_null(v)) return;
-  if (_spec->call().distinct && !_seen.insert(args).second) return;
+  // DISTINCT reads its values from a temporary table's fields; a MIN or MAX,
+  // which it does not change, does not (observed).
+  const bool distinct = _spec->call().distinct && _spec->kind() != Kind::min && _spec->kind() != Kind::max;
+  std::vector<Value> held;
+  if (distinct) {
+    for (size_t i = 0; i < args.size(); ++i) {
+      const bool literal = _spec->call().args[i]->kind == sql::ExprKind::decimal;
+      held.push_back(as_field_value(args[i], literal ? held_decimal(_spec->args()[i], true) : _spec->args()[i]));
+    }
+    if (!_seen.insert(held).second) return;
+  }
   ++_count;
   if (args.empty()) return;
-  const auto& v = args[0];
+  const auto& v = distinct ? held[0] : args[0];
   const bool exact = _spec->type().field_type == f::newdecimal;
   switch (_spec->kind()) {
     case Kind::count:
       break;
     case Kind::sum:
     case Kind::avg:
-      if (exact)
+      if (exact) {
         _exact = _exact + exact_of(v);
-      else
+        if (_held && _spec->kind() == Kind::sum)
+          _exact = _exact.held(held_decimal(_spec->type()).decimals, held_decimal(_spec->type()).precision);
+        else if (_held)
+          _exact = _exact.held(std::min<int>(_spec->args()[0].decimals, decimal_max_scale));
+      } else {
         _real += evaluator.real(v, _spec->args()[0]);
+      }
       break;
     case Kind::min:
     case Kind::max: {
@@ -179,6 +194,9 @@ Value Accumulator::result() const {
   if (_count == 0) return {};
   switch (_spec->kind()) {
     case Kind::sum:
+      // Of 31 decimals, where a value shows its own, a sum shows them all
+      // (observed).
+      if (exact && _spec->type().decimals == protocol::not_fixed_decimals) return *Decimal::parse(_exact.text(protocol::not_fixed_decimals));
       if (exact) return _exact;
       return _real;
     case Kind::avg:
