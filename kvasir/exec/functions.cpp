@@ -57,6 +57,7 @@ bool is_length(const std::string& name) { return name == "LENGTH" || name == "OC
 bool is_substring(const std::string& name) { return name == "SUBSTRING" || name == "SUBSTR" || name == "MID"; }
 bool is_left_right(const std::string& name) { return name == "LEFT" || name == "RIGHT"; }
 bool is_locate(const std::string& name) { return name == "LOCATE" || name == "INSTR" || name == "POSITION"; }
+bool is_collation_name(const std::string& name) { return name == "COLLATION" || name == "CHARSET"; }
 bool is_trim(const std::string& name) { return name == "TRIM" || name == "LTRIM" || name == "RTRIM"; }
 bool is_case(const std::string& name) { return name == "UPPER" || name == "UCASE" || name == "LOWER" || name == "LCASE"; }
 
@@ -177,6 +178,16 @@ Evaluator::Derivation Evaluator::text_derivation(const Expr& e) const {
   return {_settings.result_collation, numeric_coercibility};
 }
 
+Evaluator::Derivation Evaluator::held_derivation(const Expr& e) const {
+  if (arity(e) != 1) throw SqlError(1241, "21000", "Operand should contain 1 column(s)");
+  const auto t = type(e);
+  const bool string = is_string_type(t) && t.field_type != f::null;
+  // A user variable is as coercible as a column whatever it holds (observed).
+  if (e.kind == sql::ExprKind::user_variable) return {string ? t.collation : binary_collation, implicit_coercibility};
+  if (string || t.field_type == f::null) return text_derivation(e);
+  return {binary_collation, numeric_coercibility};
+}
+
 std::optional<Evaluator::Merged> Evaluator::string_function(const Expr& e) const {
   if (const auto found = _known->find(&e); found != _known->end() && found->second.merged) return found->second.merged;
   const auto m = string_function_typed(e);
@@ -193,12 +204,13 @@ std::optional<Evaluator::Merged> Evaluator::string_function_typed(const Expr& e)
     size_t least, most;
   };
   static constexpr size_t any = std::numeric_limits<size_t>::max();
-  static constexpr std::array<Arity, 28> arities = {
-      {{"CONCAT", 1, any},  {"CONCAT_WS", 2, any}, {"LENGTH", 1, 1},  {"OCTET_LENGTH", 1, 1}, {"CHAR_LENGTH", 1, 1}, {"CHARACTER_LENGTH", 1, 1},
-       {"SUBSTRING", 2, 3}, {"SUBSTR", 2, 3},      {"MID", 2, 3},     {"LEFT", 2, 2},         {"RIGHT", 2, 2},       {"TRIM", 1, 2},
-       {"LTRIM", 1, 1},     {"RTRIM", 1, 1},       {"REPLACE", 3, 3}, {"LOCATE", 2, 3},       {"INSTR", 2, 2},       {"POSITION", 2, 2},
-       {"LPAD", 3, 3},      {"RPAD", 3, 3},        {"REPEAT", 2, 2},  {"REVERSE", 1, 1},      {"UPPER", 1, 1},       {"UCASE", 1, 1},
-       {"LOWER", 1, 1},     {"LCASE", 1, 1},       {"STRCMP", 2, 2},  {"HEX", 1, 1}}};
+  static constexpr std::array<Arity, 31> arities = {
+      {{"CONCAT", 1, any},    {"CONCAT_WS", 2, any}, {"LENGTH", 1, 1},  {"OCTET_LENGTH", 1, 1}, {"CHAR_LENGTH", 1, 1}, {"CHARACTER_LENGTH", 1, 1},
+       {"SUBSTRING", 2, 3},   {"SUBSTR", 2, 3},      {"MID", 2, 3},     {"LEFT", 2, 2},         {"RIGHT", 2, 2},       {"TRIM", 1, 2},
+       {"LTRIM", 1, 1},       {"RTRIM", 1, 1},       {"REPLACE", 3, 3}, {"LOCATE", 2, 3},       {"INSTR", 2, 2},       {"POSITION", 2, 2},
+       {"LPAD", 3, 3},        {"RPAD", 3, 3},        {"REPEAT", 2, 2},  {"REVERSE", 1, 1},      {"UPPER", 1, 1},       {"UCASE", 1, 1},
+       {"LOWER", 1, 1},       {"LCASE", 1, 1},       {"STRCMP", 2, 2},  {"HEX", 1, 1},          {"COLLATION", 1, 1},   {"CHARSET", 1, 1},
+       {"COERCIBILITY", 1, 1}}};
   const auto found = std::find_if(arities.begin(), arities.end(), [&](const Arity& a) { return a.name == name; });
   if (found == arities.end()) return std::nullopt;
   if (e.args.size() < found->least || e.args.size() > found->most) wrong_count(name);
@@ -214,6 +226,23 @@ std::optional<Evaluator::Merged> Evaluator::string_function_typed(const Expr& e)
       throw SqlError(er_not_supported_yet, "42000", "This version of Kvasir doesn't yet support 'comparing strings under this collation'");
     m.type = integer_type(1, false, !type(*e.args[0]).nullable() && !type(*e.args[1]).nullable());
     m.derivation = {binary_collation, numeric_coercibility};
+    return m;
+  }
+  if (name == "COERCIBILITY") {
+    held_derivation(*e.args[0]);
+    m.type = integer_type(9, false, true);
+    m.type.length = 10;
+    m.derivation = {binary_collation, numeric_coercibility};
+    return m;
+  }
+  if (is_collation_name(name)) {
+    // A name of 64 characters, possibly NULL as MySQL tells it (observed).
+    held_derivation(*e.args[0]);
+    m.type.field_type = f::var_string;
+    m.type.collation = _settings.result_collation;
+    m.type.length = 64 * _settings.result_max_bytes;
+    m.type.decimals = protocol::not_fixed_decimals;
+    m.derivation = {utf8mb3_general_ci, coercible_coercibility};
     return m;
   }
   if (is_length(name)) {
@@ -241,6 +270,8 @@ std::optional<Evaluator::Merged> Evaluator::string_function_typed(const Expr& e)
   // HEX's digits are in the connection's collation, whatever it is given.
   const bool hex = name == "HEX";
   if (hex) m.derivation = {_settings.result_collation, coercible_coercibility};
+  // Numbers alone make a string as a literal is one (observed).
+  if (m.derivation.second == numeric_coercibility) m.derivation.second = coercible_coercibility;
   const bool binary = m.derivation.first == binary_collation;
   // Each argument's text at its longest: characters, or bytes when the
   // result is binary; a BLOB's length as it is.
@@ -250,7 +281,7 @@ std::optional<Evaluator::Merged> Evaluator::string_function_typed(const Expr& e)
       const bool blob = t.field_type == f::blob || t.field_type == f::tiny_blob || t.field_type == f::medium_blob || t.field_type == f::long_blob;
       return binary || blob || t.collation == binary_collation ? t.length : t.length / widest_character(t.collation);
     }
-    if (t.field_type == f::double_ && t.decimals == protocol::not_fixed_decimals) return double_text_length;
+    if (t.field_type == f::double_) return double_text_length;
     // A derived table's date has its length in the connection's bytes.
     return expression_length(t) / widest_character(t.collation);
   };
@@ -423,6 +454,14 @@ Value Evaluator::string_function_value(const Expr& e) {
     return static_cast<int64_t>(characters(*s));
   }
   if (name == "HEX") return hex_value(*e.args[0]);
+  // Told from the argument's type: it is never evaluated (observed).
+  if (name == "COERCIBILITY") return static_cast<int64_t>(held_derivation(*e.args[0]).second);
+  if (is_collation_name(name)) {
+    const auto id = held_derivation(*e.args[0]).first;
+    const auto* info = find_collation(id);
+    if (!info) throw SqlError(er_not_supported_yet, "42000", "This version of Kvasir doesn't yet support 'naming this collation'");
+    return std::string(name == "CHARSET" ? info->charset : info->name);
+  }
   if (is_substring(name) || is_left_right(name)) {
     const bool bytes = string_function(e)->type.collation == binary_collation;
     const auto s = text(*e.args[0]);
@@ -707,14 +746,14 @@ std::optional<ResultType> Evaluator::number_function(const Expr& e) const {
       return t;
     }
     if (decimal) return decimal_type(a.precision, a.decimals, not_null);
-    // NULL and a hex literal: a DOUBLE of 17, no decimals (observed).
+    // NULL and a hex literal: a DOUBLE of 17, no decimals, but none fixed of a
+    // derived table's NULL (observed).
     if (a.field_type == f::null || a.number_string) {
-      auto t = double_type(17, not_null);
-      t.decimals = 0;
+      auto t = double_type_of(double_whole, real_decimals(a), not_null);
       if (a.number_string) t.flags = static_cast<uint16_t>(t.flags | c::unsigned_);
       return t;
     }
-    return double_type(23, not_null);
+    return double_type_of(double_whole, real_decimals(a), not_null);
   }
   if (name == "FLOOR" || name == "CEILING" || name == "CEIL") {
     if (integer) return bigint(a.is_unsigned());
@@ -732,15 +771,13 @@ std::optional<ResultType> Evaluator::number_function(const Expr& e) const {
   const auto places = e.args.size() == 2 ? constant_integer(*e.args[1]) : std::optional<std::optional<int64_t>>(int64_t{0});
   // Decimals that are not a constant: the argument's own scale.
   if (!places) return decimal_type(a.precision, a.decimals, not_null);
-  const int scale = *places ? static_cast<int>(std::clamp<int64_t>(**places, 0, a.decimals)) : 0;
+  const int scale = *places ? static_cast<int>(std::clamp<int64_t>(**places, 0, std::min<int>(a.decimals, decimal_max_scale))) : 0;
   // ROUND keeps a digit for its carry, when it drops any or rounds to a whole
   // number (observed: ROUND(d) of a DECIMAL(5,0) has six).
-  const bool drops = !*places || **places <= 0 || **places < a.decimals;
+  const bool drops = !*places || **places <= 0 || scale < a.decimals;
   // A literal counts every digit it carries, any other argument no more than
   // a DECIMAL has; the carry's digit comes on top of either (observed).
-  const bool written = e.args[0]->kind == sql::ExprKind::integer || e.args[0]->kind == sql::ExprKind::decimal;
-  const int precision = written ? a.precision : std::min(a.precision, static_cast<int>(decimal_max_precision));
-  const int whole = precision - a.decimals + (name == "ROUND" && drops ? 1 : 0);
+  const int whole = counted_precision(*e.args[0], a) - a.decimals + (name == "ROUND" && drops ? 1 : 0);
   return decimal_type(whole + scale, scale, not_null);
 }
 
@@ -766,7 +803,7 @@ Value Evaluator::number_function_value(const Expr& e) {
     if (exact) return exact->negative() ? exact->negated() : *exact;
     if (signed_) {
       if (*signed_ == std::numeric_limits<int64_t>::min())
-        throw SqlError(er_data_out_of_range, "22003", "BIGINT value is out of range in '" + mysql_text(e, _settings.columns) + "'");
+        throw SqlError(er_data_out_of_range, "22003", "BIGINT value is out of range in '" + mysql_text(e, _settings.columns, _settings.result_collation) + "'");
       return *signed_ < 0 ? -*signed_ : *signed_;
     }
     return v;

@@ -11,6 +11,7 @@
 #include <cctype>
 #include <charconv>
 #include <cstdlib>
+#include <exception>
 #include <limits>
 #include <map>
 #include <set>
@@ -102,12 +103,13 @@ ResultType user_variable_type(const ResultType& t) {
     out.precision = 22;
     out.flags = c::binary | c::num;
   } else if (t.collation != protocol::collation::binary && t.field_type != f::null) {
-    // Reported as 268435440 under utf8mb4 results; in a set of one byte a
-    // character, as a binary string's (observed).
-    const bool single = widest_character(t.collation) == 1;
-    out.field_type = single ? f::medium_blob : f::long_blob;
+    // As many characters as a MEDIUMTEXT has bytes, reported as 268435440
+    // under utf8mb4 results (observed).
+    const uint32_t widest = widest_character(t.collation);
+    out.field_type = widest == 1 ? f::medium_blob : f::long_blob;
     out.collation = t.collation;
-    out.length = single ? 16777215 : 67108860;
+    out.length = 16777215 * widest;
+    if (is_bin_collation(t.collation)) out.flags = c::binary;
   } else {
     out.field_type = f::medium_blob;
     out.collation = protocol::collation::binary;
@@ -124,6 +126,14 @@ ResultType unassigned_type(ResultType t, uint16_t connection) {
   if (is_number_type(t)) t.collation = connection;
   if (t.field_type != f::null) t.field_type = f::var_string;
   return user_variable_type(t);
+}
+
+// The type of a value as a user variable takes it: a string in its own
+// collation, not the one results are sent in (observed).
+ResultType assigned_type(const Evaluator& evaluator, const sql::Expr& e) {
+  auto t = evaluator.type(e);
+  if (is_string_type(t)) t.collation = evaluator.text_derivation(e).first;
+  return t;
 }
 
 uint64_t integer_text(const sql::Expr& e) {
@@ -590,6 +600,28 @@ EvalSettings Session::eval_settings() const {
   return e;
 }
 
+namespace {
+
+// A statement that fails keeps what its expressions warned of before the
+// error (observed: SHOW WARNINGS lists them, then the error). Declared after
+// the evaluator it reads, so that it ends first.
+class WarningsOfAFailure {
+ public:
+  WarningsOfAFailure(std::vector<Warning>& to, const Evaluator& from) : _to(to), _from(from) {}
+  ~WarningsOfAFailure() {
+    if (std::uncaught_exceptions() > _exceptions) _to.insert(_to.end(), _from.warnings().begin(), _from.warnings().end());
+  }
+  WarningsOfAFailure(const WarningsOfAFailure&) = delete;
+  WarningsOfAFailure& operator=(const WarningsOfAFailure&) = delete;
+
+ private:
+  std::vector<Warning>& _to;
+  const Evaluator& _from;
+  const int _exceptions = std::uncaught_exceptions();
+};
+
+}  // namespace
+
 ResultSet Session::select_with_text(const sql::Select& query) {
   struct Restore {
     bool& wants;
@@ -997,12 +1029,13 @@ ResultType bigint_type(bool is_unsigned, bool not_null) {
   return t;
 }
 
-// Each FLOAT as text shows it: to six significant digits, or a FLOAT(M,D)'s D
-// decimals, with ZEROFILL's zeros.
-void show_floats(ResultSet& result) {
+// Each FLOAT and DOUBLE as text shows it: a FLOAT to six significant digits,
+// either to its decimals where they are fixed, with ZEROFILL's zeros.
+void show_reals(ResultSet& result) {
   for (size_t i = 0; i < result.columns.size(); ++i) {
     const auto& type = result.columns[i].type;
-    if (type.field_type != f::float_) continue;
+    const bool fixed = type.field_type == f::double_ && type.decimals != protocol::not_fixed_decimals;
+    if (type.field_type != f::float_ && !fixed) continue;
     for (auto& row : result.rows) {
       if (!row[i]) continue;
       row[i] = to_text(Value{std::strtod(row[i]->c_str(), nullptr)}, type);
@@ -1096,7 +1129,7 @@ Outcome Session::show_warnings(const sql::Statement& statement) {
 
 Outcome Session::execute(const sql::Statement& statement) {
   auto outcome = execute_whole(statement);
-  if (outcome.result) show_floats(*outcome.result);
+  if (outcome.result) show_reals(*outcome.result);
   return outcome;
 }
 
@@ -1320,7 +1353,12 @@ class TableColumns : public IndexedColumns {
   std::optional<Found> find_column(const std::vector<std::string>& path) const override {
     const auto i = index(path);
     if (!i) return std::nullopt;
-    return Found{type_at(*i, false), column_collation_id(_table.columns[*i]), field_at(*i)};
+    return found_at(*i);
+  }
+  Found found_at(size_t i) const {
+    Found out{type_at(i, false), collation_at(i)};
+    if (_view && _view->derived) out.text = [this, i] { return _view->texts[i]; };
+    return out;
   }
 
   // The column's type: as an expression reads it, or (`output`) as a result
@@ -1332,10 +1370,6 @@ class TableColumns : public IndexedColumns {
     if (!_view->refused[i].empty()) throw SqlError(er_not_supported_yet, "42000", "This version of Kvasir doesn't yet support '" + _view->refused[i] + "'");
     return output && _view_ordered ? _view->ordered[i] : _view->types[i];
   }
-
-  // Whether a column is a table's own: a derived table's may be an
-  // expression's.
-  bool field_at(size_t i) const { return !_view || !_view->derived || _view->fields[i]; }
 
   Value column_value(const std::vector<std::string>& path) const override {
     const auto i = index(path);
@@ -1356,11 +1390,16 @@ class TableColumns : public IndexedColumns {
     return value_of(_table.columns[i].type, held(i));
   }
   // What the column's values compare under: its collation, or 0 for a
-  // number.
-  uint16_t collation_at(size_t i) const override { return column_collation_id(_table.columns[i]); }
+  // number, a date or a time.
+  uint16_t collation_at(size_t i) const override {
+    if (!_view || !_view->derived) return column_collation_id(_table.columns[i]);
+    if (!is_string_type(_view->types[i])) return 0;
+    return _view->texts[i].refused ? _view->types[i].collation : _view->texts[i].derivation.first;
+  }
 
   const std::string& name_of(size_t i) const override { return _table.columns[i].name; }
-  std::string named(size_t i) const override { return _database + "." + qualifier() + "." + _table.columns[i].name; }
+  // A derived table is in no schema.
+  std::string named(size_t i) const override { return (_database.empty() ? "" : _database + ".") + qualifier() + "." + _table.columns[i].name; }
 
   std::vector<size_t> star(const std::vector<std::string>& p) const override {
     const bool ours = p.empty() || (p.size() == 1 && p[0] == qualifier()) || (p.size() == 2 && _alias.empty() && p[0] == _database && p[1] == _table.name);
@@ -1441,11 +1480,15 @@ class TableColumns : public IndexedColumns {
     out.table = qualifier();
     out.original_table = _table.name;
     out.original_name = _table.columns[i].name;
-    out.field = field_at(i);
     const bool string = is_string_type(out.type);
     out.text.derivation = {string ? out.type.collation : uint16_t{0}, implicit_coercibility};
     const auto* info = string ? find_collation(out.type.collation) : nullptr;
     out.text.ascii = !string || (info && info->charset == "ascii");
+    out.text.field = true;
+    if (_view && _view->derived) {
+      out.text = _view->texts[i];
+      out.text.derivation.first = collation_at(i);
+    }
     return out;
   }
 
@@ -1534,8 +1577,9 @@ class JoinedColumns : public ColumnSource {
   std::optional<Found> find_column(const std::vector<std::string>& path) const override {
     const auto p = place(path);
     if (!p) return std::nullopt;
-    const auto& columns = *_leaves[p->leaf]->columns;
-    return Found{type_at(*p), columns.collation_at(p->column), columns.field_at(p->column)};
+    auto out = _leaves[p->leaf]->columns->found_at(p->column);
+    out.type = type_at(*p);
+    return out;
   }
   Value column_value(const std::vector<std::string>& path) const override {
     const auto p = place(path);
@@ -1608,6 +1652,8 @@ class UpsertColumns : public ColumnSource {
     if (!_source) return std::nullopt;
     auto found = _source->find_column(path);
     if (found) {
+      // Kept past the SELECT, whose columns `text` would read.
+      if (found->text) found->text = [text = found->text()] { return text; };
       _paths.push_back(path);
       _found.push_back(*found);
     }
@@ -1778,7 +1824,10 @@ std::string stored_text(const catalog::Column& column, const Value& value, const
       if (column.type.kind != catalog::TypeKind::decimal) return failed("Warning", 1265, "01000", truncated);
       // A DECIMAL's leading number is kept with a note.
       if (ignore) return failed("Note", 1265, "01000", truncated);
-      [[fallthrough]];
+      break;
+    case Stored::Result::unread:
+      if (ignore) return failed("Warning", 1264, "22003", "Out of range value for column '" + column.name + "'" + at_row);
+      break;
     case Stored::Result::invalid:
       break;
   }
@@ -1839,23 +1888,6 @@ SqlError duplicate_error(const catalog::Table& table, std::optional<size_t> prim
 
 [[noreturn]] void duplicate_entry(const catalog::Table& table, std::optional<size_t> primary, const std::string& duplicate, const txn::Row& row) {
   throw duplicate_error(table, primary, duplicate, row);
-}
-
-// The collation an ORDER BY value sorts under: a column's own, else the
-// results'.
-uint16_t order_collation(const sql::Expr& e, const ResultType& type, const ColumnSource& columns, uint16_t results) {
-  if (e.kind == sql::ExprKind::column)
-    if (const auto found = columns.find_column(e.path)) return found->collation;
-  return type.collation == protocol::collation::binary ? protocol::collation::binary : results;
-}
-
-// What two values of an expression compare equal under, for grouping and
-// DISTINCT: a string's collation (a column's own), 0 for a number.
-uint16_t key_collation(const sql::Expr& e, const ResultType& type, const ColumnSource* columns, uint16_t results) {
-  if (!is_string_type(type)) return 0;
-  if (e.kind == sql::ExprKind::column && columns)
-    if (const auto found = columns->find_column(e.path)) return found->collation;
-  return type.collation == protocol::collation::binary ? protocol::collation::binary : results;
 }
 
 // Rows of values, ordered as GROUP BY and DISTINCT tell them apart.
@@ -1931,6 +1963,14 @@ bool same_expr(const sql::Expr& a, const sql::Expr& b, const IndexedColumns* col
   return (!a.operand || same_expr(*a.operand, *b.operand, columns)) && (!a.otherwise || same_expr(*a.otherwise, *b.otherwise, columns));
 }
 
+// Whether an expression has COLLATE anywhere in it.
+bool contains_collate(const sql::Expr& e) {
+  if (e.kind == sql::ExprKind::collate) return true;
+  for (const auto& a : e.args)
+    if (a && contains_collate(*a)) return true;
+  return (e.operand && contains_collate(*e.operand)) || (e.otherwise && contains_collate(*e.otherwise));
+}
+
 // The columns WHERE fixes to one value: `column = constant` in its top-level
 // AND.
 void fixed_columns(const sql::Expr& e, const IndexedColumns& columns, std::vector<size_t>& out) {
@@ -1969,8 +2009,8 @@ std::string written(const sql::Expr& e) {
 constexpr uint16_t group_flag = 32768;
 
 // An expression's type as a temporary table's field reports it: a number
-// without BINARY, a string (a date's text in `collation`) with 0 decimals, a
-// date or time as itself.
+// without BINARY, a DECIMAL within a column's digits, a string (a date's text
+// in `collation`) with 0 decimals, a date or time as itself.
 ResultType as_field(ResultType t, uint16_t collation) {
   if (t.told_as == f::var_string) t = told(t, collation);
   t.told_as = 0;
@@ -1979,7 +2019,7 @@ ResultType as_field(ResultType t, uint16_t collation) {
     t.decimals = 0;
   else
     t.flags = static_cast<uint16_t>(t.flags & ~c::binary);
-  return t;
+  return t.field_type == f::newdecimal ? held_decimal(t) : t;
 }
 
 // Whether `listed` columns hold the whole of a key that tells rows apart:
@@ -1994,10 +2034,11 @@ bool holds_a_key(const catalog::Table& table, const std::vector<size_t>& listed)
   return false;
 }
 
-// A value's text as a result holds it: a FLOAT's is the whole float, whatever
-// reads the result next, and is shortened as a client is sent it.
+// A value's text as a result holds it: a FLOAT's or DOUBLE's is the whole
+// number, whatever reads the result next, and is shortened as a client is sent
+// it.
 std::optional<std::string> held_text(const Value& v, const ResultType& type) {
-  if (const auto* d = std::get_if<double>(&v); d && type.field_type == f::float_) return format_double(*d);
+  if (const auto* d = std::get_if<double>(&v)) return format_double(*d);
   return to_text(v, type);
 }
 
@@ -2042,22 +2083,30 @@ class GroupAggregates : public AggregateSource {
 // bare, or a select item's alias (observed: anything else is 1054).
 class HavingColumns : public ColumnSource {
  public:
-  HavingColumns(const IndexedColumns* table, const sql::Select& select, const std::vector<const sql::Expr*>& groups, Evaluator& items, uint16_t results)
-      : _table(table), _select(select), _groups(groups), _items(items), _results(results) {}
+  HavingColumns(const IndexedColumns* table, const sql::Select& select, const std::vector<const sql::Expr*>& groups, Evaluator& items)
+      : _table(table), _select(select), _groups(groups), _items(items) {}
 
   std::optional<Found> find_column(const std::vector<std::string>& path) const override {
     const auto e = resolve(path);
     if (!e) return std::nullopt;
     if (!*e) return _table->find_column(path);
-    const auto type = _items.type(**e);
-    return Found{type, key_collation(**e, type, _table, _results), (*e)->kind == sql::ExprKind::column};
+    return Found{_items.type(**e), _items.compared_under(**e), [this, item = *e] {
+                   auto text = _items.text_operand(*item);
+                   // A MIN or MAX of a field is none here: it compares with a
+                   // constant as an expression does (observed).
+                   text.field = text.field && item->kind == sql::ExprKind::column;
+                   return text;
+                 }};
   }
   Value column_value(const std::vector<std::string>& path) const override {
     const auto e = resolve(path);
     if (!e) return {};
     if (!*e) return _table->column_value(path);
-    return _items.value(**e);
+    auto value = _items.value(**e);
+    return _field_value ? _field_value(**e, std::move(value)) : value;
   }
+  // What a select item's value is as its temporary table holds it.
+  void read_through(std::function<Value(const sql::Expr&, Value)> field_value) { _field_value = std::move(field_value); }
   std::string written(const std::vector<std::string>& path) const override {
     const auto e = resolve(path);
     return e && !*e && _table ? _table->written(path) : ColumnSource::written(path);
@@ -2086,7 +2135,7 @@ class HavingColumns : public ColumnSource {
   const sql::Select& _select;
   const std::vector<const sql::Expr*>& _groups;
   Evaluator& _items;
-  uint16_t _results;
+  std::function<Value(const sql::Expr&, Value)> _field_value;
 };
 
 }  // namespace
@@ -2363,7 +2412,7 @@ View Session::derived_view(const sql::TableRef& from) {
       ~Restore() { s._into = into; }
     } restore{*this, _into};
     _into = nullptr;
-    return *select(query).result;
+    return select_with_text(query);
   }();
   const auto settings = eval_settings();
   View view;
@@ -2381,9 +2430,16 @@ View Session::derived_view(const sql::TableRef& from) {
       std::any_of(query.items.begin(), query.items.end(), [](const sql::SelectItem& item) { return item.expr && contains_aggregate(*item.expr); });
   const bool merged = !query.set && !query.from.empty() && !query.distinct && query.group_by.empty() && !query.having && !query.limit && !grouped;
   const bool plain_items = std::none_of(query.items.begin(), query.items.end(), [](const sql::SelectItem& item) { return item.star; });
+  // At most one row: no FROM, an aggregate over the whole, or LIMIT 0 or 1.
+  const bool whole = !query.set && (query.from.empty() || (grouped && query.group_by.empty()));
+  // A parameter's LIMIT is not known while a statement is prepared.
+  const bool limited = !query.set && query.limit && !(_describing && query.limit->kind == sql::ExprKind::placeholder);
+  view.merged = merged;
+  view.one_row = whole || (limited && limit_of(*query.limit) <= 1);
   for (size_t i = 0; i < result.columns.size(); ++i) {
     auto type = result.columns[i].type;
     const sql::Expr* item = plain_items && i < query.items.size() ? query.items[i].expr.get() : nullptr;
+    if (whole || (item && !query.set && !mentions_column(*item) && !contains_aggregate(*item))) view.constants.push_back(i);
     const bool integer = type.field_type == f::longlong || type.field_type == f::long_;
     if (merged) {
       // An integer literal one longer than its digits (observed: 1 is 2).
@@ -2393,7 +2449,16 @@ View Session::derived_view(const sql::TableRef& from) {
         type.length *= settings.result_max_bytes;
       }
     } else if (!query.set) {
+      if (type.field_type == f::null) {
+        // A NULL is told as an empty binary string (observed), and still
+        // has no say in what it is joined with: IFNULL(x, 1) is a BIGINT.
+        type.told_as = f::var_string;
+        type.flags = c::binary;
+      }
       if (is_temporal_type(type)) type = as_field(type, settings.result_collation);
+      if (type.field_type == f::newdecimal) {
+        type = held_decimal(type, item && item->kind == sql::ExprKind::decimal);
+      }
       if (integer && item && item->kind != sql::ExprKind::column && type.precision <= 9) {
         type.field_type = f::long_;
         type.length = static_cast<uint32_t>(type.precision) + (type.is_unsigned() ? 0u : 1u);
@@ -2404,15 +2469,30 @@ View Session::derived_view(const sql::TableRef& from) {
     }
     catalog::Column column;
     column.name = result.columns[i].name;
-    column.type = readable_type(result.columns[i].type);
+    const auto& given = result.columns[i].type;
+    const bool decimal = !merged && type.field_type == f::newdecimal;
+    column.type = readable_type(decimal ? type : given);
     column.nullable = !(type.flags & c::not_null);
+    // The values are the field's too.
+    if (decimal && (given.decimals > decimal_max_scale || given.length > uint32_t{decimal_max_precision}))
+      for (auto& row : result.rows) row[i] = to_text(as_field_value(value_from_text(row[i], given), type), type);
     view.table.columns.push_back(std::move(column));
     view.types.push_back(type);
     view.ordered.push_back(type);
     view.refused.emplace_back();
-    // Merged, a column is its item still; materialised, the temporary
-    // table's own (observed: b + 0 beside a quoted number).
-    view.fields.push_back(!merged || result.columns[i].field);
+    // Merged, a column is its inner item; materialised, a field as coercible
+    // as that item, but an aggregate's string is a column's unless it is a
+    // MIN or MAX of a field (observed).
+    auto text = std::move(result.columns[i].text);
+    if (text.refused && !is_string_type(type)) text = {{type.collation, numeric_coercibility}, std::nullopt, true};
+    if (!merged) {
+      const auto* charset = find_collation(type.collation);
+      if (item && is_aggregate(*item) && !query.set && !text.field) text.derivation.second = implicit_coercibility;
+      text.constant.reset();
+      text.ascii = !is_string_type(type) || (charset && charset->charset == "ascii");
+      text.field = true;
+    }
+    view.texts.push_back(std::move(text));
   }
   for (auto& row : result.rows) view.rows.push_back(std::move(row));
   return view;
@@ -2464,12 +2544,15 @@ Outcome Session::select_from_table(const sql::Select& select) {
   TableColumns columns(*table, database, from.alias, settings, _view, through_temporary_table(select));
   settings.columns = &columns;
   Evaluator evaluator(settings);
+  const WarningsOfAFailure evaluator_failed(_warnings, evaluator);
   ResultSet result;
   // What each result column is made of: a table column, or an expression.
   struct Output {
     std::optional<size_t> column;
     const sql::Expr* expr = nullptr;
     ResultType type;
+    // Whether a temporary table's field of `type` holds it.
+    bool field = false;
   };
   std::vector<Output> outputs;
   for (const auto& item : select.items) {
@@ -2500,11 +2583,12 @@ Outcome Session::select_from_table(const sql::Select& select) {
   }
   if (select.distinct) {
     // DISTINCT goes through a temporary table (observed), unless the list
-    // holds a whole key: its columns are that table's fields, grouped by.
+    // holds a whole key or there is but one row: its columns are that
+    // table's fields, grouped by.
     std::vector<size_t> listed;
     for (const auto& o : outputs)
       if (o.column) listed.push_back(*o.column);
-    if (!holds_a_key(*table, listed))
+    if (!holds_a_key(*table, listed) && !(_view && _view->one_row))
       for (size_t k = 0; k < outputs.size(); ++k) {
         auto& type = result.columns[k].type;
         if (outputs[k].column) {
@@ -2512,6 +2596,8 @@ Outcome Session::select_from_table(const sql::Select& select) {
         } else if (mentions_column(*outputs[k].expr)) {
           type = as_field(type, settings.result_collation);
           if (type.nullable()) type.flags = static_cast<uint16_t>(type.flags | group_flag);
+          outputs[k].type = type;
+          outputs[k].field = true;
         }
       }
   }
@@ -2527,6 +2613,8 @@ Outcome Session::select_from_table(const sql::Select& select) {
     ResultType type;
     uint16_t collation = 0;
     bool descending = false;
+    // Whether it is a select item a temporary table's field holds.
+    bool field = false;
   };
   std::vector<Sort> sorts;
   // Under DISTINCT an ORDER BY expression that is not a select item may name
@@ -2585,7 +2673,9 @@ Outcome Session::select_from_table(const sql::Select& select) {
     sort.descending = order.descending;
     in_clause("order clause", [&] { sort.type = evaluator.type(*e); });
     if (select.distinct) refuse_unlisted(*e, sorts.size() + 1);
-    sort.collation = order_collation(*e, sort.type, columns, settings.result_collation);
+    sort.collation = evaluator.compared_under(*e);
+    sort.field =
+        std::any_of(outputs.begin(), outputs.end(), [&](const Output& o) { return o.field && (o.expr == e || sql::to_string(*o.expr) == sql::to_string(*e)); });
     sorts.push_back(sort);
   }
   carry_scope(&columns, outputs.size());
@@ -2629,20 +2719,21 @@ Outcome Session::select_from_table(const sql::Select& select) {
       columns.set_row(&row);
       if (select.where && !(constant_where ? *constant_where : passes())) continue;
       Chosen c{&row, {}};
-      for (const auto& sort : sorts) c.keys.push_back(evaluator.value(*sort.expr));
+      for (const auto& sort : sorts)
+        c.keys.push_back(sort.field ? as_field_value(evaluator.value(*sort.expr), sort.type) : as_sort_key(evaluator.value(*sort.expr), sort.type));
       chosen.push_back(std::move(c));
     }
     if (select.distinct) {
       // Each row once, the first met kept.
       std::vector<uint16_t> collations;
-      for (const auto& o : outputs)
-        collations.push_back(o.column ? columns.collation_at(*o.column) : key_collation(*o.expr, o.type, &columns, settings.result_collation));
+      for (const auto& o : outputs) collations.push_back(o.column ? columns.collation_at(*o.column) : evaluator.compared_under(*o.expr));
       std::set<std::vector<Value>, ValuesLess> seen(ValuesLess{&collations});
       std::vector<Chosen> kept;
       for (auto& c : chosen) {
         columns.set_row(c.row);
         std::vector<Value> values;
-        for (const auto& o : outputs) values.push_back(o.column ? columns.value_at(*o.column) : evaluator.value(*o.expr));
+        for (const auto& o : outputs)
+          values.push_back(o.column ? columns.value_at(*o.column) : o.field ? as_field_value(evaluator.value(*o.expr), o.type) : evaluator.value(*o.expr));
         if (seen.insert(std::move(values)).second) kept.push_back(std::move(c));
       }
       chosen = std::move(kept);
@@ -2660,7 +2751,14 @@ Outcome Session::select_from_table(const sql::Select& select) {
       if (i < offset || i - offset >= limit) continue;
       columns.set_row(chosen[i].row);
       std::vector<std::optional<std::string>> out;
-      for (const auto& o : outputs) out.push_back(o.column ? columns.text(*o.column) : held_text(item_value(evaluator, *o.expr), o.type));
+      for (const auto& o : outputs) {
+        if (o.column) {
+          out.push_back(columns.text(*o.column));
+          continue;
+        }
+        auto value = item_value(evaluator, *o.expr);
+        out.push_back(held_text(o.field ? as_field_value(std::move(value), o.type) : value, o.type));
+      }
       result.rows.push_back(std::move(out));
       carry(carried_values(columns));
     }
@@ -3313,6 +3411,7 @@ Outcome Session::select_joined(const sql::Select& select) {
   const JoinedColumns& columns = *from->columns;
   settings.columns = &columns;
   Evaluator evaluator(settings);
+  const WarningsOfAFailure evaluator_failed(_warnings, evaluator);
   const auto set_joined = [&](const Joined* joined) { from->set(joined); };
   using Place = JoinedColumns::Place;
   // Each star item's columns: `*` the join's, `t.*` the table's own.
@@ -3340,6 +3439,8 @@ Outcome Session::select_joined(const sql::Select& select) {
     std::optional<Place> column;
     const sql::Expr* expr = nullptr;
     ResultType type;
+    // Whether a temporary table's field of `type` holds it.
+    bool field = false;
   };
   std::vector<Output> outputs;
   const auto add_column = [&](Place p, std::string name, const sql::Expr* expr) {
@@ -3359,9 +3460,10 @@ Outcome Session::select_joined(const sql::Select& select) {
     if (item.expr->kind == sql::ExprKind::column) {
       add_column(*columns.place(item.expr->path), item.has_alias ? item_name(item) : item.expr->path.back(), item.expr.get());
     } else {
-      if (temporary && mentions_column(*item.expr)) type = as_field(type, settings.result_collation);
+      const bool field = temporary && mentions_column(*item.expr);
+      if (field) type = as_field(type, settings.result_collation);
       result.columns.push_back({item_name(item), type, item_text(evaluator, *item.expr)});
-      outputs.push_back({std::nullopt, item.expr.get(), type});
+      outputs.push_back({std::nullopt, item.expr.get(), type, field});
     }
   }
   if (select.where)
@@ -3374,6 +3476,8 @@ Outcome Session::select_joined(const sql::Select& select) {
     ResultType type;
     uint16_t collation = 0;
     bool descending = false;
+    // Whether it is a select item a temporary table's field holds.
+    bool field = false;
   };
   std::vector<Sort> sorts;
   // Under DISTINCT an ORDER BY expression that is not a select item may name
@@ -3433,7 +3537,9 @@ Outcome Session::select_joined(const sql::Select& select) {
     sort.descending = order.descending;
     in_clause("order clause", [&] { sort.type = evaluator.type(*e); });
     if (select.distinct) refuse_unlisted(*e, sorts.size() + 1);
-    sort.collation = order_collation(*e, sort.type, columns, settings.result_collation);
+    sort.collation = evaluator.compared_under(*e);
+    sort.field =
+        std::any_of(outputs.begin(), outputs.end(), [&](const Output& o) { return o.field && (o.expr == e || sql::to_string(*o.expr) == sql::to_string(*e)); });
     sorts.push_back(sort);
   }
   carry_scope(&columns, outputs.size());
@@ -3465,7 +3571,8 @@ Outcome Session::select_joined(const sql::Select& select) {
         set_joined(&j);
         if (select.where && !constant_where && !passes()) continue;
         Chosen c{std::move(j), {}};
-        for (const auto& sort : sorts) c.keys.push_back(evaluator.value(*sort.expr));
+        for (const auto& sort : sorts)
+          c.keys.push_back(sort.field ? as_field_value(evaluator.value(*sort.expr), sort.type) : as_sort_key(evaluator.value(*sort.expr), sort.type));
         chosen.push_back(std::move(c));
       }
     // A locking read locks the rows WHERE kept, each table's by its clause.
@@ -3475,13 +3582,14 @@ Outcome Session::select_joined(const sql::Select& select) {
       lock_join(*from, clauses, t, kept, select.where.get());
     }
     const auto value_of_output = [&](const Output& o) {
-      return o.column ? leaves[o.column->leaf]->columns->value_at(o.column->column) : evaluator.value(*o.expr);
+      if (o.column) return leaves[o.column->leaf]->columns->value_at(o.column->column);
+      auto value = evaluator.value(*o.expr);
+      return o.field ? as_field_value(std::move(value), o.type) : value;
     };
     if (select.distinct) {
       std::vector<uint16_t> collations;
       for (const auto& o : outputs)
-        collations.push_back(o.column ? leaves[o.column->leaf]->columns->collation_at(o.column->column)
-                                      : key_collation(*o.expr, o.type, &columns, settings.result_collation));
+        collations.push_back(o.column ? leaves[o.column->leaf]->columns->collation_at(o.column->column) : evaluator.compared_under(*o.expr));
       std::set<std::vector<Value>, ValuesLess> seen(ValuesLess{&collations});
       std::vector<Chosen> kept;
       for (auto& c : chosen) {
@@ -3505,8 +3613,14 @@ Outcome Session::select_joined(const sql::Select& select) {
       if (i < offset || i - offset >= limit) continue;
       set_joined(&chosen[i].row);
       std::vector<std::optional<std::string>> out;
-      for (const auto& o : outputs)
-        out.push_back(o.column ? leaves[o.column->leaf]->columns->text(o.column->column) : held_text(item_value(evaluator, *o.expr), o.type));
+      for (const auto& o : outputs) {
+        if (o.column) {
+          out.push_back(leaves[o.column->leaf]->columns->text(o.column->column));
+          continue;
+        }
+        auto value = item_value(evaluator, *o.expr);
+        out.push_back(held_text(o.field ? as_field_value(std::move(value), o.type) : value, o.type));
+      }
       result.rows.push_back(std::move(out));
       carry(carried_values(columns));
     }
@@ -3556,6 +3670,7 @@ Outcome Session::select_groups(const sql::Select& select, const catalog::Table* 
   // Reads each row: WHERE, the group's values, aggregates' arguments. An
   // aggregate here is 1111.
   Evaluator rows(settings);
+  const WarningsOfAFailure rows_failed(_warnings, rows);
   if (select.where)
     in_clause("where clause", [&] {
       rows.settle(*select.where, true);
@@ -3568,18 +3683,20 @@ Outcome Session::select_groups(const sql::Select& select, const catalog::Table* 
     const sql::Expr* expr = nullptr;
     std::string name;
     ResultType type;
+    // Whether a temporary table's field holds it.
+    bool field = false;
   };
   std::vector<Output> outputs;
   for (const auto& item : select.items) {
     if (item.star) {
       if (!columns) throw SqlError(er_no_tables_used, "HY000", "No tables used");
-      for (const auto i : columns->star(item.star_path)) outputs.push_back({i, nullptr, columns->name_of(i), {}});
+      for (const auto i : columns->star(item.star_path)) outputs.push_back({i, nullptr, columns->name_of(i), {}, false});
       continue;
     }
     std::optional<size_t> column;
     if (item.expr->kind == sql::ExprKind::column && columns) column = columns->index(item.expr->path);
     const auto column_named = [&] { return item.has_alias ? item_name(item) : _view ? columns->name_of(*column) : item.expr->path.back(); };
-    outputs.push_back({column, item.expr.get(), column ? column_named() : item_name(item), {}});
+    outputs.push_back({column, item.expr.get(), column ? column_named() : item_name(item), {}, false});
   }
 
   // One without an aggregate may be grouped by, and so typed first.
@@ -3646,7 +3763,7 @@ Outcome Session::select_groups(const sql::Select& select, const catalog::Table* 
     std::vector<uint16_t> collations;
     for (const auto& arg : call->args) {
       types.push_back(rows.type(*arg));
-      collations.push_back(key_collation(*arg, types.back(), columns, settings.result_collation));
+      collations.push_back(rows.compared_under(*arg));
     }
     const bool of_column = call->args.size() == 1 && call->args[0]->kind == sql::ExprKind::column;
     specs.emplace_back(*call, std::move(types), std::move(collations), of_column, !groups_by.empty(), settings);
@@ -3658,14 +3775,16 @@ Outcome Session::select_groups(const sql::Select& select, const catalog::Table* 
   auto group_settings = settings;
   group_settings.aggregates = &aggregates;
   Evaluator items(group_settings);
+  const WarningsOfAFailure items_failed(_warnings, items);
   for (size_t i = 0; i < outputs.size(); ++i) {
     auto& o = outputs[i];
     o.type = o.column ? columns->column(*o.column, o.name).type : item_type(items, *o.expr, i);
   }
-  HavingColumns having_columns(columns, select, groups_by, items, settings.result_collation);
+  HavingColumns having_columns(columns, select, groups_by, items);
   auto having_settings = group_settings;
   having_settings.columns = &having_columns;
   Evaluator having(having_settings);
+  const WarningsOfAFailure having_failed(_warnings, having);
   if (select.having)
     in_clause("having clause", [&] {
       having.settle(*select.having, true);
@@ -3673,14 +3792,14 @@ Outcome Session::select_groups(const sql::Select& select, const catalog::Table* 
     });
   struct Sort {
     const sql::Expr* expr = nullptr;
+    ResultType type;
     uint16_t collation = 0;
     bool descending = false;
   };
   std::vector<Sort> sorts;
   for (size_t i = 0; i < order_exprs.size(); ++i) {
-    ResultType type;
-    in_clause("order clause", [&] { type = items.type(*order_exprs[i]); });
-    sorts.push_back({order_exprs[i], key_collation(*order_exprs[i], type, columns, settings.result_collation), select.order[i].descending});
+    in_clause("order clause", [&] { items.type(*order_exprs[i]); });
+    sorts.push_back({order_exprs[i], items.type(*order_exprs[i]), items.compared_under(*order_exprs[i]), select.order[i].descending});
   }
 
   const bool implicit = groups_by.empty() && !specs.empty();
@@ -3735,6 +3854,7 @@ Outcome Session::select_groups(const sql::Select& select, const catalog::Table* 
     // fixes its row).
     auto known = grouped;
     known.insert(known.end(), fixed.begin(), fixed.end());
+    if (_view && !groups_by.empty() && (_view->merged || !grouped.empty())) known.insert(known.end(), _view->constants.begin(), _view->constants.end());
     const auto determined = groups_by.empty() ? known : columns->determined(known);
     const auto dependent = [&](size_t i) { return has(determined, i); };
     const auto named = [&](size_t i) { return columns->named(i); };
@@ -3785,10 +3905,11 @@ Outcome Session::select_groups(const sql::Select& select, const catalog::Table* 
   // when nothing after needs another. Only a table that does the grouping
   // itself, not one that sorts or sifts the groups of a DISTINCT aggregate
   // or of an index, sets GROUP_FLAG (observed).
-  bool temporary = !groups_by.empty() && !impossible, flags_groups = false;
+  // Nor does a table of one row, or groups that are constants.
+  bool temporary = !groups_by.empty() && !impossible && !(_view && _view->one_row), flags_groups = false;
   if (temporary) {
     bool all_fixed = true;
-    for (const auto* g : groups_by) all_fixed = all_fixed && g->kind == sql::ExprKind::column && has(fixed, *columns->index(g->path));
+    for (const auto* g : groups_by) all_fixed = all_fixed && (constant(*g) || (g->kind == sql::ExprKind::column && has(fixed, *columns->index(g->path))));
     bool distinct = false;
     for (const auto& spec : specs) distinct = distinct || spec.call().distinct;
     // SELECT DISTINCT does nothing when every group is told apart by the
@@ -3803,7 +3924,7 @@ Outcome Session::select_groups(const sql::Select& select, const catalog::Table* 
     flags_groups = temporary && !distinct && (sifted || !grouped_by_index({}));
   }
   ResultSet result;
-  for (const auto& o : outputs) {
+  for (auto& o : outputs) {
     if (o.column) {
       auto column = columns->column(*o.column, o.name);
       if (implicit) column.type.flags = static_cast<uint16_t>(column.type.flags & ~c::not_null);
@@ -3815,6 +3936,8 @@ Outcome Session::select_groups(const sql::Select& select, const catalog::Table* 
     auto type = o.type;
     if (temporary) {
       const auto& e = *o.expr;
+      // An AVG's field is the sum and the count it is worked out from.
+      o.field = is_aggregate(e) ? e.value != "AVG" : !contains_aggregate(e) && mentions_column(e);
       if (is_aggregate(e)) {
         const bool min_max = e.value == "MIN" || e.value == "MAX";
         const auto argument = min_max && e.args[0]->kind == sql::ExprKind::column ? columns->index(e.args[0]->path) : std::nullopt;
@@ -3826,13 +3949,26 @@ Outcome Session::select_groups(const sql::Select& select, const catalog::Table* 
         }
       } else if (!contains_aggregate(e) && mentions_column(e)) {
         type = as_field(type, settings.result_collation);
-        const bool a_group = std::any_of(groups_by.begin(), groups_by.end(), [&](const auto* g) { return same_expr(e, *g, columns); });
+        // One with COLLATE in it is flagged by its alias or position, not
+        // when GROUP BY writes it out again (observed).
+        const auto group = std::find_if(groups_by.begin(), groups_by.end(), [&](const auto* g) { return same_expr(e, *g, columns); });
+        const bool a_group = group != groups_by.end() && (*group == &e || !contains_collate(e));
         if (flags_groups && a_group && type.nullable()) type.flags = static_cast<uint16_t>(type.flags | group_flag);
       }
     }
     if (_view && !_view->derived && through_temporary_table(select) && !contains_aggregate(*o.expr) && mentions_column(*o.expr)) type = as_view_field(type);
     result.columns.push_back({o.name, type, item_text(items, *o.expr)});
   }
+
+  // What the temporary table holds is what groups are told apart by, sorted by
+  // and read in HAVING (observed).
+  const auto field_value = [&](const sql::Expr& e, Value v) {
+    if (!std::holds_alternative<Decimal>(v)) return v;
+    const bool held = temporary && (std::any_of(outputs.begin(), outputs.end(), [&](const Output& o) { return o.field && o.expr == &e; }) ||
+                                    std::any_of(groups_by.begin(), groups_by.end(), [&](const auto* g) { return same_expr(*g, e, columns); }));
+    return held ? as_field_value(std::move(v), contains_aggregate(e) ? items.type(e) : rows.type(e)) : v;
+  };
+  having_columns.read_through(field_value);
 
   // HAVING alone leaves each row its own, whose columns can be named.
   const ColumnSource* in_scope = per_row ? columns : nullptr;
@@ -3841,7 +3977,7 @@ Outcome Session::select_groups(const sql::Select& select, const catalog::Table* 
   const uint64_t limit = select.limit ? limit_of(*select.limit) : _variables.number("sql_select_limit");
   const uint64_t offset = select.offset ? limit_of(*select.offset) : 0;
   std::vector<uint16_t> key_collations;
-  for (const auto* g : groups_by) key_collations.push_back(key_collation(*g, rows.type(*g), columns, settings.result_collation));
+  for (const auto* g : groups_by) key_collations.push_back(rows.compared_under(*g));
   // A group's first row, by its number among the rows read; none for an
   // implicit group of no rows.
   constexpr size_t no_row = std::numeric_limits<size_t>::max();
@@ -3853,7 +3989,7 @@ Outcome Session::select_groups(const sql::Select& select, const catalog::Table* 
   std::map<std::vector<Value>, size_t, ValuesLess> found(ValuesLess{&key_collations});
   const auto new_group = [&](size_t row) {
     Group g{row, {}};
-    for (const auto& spec : specs) g.sums.emplace_back(spec);
+    for (const auto& spec : specs) g.sums.emplace_back(spec, flags_groups);
     groups.push_back(std::move(g));
     return groups.size() - 1;
   };
@@ -3911,7 +4047,7 @@ Outcome Session::select_groups(const sql::Select& select, const catalog::Table* 
         g = new_group(k);
       } else if (!implicit) {
         std::vector<Value> keys;
-        for (const auto* e : groups_by) keys.push_back(rows.value(*e));
+        for (const auto* e : groups_by) keys.push_back(field_value(*e, rows.value(*e)));
         const auto at = found.find(keys);
         if (at == found.end()) {
           g = new_group(k);
@@ -3943,14 +4079,14 @@ Outcome Session::select_groups(const sql::Select& select, const catalog::Table* 
       aggregates.set_group(&g.sums);
       if (select.having && !(constant_having ? *constant_having : holds(having, *select.having))) continue;
       Chosen ch;
-      for (const auto& sort : sorts) ch.keys.push_back(items.value(*sort.expr));
+      for (const auto& sort : sorts) ch.keys.push_back(as_sort_key(field_value(*sort.expr, items.value(*sort.expr)), sort.type));
       for (size_t k = 0; k < outputs.size(); ++k) {
         const auto& o = outputs[k];
         if (o.column) {
           ch.values.push_back(columns->value_at(*o.column));
           ch.texts.push_back(columns->text(*o.column));
         } else {
-          ch.values.push_back(items.value(*o.expr));
+          ch.values.push_back(field_value(*o.expr, items.value(*o.expr)));
           const auto& e = *o.expr;
           ch.texts.push_back(padded_text(e.kind == sql::ExprKind::placeholder ? item_value(items, e) : ch.values.back(), result.columns[k].type));
         }
@@ -3960,8 +4096,7 @@ Outcome Session::select_groups(const sql::Select& select, const catalog::Table* 
     }
     if (select.distinct) {
       std::vector<uint16_t> collations;
-      for (const auto& o : outputs)
-        collations.push_back(o.column ? columns->collation_at(*o.column) : key_collation(*o.expr, o.type, columns, settings.result_collation));
+      for (const auto& o : outputs) collations.push_back(o.column ? columns->collation_at(*o.column) : items.compared_under(*o.expr));
       std::set<std::vector<Value>, ValuesLess> seen(ValuesLess{&collations});
       std::vector<Chosen> kept;
       for (auto& ch : chosen)
@@ -4047,6 +4182,7 @@ Outcome Session::insert(const sql::Statement& statement) {
   auto upsert_settings = upsert_settings_base;
   upsert_settings.columns = &upsert;
   Evaluator upserting(upsert_settings);
+  const WarningsOfAFailure upserting_failed(_warnings, upserting);
   struct UpsertSet {
     size_t column;
     const sql::Expr* value;
@@ -4079,6 +4215,7 @@ Outcome Session::insert(const sql::Statement& statement) {
   size_t records = in.rows.size();
   try {
     Evaluator evaluator(eval_settings());
+    const WarningsOfAFailure evaluator_failed(_warnings, evaluator);
     // INSERT ... SELECT: the source read whole first, inside this statement
     // and as FOR SHARE (so a table may feed itself, as in MySQL).
     std::optional<ResultSet> source;
@@ -4390,6 +4527,7 @@ Outcome Session::change_joined(const sql::Statement& statement) {
   const JoinedColumns& columns = *from->columns;
   settings.columns = &columns;
   Evaluator evaluator(settings);
+  const WarningsOfAFailure evaluator_failed(_warnings, evaluator);
   if (!deleting && !c.order.empty()) throw SqlError(1221, "HY000", "Incorrect usage of UPDATE and ORDER BY");
   if (!deleting && c.limit) throw SqlError(1221, "HY000", "Incorrect usage of UPDATE and LIMIT");
 
@@ -4454,7 +4592,14 @@ Outcome Session::change_joined(const sql::Statement& statement) {
       const bool b = holds(evaluator, *c.where);
       if (strict)
         for (size_t k = held; k < evaluator.warnings().size(); ++k)
-          if (evaluator.warnings()[k].code == er_truncated_wrong_value) throw SqlError(er_truncated_wrong_value, "22007", evaluator.warnings()[k].message);
+          if (evaluator.warnings()[k].code == er_truncated_wrong_value) {
+            // It is the error now, and no warning as well.
+            const std::vector<Warning> before(evaluator.warnings().begin(), evaluator.warnings().begin() + static_cast<std::ptrdiff_t>(k));
+            const std::string message = evaluator.warnings()[k].message;
+            evaluator.clear_warnings();
+            evaluator.add_warnings(before);
+            throw SqlError(er_truncated_wrong_value, "22007", message);
+          }
       return b;
     };
     std::optional<bool> constant_where;
@@ -4544,6 +4689,7 @@ Outcome Session::change_rows(const sql::Statement& statement) {
   TableColumns columns(*table, database, c.table.alias, settings);
   settings.columns = &columns;
   Evaluator evaluator(settings);
+  const WarningsOfAFailure evaluator_failed(_warnings, evaluator);
   // SET's columns, and its values typed (an unknown column is in the field
   // list).
   struct Set {
@@ -4564,9 +4710,8 @@ Outcome Session::change_rows(const sql::Statement& statement) {
   if (c.where) in_clause("where clause", [&] { evaluator.type(*c.where); });
   std::vector<std::pair<const sql::Expr*, uint16_t>> sorts;
   for (const auto& order : c.order) {
-    ResultType type;
-    in_clause("order clause", [&] { type = evaluator.type(*order.expr); });
-    sorts.emplace_back(order.expr.get(), order_collation(*order.expr, type, columns, settings.result_collation));
+    in_clause("order clause", [&] { evaluator.type(*order.expr); });
+    sorts.emplace_back(order.expr.get(), evaluator.compared_under(*order.expr));
   }
   const uint64_t limit = c.limit ? limit_of(*c.limit) : UINT64_MAX;
 
@@ -4594,8 +4739,14 @@ Outcome Session::change_rows(const sql::Statement& statement) {
       const bool b = holds(evaluator, *c.where);
       if (strict)
         for (size_t k = held; k < evaluator.warnings().size(); ++k)
-          if (evaluator.warnings()[k].code == er_truncated_wrong_value && !evaluator.warnings()[k].of_literal)
-            throw SqlError(er_truncated_wrong_value, "22007", evaluator.warnings()[k].message);
+          if (evaluator.warnings()[k].code == er_truncated_wrong_value && !evaluator.warnings()[k].of_literal) {
+            // It is the error now, and no warning as well.
+            const std::vector<Warning> before(evaluator.warnings().begin(), evaluator.warnings().begin() + static_cast<std::ptrdiff_t>(k));
+            const std::string message = evaluator.warnings()[k].message;
+            evaluator.clear_warnings();
+            evaluator.add_warnings(before);
+            throw SqlError(er_truncated_wrong_value, "22007", message);
+          }
       return b;
     };
     std::optional<bool> constant_where;
@@ -4671,7 +4822,7 @@ class SetColumns : public ColumnSource {
   std::optional<Found> find_column(const std::vector<std::string>& path) const override {
     const auto i = index(path);
     if (!i) return std::nullopt;
-    return Found{_result.columns[*i].type, _collations[*i]};
+    return Found{_result.columns[*i].type, _collations[*i], [this, at = *i] { return _result.columns[at].text; }};
   }
   Value column_value(const std::vector<std::string>& path) const override { return value_from_text((*_row)[*index(path)], _result.columns[*index(path)].type); }
   void set_row(const std::vector<std::optional<std::string>>* row) { _row = row; }
@@ -4717,6 +4868,7 @@ Outcome Session::select_set(const sql::Select& query) {
   }
   const auto settings = eval_settings();
   Evaluator evaluator(settings);
+  const WarningsOfAFailure evaluator_failed(_warnings, evaluator);
   // Each column: the first part's name, the parts' types joined, strings
   // under their collations aggregated.
   ResultSet result;
@@ -4731,14 +4883,17 @@ Outcome Session::select_set(const sql::Select& query) {
       ascii = ascii && part.columns[i].text.ascii;
       if (is_string_type(type) && type.field_type != f::null) strings.push_back(part.columns[i].text);
     }
-    const auto derivation = strings.empty() ? std::pair<uint16_t, int>{settings.result_collation, implicit_coercibility}
-                                            : evaluator.aggregated_collation(strings, set.op == Op::intersect ? "INTERSECT"
-                                                                                      : set.op == Op::except  ? "EXCEPT"
-                                                                                                              : "UNION");
+    const bool all_null = std::all_of(types.begin(), types.end(), [](const ResultType& t) { return t.field_type == f::null; });
+    const auto derivation = all_null          ? std::pair<uint16_t, int>{protocol::collation::binary, ignorable_coercibility}
+                            : strings.empty() ? std::pair<uint16_t, int>{settings.result_collation, implicit_coercibility}
+                                              : evaluator.aggregated_collation(strings, set.op == Op::intersect ? "INTERSECT"
+                                                                                        : set.op == Op::except  ? "EXCEPT"
+                                                                                                                : "UNION");
     auto column = parts[0].columns[i];
     // A parenthesised query alone keeps its columns (no temporary table).
     if (set.op != Op::none) {
       column.type = joined_type(types, derivation.first);
+      if (column.type.field_type == f::newdecimal) column.type = held_decimal(column.type);
       // Every value at the column's scale, a parameter's or variable's too
       // (observed).
       column.type.own_scale = false;
@@ -4747,10 +4902,10 @@ Outcome Session::select_set(const sql::Select& query) {
     column.table.clear();
     column.original_table.clear();
     column.original_name.clear();
-    // The joined column holds its collation as a table's does.
-    column.text = {{is_string_type(column.type) ? column.type.collation : uint16_t{0}, implicit_coercibility}, std::nullopt, ascii};
+    // The joined column holds its collation as strongly as its parts do.
+    collations.push_back(is_string_type(column.type) ? derivation.first : uint16_t{0});
+    column.text = {{collations.back(), derivation.second}, std::nullopt, ascii};
     result.columns.push_back(std::move(column));
-    collations.push_back(is_string_type(result.columns.back().type) ? result.columns.back().type.collation : 0);
   }
 
   // The parts' rows in the joined types, compared under its collations.
@@ -4760,7 +4915,10 @@ Outcome Session::select_set(const sql::Select& query) {
     return m;
   };
   const auto as_joined = [&](const std::optional<std::string>& text, const ResultType& from, const ResultType& to) -> std::optional<std::string> {
-    if (!text || (from.field_type == to.field_type && from.decimals == to.decimals && !from.own_scale)) return text;
+    // A DOUBLE of fixed decimals is rounded to them there (observed).
+    const bool fixed = to.field_type == f::double_ && to.decimals != protocol::not_fixed_decimals;
+    const bool past = to.field_type == f::newdecimal && from.length > uint32_t{decimal_max_precision};
+    if (!text || (from.field_type == to.field_type && from.decimals == to.decimals && !from.own_scale && !fixed && !past)) return text;
     switch (to.field_type) {
       case f::tiny:
       case f::short_:
@@ -4779,11 +4937,12 @@ Outcome Session::select_set(const sql::Select& query) {
         return std::to_string(std::clamp<int64_t>(v, least, most));
       }
       case f::newdecimal:
-        if (const auto d = Decimal::parse(*text)) return d->rounded(to.decimals).to_string();
+        if (const auto d = Decimal::parse(*text)) return d->held(to.decimals, to.precision).rounded(to.decimals).to_string();
         return text;
       case f::float_:
-      case f::double_:
         return held_text(Value{std::strtod(text->c_str(), nullptr)}, to);
+      case f::double_:
+        return to_text(Value{std::strtod(text->c_str(), nullptr)}, to);
       case f::date:
       case f::time:
       case f::datetime:
@@ -4800,7 +4959,10 @@ Outcome Session::select_set(const sql::Select& query) {
       default:
         // To as many digits as the FLOAT's own length holds (observed: 0.1 is
         // 0.1000000015).
-        if (from.field_type == f::float_ && is_string_type(to)) {
+        // A DOUBLE is as whole, and is cut so beside a binary string alone.
+        if (from.field_type == f::double_ && is_string_type(to) && to.collation != protocol::collation::binary)
+          return format_double(std::strtod(text->c_str(), nullptr));
+        if ((from.field_type == f::float_ || from.field_type == f::double_) && is_string_type(to)) {
           const double v = std::strtod(text->c_str(), nullptr);
           auto fitted = format_double(v);
           for (int digits = 17; fitted.size() > from.length && digits > 1; --digits) {
@@ -4878,6 +5040,7 @@ Outcome Session::select_set(const sql::Select& query) {
   auto sort_settings = settings;
   sort_settings.columns = &columns;
   Evaluator sorter(sort_settings);
+  const WarningsOfAFailure sorter_failed(_warnings, sorter);
   struct Sort {
     const sql::Expr* expr = nullptr;
     std::optional<size_t> position;
@@ -4895,9 +5058,8 @@ Outcome Session::select_set(const sql::Select& query) {
       sort.collation = collations[n - 1];
     } else {
       sort.expr = order.expr.get();
-      ResultType type;
-      in_clause("order clause", [&] { type = sorter.type(*sort.expr); });
-      sort.collation = order_collation(*sort.expr, type, columns, settings.result_collation);
+      in_clause("order clause", [&] { sorter.type(*sort.expr); });
+      sort.collation = sorter.compared_under(*sort.expr);
     }
     sorts.push_back(sort);
   }
@@ -5011,6 +5173,7 @@ Outcome Session::select(const sql::Select& select) {
   if (!select.from.empty()) return select_from_table(select);
   if (is_grouped(select)) return select_groups(select, nullptr, "");
   Evaluator evaluator(eval_settings());
+  const WarningsOfAFailure evaluator_failed(_warnings, evaluator);
   ResultSet result;
   for (const auto& item : select.items) {
     if (item.star) throw SqlError(er_no_tables_used, "HY000", "No tables used");
@@ -5059,6 +5222,7 @@ Outcome Session::select(const sql::Select& select) {
 void Session::set(const std::vector<sql::Assignment>& assignments) {
   using Target = sql::Assignment::Target;
   Evaluator evaluator(eval_settings());
+  const WarningsOfAFailure evaluator_failed(_warnings, evaluator);
   struct Pending {
     Value value;
     ResultType type;
@@ -5074,7 +5238,7 @@ void Session::set(const std::vector<sql::Assignment>& assignments) {
     for (const auto& a : assignments) {
       Pending p;
       if (a.target == Target::user_variable) {
-        p.type = evaluator.type(*a.value);
+        p.type = assigned_type(evaluator, *a.value);
         p.value = evaluator.value(*a.value);
       } else if (a.target == Target::system_variable) {
         const auto& e = *a.value;
@@ -5107,7 +5271,8 @@ void Session::set(const std::vector<sql::Assignment>& assignments) {
     // (observed).
     const auto connection = eval_settings().result_collation;
     for (const auto& a : assignments)
-      if (a.target == Target::user_variable) _user.try_emplace(lower(a.name), UserVariable{Value{}, unassigned_type(evaluator.type(*a.value), connection)});
+      if (a.target == Target::user_variable)
+        _user.try_emplace(lower(a.name), UserVariable{Value{}, unassigned_type(assigned_type(evaluator, *a.value), connection)});
     throw;
   }
   _warnings = evaluator.warnings();
@@ -5136,7 +5301,11 @@ void Session::set(const std::vector<sql::Assignment>& assignments) {
     auto& p = pending[i];
     switch (a.target) {
       case Target::user_variable:
-        _user[lower(a.name)] = UserVariable{p.type.field_type == f::null ? Value{} : std::move(p.value), user_variable_type(p.type)};
+        // NULL itself leaves a variable the type it had (observed).
+        if (p.type.field_type == f::null)
+          _user.try_emplace(lower(a.name), UserVariable{Value{}, user_variable_type(p.type)}).first->second.value = Value{};
+        else
+          _user[lower(a.name)] = UserVariable{std::move(p.value), user_variable_type(p.type)};
         break;
       case Target::system_variable: {
         if (characteristic(a.name)) {

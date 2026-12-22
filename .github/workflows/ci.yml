@@ -7,10 +7,10 @@
 # tools/ci.sh's steps on Debian 13, as the nodes have it: the header and format
 # check; release builds on x86-64 and on arm64, as a build node builds them;
 # clang with its thread-safety analysis; clang-tidy's use-after-move check; the
-# fuzz targets for a minute each; the Debian package on both architectures;
-# coverage to Codecov. ASan, UBSan and TSan (tools/ci.sh asan, tsan) are not
-# run on every push: only before a release, or to hunt a bug (the maintainer,
-# 2026-11-17).
+# Debian package on both architectures; coverage to Codecov. Each fuzz target's
+# seeds run once in the test suite. Timed fuzzing (tools/ci.sh fuzz) and ASan,
+# UBSan and TSan (asan, tsan) are not run on every push: fuzzing once a
+# release, the sanitizers before a release or to hunt a bug (the maintainer).
 name: CI
 
 on:
@@ -40,14 +40,8 @@ jobs:
           - { step: release, arch: arm64, runner: ubuntu-24.04-arm }
           - { step: clang, arch: x86-64, runner: ubuntu-24.04 }
           - { step: tidy, arch: x86-64, runner: ubuntu-24.04 }
-          - { step: fuzz, arch: x86-64, runner: ubuntu-24.04 }
-    env:
-      # Each fuzz target's time on a push; a release runs them longer by hand.
-      KVASIR_FUZZ_SECONDS: 60
     container:
       image: debian:trixie
-      # LeakSanitizer needs ptrace to stop the process's threads.
-      options: --cap-add SYS_PTRACE --security-opt seccomp=unconfined
     steps:
       - name: Install packages
         run: |
@@ -58,8 +52,7 @@ jobs:
           apt-get update
           apt-get install -y --no-install-recommends \
             g++ clang clang-format clang-tidy cmake ninja-build pkg-config git openssl \
-            libdannan-dev libssl-dev libgtest-dev libmariadb-dev zlib1g-dev \
-            libclang-rt-19-dev  # clang's sanitizer and libFuzzer runtimes
+            libdannan-dev libssl-dev libgtest-dev libmariadb-dev zlib1g-dev
 
       - uses: actions/checkout@v4
 

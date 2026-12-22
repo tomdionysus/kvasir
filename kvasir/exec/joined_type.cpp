@@ -80,7 +80,8 @@ uint32_t text_chars(const ResultType& t) {
     case Family::year:
       return 4;
     case Family::real:
-      return t.field_type == f::float_ ? 12 : 22;
+      if (t.field_type == f::double_) return 22;
+      return t.decimals == protocol::not_fixed_decimals ? 12 : t.length;
     case Family::decimal:
     case Family::temporal:
       return t.length;
@@ -217,9 +218,22 @@ ResultType joined_type(const std::vector<ResultType>& parts, uint16_t collation)
       }
     }
     out.field_type = seen == Seen::floating ? f::float_ : f::double_;
-    out.length = 23;
-    out.decimals = protocol::not_fixed_decimals;
     out.flags = flags;
+    // The most decimals, and room for the most digits before them; none fixed
+    // if one part has none (observed).
+    uint32_t whole = 0, decimals = 0;
+    bool fixed = true;
+    for (const auto& p : parts) {
+      const auto family = family_of(p);
+      if (family == Family::null) continue;
+      const uint32_t own = family == Family::real || family == Family::decimal ? p.decimals : 0;
+      if (family == Family::real && own == protocol::not_fixed_decimals) fixed = false;
+      const uint32_t length = family == Family::integer ? integer_chars(p) : p.length;
+      whole = std::max(whole, length - std::min(length, own));
+      decimals = std::max(decimals, own);
+    }
+    out.length = fixed ? whole + decimals : 23;
+    out.decimals = static_cast<uint8_t>(fixed ? decimals : protocol::not_fixed_decimals);
     return out;
   }
 
@@ -242,7 +256,9 @@ ResultType joined_type(const std::vector<ResultType>& parts, uint16_t collation)
       digits = std::max(digits, 4);
       length = std::max(length, 4u);
     } else if (family == Family::decimal) {
-      digits = std::max(digits, p.precision - p.decimals);
+      // Of 31 decimals, the mark of a number whose decimals are not fixed,
+      // every digit counts as a whole one (observed).
+      digits = std::max(digits, p.decimals == protocol::not_fixed_decimals ? p.precision : p.precision - p.decimals);
       scale = std::max<int>(scale, p.decimals);
     }
   }

@@ -51,8 +51,20 @@ struct View {
   std::vector<txn::Row> rows;
   // A derived table's rows, not one of information_schema's views.
   bool derived = false;
-  // Of a derived table, which columns compare as a table's own do.
-  std::vector<bool> fields;
+  // A derived table's columns as strings beside others see them, each as
+  // coercible as what it selects; empty for information_schema's views,
+  // whose columns are a table's.
+  std::vector<TextOperand> texts;
+  // A derived table MySQL knows to hold at most one row: it groups no rows
+  // through a temporary table.
+  bool one_row = false;
+  // A derived table's columns that are the same in every row, which GROUP BY
+  // need not name under ONLY_FULL_GROUP_BY.
+  std::vector<size_t> constants;
+  // MySQL reads a derived table as part of the query around it, and knows its
+  // constants whatever that groups by; one it holds as a table gives them only
+  // beside a column of its own that is grouped (observed).
+  bool merged = false;
 };
 
 // The view `name` names (in any case), built from `catalog` now. Throws

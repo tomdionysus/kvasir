@@ -210,7 +210,7 @@ std::optional<int> Evaluator::compare_temporal(const Value& x, const ResultType&
   const auto read = temporal::read_datetime(*so, 6);
   if (!read.moment) {
     _warnings.push_back({"Warning", er_truncated_wrong_value, std::string("Truncated incorrect ") + type_word(kind, false) + " value: '" + *so + "'"});
-    throw SqlError(1525, "HY000", std::string("Incorrect ") + type_word(kind, true) + " value: '" + *so + "'", _warnings);
+    throw SqlError(1525, "HY000", std::string("Incorrect ") + type_word(kind, true) + " value: '" + *so + "'");
   }
   return sign * order(temporal::ordinal(moment, kind), temporal::ordinal(*read.moment, temporal::Kind::datetime));
 }
@@ -311,7 +311,7 @@ ResultType Evaluator::cast_type(const Expr& e) const {
   if (to == "DECIMAL") {
     const auto precision = written(e, 1).value_or(default_precision);
     const auto scale = written(e, 2).value_or(0);
-    const auto name = mysql_text(*e.args[0], _settings.columns);
+    const auto name = mysql_text(*e.args[0], _settings.columns, _settings.result_collation);
     if (precision > max_precision)
       throw SqlError(1426, "42000", "Too-big precision " + std::to_string(precision) + " specified for '" + name + "'. Maximum is 65.");
     if (scale > max_scale) throw SqlError(1425, "42000", "Too big scale " + std::to_string(scale) + " specified for column '" + name + "'. Maximum is 30.");
@@ -476,15 +476,11 @@ Value Evaluator::cast_value(const Expr& e) {
   if (to == "DECIMAL") {
     const auto precision = static_cast<int>(t.precision);
     const int scale = t.decimals;
-    std::optional<Decimal> d;
+    Decimal d;
     if (string) {
-      const auto n = leading(*text, true);
-      if (n.rest) _warnings.push_back({"Warning", er_truncated_wrong_value, "Truncated incorrect DECIMAL value: '" + *text + "'"});
-      d = Decimal::parse(n.decimal());
+      d = held(leading(*text, true), &*text);
     } else if (const auto* r = std::get_if<double>(&v)) {
-      char buffer[400];
-      std::snprintf(buffer, sizeof buffer, "%.*f", scale + 1, *r);
-      d = Decimal::parse(buffer);
+      d = held(leading(format_double(*r), true), nullptr);
     } else if (const auto* x = std::get_if<Decimal>(&v)) {
       d = *x;
     } else if (const auto* i = std::get_if<int64_t>(&v)) {
@@ -500,10 +496,10 @@ Value Evaluator::cast_value(const Expr& e) {
     // CAST as written (observed).
     const std::string nines = std::string(static_cast<size_t>(precision - scale), '9') + (scale ? "." + std::string(static_cast<size_t>(scale), '9') : "");
     const auto largest = *Decimal::parse(nines.empty() ? "0" : nines);
-    const auto rounded = d ? d->rounded(scale) : largest;
-    const bool negative = d && d->negative();
+    const auto rounded = d.rounded(scale);
+    const bool negative = d.negative();
     const auto magnitude = negative ? rounded.negated() : rounded;
-    if (!d || compare(magnitude, largest) > 0) {
+    if (compare(magnitude, largest) > 0) {
       _warnings.push_back({"Warning", 1264, "Out of range value for column '" + e.path.at(0) + "' at row 1"});
       return negative ? largest.negated() : largest;
     }

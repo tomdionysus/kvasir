@@ -93,12 +93,16 @@ is recorded in the `History`.
    level it was answered at, given the recorded faults. No refused or
    unanswered append is in it.
 3. **The one rule.** Two writers of one row from one version: at most one
-   commits, under every interleaving and fault the seeds reach, a proposer
-   change mid-flight included.
+   commits: with both sent at once, with one overtaken between its promises
+   and its accepts, and with a proposer killed while its commit is on itself
+   and one other.
 4. **Unknown settles.** A change whose outcome was `unknown`, read back,
    gives one answer, and a retry never applies it twice.
 
-Each runs over many seeds in kvasir_tests; a failing seed is kept as a test.
+Each is a named schedule in `txn_commit_sim_test.cpp`, written down and run
+once, that forces the interleaving or the fault; none is searched for over
+seeds (the maintainer, 2026-12-11). Each schedule is also run once with its
+rule taken out, and must then fail.
 
 ## Across ranges: an intent is never laid twice (2026-12-10, proposed)
 

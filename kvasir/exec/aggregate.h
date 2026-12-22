@@ -62,7 +62,9 @@ class AggregateSpec {
 // One aggregate call's running value over one group.
 class Accumulator {
  public:
-  explicit Accumulator(const AggregateSpec& spec);
+  // `held` where a temporary table groups the rows: its fields keep the sum
+  // of each, at the argument's decimals (observed).
+  Accumulator(const AggregateSpec& spec, bool held);
 
   // A row: its argument values (none for COUNT(*)). `evaluator` reads a
   // string as a number, and keeps the warnings that gives.
@@ -76,6 +78,7 @@ class Accumulator {
   };
 
   const AggregateSpec* _spec;
+  bool _held = false;
   uint64_t _count = 0;
   Decimal _exact;
   double _real = 0;

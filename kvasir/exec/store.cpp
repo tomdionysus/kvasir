@@ -38,8 +38,9 @@ std::string_view trim(std::string_view s) {
 }
 
 // `too_long`: read, but MySQL will not put that many digits in a DECIMAL
-// column, whatever their value.
-enum class Parse : uint8_t { ok, not_a_number, trailing, too_big, too_long };
+// column, whatever their value. `past_reading`: too big, and of more whole
+// digits, its exponent counted, than MySQL reads for one (observed: 1e81).
+enum class Parse : uint8_t { ok, not_a_number, trailing, too_big, too_long, past_reading };
 
 // The digits a DECIMAL column can hold before the point, and a little more to
 // round from after it.
@@ -103,7 +104,8 @@ Parse exact_decimal(std::string_view text, Decimal& out, bool& lost) {
   if (whole_length > static_cast<long>(most_whole_digits)) {
     // Past every integer column too, for a caller that takes a long number.
     out = *Decimal::parse((negative ? "-" : "") + std::string(most_whole_digits, '9'));
-    return too_long ? Parse::too_long : Parse::too_big;
+    if (too_long) return Parse::too_long;
+    return whole_length > static_cast<long>(decimal_max_digits) ? Parse::past_reading : Parse::too_big;
   }
   std::string whole, fraction;
   if (whole_length <= 0) {
@@ -198,7 +200,7 @@ Parse as_exact(const Value& value, const ResultType& from, Decimal& out, bool& l
 }
 
 Result failure(Parse p) {
-  if (p == Parse::too_big) return Result::out_of_range;
+  if (p == Parse::too_big || p == Parse::past_reading) return Result::out_of_range;
   return p == Parse::trailing ? Result::garbage : Result::invalid;
 }
 
@@ -243,14 +245,14 @@ Stored store_integer(const catalog::ColumnType& type, const Value& value, const 
   bool lost = false;
   if (const auto p = as_exact(v, from, x, lost); p != Parse::ok && p != Parse::too_long) {
     Stored s{failure(p), {}, "0"};
-    if (p == Parse::too_big) {
+    if (p == Parse::too_big || p == Parse::past_reading) {
       s.lenient = negative_text(value) ? low.to_string() : high.to_string();
     } else if (p == Parse::trailing) {
       Decimal y;
       const auto prefix = leading_number(std::get<std::string>(value));
       const auto q = exact_decimal(prefix, y, lost);
       if (q == Parse::ok || q == Parse::too_long) s.lenient = clamped(y.rounded(0));
-      if (q == Parse::too_big) s.lenient = !prefix.empty() && prefix.front() == '-' ? low.to_string() : high.to_string();
+      if (q == Parse::too_big || q == Parse::past_reading) s.lenient = !prefix.empty() && prefix.front() == '-' ? low.to_string() : high.to_string();
     }
     return s;
   }
@@ -281,7 +283,10 @@ Stored store_decimal(const catalog::ColumnType& type, const Value& value, const 
   // (observed); one with a number before more text is garbage, its leading
   // number kept when errors are ignored.
   if (const auto p = as_exact(value, from, x, lost); p != Parse::ok) {
-    if (p == Parse::too_big) return {Result::out_of_range, {}, limit(negative_text(value))};
+    if (p == Parse::too_big || p == Parse::past_reading) {
+      const auto* r = std::get_if<double>(&value);
+      return {p == Parse::past_reading && !r ? Result::unread : Result::out_of_range, {}, limit(r ? *r < 0 : negative_text(value))};
+    }
     Stored s{p == Parse::trailing ? Result::garbage : Result::invalid, {}, zero_text(type.scale)};
     Decimal y;
     if (p == Parse::trailing && exact_decimal(leading_number(std::get<std::string>(value)), y, lost) == Parse::ok) {
@@ -300,7 +305,7 @@ bool numeric(std::string_view text) {
   Decimal unused;
   bool lost = false;
   const auto p = exact_decimal(text, unused, lost);
-  return p == Parse::ok || p == Parse::too_big || p == Parse::too_long;
+  return p == Parse::ok || p == Parse::too_big || p == Parse::too_long || p == Parse::past_reading;
 }
 
 // A FLOAT as MySQL shows it: the fewest digits that read back as the same

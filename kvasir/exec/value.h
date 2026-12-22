@@ -48,8 +48,9 @@ struct ResultType {
   bool parameter_text = false;
   // A date or time an expression holds as text (IFNULL, IF, CASE, COALESCE,
   // NULLIF, a scalar subquery): the field type a client is told of it, in the
-  // connection's character set. Computing reads its own type above. 0 for any
-  // other.
+  // connection's character set; or a NULL that is a materialised derived
+  // table's column, an empty binary string to a client. Computing reads its
+  // own type above. 0 for any other.
   uint8_t told_as = 0;
   // An expression read as text is filled with zeros to this: NULLIF, or a
   // group's MIN or MAX, of a ZEROFILL column. A column's own type has the flag
@@ -67,6 +68,22 @@ struct ResultType {
 // A value as the text protocol carries it for a column of `type`: a decimal
 // at the column's scale, a double as MySQL shows it. Nothing for NULL.
 std::optional<std::string> to_text(const Value& value, const ResultType& type);
+
+// A DECIMAL as a temporary table's field holds it (observed): with any decimals
+// it has 65 digits at the most, and then its decimals stop at 30, beside the
+// whole digits those 65 leave; more decimals than 65 leave it all 65. One
+// without decimals keeps the length of a SUM past them. A literal loses its
+// decimals past 30 before its digits are held to 65.
+ResultType held_decimal(ResultType t, bool literal = false);
+
+// A value of `type` as a temporary table's field holds it (observed): a
+// DECIMAL rounded to the field's decimals and, past its digits, the most those
+// hold, without a warning; any other as it is.
+Value as_field_value(Value value, const ResultType& type);
+
+// A value of `type` as ORDER BY sorts it: a DECIMAL rounded to the type's
+// decimals, which a quotient carries more than (observed).
+Value as_sort_key(Value value, const ResultType& type);
 
 // A value as an expression over it reads its text (CONCAT, CAST AS CHAR, a
 // TEXT column it is copied to): with ZEROFILL's zeros, and a FLOAT whole where

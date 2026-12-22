@@ -2,6 +2,82 @@
 
 The record, newest first. Each entry says what landed, with its gate counts.
 
+## 2026-12-11: COLLATION, CHARSET, COERCIBILITY, and the collation an expression is compared under
+
+Gate: release and clang on node-b at 6c9b31c (2026-12-22), each 584 tests and
+4996 of 4996 differential statements. MySQL's answers are in
+`build/collation-fn.out` to `collation-fn9.out` and `p10.out` to `p25.out`
+(the worktree `build/wt-upsert`).
+
+- COLLATION(), CHARSET() and COERCIBILITY() type their argument and never
+  evaluate it. A derived table's column keeps its expression's coercibility
+  and collation, where Kvasir took every one for a plain column's.
+- **Wrong rows, in 0.1.0 too**: GROUP BY, DISTINCT, HAVING through an alias and
+  ORDER BY compared an expression's strings under the connection's collation,
+  not under its own (`a COLLATE utf8mb4_bin`).
+- **Wrong order, on `develop` only** (0.1.0 has no TIME): ORDER BY, MIN and MAX
+  took TIME values as text, so a negative one, or one of 100 hours or more,
+  went wrong.
+- A user variable set to NULL keeps the type and collation it had; it lost
+  them, in 0.1.0 too. VALUES() outside an upsert is NULL.
+- Column flags and types as MySQL reports them: DISTINCT and GROUP BY over a
+  derived table of one row, COLLATE in GROUP BY, a derived table's NULL.
+- **Wrong numbers, in 0.1.0 too**: DIV of a string or a DOUBLE was worked in
+  doubles and lost digits past 2^53; it is worked in DECIMAL now. A quotient of
+  more than 81 whole digits was shown at the wrong scale; it is 1690.
+- **A fault a client could reach, in 0.1.0 too**: a literal of more than 81
+  digits, and ROUND of 81 nines to a negative place, read an empty value.
+- A hex or bit literal's digits are its largest value's in all arithmetic.
+- Found and not mended: a merged derived table's constants (1140 where MySQL
+  answers), and SELECT ... INTO @variable is not parsed ("Next").
+- Seen failing first: the differential at 3873 of 3883, then 3981 of 3993 as
+  probes were added, 4030 of 4045, 4057 of
+  4060, 4069 and 4073 of 4074, 4081 of 4083.
+- Branch deleted, merged: `feature/collation-functions`, its tip the commit
+  that adds this entry (forge and local; it was never on GitHub).
+
+- Earlier runs: 4109 of 4117 at ee46492; the eight mended
+in ad0dba3: a CAST, a COLLATE and a hex literal as an error writes them, the
+lengths of `%` (one more than the wider operand, UNSIGNED as the left), of NULL
+DIV and of a negated hex or bit literal. The run with the 31 statements past 81
+digits ended in `std::bad_alloc` at the first (0.1.0 has both that and ROUND's,
+by blame: 1014171 and 557db68; CAST is later than 0.1.0). A string in an error
+keeps its introducer (N'' and an introduced hex literal none) and is escaped.
+`hold_decimal` is the one reading of a number's text for CAST and DIV: '-1e100'
+kept no sign and a fraction past 81 digits gave the largest value; MySQL's two
+warnings are given, and a quotient no BIGINT holds is warned of.
+4294 of 4323 at bd01c7f, 558 of 559 tests. Then, with develop merged in:
+- **Wrong text, in 0.1.0 too**: a DOUBLE computed from a DOUBLE(M,D) lost its
+  decimals (`d * d` of 1.25 read 1.5625, MySQL 1.56); arithmetic, unary minus,
+  ABS, SUM, AVG, IF, CASE, IFNULL, COALESCE, GREATEST and set operations give
+  them, and the value stays whole for what is computed from it, for storing and
+  for the binary protocol (`build/zd.out` to `zd4.out`).
+- A DECIMAL sum's fraction is cut to what nine words leave after its whole part.
+- A statement that fails keeps the warnings given before its error. A literal in
+  an error is written as held, an introduced string with its bytes as sent.
+- A derived table MySQL merges has its constants fixed for GROUP BY whatever is
+  grouped; one it holds only where a column of it is grouped.
+- Not supported, now said in docs/mysql-compatibility.md: storing under a
+  non-strict sql_mode, and CAST(x AS YEAR).
+- 0.1.0 and 0.1.1 both have the DOUBLE defect: the mend is bdb0e8e, in no
+  tag; before it arithmetic gave a DOUBLE with no fixed decimals.
+- A derived table held in a temporary table rounds its DECIMALs to 30 places and holds 65 digits, as a field does; lengths of DIV, `/` and ROUND past 30 decimals.
+- Two sign-in tests give every byte value once in place of hundreds of random nonces.
+- **Wrong groups and order, in 0.1.0 and 0.1.1 too**: DISTINCT, GROUP BY and UNION
+  tell DECIMALs apart, show, sort and read in HAVING what a field holds (its
+  decimals, 30 at the most, and its own digits, 65 at the most, nines past them);
+  ORDER BY sorts by the value rounded to its type's decimals; a table that groups
+  adds up a SUM or AVG at its argument's decimals, row by row; an AVG is read
+  whole in HAVING; DISTINCT aggregates read field values, MIN and MAX do not.
+  Ordinary quotients (`GROUP BY a / 300000`) are among them.
+- Leading zeros are not counted among 81 digits; a remainder keeps 72 decimals
+  unless its first nine are zeros; a number of 31 decimals counts all its digits
+  as whole ones beside another; a SUM of 31 decimals shows them all.
+- Runs of 2026-12-11: 4923 of 4937, 4946 of 4956, 4989 of 4993, then the
+  green one on 2026-12-22. The DECIMAL mends went in with 923d39a, a plan
+  commit, by a mistaken `git add -A`; the code is the same.
+- Removed plan text with every rule and probe file: build/plan-removed.txt.
+
 ## 2026-12-11: 0.1.1's mends on develop
 
 Gate: release and clang on a build machine, each 554 tests and 3941 of 3941
@@ -20,6 +96,9 @@ merge, 551 and 3667.
   2^53.
 - 0.1.1's packages, x86-64 and arm64, are staged for the maintainer to sign;
   383 of 383 tests and lintian clean on each.
+- Branches deleted, merged: `fix/quoted-number-comparison` (394788f) and
+  `feature/merge-0.1.1` (177fbf6), on the forge and locally; neither was on
+  GitHub. Both are in `develop` on both servers.
 
 ## 2026-12-11: Release 0.1.1, numbers compared and read exactly
 

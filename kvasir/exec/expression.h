@@ -19,6 +19,7 @@
 
 #include "kvasir/exec/temporal.h"
 #include "kvasir/exec/value.h"
+#include "kvasir/protocol/types.h"
 #include "kvasir/sql/ast.h"
 
 // Typing and evaluating expressions with no table under them: literals,
@@ -74,6 +75,28 @@ class VariableSource {
   virtual bool session_function(const std::string& name, ResultType& type, Value& value) const = 0;
 };
 
+// What choosing a collation asks of a string: the collation it holds and how
+// strongly, a constant's text, and whether it can only be ASCII.
+struct TextOperand {
+  std::pair<uint16_t, int> derivation{0, 0};
+  std::optional<std::string> constant;
+  bool ascii = false;
+  // A bound parameter, whose refusal is an error of its own (3988).
+  bool parameter = false;
+  // A column held in a table's field, not an expression a merged derived
+  // table stands for: a MIN or MAX of one stays as coercible (observed).
+  bool field = false;
+  // Why none of this could be told: thrown by whatever needs it, as a
+  // column's type is wanted far more often than its text.
+  std::optional<SqlError> refused = std::nullopt;
+
+  // Itself, or the refusal thrown.
+  const TextOperand& told() const {
+    if (refused) throw *refused;
+    return *this;
+  }
+};
+
 // Where columns are read from: the row of the table a statement runs over.
 class ColumnSource {
  public:
@@ -81,10 +104,12 @@ class ColumnSource {
   struct Found {
     // As a result column reports it.
     ResultType type;
-    // The column's own collation, which it compares under at coercibility 2.
+    // The collation it compares under.
     uint16_t collation = 0;
-    // Whether it is a table's own column: an alias of anything else is not.
-    bool field = true;
+    // What a derived table's column or a select item's alias stands for, as a
+    // string beside others sees it; empty for a table's own column, which is
+    // implicit. Read while its statement runs, never kept.
+    std::function<TextOperand()> text = nullptr;
   };
   // The column a [[schema.]table.]column path names, or nothing for none.
   virtual std::optional<Found> find_column(const std::vector<std::string>& path) const = 0;
@@ -97,25 +122,6 @@ class ColumnSource {
   // inserted, and its value; nothing anywhere else.
   virtual std::optional<Found> inserted_column(const std::string&) const { return std::nullopt; }
   virtual Value inserted_value(const std::string&) const { return {}; }
-};
-
-// What choosing a collation asks of a string: the collation it holds and how
-// strongly, a constant's text, and whether it can only be ASCII.
-struct TextOperand {
-  std::pair<uint16_t, int> derivation{0, 0};
-  std::optional<std::string> constant;
-  bool ascii = false;
-  // A bound parameter, whose refusal is an error of its own (3988).
-  bool parameter = false;
-  // Why none of this could be told: thrown by whatever needs it, as a
-  // column's type is wanted far more often than its text.
-  std::optional<SqlError> refused = std::nullopt;
-
-  // Itself, or the refusal thrown.
-  const TextOperand& told() const {
-    if (refused) throw *refused;
-    return *this;
-  }
 };
 
 // A query's result column: its type, and itself as a string beside others
@@ -230,6 +236,8 @@ struct EvalSettings {
 // bit literal as its bytes, big-endian.
 uint64_t bit_operand(const Value& v, const ResultType& from);
 
+struct Leading;
+
 class Evaluator {
  public:
   explicit Evaluator(EvalSettings settings = {});
@@ -278,12 +286,22 @@ class Evaluator {
   // A value read as a DOUBLE: a string by its longest numeric prefix, with
   // warning 1292 when anything but trailing space is left.
   double real(const Value& v, const ResultType& t);
+  // A number's text as a DECIMAL of every digit arithmetic carries, MySQL's
+  // warnings given of what it cannot hold; `text` the string it was read from.
+  Decimal held(const Leading& number, const std::string* text);
   // A value as a condition: nothing for NULL; a string read as real() reads
   // it.
   std::optional<bool> truth(const Value& v, const ResultType& t);
 
   // A select item as a string beside others sees it.
   TextOperand text_operand(const sql::Expr& expr) const;
+  // What an expression's values sort and are told apart under: a string's
+  // collation, 0 for anything else. 1235 for one Kvasir cannot compare under.
+  uint16_t compared_under(const sql::Expr& expr) const;
+  // The collation and coercibility a string function finds an argument at: a
+  // string's own, a number's the connection's at NUMERIC coercibility, NULL's
+  // binary at IGNORABLE.
+  std::pair<uint16_t, int> text_derivation(const sql::Expr& expr) const;
   // The character set an expression's value is in as a column stores it or a
   // cast reads it: a literal's as its introducer says.
   std::string text_charset(const sql::Expr& expr) const;
@@ -327,19 +345,28 @@ class Evaluator {
   // `collation`. A quiet operand read as a number gives no warning.
   std::optional<int> compare_values(const Value& x, const ResultType& tx, const Value& y, const ResultType& ty, std::optional<uint16_t> collation,
                                     bool quiet_x = false, bool quiet_y = false);
-
   // How an operand stands in a comparison, by which MySQL chooses what a
   // quoted number beside it is read as: the same throughout the statement, a
   // table's column, or anything else.
-  enum class Stands { constant, field, varying };
+  enum class Stands : uint8_t { constant, field, varying };
   Stands stands(const sql::Expr& e) const;
-  // One side of a comparison; a quiet one has given its warnings already.
+  Stands stands_afresh(const sql::Expr& e) const;
+  // One side of a comparison; a quiet one has given its warnings already, and
+  // a varying one is no constant, however its expression stands: a row of a
+  // query whose value differs from row to row.
   struct Side {
     const sql::Expr* expr;
     Value value;
     ResultType type;
     bool quiet = false;
+    bool varying = false;
   };
+  // Whether a string that is the same throughout the statement has been read
+  // as a number before: it warns once for them all (observed).
+  bool read_before(const sql::Expr& e);
+  // NULLIF's constant string, beside a BIGINT column that takes it as an
+  // integer: that integer, which is NULLIF's value and type (observed).
+  std::optional<Typed> nullif_integer(const sql::Expr& first, const sql::Expr& second);
   // An operand as a side, a string as `collation` compares it.
   Side side(const sql::Expr& e, std::optional<uint16_t> collation);
   // A constant as the other side's exact type (observed): a string beside a
@@ -347,6 +374,9 @@ class Evaluator {
   // nearest integer, when that is in the column's range and the same DOUBLE.
   // Nothing when the two compare as they are.
   std::optional<Typed> taken_beside(const Side& constant, const Side& other);
+  // Two numbers, one a DOUBLE and both of fixed decimals, as =, < and > compare
+  // them: equal when nearer than half of the last place either has (observed).
+  std::optional<int> compare_fixed(std::optional<int> order, const Value& x, const ResultType& tx, const Value& y, const ResultType& ty) const;
   // Two sides as =, < and > compare them.
   std::optional<int> compare_sides(const Side& x, const Side& y, std::optional<uint16_t> collation);
 
@@ -367,6 +397,7 @@ class Evaluator {
     std::optional<Derivation> derivation;
     // A subquery's: asked for once, as each asking types its whole query.
     std::optional<std::vector<QueryColumn>> columns;
+    std::optional<Stands> stands;
     // The parameters under it have their types.
     bool settled = false;
   };
@@ -410,10 +441,9 @@ class Evaluator {
   // VALUES(column) as ON DUPLICATE KEY UPDATE reads it: the inserted row's
   // column, or nothing when `e` is not that or the statement has none.
   std::optional<ColumnSource::Found> inserted(const sql::Expr& e) const;
-  // An argument's collation as a string function compares it: a string's
-  // own, a number's the connection's at NUMERIC coercibility, NULL's binary
-  // at IGNORABLE.
-  Derivation text_derivation(const sql::Expr& e) const;
+  // text_derivation as COLLATION() and COERCIBILITY() tell it: a number's
+  // collation is binary. 1241 for a row.
+  Derivation held_derivation(const sql::Expr& e) const;
   // An argument read as an integer (a position, a length): a number
   // rounded, a string by its leading digits with warning 1292 for what is
   // left; nothing for NULL.
@@ -425,6 +455,8 @@ class Evaluator {
   // constants folded (nothing inside for NULL), or nothing for one that is
   // not a constant.
   std::optional<std::optional<std::string>> constant_text(const sql::Expr& e) const;
+  // The column a path names, here or in an enclosing query.
+  std::optional<ColumnSource::Found> found_column(const std::vector<std::string>& path) const;
 
   // The mathematical functions (functions.cpp): ABS, SIGN, FLOOR, CEILING,
   // ROUND and TRUNCATE; nothing for a name that is not one of them.
@@ -474,6 +506,7 @@ class Evaluator {
     std::vector<ResultType> types;
     // Each as a string beside another sees it.
     std::vector<TextOperand> operands;
+    std::vector<const sql::Expr*> exprs;
     // A row subquery that gave no row.
     bool empty = false;
   };
@@ -525,6 +558,18 @@ class Evaluator {
 // digits, a DECIMAL, a DOUBLE of `length`.
 ResultType integer_type(int precision, bool is_unsigned, bool not_null);
 ResultType decimal_type(int precision, int decimals, bool not_null);
+// The digits an expression is counted with by what is made of it: a literal's
+// all, any other's no more than a DECIMAL column has (observed).
+int counted_precision(const sql::Expr& e, const ResultType& type);
+// The whole part MySQL gives a DOUBLE computed with no regard to its
+// operand's.
+inline constexpr uint32_t double_whole = 17;
+// A DOUBLE of fixed decimals, or the plain one past those MySQL fixes.
+ResultType double_type_of(uint32_t whole, int decimals, bool not_null);
+// What an operand gives a DOUBLE computed from it: its decimals (those of a
+// string or a plain DOUBLE are not fixed), and the length before them.
+int real_decimals(const ResultType& t);
+uint32_t whole_length(const ResultType& t);
 ResultType double_type(uint32_t length, bool not_null);
 // Whether a type is a string's (any character set, binary included).
 bool is_string_type(const ResultType& t);
@@ -538,6 +583,9 @@ bool is_bin_collation(uint16_t collation);
 // Coercibility in Expressions"): the lower wins.
 inline constexpr int explicit_coercibility = 0, implicit_coercibility = 2, sysconst_coercibility = 3, coercible_coercibility = 4, numeric_coercibility = 5,
                      ignorable_coercibility = 6;
+// What system variables, session functions and the names of collations
+// compare under (observed).
+inline constexpr uint16_t utf8mb3_general_ci = 33;
 // A table column's type as an expression over it reports it (MIN, MAX,
 // NULLIF, IFNULL): an integer as long as its type's digits, a TEXT's length
 // counted in characters once more, and no key, ZEROFILL, BLOB or NOT NULL
@@ -549,7 +597,8 @@ ResultType column_as_expression(const ResultType& column);
 uint32_t expression_length(const ResultType& t);
 // A date or time held as text as a client is told it, under the connection's
 // collation (observed: IFNULL over DATEs is a DATE of 40 under utf8mb4,
-// without BINARY; NULLIF a VAR_STRING); any other type as it is.
+// without BINARY; NULLIF a VAR_STRING), or a derived table's NULL as an empty
+// binary string; any other type as it is.
 ResultType told(const ResultType& type, uint16_t collation);
 // Whether an expression names a column anywhere in it, a subquery counted as
 // one: it may read the outer row.
@@ -600,8 +649,9 @@ ResultType reported(const ResultType& type, std::optional<uint16_t> results);
 
 // The expression as MySQL writes it in an error message:
 // (9223372036854775807 + 1), (-(9223372036854775808) - 1); a column as
-// `columns` writes it.
-std::string mysql_text(const sql::Expr& expr, const ColumnSource* columns = nullptr);
+// `columns` writes it, a CAST AS CHAR in the set of `collation`, the
+// connection's.
+std::string mysql_text(const sql::Expr& expr, const ColumnSource* columns = nullptr, uint16_t collation = protocol::collation::utf8mb4_0900_ai_ci);
 
 // A result column's name, as MySQL gives it: the alias; else a string
 // literal's value; else the item as written. Leading blanks and control

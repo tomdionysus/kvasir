@@ -651,6 +651,21 @@ TEST(ExecSessionPrepared, AFloatIsShortenedOnlyAsText) {
   EXPECT_EQ(values(b.s.execute_prepared(p.id, {})), (std::vector<std::optional<std::string>>{"16777216", "16777216", "123.45999908447266"}));
 }
 
+// A DOUBLE computed from one of fixed decimals has decimals itself: text is
+// rounded to them, and the value stays whole.
+TEST(ExecSessionPrepared, AComputedDoubleIsRoundedOnlyAsText) {
+  PreparedBed b;
+  run(b.s, "CREATE TABLE db (d DOUBLE(10,2), v VARCHAR(20))");
+  run(b.s, "INSERT INTO db (d) VALUES (1.25)");
+  const std::string sql = "SELECT d * d, d / 2, -d, SUM(d * d), IF(1, d, 1) FROM db GROUP BY d";
+  EXPECT_EQ(values(run(b.s, sql)), (std::vector<std::optional<std::string>>{"1.56", "0.625000", "-1.25", "1.56", "1.25"}));
+  const auto p = prepare(b.s, sql);
+  EXPECT_EQ(values(b.s.execute_prepared(p.id, {})), (std::vector<std::optional<std::string>>{"1.5625", "0.625", "-1.25", "1.5625", "1.25"}));
+  EXPECT_EQ(values(run(b.s, "SELECT CONCAT(d * d), d * d * 1000 FROM db")), (std::vector<std::optional<std::string>>{"1.56", "1562.50"}));
+  EXPECT_EQ(values(run(b.s, "SELECT x * 1000 FROM (SELECT d * d AS x FROM db UNION SELECT d * d FROM db) q")),
+            (std::vector<std::optional<std::string>>{"1560.00"}));
+}
+
 // What a query hands another is the whole float.
 TEST(ExecSession, AFloatGoesWholeFromQueryToQuery) {
   PreparedBed b;
@@ -1443,6 +1458,61 @@ TEST(ExecSession, AnErrorsRowCount) {
   run(s, "SET @x = 1");
   s.record_error(1064, "You have an error");
   EXPECT_EQ(row(run(s, "SELECT ROW_COUNT(), FOUND_ROWS()")), (std::vector<std::string>{"-1", "1"}));
+}
+
+// COLLATION(), CHARSET() and COERCIBILITY() (the manual, "Information
+// Functions"; observed on MySQL 8.4.13, 2026-12-11).
+TEST(ExecSession, CollationFunctions) {
+  using V = std::vector<std::string>;
+  auto s = make();
+  auto o = run(s, "SELECT COLLATION('a'), CHARSET('a'), COERCIBILITY('a')");
+  EXPECT_EQ(row(o), (V{"utf8mb4_0900_ai_ci", "utf8mb4", "4"}));
+  const auto& cols = o.result->columns;
+  EXPECT_EQ(cols[0].type.field_type, f::var_string);
+  EXPECT_EQ(cols[0].type.length, 256u);
+  EXPECT_EQ(cols[0].type.decimals, 31);
+  EXPECT_EQ(cols[0].type.flags, 0);
+  EXPECT_EQ(cols[2].type.field_type, f::longlong);
+  EXPECT_EQ(cols[2].type.length, 10u);
+  EXPECT_EQ(cols[2].type.flags, c::not_null | c::binary | c::num);
+  EXPECT_EQ(row(run(s, "SELECT COLLATION(NULL), COERCIBILITY(NULL), CHARSET(1), COERCIBILITY(1)")), (V{"binary", "6", "binary", "5"}));
+  EXPECT_EQ(row(run(s, "SELECT COERCIBILITY('a' COLLATE utf8mb4_bin), COERCIBILITY(USER()), COERCIBILITY(CAST(1 AS CHAR))")), (V{"0", "3", "2"}));
+  run(s, "SET @s = 'a', @n = 1");
+  EXPECT_EQ(row(run(s, "SELECT COLLATION(@s), COERCIBILITY(@s), COLLATION(@n), COERCIBILITY(@n)")), (V{"utf8mb4_0900_ai_ci", "2", "binary", "2"}));
+  EXPECT_EQ(row(run(s, "SELECT COLLATION(COLLATION('a')), COERCIBILITY(CHARSET('a')), COERCIBILITY(COERCIBILITY('a'))")), (V{"utf8mb3_general_ci", "4", "5"}));
+  EXPECT_EQ(refusal(s, "SELECT COERCIBILITY()").code, 1582);
+  EXPECT_EQ(refusal(s, "SELECT COLLATION((1, 2))").code, 1241);
+  EXPECT_EQ(refusal(s, "SELECT COLLATION(nope)").code, 1054);
+}
+
+// The argument is typed and never evaluated: no warnings, and a subquery of
+// two rows is no error.
+TEST(ExecSession, CollationFunctionsDoNotEvaluate) {
+  using V = std::vector<std::string>;
+  auto s = make();
+  EXPECT_EQ(row(run(s, "SELECT COLLATION(CAST('x' AS SIGNED)), COERCIBILITY(1 / 0)")), (V{"binary", "5"}));
+  EXPECT_TRUE(run(s, "SHOW WARNINGS").result->rows.empty());
+  EXPECT_EQ(row(run(s, "SELECT COLLATION((SELECT 'a' UNION SELECT 'b'))")), (V{"utf8mb4_0900_ai_ci"}));
+}
+
+// A derived table's column is as coercible as the expression it selects,
+// save a MIN or MAX of a string selected bare, which is a column's.
+TEST(ExecSession, ADerivedColumnKeepsItsCoercibility) {
+  using V = std::vector<std::string>;
+  auto s = make();
+  const auto coercibility = [&](const std::string& query) { return row(run(s, "SELECT COERCIBILITY(x) FROM (" + query + ") q"))[0]; };
+  EXPECT_EQ(coercibility("SELECT 'a' x"), "4");
+  EXPECT_EQ(coercibility("SELECT 'a' COLLATE utf8mb4_bin x"), "0");
+  EXPECT_EQ(coercibility("SELECT USER() x"), "3");
+  EXPECT_EQ(coercibility("SELECT 1 x"), "5");
+  EXPECT_EQ(coercibility("SELECT NULL x"), "6");
+  EXPECT_EQ(coercibility("SELECT y x FROM (SELECT 'a' y) p"), "4");
+  EXPECT_EQ(coercibility("SELECT 'a' x UNION SELECT 'a' COLLATE utf8mb4_bin"), "0");
+  EXPECT_EQ(coercibility("SELECT USER() x UNION SELECT 'a' LIMIT 1"), "3");
+  EXPECT_EQ(coercibility("SELECT MAX('a') x"), "2");
+  EXPECT_EQ(coercibility("SELECT CONCAT(MAX('a'), 'b') x"), "4");
+  EXPECT_EQ(row(run(s, "SELECT x = 'A' FROM (SELECT 'a' COLLATE utf8mb4_bin x) q")), (V{"0"}));
+  EXPECT_EQ(refusal(s, "SELECT x = 'A' COLLATE utf8mb4_0900_ai_ci FROM (SELECT 'a' COLLATE utf8mb4_bin x) q").code, 1267);
 }
 
 TEST(ExecSession, SessionFunctions) {
@@ -4326,6 +4396,170 @@ TEST(ExecSessionFunctions, ConcatAndLengthOverColumns) {
                                {f::var_string, bin, 2400, 31, binflag}}));
 }
 
+// A DECIMAL, or a BIGINT column, beside a constant string is compared exactly,
+// where doubles cannot tell 2^53 from 2^53 + 1; an expression over a BIGINT, a
+// variable and two constants are compared as DOUBLEs (observed, as is that a
+// text with more after its number is still that number, exactly).
+TEST(ExecSessionTables, AQuotedNumberIsComparedExactly) {
+  TableBed b;
+  run(b.s, "CREATE TABLE q (id INT PRIMARY KEY, d DECIMAL(30,2), b BIGINT, u BIGINT UNSIGNED)");
+  run(b.s, "INSERT INTO q VALUES (1, 9007199254740993, 9007199254740993, 18446744073709551615)");
+  const auto one = [&](const std::string& items) { return rows_of(run(b.s, "SELECT " + items + " FROM q")); };
+  EXPECT_EQ(one("b = '9007199254740992', b = '9007199254740993', '9007199254740992' < b, u = '18446744073709551614'"), (Rows{{"0", "1", "1", "0"}}));
+  EXPECT_EQ(one("d = '9007199254740992', d + 0 = '9007199254740992', d > '9007199254740992'"), (Rows{{"0", "0", "1"}}));
+  EXPECT_EQ(one("b IN ('9007199254740992', '1'), b BETWEEN '1' AND '9007199254740992', (b, 1) = ('9007199254740992', 1)"), (Rows{{"0", "0", "0"}}));
+  EXPECT_EQ(one("b + 0 = '9007199254740992', b = '9007199254740992x', d IN ('9007199254740992', '1')"), (Rows{{"1", "0", "1"}}));
+  EXPECT_EQ(rows_of(run(b.s, "SELECT id FROM q WHERE b = '9007199254740992'")), Rows{});
+  run(b.s, "DELETE FROM q WHERE b = '9007199254740992'");
+  EXPECT_EQ(one("id"), (Rows{{"1"}}));
+}
+
+// DOUBLEs of fixed decimals are equal when nearer than half of the last place
+// either has, and as text have the type's decimals; a set operation keeps the
+// most of its parts' (observed).
+TEST(ExecSessionTables, DoublesOfFixedDecimals) {
+  TableBed b;
+  run(b.s, "CREATE TABLE d (id INT PRIMARY KEY, d DOUBLE(10,2), e DOUBLE(8,3), p DOUBLE, i INT)");
+  run(b.s, "INSERT INTO d VALUES (1, 1.25, 1.125, 1.25, 1)");
+  EXPECT_EQ(rows_of(run(b.s, "SELECT d / 3 = 0.4166667, d / 3 = 0.42, d / 3 = p / 3 FROM d")), (Rows{{"1", "0", "1"}}));
+  EXPECT_EQ(rows_of(run(b.s, "SELECT CONCAT(d), CONCAT(d / 3), CONCAT(e) FROM d")), (Rows{{"1.25", "0.416667", "1.125"}}));
+  const auto both = run(b.s, "SELECT d FROM d UNION SELECT e FROM d");
+  EXPECT_EQ(both.result->columns[0].type.length, 11u);
+  EXPECT_EQ(both.result->columns[0].type.decimals, 3);
+  EXPECT_EQ(rows_of(run(b.s, "SELECT d / 3 FROM d UNION SELECT 'a'")), (Rows{{"0.4166666666666667"}, {"a"}}));
+}
+
+// The digits a quotient and a ROUND are told with where the operands carry more
+// decimals than a column may (observed).
+TEST(ExecSessionTables, LengthsPastADecimalsThirtyPlaces) {
+  TableBed b;
+  run(b.s, "CREATE TABLE n (a DECIMAL(20,0), d DECIMAL(40,28))");
+  run(b.s, "INSERT INTO n VALUES (1, 1)");
+  const std::string forty = ".1234567890123456789012345678901234567890", thirty_one = ".1234567890123456789012345678901";
+  const auto lengths = [&](const std::string& items) {
+    std::vector<uint32_t> out;
+    const auto answer = run(b.s, "SELECT " + items + " FROM n");
+    for (const auto& column : answer.result->columns) out.push_back(column.type.length);
+    return out;
+  };
+  EXPECT_EQ(lengths("a DIV 1, a DIV 1.5, a DIV 1.25, 1 DIV " + thirty_one), (std::vector<uint32_t>{21, 22, 22, 22}));
+  EXPECT_EQ(lengths(forty + " / 3, d / 3, 3 / d, 1 / " + forty + ", a / " + thirty_one), (std::vector<uint32_t>{46, 46, 35, 47, 57}));
+  EXPECT_EQ(lengths("ROUND(" + thirty_one + ", 31), ROUND(" + thirty_one + ", 90), ROUND(.123456789012345678901234567890, 30)"),
+            (std::vector<uint32_t>{33, 33, 32}));
+}
+
+// A derived table that is not merged holds its DECIMALs as fields: 30 decimals,
+// rounded, and 65 digits at the most; merged, they are as computed (observed).
+TEST(ExecSessionTables, ADerivedTablesDecimalsAreFields) {
+  TableBed b;
+  run(b.s, "CREATE TABLE n (b DECIMAL(20,0), h DECIMAL(65,0))");
+  run(b.s, "INSERT INTO n VALUES (1, 1)");
+  const std::string forty = ".1234567890123456789012345678901234567890",
+                    sixes = ".666666666666666666666666666666666666666666666666666666666666666666666666666666666";
+  const auto held = run(b.s, "SELECT * FROM (SELECT " + sixes + " x, 12" + forty + " y, " + std::string(69, '9') + ".5 z) q");
+  EXPECT_EQ(rows_of(held), (Rows{{"0.666666666666666666666666666667", "12.123456789012345678901234567890", std::string(64, '9') + ".9"}}));
+  EXPECT_EQ(held.result->columns[0].type.length, 32u);
+  EXPECT_EQ(held.result->columns[0].type.decimals, 30);
+  EXPECT_EQ(held.result->columns[1].type.length, 34u);
+  EXPECT_EQ(held.result->columns[2].type.length, 67u);
+  EXPECT_EQ(rows_of(run(b.s, "SELECT x = " + sixes + ", x = .666666666666666666666666666667 FROM (SELECT " + sixes + " x) q")), (Rows{{"0", "1"}}));
+  const auto sums = run(b.s, "SELECT * FROM (SELECT SUM(" + forty + ") s, SUM(" + sixes +
+                                 ") t, SUM(h) u, SUM(b + .12345678901234567890123456789012345678901234567890) v FROM n) q");
+  EXPECT_EQ(sums.result->columns[0].type.length, 54u);
+  EXPECT_EQ(sums.result->columns[1].type.length, 67u);
+  EXPECT_EQ(sums.result->columns[2].type.length, 88u);
+  EXPECT_EQ(sums.result->columns[3].type.length, 47u);
+  const auto merged = run(b.s, "SELECT * FROM (SELECT 12" + forty + " y FROM n) q");
+  EXPECT_EQ(rows_of(merged), (Rows{{"12" + forty}}));
+  EXPECT_EQ(merged.result->columns[0].type.length, 44u);
+}
+
+// What a temporary table holds is a DECIMAL field's value: DISTINCT, GROUP BY
+// and UNION tell rows apart by it, sort by it and show it (observed).
+TEST(ExecSessionTables, ATemporaryTablesDecimalsAreFields) {
+  TableBed b;
+  run(b.s, "CREATE TABLE n (id INT PRIMARY KEY, a DECIMAL(65,2))");
+  run(b.s, "INSERT INTO n VALUES (1, 1), (2, 1)");
+  const std::string e = "a + IF(id = 1, .1234567890123456789012345678901234567890, .1234567890123456789012345678901)";
+  const std::string held = "1.123456789012345678901234567890";
+  EXPECT_EQ(rows_of(run(b.s, "SELECT DISTINCT " + e + " h FROM n")), (Rows{{held}}));
+  EXPECT_EQ(rows_of(run(b.s, "SELECT " + e + " h, COUNT(*) FROM n GROUP BY h")), (Rows{{held, "2"}}));
+  EXPECT_EQ(rows_of(run(b.s, "SELECT " + e + " h FROM n GROUP BY h HAVING h = " + held)), (Rows{{held}}));
+  EXPECT_EQ(rows_of(run(b.s, "SELECT " + e + " h FROM n UNION SELECT " + e + " FROM n")), (Rows{{held}}));
+  EXPECT_EQ(rows_of(run(b.s,
+                        "SELECT DISTINCT x.id, x.a * 0 + IF(x.id = 1, .1234567890123456789012345678901234567890, 0) h "
+                        "FROM n x JOIN n y ON x.id = y.id ORDER BY x.id")),
+            (Rows{{"1", "0.123456789012345678901234567890"}, {"2", "0.000000000000000000000000000000"}}));
+  EXPECT_EQ(rows_of(run(b.s, "SELECT COUNT(DISTINCT " + e + "), MAX(DISTINCT " + e + ") FROM n")), (Rows{{"1", "1.1234567890123456789012345678901234567890"}}));
+  const std::string forty = ".1234567890123456789012345678901234567890", thirty_one = ".1234567890123456789012345678901";
+  const auto joined = run(b.s, "SELECT " + forty + " h UNION SELECT " + thirty_one);
+  EXPECT_EQ(rows_of(joined), (Rows{{"0.123456789012345678901234567890"}}));
+  EXPECT_EQ(joined.result->columns[0].type.length, 57u);
+  EXPECT_EQ(joined.result->columns[0].type.decimals, 30);
+  // Of 31 decimals, all its digits count as whole ones beside another.
+  EXPECT_EQ(run(b.s, "SELECT IF(id = 1, " + forty + ", " + thirty_one + ") FROM n").result->columns[0].type.length, 67u);
+  EXPECT_EQ(run(b.s, "SELECT IF(id = 1, " + thirty_one + ", " + thirty_one + ") FROM n").result->columns[0].type.length, 64u);
+  EXPECT_EQ(run(b.s, "SELECT IF(id = 1, " + forty + ", .123456789012345678901234567890) FROM n").result->columns[0].type.length, 42u);
+  // A sum of them shows all 31, whatever its values had.
+  EXPECT_EQ(rows_of(run(b.s, "SELECT SUM(IF(id < 0, " + thirty_one + ", 1)) / COUNT(*), SUM(DISTINCT IF(id < 0, " + thirty_one + ", 1)) FROM n"))[0][1],
+            "1." + std::string(31, '0'));
+  // The most a field holds follows its own digits, not always 65.
+  const std::string whole = "1234567890123456789012345678901234567890";
+  EXPECT_EQ(rows_of(run(b.s, "SELECT " + whole + thirty_one + " h UNION SELECT " + whole + thirty_one)),
+            (Rows{{std::string(34, '9') + "." + std::string(30, '9')}}));
+  EXPECT_EQ(rows_of(run(b.s, "SELECT " + whole.substr(0, 34) + forty + " h UNION SELECT " + whole.substr(0, 34) + forty)),
+            (Rows{{std::string(25, '9') + "." + std::string(30, '9')}}));
+  // Past 65 digits, the most it holds.
+  const std::string most = std::string(63, '9') + ".99";
+  run(b.s, "CREATE TABLE m (id INT PRIMARY KEY, a DECIMAL(65,2))");
+  run(b.s, "INSERT INTO m VALUES (1, " + std::string(63, '9') + ".98), (2, " + most + ")");
+  EXPECT_EQ(rows_of(run(b.s, "SELECT DISTINCT a + id FROM m")), (Rows{{most}}));
+  EXPECT_EQ(rows_of(run(b.s, "SELECT a + id h, COUNT(*) FROM m GROUP BY h")), (Rows{{most, "2"}}));
+  EXPECT_EQ(rows_of(run(b.s, "SELECT a + id FROM m UNION SELECT a + id FROM m")), (Rows{{most}}));
+}
+
+// A quotient carries more digits than it shows: rows are told apart, and sorted,
+// by those it shows, and groups add up those alone (observed).
+TEST(ExecSessionTables, QuotientsAreGroupedAndSortedAsShown) {
+  TableBed b;
+  run(b.s, "CREATE TABLE q (id INT PRIMARY KEY, a DECIMAL(20,6), g INT)");
+  run(b.s, "INSERT INTO q VALUES (1, 1, 1), (2, 1.000001, 1), (3, 2, 2), (4, 1, 2)");
+  EXPECT_EQ(rows_of(run(b.s, "SELECT DISTINCT a / 300000 FROM q")), (Rows{{"0.0000033333"}, {"0.0000066667"}}));
+  EXPECT_EQ(rows_of(run(b.s, "SELECT a / 300000 h, COUNT(*) FROM q GROUP BY h")), (Rows{{"0.0000033333", "3"}, {"0.0000066667", "1"}}));
+  EXPECT_EQ(rows_of(run(b.s, "SELECT COUNT(DISTINCT a / 300000), SUM(DISTINCT a / 300000), SUM(a / 300000) FROM q")),
+            (Rows{{"2", "0.0000100000", "0.0000166667"}}));
+  EXPECT_EQ(rows_of(run(b.s, "SELECT g, SUM(a / 300000), AVG(a / 300000) FROM q GROUP BY g")),
+            (Rows{{"1", "0.0000066666", "0.00000333330000"}, {"2", "0.0000100000", "0.00000500000000"}}));
+  EXPECT_EQ(rows_of(run(b.s, "SELECT id FROM q ORDER BY a / 300000 DESC, id DESC")), (Rows{{"3"}, {"4"}, {"2"}, {"1"}}));
+  EXPECT_EQ(rows_of(run(b.s, "SELECT x.id FROM q x JOIN q y ON x.id = y.id ORDER BY x.a / 300000 DESC, y.id DESC")), (Rows{{"3"}, {"4"}, {"2"}, {"1"}}));
+  // An AVG is worked out from what is held, and is not itself held.
+  run(b.s, "CREATE TABLE r (id INT PRIMARY KEY, a DECIMAL(20,6), g INT)");
+  run(b.s, "INSERT INTO r VALUES (1, 1, 1), (2, 0, 1), (3, 0, 1)");
+  EXPECT_EQ(rows_of(run(b.s, "SELECT g, AVG(a) v FROM r GROUP BY g HAVING v > 0.3333333333")), (Rows{{"1", "0.3333333333"}}));
+}
+
+// A DECIMAL column refuses a number of more than 81 whole digits as one it
+// cannot read, and stores its limit for one when errors are ignored (observed).
+TEST(ExecSessionTables, ANumberTooLongForADecimalToRead) {
+  TableBed b;
+  run(b.s, "CREATE TABLE s (id INT PRIMARY KEY, n DECIMAL(10,2))");
+  EXPECT_EQ(refusal(b.s, "INSERT INTO s VALUES (1, '1e80')").code, 1264);
+  EXPECT_EQ(refusal(b.s, "INSERT INTO s VALUES (1, '1e81')").code, 1366);
+  EXPECT_EQ(refusal(b.s, "INSERT INTO s VALUES (1, 1e100)").code, 1264);
+  run(b.s, "INSERT IGNORE INTO s VALUES (1, '1e81'), (2, '-1e100')");
+  EXPECT_EQ(rows_of(run(b.s, "SHOW WARNINGS")).size(), 2u);
+  EXPECT_EQ(rows_of(run(b.s, "SELECT n FROM s ORDER BY id")), (Rows{{"99999999.99"}, {"-99999999.99"}}));
+}
+
+// NULLIF's constant string beside a BIGINT column is the integer it is read as.
+TEST(ExecSessionTables, NullifTakesAStringAsABigint) {
+  TableBed b;
+  run(b.s, "CREATE TABLE q (b BIGINT, i INT)");
+  run(b.s, "INSERT INTO q VALUES (1, 1)");
+  EXPECT_EQ(rows_of(run(b.s, "SELECT NULLIF('5', b), NULLIF('1', b), CONCAT(NULLIF('abc', b)), NULLIF('5.4', b), NULLIF('5', i) FROM q")),
+            (Rows{{"5", "NULL", "0", "5.4", "5"}}));
+}
+
 // TRIM, REPLACE, LOCATE, LPAD, RPAD, REPEAT and REVERSE over columns,
 // observed on MySQL 8.4.13, 2026-11-17: the first argument's collation; a
 // length or count from a column makes a LONG BLOB; REPLACE as long as the
@@ -4465,6 +4699,50 @@ TEST(ExecSession, ZerofillReadAsText) {
   EXPECT_EQ(row(run(b.s, "SELECT CONCAT(MAX(i)), CONCAT(MAX(p)) FROM zt GROUP BY k")), (std::vector<std::string>{"000042", "0.1"}));
   EXPECT_EQ(refusal(b.s, "UPDATE zt SET v = i, t = i").code, 0);
   EXPECT_EQ(row(run(b.s, "SELECT v, t FROM zt")), (std::vector<std::string>{"42", "000042"}));
+}
+
+// An expression's own collation, not its column's, groups, orders and drops
+// duplicates (the manual's "Using COLLATE in SQL Statements"; MySQL 8.4
+// observed).
+TEST(ExecSession, CollateGroupsAndOrders) {
+  TableBed b;
+  EXPECT_EQ(refusal(b.s, "CREATE TABLE ct (a VARCHAR(5), n INT)").code, 0);
+  EXPECT_EQ(refusal(b.s, "INSERT INTO ct VALUES ('b', 1), ('B', 2), ('a', 3)").code, 0);
+  EXPECT_EQ(rows_of(run(b.s, "SELECT COUNT(*) FROM ct GROUP BY a COLLATE utf8mb4_bin ORDER BY a COLLATE utf8mb4_bin")), (Rows{{"1"}, {"1"}, {"1"}}));
+  EXPECT_EQ(rows_of(run(b.s, "SELECT COUNT(*) FROM ct GROUP BY a ORDER BY a")), (Rows{{"1"}, {"2"}}));
+  EXPECT_EQ(rows_of(run(b.s, "SELECT DISTINCT a COLLATE utf8mb4_bin x FROM ct ORDER BY x")), (Rows{{"B"}, {"a"}, {"b"}}));
+  EXPECT_EQ(rows_of(run(b.s, "SELECT n FROM ct ORDER BY a COLLATE utf8mb4_bin")), (Rows{{"2"}, {"3"}, {"1"}}));
+}
+
+// A TIME is ordered by the time it says, not as text (the manual's "The TIME
+// Type": from '-838:59:59' to '838:59:59'); bytes are ordered as bytes.
+TEST(ExecSession, TimesAreOrderedAsTimes) {
+  TableBed b;
+  EXPECT_EQ(refusal(b.s, "CREATE TABLE tt (b TIME, v VARBINARY(9))").code, 0);
+  EXPECT_EQ(refusal(b.s, "INSERT INTO tt VALUES ('-01:00:00', '-1:'), ('100:00:00', '9:'), ('-02:00:00', '-2:'), ('99:00:00', '10:'), (NULL, NULL)").code, 0);
+  EXPECT_EQ(rows_of(run(b.s, "SELECT b FROM tt ORDER BY b")), (Rows{{"NULL"}, {"-02:00:00"}, {"-01:00:00"}, {"99:00:00"}, {"100:00:00"}}));
+  EXPECT_EQ(row(run(b.s, "SELECT MIN(b), MAX(b) FROM tt")), (std::vector<std::string>{"-02:00:00", "100:00:00"}));
+  EXPECT_EQ(rows_of(run(b.s, "SELECT v FROM tt ORDER BY v")), (Rows{{"NULL"}, {"-1:"}, {"-2:"}, {"10:"}, {"9:"}}));
+}
+
+// VALUES() means something only in ON DUPLICATE KEY UPDATE, and is NULL
+// anywhere else (the manual's "Miscellaneous Functions").
+TEST(ExecSession, ValuesOutsideAnUpsertIsNull) {
+  TableBed b;
+  EXPECT_EQ(refusal(b.s, "CREATE TABLE ct (a VARCHAR(5), n INT)").code, 0);
+  EXPECT_EQ(refusal(b.s, "INSERT INTO ct VALUES ('b', 1)").code, 0);
+  EXPECT_EQ(row(run(b.s, "SELECT VALUES(a), VALUES(n) IS NULL FROM ct")), (std::vector<std::string>{"NULL", "1"}));
+  b.expect_refused("SELECT VALUES(nope) FROM ct", 1054, "42S22", "Unknown column 'nope' in 'field list'");
+}
+
+// A user variable set to NULL keeps the collation it had; a new one is
+// binary (MySQL 8.4 observed).
+TEST(ExecSession, AVariableSetToNullKeepsItsCollation) {
+  auto s = make();
+  run(s, "SET @s = 'a' COLLATE utf8mb4_bin, @fresh = NULL");
+  EXPECT_EQ(row(run(s, "SELECT COLLATION(@s), COLLATION(@fresh)")), (std::vector<std::string>{"utf8mb4_bin", "binary"}));
+  run(s, "SET @s = NULL");
+  EXPECT_EQ(row(run(s, "SELECT @s IS NULL, COLLATION(@s)")), (std::vector<std::string>{"1", "utf8mb4_bin"}));
 }
 
 // NULLIF, IF and CASE nested deeply, read as text, are answered at once: no

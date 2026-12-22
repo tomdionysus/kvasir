@@ -8,7 +8,6 @@
 #include "kvasir/exec/aggregate.h"
 
 #include <algorithm>
-#include <array>
 #include <cmath>
 #include <limits>
 
@@ -69,21 +68,19 @@ AggregateSpec::AggregateSpec(const sql::Expr& call, std::vector<ResultType> args
   const ResultType* a = _args.empty() ? nullptr : &_args[0];
   const bool exact = a && a->field_type != f::null && (is_integer_type(*a) || a->field_type == f::newdecimal);
   const int scale = a && a->field_type == f::newdecimal ? a->decimals : 0;
-  // A hex or bit literal's digits are its largest value's (observed: SUM of
-  // a one-byte literal has precision 3 + 22, AVG of two bytes 5 + 4).
-  static constexpr std::array<int, 9> literal_digits = {1, 3, 5, 8, 10, 13, 15, 17, 20};
-  const int precision = a && a->number_string ? literal_digits[std::min<size_t>(a->length, 8)] : a ? a->precision : 0;
+  // Neither stops at a DECIMAL's 65 digits (observed).
+  const int precision = a ? counted_precision(*call.args[0], *a) : 0;
+  const int decimals = a ? real_decimals(*a) : 0;
   switch (_kind) {
     case Kind::count:
       _type = integer_type(20, false, true);
       break;
     case Kind::sum:
-      _type = exact ? decimal_type(std::min(precision + 22, static_cast<int>(decimal_max_precision)), scale, false) : double_type(23, false);
+      _type = exact ? decimal_type(precision + 22, scale, false) : double_type_of(double_whole, decimals, false);
       break;
     case Kind::avg:
-      _type = exact ? decimal_type(std::min(precision + _increment, static_cast<int>(decimal_max_precision)),
-                                   std::min(scale + _increment, static_cast<int>(decimal_max_scale)), false)
-                    : double_type(23, false);
+      _type = exact ? decimal_type(precision + _increment, std::min(scale + _increment, static_cast<int>(decimal_max_scale)), false)
+                    : double_type_of(double_whole, decimals + _increment, false);
       break;
     case Kind::min:
     case Kind::max:
@@ -115,25 +112,40 @@ bool Accumulator::TupleLess::operator()(const std::vector<Value>& a, const std::
   return false;
 }
 
-Accumulator::Accumulator(const AggregateSpec& spec) : _spec(&spec), _seen(TupleLess{&spec.collations()}) {}
+Accumulator::Accumulator(const AggregateSpec& spec, bool held) : _spec(&spec), _held(held), _seen(TupleLess{&spec.collations()}) {}
 
 void Accumulator::add(const std::vector<Value>& args, Evaluator& evaluator) {
   for (const auto& v : args)
     if (is_null(v)) return;
-  if (_spec->call().distinct && !_seen.insert(args).second) return;
+  // DISTINCT reads its values from a temporary table's fields; a MIN or MAX,
+  // which it does not change, does not (observed).
+  const bool distinct = _spec->call().distinct && _spec->kind() != Kind::min && _spec->kind() != Kind::max;
+  std::vector<Value> held;
+  if (distinct) {
+    for (size_t i = 0; i < args.size(); ++i) {
+      const bool literal = _spec->call().args[i]->kind == sql::ExprKind::decimal;
+      held.push_back(as_field_value(args[i], literal ? held_decimal(_spec->args()[i], true) : _spec->args()[i]));
+    }
+    if (!_seen.insert(held).second) return;
+  }
   ++_count;
   if (args.empty()) return;
-  const auto& v = args[0];
+  const auto& v = distinct ? held[0] : args[0];
   const bool exact = _spec->type().field_type == f::newdecimal;
   switch (_spec->kind()) {
     case Kind::count:
       break;
     case Kind::sum:
     case Kind::avg:
-      if (exact)
+      if (exact) {
         _exact = _exact + exact_of(v);
-      else
+        if (_held && _spec->kind() == Kind::sum)
+          _exact = _exact.held(held_decimal(_spec->type()).decimals, held_decimal(_spec->type()).precision);
+        else if (_held)
+          _exact = _exact.held(std::min<int>(_spec->args()[0].decimals, decimal_max_scale));
+      } else {
         _real += evaluator.real(v, _spec->args()[0]);
+      }
       break;
     case Kind::min:
     case Kind::max: {
@@ -182,6 +194,9 @@ Value Accumulator::result() const {
   if (_count == 0) return {};
   switch (_spec->kind()) {
     case Kind::sum:
+      // Of 31 decimals, where a value shows its own, a sum shows them all
+      // (observed).
+      if (exact && _spec->type().decimals == protocol::not_fixed_decimals) return *Decimal::parse(_exact.text(protocol::not_fixed_decimals));
       if (exact) return _exact;
       return _real;
     case Kind::avg:

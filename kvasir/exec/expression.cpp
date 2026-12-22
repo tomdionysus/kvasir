@@ -75,6 +75,11 @@ ResultType decimal_type(int precision, int decimals, bool not_null) {
   return t;
 }
 
+int counted_precision(const Expr& e, const ResultType& type) {
+  const bool written = e.kind == ExprKind::integer || e.kind == ExprKind::decimal;
+  return written ? type.precision : std::min(type.precision, static_cast<int>(decimal_max_precision));
+}
+
 ResultType double_type(uint32_t length, bool not_null) {
   ResultType t;
   t.field_type = f::double_;
@@ -162,6 +167,19 @@ bool is_bin_collation(uint16_t collation) { return is_bin(collation); }
 
 namespace {
 
+// VALUES(column), as ON DUPLICATE KEY UPDATE writes it.
+bool is_values(const Expr& e) {
+  return e.kind == ExprKind::call && sql::same_word(e.value, "VALUES") && e.args.size() == 1 && e.args[0] && e.args[0]->kind == ExprKind::column;
+}
+
+ResultType null_type() {
+  ResultType t;
+  t.field_type = f::null;
+  t.collation = binary_collation;
+  t.flags = c::binary | c::num;
+  return t;
+}
+
 bool is_integer(const ResultType& t) {
   return t.field_type == f::longlong || t.field_type == f::long_ || t.field_type == f::int24 || t.field_type == f::short_ || t.field_type == f::tiny;
 }
@@ -223,6 +241,7 @@ ResultType told(const ResultType& type, uint16_t collation) {
   ResultType t = type;
   t.told_as = 0;
   t.field_type = type.told_as;
+  if (type.field_type == f::null) return t;
   t.collation = collation;
   t.length = type.length * widest_character(collation);
   if (is_string(t)) t.decimals = any_decimals;
@@ -245,6 +264,12 @@ ResultType column_as_expression(const ResultType& column) {
     // A derived table's is told in the connection's character set.
     t.length /= widest_character(column.collation);
     t.collation = binary_collation;
+  }
+  // A derived table's NULL, told as a string.
+  if (column.field_type == f::null && column.told_as) {
+    t.decimals = any_decimals;
+    t.flags = c::binary;
+    return t;
   }
   const bool unsigned_ = column.is_unsigned();
   if (is_string(column)) {
@@ -269,8 +294,90 @@ uint32_t expression_length(const ResultType& t) {
   return is_integer(t) && !(t.flags & c::binary) ? column_as_expression(t).length : t.length;
 }
 
+// Past 30 decimals it has none fixed (observed).
+ResultType double_type_of(uint32_t whole, int decimals, bool not_null) {
+  if (decimals > static_cast<int>(decimal_max_scale)) return double_type(double_length, not_null);
+  auto t = double_type(whole + static_cast<uint32_t>(decimals), not_null);
+  t.decimals = static_cast<uint8_t>(decimals);
+  return t;
+}
+
+int real_decimals(const ResultType& t) {
+  if (t.number_string) return 0;
+  // A NULL that is a derived table's column is read as a string (observed).
+  if (t.field_type == f::null) return t.told_as ? any_decimals : 0;
+  if (is_string_type(t)) return any_decimals;
+  return is_integer(t) ? 0 : t.decimals;
+}
+
+uint32_t whole_length(const ResultType& t) {
+  if (t.field_type == f::null) return 0;
+  const auto length = expression_length(t);
+  return length - std::min(length, static_cast<uint32_t>(real_decimals(t)));
+}
+
 bool ResultType::nullable() const noexcept { return (flags & c::not_null) == 0; }
 bool ResultType::is_unsigned() const noexcept { return (flags & c::unsigned_) != 0; }
+
+namespace {
+
+// A double's shortest digits in fixed notation with `decimals` places, or
+// nothing when it needs more of them.
+std::optional<std::string> padded_double(double v, int decimals) {
+  if (!std::isfinite(v)) return std::nullopt;
+  char buffer[64];
+  const auto end = std::to_chars(buffer, buffer + sizeof buffer, v, std::chars_format::scientific).ptr;
+  // [-]d[.ddd]e(+|-)xx
+  const std::string_view text(buffer, static_cast<size_t>(end - buffer));
+  const bool negative = text.front() == '-';
+  const auto e = text.find('e');
+  std::string digits;
+  for (const char ch : text.substr(0, e))
+    if (ch >= '0' && ch <= '9') digits.push_back(ch);
+  int exponent = 0;
+  std::from_chars(text.data() + e + (text[e + 1] == '+' ? 2 : 1), end, exponent);
+  while (digits.size() > 1 && digits.back() == '0') digits.pop_back();
+  if (v == 0) exponent = 0;
+  const int places = static_cast<int>(digits.size()) - 1 - exponent;
+  if (places > decimals) return std::nullopt;
+  if (exponent < 0) {
+    digits.insert(0, static_cast<size_t>(-exponent), '0');
+    exponent = 0;
+  }
+  digits.resize(static_cast<size_t>(exponent + 1 + decimals), '0');
+  if (decimals > 0) digits.insert(static_cast<size_t>(exponent + 1), ".");
+  return (negative ? "-" : "") + digits;
+}
+
+}  // namespace
+
+ResultType held_decimal(ResultType t, bool literal) {
+  const bool past = t.decimals > decimal_max_scale && (literal || t.decimals <= decimal_max_precision);
+  const auto drop = [&] {
+    t.length -= t.decimals - uint32_t{decimal_max_scale};
+    t.precision -= t.decimals - decimal_max_scale;
+    t.decimals = decimal_max_scale;
+  };
+  if (past && literal) drop();
+  t.precision = std::min(t.precision, static_cast<int>(decimal_max_precision));
+  if (t.decimals > 0) t.length = std::min(t.length, uint32_t{decimal_max_precision + 2});
+  if (past && !literal) drop();
+  t.decimals = std::min<uint8_t>(t.decimals, decimal_max_scale);
+  return t;
+}
+
+Value as_field_value(Value value, const ResultType& type) {
+  const auto* d = std::get_if<Decimal>(&value);
+  if (!d || type.field_type != f::newdecimal) return value;
+  const auto field = held_decimal(type);
+  return d->held(field.decimals, field.precision);
+}
+
+Value as_sort_key(Value value, const ResultType& type) {
+  const auto* d = std::get_if<Decimal>(&value);
+  if (!d || type.field_type != f::newdecimal || d->frac() <= type.decimals) return value;
+  return d->rounded(type.decimals);
+}
 
 std::optional<std::string> to_text(const Value& value, const ResultType& type) {
   struct Visitor {
@@ -279,14 +386,20 @@ std::optional<std::string> to_text(const Value& value, const ResultType& type) {
     std::optional<std::string> operator()(int64_t v) const { return std::to_string(v); }
     std::optional<std::string> operator()(uint64_t v) const { return std::to_string(v); }
     std::optional<std::string> operator()(const Decimal& v) const {
-      return type.own_scale || type.decimals == any_decimals ? v.to_string() : v.rounded(type.decimals).to_string();
+      return type.own_scale || type.decimals == any_decimals ? v.to_string() : v.text(type.decimals);
     }
     // A FLOAT result (MIN of a FLOAT column) is shown as a FLOAT column is:
-    // six digits, or a FLOAT(M,D)'s D decimals (observed).
+    // six digits. Either kind has its decimals where they are fixed: a
+    // DOUBLE(M,D)'s, and what is computed from one (observed).
     std::optional<std::string> operator()(double v) const {
-      if (type.field_type != f::float_) return format_double(v);
-      if (type.decimals == protocol::not_fixed_decimals) return format_float_display(v);
-      char buffer[64];
+      const bool real = type.field_type == f::float_ || type.field_type == f::double_;
+      if (!real) return format_double(v);
+      if (type.decimals == any_decimals) return type.field_type == f::float_ ? format_float_display(v) : format_double(v);
+      // The digits that read back the same, with zeros after them, where they
+      // need no more decimals; else rounded.
+      if (auto text = padded_double(v, type.decimals)) return text;
+      // The largest DOUBLE's 309 digits and 30 decimals.
+      char buffer[384];
       std::snprintf(buffer, sizeof buffer, "%.*f", static_cast<int>(type.decimals), v);
       return std::string(buffer);
     }
@@ -319,13 +432,8 @@ ResultType Evaluator::type(const Expr& e) const {
 
 ResultType Evaluator::typed(const Expr& e) const {
   switch (e.kind) {
-    case ExprKind::null: {
-      ResultType t;
-      t.field_type = f::null;
-      t.collation = binary_collation;
-      t.flags = c::binary | c::num;
-      return t;
-    }
+    case ExprKind::null:
+      return null_type();
     case ExprKind::boolean:
       return boolean_type(true);
     case ExprKind::integer: {
@@ -367,7 +475,10 @@ ResultType Evaluator::typed(const Expr& e) const {
       t.field_type = f::var_string;
       t.collation = binary_collation;
       t.length = static_cast<uint32_t>(e.value.size());
-      t.precision = static_cast<int>(e.value.size());
+      // Its digits are its largest value's (observed: SUM of a one-byte
+      // literal has precision 3 + 22, AVG of two bytes 5 + 4).
+      static constexpr std::array<int, 9> literal_digits = {1, 3, 5, 8, 10, 13, 15, 17, 20};
+      t.precision = literal_digits[std::min<size_t>(e.value.size(), literal_digits.size() - 1)];
       t.number_string = true;
       t.flags = static_cast<uint16_t>(c::not_null | c::binary | (e.kind == ExprKind::hex ? c::unsigned_ : 0));
       return t;
@@ -382,13 +493,12 @@ ResultType Evaluator::typed(const Expr& e) const {
       if (e.value != "-") not_yet(e.value);
       // A DATE, TIME or DATETIME negated is a DOUBLE at its fraction's digits
       // (observed: -DATE is 17 long, -TIME '10:00:00.25' 19 with 2).
-      if (is_temporal_type(a)) {
-        auto t = double_type(17 + a.decimals, not_null(a));
-        t.decimals = a.decimals;
-        return t;
+      // So is a hex or bit literal, with none.
+      if (is_temporal_type(a) || a.number_string) {
+        return double_type_of(double_whole, real_decimals(a), not_null(a));
       }
       const auto domain = domain_of(a);
-      if (a.field_type == f::null || is_text(a) || domain == Domain::real) return double_type(double_length, not_null(a));
+      if (a.field_type == f::null || is_text(a) || domain == Domain::real) return double_type_of(double_whole, real_decimals(a), not_null(a));
       if (domain == Domain::decimal) return decimal_type(a.precision, a.decimals, not_null(a));
       // A constant at or past 2^63 as an unsigned word becomes DECIMAL, but for
       // the literal 9223372036854775808.
@@ -422,16 +532,59 @@ ResultType Evaluator::typed(const Expr& e) const {
       const bool decimal = !real && (da == Domain::decimal || db == Domain::decimal);
       const bool divides = op == "/" || op == "DIV" || op == "%";
       const bool result_not_null = both && !divides;
+      // The digits a whole quotient has at the most (observed).
+      constexpr int quotient_digits = 21;
       const int pa = a.precision, pb = b.precision;
       const int sa = da == Domain::decimal ? a.decimals : 0, sb = db == Domain::decimal ? b.decimals : 0;
       if (op == "DIV") {
-        if (real) return integer_type(21, false, false);
-        return integer_type(pa - sa + sb, a.is_unsigned() || b.is_unsigned(), false);
+        // The left's whole digits and the right's decimals; a string counts
+        // its characters on either side, and NULL none (observed). It is one
+        // long at the least.
+        const auto quotient = [&](int precision) {
+          auto t = integer_type(precision, a.is_unsigned() || b.is_unsigned(), false);
+          t.length = std::max(t.length, uint32_t{1});
+          return t;
+        };
+        if (real) {
+          constexpr int most = quotient_digits;
+          const auto digits = [&](const ResultType& t, int own) {
+            if (t.field_type == f::null) return 0;
+            if (is_string(t) && !t.number_string) return static_cast<int>(std::min<uint32_t>(t.length / widest_character(t.collation), most));
+            if (domain_of(t) != Domain::real) return own;
+            const bool fixed = t.decimals != any_decimals;
+            if (&t == &b) return fixed ? static_cast<int>(t.decimals) : most;
+            // A DOUBLE's whole digits are the most less its decimals, a
+            // FLOAT's its length less them (observed).
+            const int length = t.field_type == f::float_ ? static_cast<int>(t.length) : most + 1;
+            return fixed || t.field_type == f::float_ ? std::max(length - (fixed ? t.decimals : 0), 0) : most;
+          };
+          return quotient(std::min(digits(a, pa - sa) + digits(b, sb), most));
+        }
+        return quotient(std::min(pa - sa + sb, quotient_digits));
       }
-      if (real) return double_type(double_length, result_not_null);
+      if (real) {
+        // Room for the wider whole part, a quotient for its left's, and the
+        // most decimals (observed).
+        const int decimals = std::max(real_decimals(a), real_decimals(b));
+        if (op == "/") return double_type_of(std::min(whole_length(a), double_whole), decimals + _settings.div_precision_increment, false);
+        return double_type_of(std::max(whole_length(a), whole_length(b)), decimals, result_not_null);
+      }
+      const int ca = counted_precision(*e.args[0], a), cb = counted_precision(*e.args[1], b);
       if (op == "/") {
-        const int scale = std::min(sa + _settings.div_precision_increment, static_cast<int>(decimal_max_scale));
-        return decimal_type(pa - sa + sb + scale, scale, false);
+        // The digits are counted with every decimal, those past the scale a
+        // DECIMAL stops at too (observed).
+        const int increment = _settings.div_precision_increment;
+        const int scale = std::min(sa + increment, static_cast<int>(decimal_max_scale));
+        return decimal_type(std::min(ca + sb + increment, static_cast<int>(decimal_max_precision)), scale, false);
+      }
+      if (op == "%") {
+        // As precise as the more precise of the two, a sign's place beside it
+        // even where it is UNSIGNED, as the left is (observed).
+        const int precision = std::max(ca, cb);
+        auto t = decimal ? decimal_type(precision, std::max(sa, sb), false) : integer_type(precision, a.is_unsigned(), false);
+        if (!decimal) t.length = static_cast<uint32_t>(precision + 1);
+        if (a.is_unsigned()) t.flags |= c::unsigned_;
+        return t;
       }
       if (decimal) {
         // A product's precision stops at 65; a sum's does not (observed).
@@ -439,12 +592,10 @@ ResultType Evaluator::typed(const Expr& e) const {
           return decimal_type(std::min(pa + pb, static_cast<int>(decimal_max_precision)), std::min(sa + sb, static_cast<int>(decimal_max_scale)),
                               result_not_null);
         const int scale = std::max(sa, sb);
-        const int whole = std::max(pa - sa, pb - sb);
-        if (op == "%") return decimal_type(whole + scale, scale, false);
+        const int whole = std::max(ca - sa, cb - sb);
         return decimal_type(whole + 1 + scale, scale, result_not_null);
       }
       if (op == "*") return integer_type(pa + pb, a.is_unsigned() || b.is_unsigned(), result_not_null);
-      if (op == "%") return integer_type(std::max(pa, pb), a.is_unsigned(), false);
       return integer_type(std::max(pa, pb) + 1, a.is_unsigned() || b.is_unsigned(), result_not_null);
     }
     case ExprKind::is:
@@ -492,11 +643,7 @@ ResultType Evaluator::typed(const Expr& e) const {
     case ExprKind::regexp:
       not_yet("REGEXP");
     case ExprKind::column: {
-      if (_settings.columns)
-        if (const auto found = _settings.columns->find_column(e.path)) return found->type;
-      // An enclosing query's column (a correlated subquery).
-      if (_settings.outer)
-        if (const auto found = _settings.outer->find_column(e.path)) return found->type;
+      if (const auto found = found_column(e.path)) return found->type;
       std::string name;
       for (size_t i = 0; i < e.path.size(); ++i) name += (i ? "." : "") + e.path[i];
       throw SqlError(er_bad_field_error, "42S22", "Unknown column '" + name + "' in 'field list'");
@@ -522,6 +669,11 @@ ResultType Evaluator::typed(const Expr& e) const {
         if (_settings.variables->session_function(e.value, t, unused)) return t;
       }
       if (const auto found = inserted(e)) return found->type;
+      if (is_values(e)) {
+        // NULL anywhere else (observed), once its column is found.
+        type(*e.args[0]);
+        return null_type();
+      }
       not_yet("function " + e.value);
     case ExprKind::case_when:
       return flow_type(e).type;
@@ -548,7 +700,9 @@ Value Evaluator::given(const Expr& e) {
 std::optional<std::string> Evaluator::text_of(const Expr& e) {
   const auto t = type(e);
   const bool takes_one = e.kind == ExprKind::case_when || (e.kind == ExprKind::call && (e.value == "IF" || e.value == "NULLIF"));
-  if (!takes_one || !is_number_type(t)) return read_text(given(e), t);
+  // NULLIF of a string taken as an integer is that integer's text.
+  const bool taken_integer = e.value == "NULLIF" && takes_one && is_string(type(*e.args[0]));
+  if (!takes_one || taken_integer || !is_number_type(t)) return read_text(given(e), t);
   const auto* taken = chosen(e);
   return taken ? text_of(*taken) : std::nullopt;
 }
@@ -609,9 +763,6 @@ const Parameter& Evaluator::parameter(const Expr& e) const {
 
 namespace {
 
-// What system variables and session functions compare under (observed).
-constexpr uint16_t utf8mb3_general_ci = 33;
-
 std::string collation_text(uint16_t id) {
   const auto* info = find_collation(id);
   return info ? info->name : std::to_string(id);
@@ -671,11 +822,13 @@ std::pair<uint16_t, int> Evaluator::derivation(const Expr& e, const ResultType& 
       }
       if (is_flow_control(e)) return flow_type(e).derivation;
       if (const auto m = string_function(e)) return m->derivation;
-      // A cast holds its result's as a column does, and a name or a formatted
-      // date the connection's as a literal does (observed).
+      // A cast and VALUES() hold theirs as a column does, the session's own
+      // functions (USER()) the server's, and any other, a date's text or a
+      // name, the connection's as a literal does (observed).
       if (e.value == "CAST") return {t.collation, implicit_coercibility};
-      if (format_function(e) || date_function(e)) return {t.collation, coercible_coercibility};
-      return {utf8mb3_general_ci, sysconst_coercibility};
+      if (const auto found = inserted(e)) return {found->collation, implicit_coercibility};
+      if (e.args.empty()) return {utf8mb3_general_ci, sysconst_coercibility};
+      return {t.collation, coercible_coercibility};
     case ExprKind::case_when:
       return flow_type(e).derivation;
     case ExprKind::system_variable:
@@ -686,10 +839,7 @@ std::pair<uint16_t, int> Evaluator::derivation(const Expr& e, const ResultType& 
       return *known;
     }
     case ExprKind::column:
-      if (_settings.columns)
-        if (const auto found = _settings.columns->find_column(e.path)) return {found->collation, implicit_coercibility};
-      if (_settings.outer)
-        if (const auto found = _settings.outer->find_column(e.path)) return {found->collation, implicit_coercibility};
+      if (const auto found = found_column(e.path)) return {found->collation, found->text ? found->text().told().derivation.second : implicit_coercibility};
       not_yet("comparing these strings");
     case ExprKind::subquery:
       // As what it selects holds it (observed: a literal's is COERCIBLE).
@@ -697,6 +847,24 @@ std::pair<uint16_t, int> Evaluator::derivation(const Expr& e, const ResultType& 
     default:
       not_yet("comparing these strings");
   }
+}
+
+uint16_t Evaluator::compared_under(const Expr& e) const {
+  const auto t = type(e);
+  if (!is_string(t)) return 0;
+  // A column's own: how strongly it holds it, which may be refused, is not
+  // asked.
+  const auto found = e.kind == ExprKind::column ? found_column(e.path) : std::nullopt;
+  const auto collation = found ? found->collation : derivation(e, t).first;
+  if (!collation_by_id(collation)) not_yet("comparing strings under " + collation_text(collation));
+  return collation;
+}
+
+std::optional<ColumnSource::Found> Evaluator::found_column(const std::vector<std::string>& path) const {
+  if (_settings.columns)
+    if (auto found = _settings.columns->find_column(path)) return found;
+  if (_settings.outer) return _settings.outer->find_column(path);
+  return std::nullopt;
 }
 
 std::string Evaluator::charset_of(const Expr& e, const ResultType& t) const {
@@ -729,9 +897,7 @@ uint16_t Evaluator::explicit_collation(const Expr& e) const {
 }
 
 std::optional<ColumnSource::Found> Evaluator::inserted(const sql::Expr& e) const {
-  if (e.kind != sql::ExprKind::call || !sql::same_word(e.value, "VALUES") || e.args.size() != 1 || !e.args[0] || e.args[0]->kind != sql::ExprKind::column ||
-      !_settings.columns)
-    return std::nullopt;
+  if (!is_values(e) || !_settings.columns) return std::nullopt;
   return _settings.columns->inserted_column(e.args[0]->path.back());
 }
 
@@ -842,7 +1008,9 @@ bool Evaluator::ascii_only(const Expr& e) const {
       return !e.value.empty() || text_operand(e).ascii;
     case ExprKind::column: {
       const auto t = type(e);
-      return !is_string(t) || charset_of(e, t) == "ascii";
+      if (!is_string(t) || charset_of(e, t) == "ascii") return true;
+      const auto found = found_column(e.path);
+      return found && found->text && found->text().ascii;
     }
     default:
       break;
@@ -1013,22 +1181,28 @@ std::optional<int> Evaluator::compare_values(const Value& x, const ResultType& t
 }
 
 Evaluator::Stands Evaluator::stands(const Expr& e) const {
-  if (e.kind == ExprKind::column) {
-    auto found = _settings.columns ? _settings.columns->find_column(e.path) : std::nullopt;
-    if (!found && _settings.outer) found = _settings.outer->find_column(e.path);
-    return found && found->field ? Stands::field : Stands::varying;
-  }
-  // A subquery of no table is its constant; one that reads any is not, though
-  // it gives the same throughout (observed).
-  if (e.kind == ExprKind::subquery) {
-    const auto& q = *e.query;
-    const bool bare = e.value.empty() && !q.set && q.from.empty() && !q.where && !q.having && !q.limit && q.items.size() == 1 && q.items[0].expr;
-    return bare && stands(*q.items[0].expr) == Stands::constant ? Stands::constant : Stands::varying;
-  }
+  if (const auto found = _known->find(&e); found != _known->end() && found->second.stands) return *found->second.stands;
+  const auto s = stands_afresh(e);
+  (*_known)[&e].stands = s;
+  return s;
+}
+
+Evaluator::Stands Evaluator::stands_afresh(const Expr& e) const {
+  if (e.kind == ExprKind::column) return text_operand(e).field ? Stands::field : Stands::varying;
   if (e.kind == ExprKind::user_variable || e.kind == ExprKind::system_variable || is_aggregate(e)) return Stands::varying;
-  // A function with no arguments is the session's (USER()).
-  if (e.kind == ExprKind::call && e.args.empty()) return Stands::varying;
   const auto constant = [&](const sql::ExprPtr& a) { return !a || stands(*a) == Stands::constant; };
+  if (e.kind == ExprKind::subquery) {
+    // One that reads no table is as constant as what it selects, through a
+    // set operation as well (observed).
+    const auto fixed = [&](const auto& self, const sql::Select& q) -> bool {
+      if (q.set) return self(self, q.set->left) && self(self, q.set->right);
+      return q.from.empty() && constant(q.where) && constant(q.having) &&
+             std::all_of(q.items.begin(), q.items.end(), [&](const sql::SelectItem& i) { return i.expr && constant(i.expr); });
+    };
+    return e.value.empty() && fixed(fixed, *e.query) ? Stands::constant : Stands::varying;
+  }
+  // A function of the session's (USER()) has no arguments, and is none.
+  if (e.kind == ExprKind::call && e.args.empty()) return Stands::varying;
   return std::all_of(e.args.begin(), e.args.end(), constant) && constant(e.operand) && constant(e.otherwise) ? Stands::constant : Stands::varying;
 }
 
@@ -1039,20 +1213,18 @@ std::optional<Evaluator::Typed> Evaluator::taken_beside(const Side& constant, co
   const auto* number = std::get_if<double>(&constant.value);
   const bool beside_decimal = other.type.field_type == f::newdecimal;
   if (beside_decimal ? !text : (!text && !number) || domain_of(other.type) != Domain::integer) return std::nullopt;
-  if (stands(*constant.expr) != Stands::constant) return std::nullopt;
+  if (constant.varying || stands(*constant.expr) != Stands::constant) return std::nullopt;
   const auto other_stands = stands(*other.expr);
   if (other_stands == Stands::constant || (!beside_decimal && other_stands != Stands::field)) return std::nullopt;
 
   const auto read = leading(text ? *text : format_double(*number), true);
-  const auto exact = hold_decimal(read);
   if (beside_decimal) {
-    const auto incorrect = [&](const std::string& what) {
-      if (!constant.quiet) _warnings.push_back({"Warning", er_truncated_wrong_value, "Truncated incorrect DECIMAL value: '" + what + "'"});
-    };
-    if (exact.over) incorrect(exact.written);
-    if (read.rest || exact.over || exact.cut) incorrect(*text);
-    return Typed{exact.value, decimal_type(decimal_max_precision, 0, true), read.rest};
+    const auto before = _warnings.size();
+    const auto whole = held(read, text);
+    if (constant.quiet) _warnings.erase(_warnings.begin() + static_cast<std::ptrdiff_t>(before), _warnings.end());
+    return Typed{whole, decimal_type(decimal_max_precision, 0, true), read.rest};
   }
+  const auto exact = hold_decimal(read);
   if (exact.over) return std::nullopt;
   const auto nearest = exact.value.rounded(0);
   const auto digits = nearest.to_string();
@@ -1079,7 +1251,46 @@ Evaluator::Side Evaluator::side(const Expr& e, std::optional<uint16_t> collation
 std::optional<int> Evaluator::compare_sides(const Side& x, const Side& y, std::optional<uint16_t> collation) {
   if (const auto taken = taken_beside(x, y)) return compare_values(taken->value, taken->type, y.value, y.type, std::nullopt);
   if (const auto taken = taken_beside(y, x)) return compare_values(x.value, x.type, taken->value, taken->type, std::nullopt);
-  return compare_values(x.value, x.type, y.value, y.type, collation, x.quiet, y.quiet);
+  return compare_fixed(compare_values(x.value, x.type, y.value, y.type, collation, x.quiet, y.quiet), x.value, x.type, y.value, y.type);
+}
+
+std::optional<int> Evaluator::compare_fixed(std::optional<int> order, const Value& x, const ResultType& tx, const Value& y, const ResultType& ty) const {
+  if (!order || *order == 0 || (tx.field_type != f::double_ && ty.field_type != f::double_)) return order;
+  const auto number = [](const Value& v, const ResultType& t) -> std::optional<double> {
+    if (t.field_type == f::float_ || t.number_string || is_temporal_type(t) || real_decimals(t) == any_decimals) return std::nullopt;
+    if (const auto* i = std::get_if<int64_t>(&v)) return static_cast<double>(*i);
+    if (const auto* u = std::get_if<uint64_t>(&v)) return static_cast<double>(*u);
+    if (const auto* d = std::get_if<Decimal>(&v)) return d->to_double();
+    if (const auto* r = std::get_if<double>(&v)) return *r;
+    return std::nullopt;
+  };
+  const auto a = number(x, tx), b = number(y, ty);
+  if (!a || !b) return order;
+  return std::fabs(*a - *b) < 5 / std::pow(10.0, std::max(real_decimals(tx), real_decimals(ty)) + 1) ? 0 : *order;
+}
+
+bool Evaluator::read_before(const Expr& e) {
+  const auto t = type(e);
+  if (!is_string(t) || t.number_string) return false;
+  // A function of the session's (USER()) has no arguments.
+  const bool same = stands(e) == Stands::constant || (e.kind == ExprKind::call && e.args.empty());
+  return same && !_converted.insert(&e).second;
+}
+
+std::optional<Evaluator::Typed> Evaluator::nullif_integer(const Expr& first, const Expr& second) {
+  const auto tf = type(first), ts = type(second);
+  if (!is_string(tf) || tf.number_string || ts.field_type != f::longlong || stands(first) != Stands::constant) return std::nullopt;
+  return taken_beside({&first, value(first), tf, true}, {&second, int64_t{0}, ts});
+}
+
+Decimal Evaluator::held(const Leading& number, const std::string* text) {
+  const auto read = hold_decimal(number);
+  const auto incorrect = [&](const std::string& what) {
+    _warnings.push_back({"Warning", er_truncated_wrong_value, "Truncated incorrect DECIMAL value: '" + what + "'"});
+  };
+  if (read.over) incorrect(read.written);
+  if (text && (number.rest || read.over || read.cut)) incorrect(*text);
+  return read.value;
 }
 
 Value Evaluator::value(const Expr& e) {
@@ -1093,7 +1304,8 @@ Value Evaluator::value(const Expr& e) {
     return {};
   };
   const auto out_of_range = [&](const char* what) -> SqlError {
-    return SqlError(er_data_out_of_range, "22003", std::string(what) + " value is out of range in '" + mysql_text(e, _settings.columns) + "'");
+    return SqlError(er_data_out_of_range, "22003",
+                    std::string(what) + " value is out of range in '" + mysql_text(e, _settings.columns, _settings.result_collation) + "'");
   };
 
   const auto literal = [&](const HeldLiteral& held) -> Value {
@@ -1175,10 +1387,13 @@ Value Evaluator::value(const Expr& e) {
         const bool all = e.args[1]->scope == "ALL";
         const auto rows = subquery_rows(*e.args[1]);
         const auto collation = string_collation({{e.args[0].get(), ta}, {e.args[1].get(), tb}}, op);
-        const auto x = under(value(*e.args[0]), *e.args[0], ta, collation);
+        const auto x = side(*e.args[0], collation);
         bool saw_true = false, saw_false = false, saw_null = false;
+        // Only a plain query's one value is its constant, and only where = or
+        // != asks (observed).
+        const bool varying = e.args[1]->query->set || e.args[1]->query->having || (op != "=" && op != "!=");
         for (const auto& row : rows) {
-          const auto c3 = compare_values(x, ta, under(row[0], *e.args[1], tb, collation), tb, collation);
+          const auto c3 = compare_sides(x, {e.args[1].get(), under(row[0], *e.args[1], tb, collation), tb, false, varying}, collation);
           if (!c3) {
             saw_null = true;
             continue;
@@ -1203,9 +1418,9 @@ Value Evaluator::value(const Expr& e) {
         if (op == "<=>") {
           if (is_null(a) || is_null(b)) return int64_t{is_null(a) && is_null(b) ? 1 : 0};
         }
-        // A literal is converted once for the statement (observed: WHERE
+        // A constant is converted once for the statement (observed: WHERE
         // a > '1x' over three rows warns once, where a + '1x' warns thrice).
-        const auto once = [&](const Expr& arg) { return arg.kind == ExprKind::string && !is_null(a) && !is_null(b) && !_converted.insert(&arg).second; };
+        const auto once = [&](const Expr& arg) { return !is_null(a) && !is_null(b) && read_before(arg); };
         const bool quiet_a = once(*e.args[0]), quiet_b = once(*e.args[1]);
         const auto collation = string_collation({{e.args[0].get(), ta}, {e.args[1].get(), tb}}, op);
         const auto c3 = compare_sides({e.args[0].get(), under(a, *e.args[0], ta, collation), ta, quiet_a},
@@ -1221,6 +1436,16 @@ Value Evaluator::value(const Expr& e) {
         if (op == ">=") result = r >= 0;
         return int64_t{result ? 1 : 0};
       }
+      // DIV is worked in DECIMAL whatever its operands are (observed:
+      // '9007199254740993' DIV 1 keeps every digit).
+      const auto exact = [&](const Value& v, const ResultType& t) -> Decimal {
+        if (const auto* d = std::get_if<double>(&v)) return held(leading(format_double(*d), true), nullptr);
+        const auto* text = std::get_if<std::string>(&v);
+        if (!text || t.number_string) return as_decimal(v);
+        return held(leading(*text, true), text);
+      };
+      // The left string is read, and warned of, before the right one's NULL.
+      if (op == "DIV" && is_null(b) && !is_null(a) && !is_temporal_type(ta)) exact(a, ta);
       if (is_null(a) || is_null(b)) return {};
       // A DATE, TIME or DATETIME is reckoned with as its number.
       a = temporal_number(a, ta);
@@ -1236,31 +1461,40 @@ Value Evaluator::value(const Expr& e) {
       const auto t = type(e);
       const auto da = domain_of(ta), db = domain_of(tb);
       if (op == "DIV") {
-        if (da == Domain::real || db == Domain::real) {
-          const double y = to_double(b, tb);
-          if (y == 0) return division_by_zero();
-          const double q = std::trunc(to_double(a, ta) / y);
-          if (!(q >= -9223372036854775808.0 && q < 9223372036854775808.0)) throw out_of_range("BIGINT");
-          return static_cast<int64_t>(q);
-        }
+        const char* range = t.is_unsigned() ? "BIGINT UNSIGNED" : "BIGINT";
         Int q = 0;
-        if (da == Domain::decimal || db == Domain::decimal) {
-          const auto exact = Decimal::divide(as_decimal(a), as_decimal(b), 0);
-          if (!exact) return division_by_zero();
-          const auto whole = exact->truncated(0);
-          const auto fits = whole.to_int();
-          if (!fits) throw out_of_range("BIGINT");
-          q = *fits;
+        // What the DECIMAL was that no integer holds (observed).
+        std::optional<std::string> digits;
+        const auto beyond = [&]() {
+          if (digits) _warnings.push_back({"Warning", er_truncated_wrong_value, "Truncated incorrect DECIMAL value: '" + *digits + "'"});
+          return out_of_range(range);
+        };
+        if (da != Domain::integer || db != Domain::integer) {
+          // The left first: its warning comes first.
+          const auto x = exact(a, ta);
+          const auto y = exact(b, tb);
+          std::optional<Decimal> quotient;
+          try {
+            quotient = Decimal::divide(x, y, 0);
+          } catch (const std::overflow_error&) {
+            throw out_of_range(range);
+          }
+          if (!quotient) return division_by_zero();
+          digits = quotient->truncated(0).to_string();
+          const bool negative = digits->front() == '-';
+          const auto magnitude = parse_uint(std::string_view(*digits).substr(negative ? 1 : 0));
+          if (!magnitude) throw beyond();
+          q = negative ? -static_cast<Int>(*magnitude) : static_cast<Int>(*magnitude);
         } else {
           const Int y = as_int(b);
           if (y == 0) return division_by_zero();
           q = as_int(a) / y;
         }
         if (t.is_unsigned()) {
-          if (q < 0 || q > std::numeric_limits<uint64_t>::max()) throw out_of_range("BIGINT UNSIGNED");
+          if (q < 0 || q > std::numeric_limits<uint64_t>::max()) throw beyond();
           return static_cast<uint64_t>(q);
         }
-        if (q < std::numeric_limits<int64_t>::min() || q > std::numeric_limits<int64_t>::max()) throw out_of_range("BIGINT");
+        if (q < std::numeric_limits<int64_t>::min() || q > std::numeric_limits<int64_t>::max()) throw beyond();
         return static_cast<int64_t>(q);
       }
       if (t.field_type == f::double_) {
@@ -1343,8 +1577,10 @@ Value Evaluator::value(const Expr& e) {
         if (rows.empty()) return int64_t{e.negated ? 1 : 0};
         if (is_null(a.value)) return {};
         bool saw_null = false;
+        const bool varying = e.args[1]->query->set || e.args[1]->query->having;
+        const bool quiet = !varying && read_before(*e.args[1]);
         for (const auto& row : rows) {
-          const auto r = compare_sides(a, {e.args[1].get(), under(row[0], *e.args[1], tb, collation), tb}, collation);
+          const auto r = compare_sides(a, {e.args[1].get(), under(row[0], *e.args[1], tb, collation), tb, quiet, varying}, collation);
           if (!r) {
             saw_null = true;
           } else if (*r == 0) {
@@ -1365,8 +1601,9 @@ Value Evaluator::value(const Expr& e) {
       for (size_t i = 1; i < e.args.size(); ++i) {
         const auto own = reread(*e.args[0], {operands[i].type});
         const Side x = own ? Side{a.expr, own->value, own->type} : a;
-        const auto b = side(*e.args[i], collation);
-        const auto r = as_equal ? compare_sides(x, b, collation) : compare_values(x.value, x.type, b.value, b.type, collation);
+        auto b = side(*e.args[i], collation);
+        b.quiet = !is_null(b.value) && read_before(*e.args[i]);
+        const auto r = as_equal ? compare_sides(x, b, collation) : compare_values(x.value, x.type, b.value, b.type, collation, false, b.quiet);
         if (!r) {
           saw_null = true;
         } else if (*r == 0) {
@@ -1387,10 +1624,12 @@ Value Evaluator::value(const Expr& e) {
         a.type = own->type;
       }
       const auto once = [&](Side& end) { end.quiet = end.expr->kind == ExprKind::string && !_converted.insert(end.expr).second; };
-      // Between one string and itself is = (observed beside a DECIMAL, where
-      // any other string makes DOUBLEs of all three).
-      if (!e.negated && domain_of(a.type) == Domain::decimal && l.expr->kind == ExprKind::string && h.expr->kind == ExprKind::string &&
-          l.expr->value == h.expr->value) {
+      // Between one constant and itself is = (observed beside a DECIMAL, where
+      // any other string makes DOUBLEs of all three, and beside a DOUBLE of
+      // fixed decimals, which only = compares with room for them).
+      const auto once_written = [&](ExprKind kind) { return l.expr->kind == kind && h.expr->kind == kind && l.expr->value == h.expr->value; };
+      const auto own = a.type.field_type == f::null ? Domain::integer : domain_of(a.type);
+      if (!e.negated && ((own == Domain::decimal && once_written(ExprKind::string)) || (own == Domain::real && once_written(ExprKind::decimal)))) {
         if (is_null(a.value)) return {};
         once(l);
         const auto equal = compare_sides(a, l, collation);
@@ -1425,6 +1664,7 @@ Value Evaluator::value(const Expr& e) {
       }
       const auto beside = [&](const Side& end, const std::optional<Typed>& taken) {
         if (exact && taken) return compare_values(a.value, a.type, taken->value, taken->type, std::nullopt);
+        // With none of the room = leaves computed DOUBLEs (observed).
         return compare_values(a.value, a.type, end.value, end.type, collation, false, end.quiet);
       };
       const auto low = beside(l, taken_low);
@@ -1495,6 +1735,7 @@ Value Evaluator::value(const Expr& e) {
       type(e);
       if (is_aggregate(e)) return _settings.aggregates->aggregate_value(e);
       if (inserted(e)) return _settings.columns->inserted_value(e.args[0]->path.back());
+      if (is_values(e)) return {};
       ResultType t;
       Value v;
       _settings.variables->session_function(e.value, t, v);
@@ -1592,7 +1833,7 @@ Evaluator::Merged Evaluator::merged(const std::vector<Operand>& operands, const 
         all_char = all_char && a.field_type == f::string;
         // A BLOB's length is as it is; another string's, in characters.
         if (!binary && !is_blob(a.field_type) && a.collation != binary_collation) n = a.length / widest_character(a.collation);
-      } else if (a.field_type == f::double_ && a.decimals == any_decimals) {
+      } else if (a.field_type == f::double_) {
         n = 22;
       }
       longest = std::max(longest, n);
@@ -1611,18 +1852,16 @@ Evaluator::Merged Evaluator::merged(const std::vector<Operand>& operands, const 
     const bool single = std::none_of(types.begin(), types.end(), [](const ResultType& a) {
       return a.field_type == f::double_ || a.field_type == f::newdecimal || a.field_type == f::long_;
     });
+    int decimals = 0;
+    uint32_t whole = 0;
+    for (const auto& a : types) {
+      decimals = std::max(decimals, real_decimals(a));
+      whole = std::max(whole, whole_length(a));
+    }
+    t = double_type_of(whole, decimals, false);
     if (!single) return out;
     t.field_type = f::float_;
     t.whole_float = true;
-    uint8_t decimals = 0;
-    uint32_t whole = 0;
-    for (const auto& a : types) {
-      decimals = std::max(decimals, a.decimals);
-      whole = std::max(whole, a.length - std::min<uint32_t>(a.length, a.decimals));
-    }
-    if (decimals == any_decimals) return out;
-    t.decimals = decimals;
-    t.length = whole + decimals;
     return out;
   }
   if (any_decimal) {
@@ -1630,7 +1869,9 @@ Evaluator::Merged Evaluator::merged(const std::vector<Operand>& operands, const 
     int whole = 0, scale = 0;
     for (const auto& a : types) {
       if (a.field_type == f::newdecimal) {
-        whole = std::max(whole, a.precision - a.decimals);
+        // Of 31 decimals, the mark of a number whose decimals are not fixed,
+        // every digit counts as a whole one (observed).
+        whole = std::max(whole, a.decimals == any_decimals ? a.precision : a.precision - a.decimals);
         scale = std::max(scale, static_cast<int>(a.decimals));
       } else {
         whole = std::max(whole, a.precision);
@@ -1739,6 +1980,13 @@ Evaluator::Merged Evaluator::flow_typed(const Expr& e) const {
     string_collation(args, "nullif");
     const auto& first = args[0];
     Merged m;
+    Evaluator scratch(_settings, _known);
+    if (scratch.nullif_integer(*e.args[0], *e.args[1])) {
+      m.type = integer_type(21, args[1].type.is_unsigned(), false);
+      m.type.length = 22;
+      m.derivation = {binary_collation, coercible_coercibility};
+      return m;
+    }
     m.type = first.expr->kind == ExprKind::column ? column_as_expression(first.type) : first.type;
     m.type.flags = static_cast<uint16_t>(m.type.flags & ~c::not_null);
     if (is_temporal_type(first.type)) m.type.told_as = f::var_string;
@@ -1810,8 +2058,14 @@ Value Evaluator::nullif_value(const Expr& e) {
   const auto a = value(*e.args[0]);
   if (is_null(a)) return {};
   const auto collation = string_collation({{e.args[0].get(), ta}, {e.args[1].get(), tb}}, "nullif");
-  const auto order = compare_sides({e.args[0].get(), under(a, *e.args[0], ta, collation), ta}, side(*e.args[1], collation), collation);
-  return order && *order == 0 ? Value{} : a;
+  auto other = side(*e.args[1], collation);
+  const bool compared = !is_null(other.value);
+  const Side first{e.args[0].get(), under(a, *e.args[0], ta, collation), ta, compared && read_before(*e.args[0])};
+  other.quiet = compared && read_before(*e.args[1]);
+  const auto order = compare_sides(first, other, collation);
+  if (order && *order == 0) return {};
+  const auto whole = nullif_integer(*e.args[0], *e.args[1]);
+  return whole ? whole->value : a;
 }
 
 Value Evaluator::flow_value(const Expr& e) {
@@ -1848,40 +2102,105 @@ std::string ColumnSource::written(const std::vector<std::string>& path) const {
 namespace {
 
 // (1 in (1,2)), (1 not in (1,2)) (observed).
-std::string in_text(const ColumnSource* c, const Expr& e, bool negated) {
-  std::string out = "(" + mysql_text(*e.args[0], c) + (negated ? " not in (" : " in (");
-  for (size_t i = 1; i < e.args.size(); ++i) out += (i > 1 ? "," : "") + mysql_text(*e.args[i], c);
+std::string in_text(const ColumnSource* c, uint16_t set, const Expr& e, bool negated) {
+  std::string out = "(" + mysql_text(*e.args[0], c, set) + (negated ? " not in (" : " in (");
+  for (size_t i = 1; i < e.args.size(); ++i) out += (i > 1 ? "," : "") + mysql_text(*e.args[i], c, set);
   return out + "))";
 }
 
 // (2 between 1 and 3), (2 not between 1 and 3) (observed).
-std::string between_text(const ColumnSource* c, const Expr& e, bool negated) {
-  return "(" + mysql_text(*e.args[0], c) + (negated ? " not between " : " between ") + mysql_text(*e.args[1], c) + " and " + mysql_text(*e.args[2], c) + ")";
+std::string between_text(const ColumnSource* c, uint16_t set, const Expr& e, bool negated) {
+  return "(" + mysql_text(*e.args[0], c, set) + (negated ? " not between " : " between ") + mysql_text(*e.args[1], c, set) + " and " +
+         mysql_text(*e.args[2], c, set) + ")";
 }
 
 // NOT of an expression as MySQL writes it once it has folded the negation
 // in (observed): a comparison inverted, AND and OR by De Morgan, IN and
 // BETWEEN as NOT IN and NOT BETWEEN, a value that is not a condition as its
 // comparison (0 = x), anything else as not(x).
-std::string negated_text(const ColumnSource* c, const Expr& a) {
+std::string negated_text(const ColumnSource* c, uint16_t set, const Expr& a) {
   if (a.kind == ExprKind::binary) {
     static const std::vector<std::pair<std::string, std::string>> inverse = {{"=", "<>"}, {"!=", "="}, {"<", ">="}, {"<=", ">"}, {">", "<="}, {">=", "<"}};
     for (const auto& [op, inverted] : inverse)
-      if (a.value == op) return "(" + mysql_text(*a.args[0], c) + " " + inverted + " " + mysql_text(*a.args[1], c) + ")";
+      if (a.value == op) return "(" + mysql_text(*a.args[0], c, set) + " " + inverted + " " + mysql_text(*a.args[1], c, set) + ")";
     if (a.value == "AND" || a.value == "OR")
-      return "(" + negated_text(c, *a.args[0]) + (a.value == "AND" ? " or " : " and ") + negated_text(c, *a.args[1]) + ")";
+      return "(" + negated_text(c, set, *a.args[0]) + (a.value == "AND" ? " or " : " and ") + negated_text(c, set, *a.args[1]) + ")";
   }
-  if (a.kind == ExprKind::in) return in_text(c, a, !a.negated);
-  if (a.kind == ExprKind::between) return between_text(c, a, !a.negated);
+  if (a.kind == ExprKind::in) return in_text(c, set, a, !a.negated);
+  if (a.kind == ExprKind::between) return between_text(c, set, a, !a.negated);
   const bool condition = a.kind == ExprKind::is || a.kind == ExprKind::like || (a.kind == ExprKind::binary && (logical(a.value) || comparison(a.value))) ||
                          (a.kind == ExprKind::unary && a.value == "NOT");
-  if (!condition) return "(0 = " + mysql_text(a, c) + ")";
-  return "(not(" + mysql_text(a, c) + "))";
+  if (!condition) return "(0 = " + mysql_text(a, c, set) + ")";
+  return "(not(" + mysql_text(a, c, set) + "))";
+}
+
+// cast(1 as decimal(10,0)), cast(1 as char(3) charset latin1), BINARY as
+// char charset binary, FLOAT past 24 bits a double, and convert(x using
+// latin1) (observed). args[1] and args[2] are the length and scale written.
+std::string cast_text(const ColumnSource* c, uint16_t set, const Expr& e) {
+  const auto operand = mysql_text(*e.args[0], c, set);
+  if (e.transcodes) return "convert(" + operand + " using " + named_set(e.charset).charset + ")";
+  const auto given = [&](size_t i) { return e.args.size() > i ? std::string(significant(e.args[i]->value)) : std::string(); };
+  const auto length = given(1);
+  std::string to = lower_text(e.scope);
+  if (e.scope == "DECIMAL") {
+    to += "(" + (length.empty() ? "10" : length) + "," + (given(2).empty() ? "0" : given(2)) + ")";
+  } else if (e.scope == "CHAR" || e.scope == "BINARY") {
+    to = "char" + (length.empty() ? "" : "(" + length + ")") + " charset ";
+    if (e.scope == "BINARY")
+      to += "binary";
+    else if (!e.charset.empty())
+      to += e.charset == "national" ? "utf8mb3" : named_set(e.charset).charset;
+    else if (const auto* own = find_collation(set))
+      to += own->charset;
+  } else if (e.scope == "FLOAT") {
+    if (const auto bits = parse_uint(length); bits && *bits > 24) to = "double";
+  } else if (!length.empty()) {
+    to += "(" + length + ")";
+  }
+  return "cast(" + operand + " as " + to + ")";
+}
+
+// 'it\'s', _latin1'a' with an introducer, but N'a' and _latin1 x'61' as 'a'.
+// With an introducer the bytes are those sent, each that is no utf8mb4 a
+// question mark (observed).
+std::string string_text(const Expr& e) {
+  const bool marked = !e.charset.empty() && !e.path.empty() && e.scope != "N";
+  std::string out = marked ? "_" + e.charset + "'" : "'";
+  const bool narrow = marked && (e.charset == "latin1" || e.charset == "ascii");
+  for (const char ch : narrow ? converted("binary", "utf8mb4", own_bytes(e.charset, e.value)) : e.value) {
+    if (ch == '\n')
+      out += "\\n";
+    else if (ch == '\r')
+      out += "\\r";
+    else if (ch == '\0')
+      out += "\\0";
+    else if (ch == '\x1a')
+      out += "\\Z";
+    else if (ch == '\\' || ch == '\'')
+      out += std::string("\\") + ch;
+    else
+      out.push_back(ch);
+  }
+  return out + "'";
+}
+
+// 0x0a, and X'' for none, a bit literal too (observed).
+std::string bytes_text(const std::string& bytes) {
+  if (bytes.empty()) return "X''";
+  static constexpr char digits[] = "0123456789abcdef";
+  std::string out = "0x";
+  for (const char ch : bytes) {
+    const auto b = static_cast<uint8_t>(ch);
+    out.push_back(digits[b >> 4]);
+    out.push_back(digits[b & 0xf]);
+  }
+  return out;
 }
 
 }  // namespace
 
-std::string mysql_text(const Expr& e, const ColumnSource* c) {
+std::string mysql_text(const Expr& e, const ColumnSource* c, uint16_t set) {
   switch (e.kind) {
     case ExprKind::column:
       // `db`.`table`.`column`, the table by its alias (observed).
@@ -1891,36 +2210,45 @@ std::string mysql_text(const Expr& e, const ColumnSource* c) {
     case ExprKind::boolean:
       return e.value == "TRUE" ? "true" : "false";
     case ExprKind::integer:
-      return std::string(significant(e.value));
-    case ExprKind::decimal:
+    case ExprKind::decimal: {
+      // As it is held (observed): 65 nines past 81 whole digits.
+      const auto held = written_literal(e.value);
+      const std::string text(significant(held.text));
+      return text.starts_with('.') ? "0" + text : text;
+    }
     case ExprKind::floating:
       return e.value;
     case ExprKind::string:
-      return "'" + e.value + "'";
+      return string_text(e);
+    case ExprKind::hex:
+    case ExprKind::bits:
+      return bytes_text(e.value);
+    case ExprKind::collate:
+      return "(" + mysql_text(*e.args[0], c, set) + " collate " + lower_text(e.value) + ")";
     case ExprKind::unary: {
-      if (e.value == "-") return "-(" + mysql_text(*e.args[0], c) + ")";
-      if (e.value == "NOT") return negated_text(c, *e.args[0]);
-      return e.value + "(" + mysql_text(*e.args[0], c) + ")";
+      if (e.value == "-") return "-(" + mysql_text(*e.args[0], c, set) + ")";
+      if (e.value == "NOT") return negated_text(c, set, *e.args[0]);
+      return e.value + "(" + mysql_text(*e.args[0], c, set) + ")";
     }
     case ExprKind::is:
       // (NULL is null), as MySQL writes it (observed).
-      return "(" + mysql_text(*e.args[0], c) + " is " + (e.negated ? "not " : "") + lower_text(e.value) + ")";
+      return "(" + mysql_text(*e.args[0], c, set) + " is " + (e.negated ? "not " : "") + lower_text(e.value) + ")";
     case ExprKind::in:
-      return in_text(c, e, e.negated);
+      return in_text(c, set, e, e.negated);
     case ExprKind::between:
-      return between_text(c, e, e.negated);
+      return between_text(c, set, e, e.negated);
     case ExprKind::like: {
       // ('a' like 'a' escape '|'); NOT LIKE as not(...) (observed).
-      const std::string text =
-          "(" + mysql_text(*e.args[0], c) + " like " + mysql_text(*e.args[1], c) + (e.args.size() > 2 ? " escape " + mysql_text(*e.args[2], c) : "") + ")";
+      const std::string text = "(" + mysql_text(*e.args[0], c, set) + " like " + mysql_text(*e.args[1], c, set) +
+                               (e.args.size() > 2 ? " escape " + mysql_text(*e.args[2], c, set) : "") + ")";
       return e.negated ? "(not(" + text + "))" : text;
     }
     case ExprKind::case_when: {
       // (case 1 when 1 then 1 else 3 end) (observed).
       std::string out = "(case ";
-      if (e.operand) out += mysql_text(*e.operand, c) + " ";
-      for (size_t i = 0; i + 1 < e.args.size(); i += 2) out += "when " + mysql_text(*e.args[i], c) + " then " + mysql_text(*e.args[i + 1], c) + " ";
-      if (e.otherwise) out += "else " + mysql_text(*e.otherwise, c) + " ";
+      if (e.operand) out += mysql_text(*e.operand, c, set) + " ";
+      for (size_t i = 0; i + 1 < e.args.size(); i += 2) out += "when " + mysql_text(*e.args[i], c, set) + " then " + mysql_text(*e.args[i + 1], c, set) + " ";
+      if (e.otherwise) out += "else " + mysql_text(*e.otherwise, c, set) + " ";
       return out + "end)";
     }
     case ExprKind::binary: {
@@ -1929,12 +2257,13 @@ std::string mysql_text(const Expr& e, const ColumnSource* c) {
       if (op == "AND") op = "and";
       if (op == "OR") op = "or";
       if (op == "XOR") op = "xor";
-      return "(" + mysql_text(*e.args[0], c) + " " + op + " " + mysql_text(*e.args[1], c) + ")";
+      return "(" + mysql_text(*e.args[0], c, set) + " " + op + " " + mysql_text(*e.args[1], c, set) + ")";
     }
     case ExprKind::call: {
+      if (e.value == "CAST") return cast_text(c, set, e);
       // abs(-(9223372036854775808)): the name in lower case.
       std::string out = lower_text(e.value) + "(";
-      for (size_t i = 0; i < e.args.size(); ++i) out += (i ? "," : "") + mysql_text(*e.args[i], c);
+      for (size_t i = 0; i < e.args.size(); ++i) out += (i ? "," : "") + mysql_text(*e.args[i], c, set);
       return out + ")";
     }
     default:
@@ -2037,7 +2366,7 @@ ResultType Evaluator::subquery_type(const Expr& e) const {
   // decimals 31, a table's column as well).
   t.length = expression_length(t);
   if (t.flags & c::num) t.flags = static_cast<uint16_t>(t.flags | c::binary);
-  if (is_string_type(t) && t.field_type != f::null) t.decimals = any_decimals;
+  if (is_string(t) || (t.field_type == f::null && t.told_as)) t.decimals = any_decimals;
   // Read as text, with no zeros and a FLOAT whole (observed).
   t.zero_fill = 0;
   t.whole_float = t.field_type == f::float_;
@@ -2069,6 +2398,18 @@ TextOperand Evaluator::text_operand(const Expr& e) const {
   }
   TextOperand out;
   out.derivation = text_derivation(e);
+  if (e.kind == ExprKind::column) {
+    const auto found = found_column(e.path);
+    const auto text = found && found->text ? found->text() : TextOperand{};
+    out.constant = text.constant;
+    out.ascii = ascii_only(e);
+    out.field = !found || !found->text || text.field;
+    return out;
+  }
+  if (is_aggregate(e) && (e.value == "MIN" || e.value == "MAX") && e.args.size() == 1 && e.args[0]->kind == ExprKind::column) {
+    const auto& rows = _settings.aggregates ? _settings.aggregates->row_evaluator() : *this;
+    out.field = rows.text_operand(*e.args[0]).field;
+  }
   if (const auto text = e.kind == ExprKind::placeholder ? std::optional(to_text(parameter(e).value, parameter(e).type)) : constant_text(e))
     out.constant = text->value_or("");
   out.ascii = ascii_only(e);
@@ -2141,19 +2482,22 @@ Evaluator::RowSide Evaluator::row_side(const Expr& e) {
         side.values.push_back(rows.empty() ? Value{} : rows[0][i]);
         side.types.push_back(columns[i].type);
         side.operands.push_back(columns[i].text);
+        side.exprs.push_back(&x);
       }
       return;
     }
     side.types.push_back(type(x));
     side.values.push_back(value(x));
     side.operands.push_back(text_operand(x));
+    side.exprs.push_back(&x);
   };
   visit(e);
   return side;
 }
 
 std::optional<int> Evaluator::compare_elements(const RowSide& a, const RowSide& b, size_t i, const std::string& op) {
-  if (!is_string(a.types[i]) || !is_string(b.types[i])) return compare_values(a.values[i], a.types[i], b.values[i], b.types[i], std::nullopt);
+  if (!is_string(a.types[i]) || !is_string(b.types[i]))
+    return compare_sides({a.exprs[i], a.values[i], a.types[i]}, {b.exprs[i], b.values[i], b.types[i]}, std::nullopt);
   const auto operand = [&](size_t side) {
     auto out = side == 0 ? a.operands[i] : b.operands[i];
     // A list of rows converts even a constant as its value comes (observed).
@@ -2199,6 +2543,7 @@ Value Evaluator::row_value(const Expr& e) {
       for (const auto& column : subquery_columns(*e.args[1])) {
         right.types.push_back(column.type);
         right.operands.push_back(column.text);
+        right.exprs.push_back(e.args[1].get());
       }
       const auto rows = subquery_rows(*e.args[1]);
       if (rows.empty()) return int64_t{e.negated ? 1 : 0};

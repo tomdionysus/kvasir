@@ -90,12 +90,18 @@ node.
 
 Kvasir is "MySQL compatible, not MySQL based": the MySQL 8.4 Reference Manual and its
 client/server protocol are the specification, and nothing of MySQL is copied. Each
-behaviour is tested, and a differential gate replays 3941 statements, among them what
+behaviour is tested, and a differential gate replays 4996 statements, among them what
 Connector/J, Python's and Go's drivers send as they connect and the queries behind
 Connector/J's metadata calls, and compares every column's type, length, flags,
-value and error with what a MySQL 8.4.13 server answered: all 3941 match.
+value and error with what a MySQL 8.4.13 server answered: all 4996 match.
 Connector/J's `getTables` and `getColumns` against a running node answer as
 MySQL's do, field for field.
+
+MySQL 8.4 is the reference Kvasir is measured against, and the floor it must reach:
+anything a client can do against MySQL 8.4 is to work against Kvasir, at the same
+scale, with MySQL's own limits as the only limits. What is not covered yet is
+refused with MySQL's error for it, and each such gap is a defect in the plan, not a
+choice.
 
 - **Connections.** The MySQL client/server protocol over TLS, `caching_sha2_password`
   only, accounts from the settings with Argon2id credentials, and a back-off on
@@ -163,8 +169,8 @@ conventions and no duplicated code:
 ## Development
 
 `tools/ci.sh` runs one step at a time: `check` (header blocks and formatting),
-`release`, `clang`, `tidy`, `coverage`, `fuzz` and `deb`, which CI runs on each push,
-and `asan` and `tsan`, run before a release. `deb` builds a Debian package
+`release`, `clang`, `tidy`, `coverage` and `deb`, which CI runs on each push,
+and `fuzz`, `asan` and `tsan`, run before a release. `deb` builds a Debian package
 (`docs/packaging.md`) to keep the packaging working; only a release's are published.
 Build options are
 `KVASIR_BUILD_TESTING`, `KVASIR_BUILD_FUZZING` (clang with libFuzzer),

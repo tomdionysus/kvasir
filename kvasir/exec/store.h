@@ -32,6 +32,7 @@ struct Stored {
     invalid,       // not a number where one is needed, or not text of the column's character set
     garbage,       // a number with more after it (1265 for an integer or DOUBLE column, 1366 for DECIMAL)
     too_long,      // longer than the column
+    unread,        // a DECIMAL's number of more digits than MySQL reads: invalid, but past the range when errors are ignored
   };
   Result result = Result::stored;
   // The value as stored, in the text a client is sent; for stored and

@@ -27,7 +27,8 @@ enum class ExprKind : uint8_t {
   decimal,          // `value` as written
   floating,         // `value` as written
   string,           // `value` unescaped and joined, `path` its parts (MySQL names a column by the first);
-                    // `charset` an introducer's name, "national" for N''
+                    // `charset` an introducer's name, "national" for N'', whose `scope` is "N"
+                    // once it is read
   hex,              // `value` is the bytes (0x.., X'..')
   bits,             // `value` is the bytes (0b.., B'..')
   column,           // `path`: [schema.][table.]column
@@ -75,6 +76,8 @@ struct Expr {
   bool negated = false;
   bool distinct = false;
   bool star = false;
+  // CONVERT(x USING charset), where a CAST AS CHAR is otherwise the same.
+  bool transcodes = false;
   // Where it begins in the statement's text.
   size_t offset = 0;
 };

@@ -103,6 +103,38 @@ TEST(ExecDecimal, DivisionByZeroIsNothing) {
   EXPECT_FALSE(Decimal::remainder(d("1"), d("0")));
 }
 
+// Zeros that lead are not among a number's 81 digits.
+TEST(ExecDecimal, LeadingZerosAreNotCounted) {
+  const std::string sixes(81, '6');
+  EXPECT_EQ(d("0." + sixes).to_string(), "0." + sixes);
+  EXPECT_EQ(d("000" + sixes).to_string(), sixes);
+  EXPECT_FALSE(Decimal::parse("1." + sixes));
+  EXPECT_FALSE(Decimal::parse("0." + sixes + "6"));
+}
+
+// A remainder of nine words of decimals loses the last, unless the first is
+// zero (observed).
+TEST(ExecDecimal, RemaindersPastSeventyTwoDecimals) {
+  const std::string sixes(81, '6');
+  EXPECT_EQ(Decimal::remainder(d("0." + sixes), d("3"))->text(81), "0." + std::string(72, '6') + std::string(9, '0'));
+  EXPECT_EQ(Decimal::remainder(d("0." + std::string(72, '6')), d("3"))->to_string(), "0." + std::string(72, '6'));
+  const std::string small = "0." + std::string(9, '0') + std::string(72, '6');
+  EXPECT_EQ(Decimal::remainder(d(small), d("3"))->to_string(), small);
+}
+
+// As a column holds it: at its decimals, and the most 65 digits can be.
+TEST(ExecDecimal, HeldByAColumn) {
+  EXPECT_EQ(d("1.25").held(1).to_string(), "1.3");
+  EXPECT_EQ(d("1.2").held(30).to_string(), "1.2");
+  EXPECT_EQ(d("-1" + std::string(63, '0') + ".5").held(2).to_string(), "-" + std::string(63, '9') + ".99");
+  EXPECT_EQ(d("123.4").held(1, 4).to_string(), "123.4");
+  EXPECT_EQ(d("1234.5").held(1, 4).to_string(), "999.9");
+  EXPECT_EQ(d("0.666").held(3, 3).to_string(), "0.666");
+  EXPECT_EQ(d("0.05").held(1, 1).to_string(), "0.1");
+  EXPECT_EQ(d("0.96").held(1, 1).to_string(), "0.9");
+  EXPECT_EQ(d(std::string(63, '9') + ".999").held(2).to_string(), std::string(63, '9') + ".99");
+}
+
 TEST(ExecDecimal, Remainders) {
   EXPECT_EQ(Decimal::remainder(d("7.5"), d("2"))->to_string(), "1.5");
   EXPECT_EQ(Decimal::remainder(d("-7"), d("3"))->to_string(), "-1");
@@ -142,6 +174,48 @@ TEST(ExecDecimal, PastEightyOneDigitsIsAnOverflow) {
   const auto big = d(std::string(81, '9'));
   EXPECT_THROW(big + d("1"), std::overflow_error);
   EXPECT_THROW(big * d("10"), std::overflow_error);
+}
+
+// Nine words of nine digits: the whole part's first, the fraction cut to the
+// words left.
+TEST(ExecDecimal, ASumsFractionHasTheWordsItsWholePartLeaves) {
+  const auto sixes = [](int n) { return std::string(static_cast<size_t>(n), '6'); };
+  const auto ones = [](int n) { return std::string(static_cast<size_t>(n), '1'); };
+  const auto six = d("." + sixes(81)), one = d("." + ones(81));
+  EXPECT_EQ((six + d("0")).to_string(), "0." + sixes(72));
+  EXPECT_EQ((six - d("0")).to_string(), "0." + sixes(81));
+  EXPECT_EQ((d("1") + six).to_string(), "1." + sixes(72));
+  EXPECT_EQ((d("1234567890") + six).to_string(), "1234567890." + sixes(63));
+  EXPECT_EQ((d("1234567890") - six).to_string(), "1234567889." + std::string(62, '3') + "4");
+  // A word more where the top words could carry.
+  EXPECT_EQ((six + six).to_string(), "1." + std::string(71, '3') + "2");
+  EXPECT_EQ((one + one).to_string(), "0." + std::string(81, '2'));
+  EXPECT_EQ((d("999999999") + six).to_string(), "999999999." + sixes(63));
+  EXPECT_EQ((d("999999998") + six).to_string(), "999999998." + sixes(72));
+  EXPECT_EQ((d(std::string(45, '9') + ".5") + d("." + std::string(40, '5'))).to_string(), "1" + std::string(45, '0') + ".0" + std::string(26, '5'));
+  EXPECT_EQ((d(std::string(72, '9')) + d(".5")).to_string(), std::string(72, '9'));
+  EXPECT_EQ((d(std::string(73, '9')) - d("." + ones(20))).to_string(), std::string(73, '9'));
+  EXPECT_EQ((d(std::string(81, '9')) - d("1")).to_string(), std::string(80, '9') + "8");
+  EXPECT_THROW(d(std::string(81, '9')) + d(".5"), std::overflow_error);
+}
+
+// Zeros fill what its whole part leaves of the nine words, as the value was
+// computed: a difference, product or quotient below 1 takes none, and a sum
+// keeps a word for a carry that did not come.
+TEST(ExecDecimal, TextIsPaddedWithinNineWords) {
+  const auto zeros = [](int n) { return std::string(static_cast<size_t>(n), '0'); };
+  EXPECT_EQ(d("1.5").text(4), "1.5000");
+  EXPECT_EQ(d("1.25").text(1), "1.3");
+  EXPECT_EQ(d("0.5").text(81), "0.5" + zeros(71));
+  EXPECT_EQ(d("0.0").text(81), "0." + zeros(72));
+  EXPECT_EQ(d("1234567890.5").text(81), "1234567890.5" + zeros(62));
+  EXPECT_EQ((d("999999998") + d(".5")).text(81), "999999998.5" + zeros(71));
+  EXPECT_EQ((d("999999999") + d(".5")).text(81), "999999999.5" + zeros(62));
+  EXPECT_EQ((d("999999999") + d(".5")).negated().text(81), "-999999999.5" + zeros(62));
+  EXPECT_EQ((d("0.5") - d("0.25")).text(81), "0.25" + zeros(79));
+  EXPECT_EQ((d("1.5") - d("1.5")).text(81), "0." + zeros(72));
+  EXPECT_EQ((d(".5") * d(".5")).text(81), "0.25" + zeros(79));
+  EXPECT_EQ(Decimal::divide(d("1"), d("3"), 4)->text(81), "0.333333333" + zeros(72));
 }
 
 TEST(ExecDouble, MySqlsTextForDoubles) {
