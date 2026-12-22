@@ -204,12 +204,14 @@ case "$step" in
     ;;
   deb)
     # Dannan's packages come from the apt repository, as a user's build has
-    # them (docs/packaging.md).
+    # them (docs/packaging.md), at the version debian/control admits: apt's
+    # resolver would otherwise take the newest Dannan and refuse the range.
     if [ ! -f /etc/apt/sources.list.d/tomcully.sources ]; then
       curl -fsSLo /etc/apt/sources.list.d/tomcully.sources https://tomcully.com/apt/tomcully.sources
     fi
     apt-get update
     cd "$top"
+    sh tools/install_dannan.sh
     apt-get build-dep -y ./
     DEB_BUILD_OPTIONS="parallel=$jobs" tools/build-deb.sh
     lintian --fail-on error,warning build-deb/*.changes

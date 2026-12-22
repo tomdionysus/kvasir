@@ -2,6 +2,25 @@
 
 The record, newest first. Each entry says what landed, with its gate counts.
 
+## 2026-12-22: ROUND of a BIGINT to a negative place overflows with 1690
+
+Gate: release and clang on node-e, each 584 tests and 5018 of 5018 differential
+statements. Red first on node-e: 5005 of 5018.
+
+- **Wrong numbers, in 0.1.0 and 0.1.1 too**: ROUND of a BIGINT or BIGINT
+  UNSIGNED to a negative place wrapped past the type's range (ROUND of
+  9223372036854775807 to -1 read -9223372036854775806); it is MySQL's error
+  1690 now, naming the expression as MySQL writes it.
+- TRUNCATE is left as it was: it moves toward zero and never overflows, and
+  MySQL's TRUNCATE(b, -19) of a signed value wraps 10^19 to signed, which
+  Kvasir already matched (8446744073709551616 for 9223372036854775804).
+- 22 statements, literals and columns; MySQL's answers recorded twice on a
+  warm server (the first after a start answered an old statement with 1146
+  where every recording gives 1109).
+- Also today: develop's CI installs Dannan through tools/install_dannan.sh
+  (ccc5a0f, 8 of 8 jobs green), at the maintainer's word.
+- Branch deleted, merged: `feature/round-overflow` (forge and local).
+
 ## 2026-12-11: COLLATION, CHARSET, COERCIBILITY, and the collation an expression is compared under
 
 Gate: release and clang on node-b at 6c9b31c (2026-12-22), each 584 tests and
