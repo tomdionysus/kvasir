@@ -844,17 +844,25 @@ Value Evaluator::number_function_value(const Expr& e) {
     if (places <= -20) return signed_ ? Value(int64_t{0}) : Value(uint64_t{0});
     uint64_t p = 1;
     for (int64_t i = 0; i < -places; ++i) p *= 10;
-    if (unsigned_) {
-      uint64_t q = *unsigned_ / p;
-      if (round && *unsigned_ % p >= (p + 1) / 2) ++q;
-      return q * p;
+    // TRUNCATE moves toward zero and never overflows. MySQL divides a signed
+    // value by 10^19 taken as signed, so TRUNCATE(b, -19) wraps as here.
+    if (!round) {
+      if (unsigned_) return *unsigned_ / p * p;
+      const auto ip = static_cast<int64_t>(p);
+      return *signed_ / ip * ip;
     }
-    const int64_t x = *signed_;
-    const auto ip = static_cast<int64_t>(p);
-    int64_t q = x / ip;
-    const int64_t r = x % ip;
-    if (round && (r < 0 ? -r : r) * 2 >= ip) q += x < 0 ? -1 : 1;
-    return q * ip;
+    const bool negative = signed_ && *signed_ < 0;
+    const uint64_t magnitude = unsigned_ ? *unsigned_ : negative ? uint64_t{0} - static_cast<uint64_t>(*signed_) : static_cast<uint64_t>(*signed_);
+    uint64_t q = magnitude / p;
+    if (magnitude % p >= p / 2) ++q;
+    const uint64_t largest = unsigned_ ? std::numeric_limits<uint64_t>::max() : static_cast<uint64_t>(std::numeric_limits<int64_t>::max());
+    if (q > largest / p)
+      throw SqlError(er_data_out_of_range, "22003",
+                     std::string(unsigned_ ? "BIGINT UNSIGNED" : "BIGINT") + " value is out of range in '" +
+                         mysql_text(e, _settings.columns, _settings.result_collation) + "'");
+    if (unsigned_) return q * p;
+    const auto rounded = static_cast<int64_t>(q * p);
+    return negative ? -rounded : rounded;
   }
   const Decimal x = exact ? *exact : Decimal::from_int(0);
   if (places < 0) {
