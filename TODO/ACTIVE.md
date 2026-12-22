@@ -51,8 +51,14 @@ it. What landed, and how, is in `TODO/COMPLETED.md`; this file is the plan.
      because the apt repository serves Dannan 0.15.0; at the maintainer's
      word CI installs through tools/install_dannan.sh (ccc5a0f, 8 of 8 green).
   6. In progress on `feature/round-overflow` (this worktree): the statements
-     and recording are committed (ea34329, 5017 statements); next, the red run,
-     then `build/edit37-after-merge.txt`, then green.
+     and recording are committed (ea34329, 5018 statements). Red on node-e
+     2026-12-22: 5005 of 5018, the 13 failures all ROUND overflows wrapping
+     where MySQL gives 1690. The mend (uncommitted in functions.cpp) is
+     edit37 changed: TRUNCATE keeps its old path, because MySQL's own
+     TRUNCATE(b, -19) wraps 10^19 to signed and Kvasir already matched it;
+     only ROUND checks for overflow. Green run on node-e in flight
+     (build/gate-green.out); then the clang gate, commit, merge to develop,
+     push both servers, delete the branch (recording it first).
   7. Tell the maintainer what 0.1.0 and 0.1.1 have of these defects:
      - a literal or ROUND past 81 digits;
      - DIV past 2^53;
@@ -60,7 +66,8 @@ it. What landed, and how, is in `TODO/COMPLETED.md`; this file is the plan.
      - a computed DOUBLE's text;
      - quotients grouped, sorted or added up by digits not shown.
   8. Drop the scratch database `probe_m` on the reference server.
-- **Then: the Dannan 0.15.0 repin, as 0.2.0** (worktree `build/wt-repin`,
+- **Then: the Dannan 0.15.0 repin, as 0.2.0** (develop merged in as
+  162abf8; it was rebased by mistake and put back, the forge never forced) (worktree `build/wt-repin`,
   branch feature/dannan-0.15). Preparation needs no word. The version, the
   release and the merge to main wait for the maintainer's yes, and
   LLMS.yaml is to be updated before it. It needs:
@@ -313,6 +320,12 @@ classical certificates; without this none could connect.
 
 ### Relayed by the coordinator, 2026-12-22
 
+- Develop's CI installs Dannan through tools/install_dannan.sh, as CodeQL
+  does (the maintainer's "Fix that CI in github", and the coordinator's
+  reason: CI must build against the version develop pins, not whatever the
+  apt repository serves that day). ccc5a0f, 8 of 8 jobs green.
+- Node-e joined the board; it has libdannan-dev 0.14.2 installed, so the
+  0.15.0 build there needs Dannan built in the work tree.
 - Dagda's DurableStore comes first, as Dagda 0.9.0 on Dannan 0.15.0. Both
   0.9.0 and 0.10.0 (v20, P0 stages 2 to 4) are one-way: 0.9.0 wraps with
   custody v2, which 0.8.x cannot read, so moving to it stops the whole
