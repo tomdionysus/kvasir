@@ -42,15 +42,16 @@ it. What landed, and how, is in `TODO/COMPLETED.md`; this file is the plan.
     still carry the old address, and 0.1.0 and 0.1.1 (released) lie under
     nearly all of it, which a later note holds. Asked the coordinator which
     to rewrite; nothing rewritten until answered.
-  - Owed before this branch's gate (the coordinator): the commit
-    simulator's four tests of 40 seeds become eight named schedules.
+  - The coordinator's "named schedules before the gate" is done on this
+    branch (a319d48, 1f2fdf9): each schedule run once, and each fails for
+    its own rule's reason with that rule out.
   - Owed replies: the capability principle (a line in CLAUDE.md, and a
     report of every limit that exists only because of how Kvasir is built,
     with its cause and layer, before fixing); a post-quantum inventory;
     Dagda's GC rule (Kvasir runs no collector of its own).
   - Build machines: only node-a and node-c are left (one retired, node-b
     down since 2026-12-18); Tir ML holds their cores and yields.
-- **Next, in order:** the named schedules; one release run of this branch
+- **Next, in order:** one release run of this branch
   (cores waited for in the background); clang; the steps below.
 - **No push to the forge** until the coordinator lifts the hold for all. It
   released one push (14:48Z, c3b040c..1f2e68a, no error). Commits stay local;
