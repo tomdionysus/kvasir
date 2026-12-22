@@ -97,6 +97,12 @@ value and error with what a MySQL 8.4.13 server answered: all 4811 match.
 Connector/J's `getTables` and `getColumns` against a running node answer as
 MySQL's do, field for field.
 
+MySQL 8.4 is the reference Kvasir is measured against, and the floor it must reach:
+anything a client can do against MySQL 8.4 is to work against Kvasir, at the same
+scale, with MySQL's own limits as the only limits. What is not covered yet is
+refused with MySQL's error for it, and each such gap is a defect in the plan, not a
+choice.
+
 - **Connections.** The MySQL client/server protocol over TLS, `caching_sha2_password`
   only, accounts from the settings with Argon2id credentials, and a back-off on
   failed sign-ins.
