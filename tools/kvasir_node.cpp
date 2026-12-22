@@ -91,8 +91,8 @@ int main(int argc, char** argv) {
   const dannan::config::ProcessEnvironment environment;
   // The process's sink from its first line, text at INFO on stderr; what is
   // behind it may be swapped later without the loggers handed out changing.
-  const auto sink = std::make_shared<dannan::status::SwappableSink>(
-      dannan::status::console_sink(dannan::status::LogFormat::text, dannan::status::LogLevel::info, clock));
+  const auto sink =
+      std::make_shared<dannan::status::SwappableSink>(dannan::status::console_sink(dannan::status::LogFormat::text, dannan::status::LogLevel::info, clock));
   const dannan::status::ScopedLogger log(sink, "kvasir-node");
   try {
     const auto settings = reader(environment).read(std::vector<std::string>(argv + 1, argv + argc));

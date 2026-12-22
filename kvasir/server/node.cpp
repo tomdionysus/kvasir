@@ -34,7 +34,8 @@ dannan::sched::WorkerPoolConfig pool_config() {
 inline constexpr const char* classical_groups = "X25519:secp256r1:secp384r1";
 inline constexpr const char* classical_signatures = "ecdsa_secp256r1_sha256:ecdsa_secp384r1_sha384:ecdsa_secp521r1_sha512:ed25519";
 
-dannan::listen::ListenerConfig listener_config(const NodeSettings& settings, const dannan::crypto::TlsAlgorithms& tls, const dannan::status::ScopedLogger& log) {
+dannan::listen::ListenerConfig listener_config(const NodeSettings& settings, const dannan::crypto::TlsAlgorithms& tls,
+                                               const dannan::status::ScopedLogger& log) {
   dannan::listen::ListenerConfig config;
   config.name = "mysql";
   config.host = settings.host;
@@ -57,8 +58,8 @@ dannan::listen::ListenerConfig listener_config(const NodeSettings& settings, con
 // Lugh's rules: five free failures per account, twenty per address, then a
 // wait from a second, doubling, to fifteen minutes; forgotten after an hour
 // without a failure.
-Node::Node(const NodeSettings& settings, const dannan::contract::TimeSource& time, const dannan::contract::WallClock& clock,
-           dannan::crypto::Entropy& entropy, const dannan::crypto::TlsAlgorithms& tls, dannan::status::ScopedLogger log, NodeIdentity identity)
+Node::Node(const NodeSettings& settings, const dannan::contract::TimeSource& time, const dannan::contract::WallClock& clock, dannan::crypto::Entropy& entropy,
+           const dannan::crypto::TlsAlgorithms& tls, dannan::status::ScopedLogger log, NodeIdentity identity)
     : _identity(std::move(identity)),
       _registry(settings.ack_level, _identity.server_version, _identity.version_comment),
       _accounts(settings.users),

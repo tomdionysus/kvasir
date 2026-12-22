@@ -18,12 +18,12 @@
 
 #include "dannan/contract/thread_safety.h"
 #include "dannan/contract/time_source.h"
+#include "dannan/crypto/ports.h"
 #include "dannan/identity/secure_memory.h"
 #include "dannan/listen/backoff.h"
 #include "kvasir/protocol/codec.h"
 #include "kvasir/protocol/messages.h"
 #include "kvasir/protocol/packet.h"
-#include "dannan/crypto/ports.h"
 
 // A connection's sign-in, the MySQL protocol's connection phase, as a state
 // machine with no I/O: the owner feeds it the client's packets and the

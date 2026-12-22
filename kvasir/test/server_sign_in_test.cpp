@@ -35,13 +35,13 @@
 #include <string_view>
 #include <vector>
 
+#include "dannan/crypto/openssl/adapters.h"
 #include "dannan/test/fixtures/stepped_time.h"
 #include "kvasir/protocol/caching_sha2.h"
 #include "kvasir/protocol/codec.h"
 #include "kvasir/protocol/messages.h"
 #include "kvasir/protocol/packet.h"
 #include "kvasir/server/sign_in.h"
-#include "dannan/crypto/openssl/adapters.h"
 
 namespace kvasir::server {
 namespace {

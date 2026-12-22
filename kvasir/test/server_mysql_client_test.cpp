@@ -547,7 +547,9 @@ TEST_F(MysqlClient, APeerThatHangsUpEndsOnlyItsConnection) {
 
 // A client that offers ML-KEM agrees the Suite's post-quantum group first
 // (the maintainer's post-quantum order).
-TEST_F(MysqlClient, AClientOfferingMlKemAgreesThePostQuantumGroup) { EXPECT_STRCASEEQ(agreed_group(port(), "X25519MLKEM768:X25519").c_str(), "X25519MLKEM768"); }
+TEST_F(MysqlClient, AClientOfferingMlKemAgreesThePostQuantumGroup) {
+  EXPECT_STRCASEEQ(agreed_group(port(), "X25519MLKEM768:X25519").c_str(), "X25519MLKEM768");
+}
 
 // Today's MySQL clients offer only classical groups: they are served, each
 // handshake WARNed under mysql.groups (the maintainer, 2026-12-22: admitted,

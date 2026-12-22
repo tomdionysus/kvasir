@@ -22,12 +22,12 @@
 #include <string>
 #include <vector>
 
+#include "dannan/crypto/openssl/adapters.h"
 #include "dannan/listen/backoff.h"
 #include "dannan/test/fixtures/stepped_time.h"
 #include "kvasir/protocol/caching_sha2.h"
 #include "kvasir/protocol/messages.h"
 #include "kvasir/server/connection.h"
-#include "dannan/crypto/openssl/adapters.h"
 
 namespace kvasir::server {
 namespace {
