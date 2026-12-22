@@ -58,8 +58,8 @@ it. What landed, and how, is in `TODO/COMPLETED.md`; this file is the plan.
   - Hosted CodeQL has failed on develop since 2026-12-14: it installs the
     newest libdannan-dev (0.15.0) and CMake asks for 0.14 (CI itself
     passes: tools/ci.sh builds Dannan from the pinned tag). The fix, approved
-    by the coordinator: CI and CodeQL install the libdannan-dev debian/control
-    admits (`tools/install_dannan.sh`, 0ade2e5), on develop, red seen first,
+    by the coordinator: CodeQL alone installs the libdannan-dev debian/control
+    admits (`tools/install_dannan.sh`; ci.yml is left alone), on develop, red seen first,
     then green; CodeQL gains workflow_dispatch so that is seen without
     waiting a week.
   - The old-history bundle stays until main is green after a merge (the
