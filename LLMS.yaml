@@ -216,7 +216,7 @@ interfaces:
       Dannan's C++ library, found as an installed package. The node uses its
       listener, TLS, password hashing, sign-in back-off, settings, logging,
       clocks and worker pool. The tests also use its agreement and simulator.
-    versions: ["0.14"]
+    versions: ["0.15"]
     specification: https://github.com/tomdionysus/dannan
 
 standards:
