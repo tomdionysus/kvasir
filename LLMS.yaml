@@ -261,9 +261,10 @@ standards:
     url: https://www.rfc-editor.org/rfc/rfc8446
     relationship: uses
     conformance: >-
-      Kvasir leaves key exchange groups to OpenSSL. Debian 13's version
-      offers the post-quantum hybrid X25519MLKEM768 beside classical ones;
-      Kvasir's tests do not check it.
+      Key exchange is the post-quantum hybrid X25519MLKEM768 first, and the
+      tests check the group a client agrees. Classical groups are taken from
+      MySQL clients only while tls.relaxations.mysql.groups is admitted, each
+      handshake WARNed.
   - name: TLS 1.2
     title: The Transport Layer Security (TLS) Protocol Version 1.2
     publisher: IETF
@@ -352,7 +353,7 @@ dependencies:
     kind: library
     relationship: requires
     needed_for: [build, runtime]
-    version: "3"
+    version: "3.5 or later"
     url: https://www.openssl.org/
     description: Linked for Dannan's TLS and cryptography. The tests make their certificates with it.
   - name: yaml-cpp
