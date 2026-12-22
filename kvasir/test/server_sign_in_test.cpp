@@ -41,7 +41,7 @@
 #include "kvasir/protocol/messages.h"
 #include "kvasir/protocol/packet.h"
 #include "kvasir/server/sign_in.h"
-#include "kvasir/server/system_entropy.h"
+#include "dannan/crypto/openssl/adapters.h"
 
 namespace kvasir::server {
 namespace {
@@ -134,7 +134,7 @@ struct Guard {
 };
 
 // Entropy that gives out the bytes it was told to, in order, and no others.
-class ScriptedEntropy : public Entropy {
+class ScriptedEntropy : public dannan::crypto::Entropy {
  public:
   explicit ScriptedEntropy(std::vector<uint8_t> script) : _script(std::move(script)) {}
   void fill(std::span<uint8_t> out) override {
@@ -430,7 +430,7 @@ TEST(ServerSignIn, AnAnswerToNoQuestionClosesTheConnection) {
 
 // The system's own bytes, drawn twice: allowed, and not the same.
 TEST(ServerSignIn, NoncesHaveNoNul) {
-  SystemEntropy entropy;
+  dannan::crypto::openssl::SystemEntropy entropy;
   const auto first = make_nonce(entropy), second = make_nonce(entropy);
   for (const auto& nonce : {first, second})
     for (const auto byte : nonce) EXPECT_NE(byte, 0);

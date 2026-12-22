@@ -2,6 +2,29 @@
 
 The record, newest first. Each entry says what landed, with its gate counts.
 
+## 2026-12-22: the Dannan 0.15.0 port, merged to develop
+
+Gate: release and clang on node-e against Dannan 0.15.0 built from its tag
+into a prefix, each 590 tests and 5018 of 5018 differential statements, no
+warnings; ASan+UBSan and TSan once each on node-e (`tools/ci.sh`, Dannan
+sanitized from its tag), 590 tests and 5018 of 5018, nothing reported.
+First build on node-a: 589 passed, 1 failed (the test compared
+OpenSSL's group name with case; 3.5 gives "x25519").
+
+- CMake pins 0.15.0 and OpenSSL 3.5; debian/control takes libdannan-dev
+  [0.15.0, 0.16~) and libssl-dev (>= 3.5).
+- Kvasir's own entropy port went; it takes Dannan's `crypto::Entropy`.
+- The root makes the clocks, ProcessEnvironment and StandardSuite; Node
+  takes the Suite's TlsAlgorithms and a ScopedLogger.
+- Post-quantum key exchange first. Classical groups and certificates for
+  MySQL clients under the Relaxations `mysql.groups` and
+  `mysql.certificate`, admitted and WARNed by default (the maintainer's
+  ruling), each refused by its option; RSA refused at start.
+- Six new tests (the agreed group, the WARNs, groups refused, RSA refused,
+  the two settings). Docs: README, CONTRIBUTING, packaging, the manual
+  page, mysql-compatibility.md and LLMS.yaml.
+- Branch deleted, merged: `feature/dannan-0.15` (forge and local).
+
 ## 2026-12-22: ROUND of a BIGINT to a negative place overflows with 1690
 
 Gate: release and clang on node-e, each 584 tests and 5018 of 5018 differential

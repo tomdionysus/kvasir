@@ -38,8 +38,8 @@ sudo apt install kvasir
 ## Build
 
 What this branch adds since the last release is built from source. It needs a C++20
-compiler (GCC 14 or Clang 19), CMake 3.24 or later, OpenSSL 3, Dannan's
-development package (`libdannan-dev` 0.14, which brings the Boost, 1.92.0, and
+compiler (GCC 14 or Clang 19), CMake 3.24 or later, OpenSSL 3.5, Dannan's
+development package (`libdannan-dev` 0.15, which brings the Boost, 1.92.0, and
 yaml-cpp it was built with) from the tomcully.com apt repository, and
 GoogleTest and Debian's MariaDB client library (`libmariadb-dev`, which the
 tests drive a node with) for the tests. Dannan is always the installed

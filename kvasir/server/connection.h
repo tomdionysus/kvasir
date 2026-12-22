@@ -18,11 +18,11 @@
 
 #include "dannan/contract/time_source.h"
 #include "dannan/contract/time_wait.h"
+#include "dannan/crypto/ports.h"
 #include "dannan/identity/secure_memory.h"
 #include "kvasir/exec/session.h"
 #include "kvasir/protocol/packet.h"
 #include "kvasir/server/commands.h"
-#include "kvasir/server/entropy.h"
 #include "kvasir/server/sign_in.h"
 #include "kvasir/server/statistics.h"
 
@@ -97,7 +97,7 @@ struct NodeServices {
   // What the sessions' NOW() reads.
   const dannan::contract::WallClock& clock;
   // What each greeting's nonce is drawn from.
-  Entropy& entropy;
+  dannan::crypto::Entropy& entropy;
 };
 
 class Connection : public std::enable_shared_from_this<Connection> {

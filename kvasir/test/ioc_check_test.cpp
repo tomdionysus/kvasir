@@ -93,8 +93,8 @@ const std::vector<Pattern>& patterns() {
        "setrlimit(RLIMIT_CORE, &none);"},
       // The concrete adapters and sinks, by name: all else takes the port.
       {"concrete adapter",
-       {"SystemEntropy", "ConsoleSink", "JsonSink", "console_sink"},
-       std::regex(R"(\b(?:SystemEntropy|ConsoleSink|JsonSink|console_sink)\b)"),
+       {"SystemEntropy", "ConsoleSink", "JsonSink", "console_sink", "StandardSuite", "ProcessEnvironment"},
+       std::regex(R"(\b(?:SystemEntropy|ConsoleSink|JsonSink|console_sink|StandardSuite|ProcessEnvironment)\b)"),
        "SystemEntropy entropy;"},
       {"Dannan clock or environment",
        {"SteadyTimeSource", "SystemWallClock", "steady_time_source", "system_wall_clock", "process_environment"},
@@ -116,8 +116,6 @@ const std::vector<Pattern>& patterns() {
 const std::set<std::string>& exempt() {
   static const std::set<std::string> all = {
       "tools/kvasir_node.cpp",
-      "kvasir/server/system_entropy.h",  // SystemEntropy: Dannan's generator
-      "kvasir/server/system_entropy.cpp",
       "tools/kvasir_casing.cpp",
       "tools/kvasir_ducet.cpp",
       "tools/kvasir_general_ci.cpp",

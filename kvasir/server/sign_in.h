@@ -23,7 +23,7 @@
 #include "kvasir/protocol/codec.h"
 #include "kvasir/protocol/messages.h"
 #include "kvasir/protocol/packet.h"
-#include "kvasir/server/entropy.h"
+#include "dannan/crypto/ports.h"
 
 // A connection's sign-in, the MySQL protocol's connection phase, as a state
 // machine with no I/O: the owner feeds it the client's packets and the
@@ -98,7 +98,7 @@ struct SignInSettings {
 
 // Twenty bytes drawn from `entropy`, each from 1 to 127 and never '$', as
 // MySQL's are (observed): Connector/J reads them as ASCII.
-std::array<uint8_t, protocol::nonce_size> make_nonce(Entropy& entropy);
+std::array<uint8_t, protocol::nonce_size> make_nonce(dannan::crypto::Entropy& entropy);
 
 // What the owner does after a step, in this order: write `out`; then, if
 // `start_tls`, take the server side of the TLS handshake and call tls_up();

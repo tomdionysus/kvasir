@@ -28,12 +28,13 @@ include(GNUInstallDirs)
 # CMake config: libdannan-dev from the apt repository or, for a sanitizer or
 # fuzz build, Dannan built from its tag with the same sanitizers and
 # installed into a prefix on CMAKE_PREFIX_PATH (tools/ci.sh). Never a copy
-# and never fetched. Its version file is SameMinorVersion: 0.14.1 takes any
-# 0.14.x from 0.14.1. Its config brings the Boost it was built with, exactly
+# and never fetched. Its version file is SameMinorVersion: 0.15.0 takes any
+# 0.15.x. Its config brings the Boost it was built with, exactly
 # (Boost's types are in Dannan's ABI), so Kvasir finds no Boost of its own.
-set(KVASIR_DANNAN_VERSION "0.14.1" CACHE STRING "The Dannan release Kvasir is built against")
+set(KVASIR_DANNAN_VERSION "0.15.0" CACHE STRING "The Dannan release Kvasir is built against")
 find_package(dannan ${KVASIR_DANNAN_VERSION} CONFIG REQUIRED)
-find_package(OpenSSL 3 REQUIRED COMPONENTS Crypto SSL)
+# Dannan 0.15.0 needs 3.5, for ML-KEM and ML-DSA in TLS.
+find_package(OpenSSL 3.5 REQUIRED COMPONENTS Crypto SSL)
 find_package(Threads REQUIRED)
 
 # A fuzz build runs under its sanitizers, and links a Dannan built with the

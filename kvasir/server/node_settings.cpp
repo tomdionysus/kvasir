@@ -10,6 +10,7 @@
 #include <algorithm>
 #include <stdexcept>
 
+#include "dannan/supervise/node_program.h"
 #include "kvasir/exec/variables.h"
 #include "kvasir/server/accounts.h"
 
@@ -18,8 +19,17 @@ namespace kvasir::server {
 using dannan::config::ConfigError;
 using dannan::config::Setting;
 
-std::vector<Setting> node_settings() {
-  return {
+namespace {
+
+inline constexpr const char* groups_relaxation = "mysql.groups";
+inline constexpr const char* groups_allow = "a classical key exchange group agreed with a MySQL client";
+inline constexpr const char* certificate_relaxation = "mysql.certificate";
+inline constexpr const char* certificate_allow = "the MySQL listener's classical certificate";
+
+}  // namespace
+
+void add_node_settings(dannan::config::Reader& reader) {
+  reader.settings = {
       Setting{"version", Setting::Kind::toggle, "--version", "", "print the version and exit"},
       // A key a.b is the flag --a-b and the variable KVASIR_A_B (the
       // maintainer, 2026-11-20).
@@ -34,6 +44,8 @@ std::vector<Setting> node_settings() {
       Setting{"log.level", Setting::Kind::value, "--log-level", "KVASIR_LOG_LEVEL", "the least a logged line is: debug, info, warn or error (info)"},
       Setting{"log.format", Setting::Kind::value, "--log-format", "KVASIR_LOG_FORMAT", "text, or json for a log shipper (text)"},
   };
+  dannan::supervise::add_relaxation_setting(reader, "KVASIR", groups_relaxation, groups_allow);
+  dannan::supervise::add_relaxation_setting(reader, "KVASIR", certificate_relaxation, certificate_allow);
 }
 
 NodeSettings read_node_settings(const dannan::config::Settings& settings) {
@@ -78,6 +90,8 @@ NodeSettings read_node_settings(const dannan::config::Settings& settings) {
       throw settings.refuse("log.format", "a log format: text or json");
     }
   }
+  out.classical_groups = dannan::supervise::relaxation_setting(settings, groups_relaxation, groups_allow);
+  out.classical_certificate = dannan::supervise::relaxation_setting(settings, certificate_relaxation, certificate_allow);
   return out;
 }
 

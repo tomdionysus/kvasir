@@ -16,6 +16,8 @@
 #include <mysql.h>
 #include <openssl/bio.h>
 #include <openssl/pem.h>
+#include <openssl/ssl.h>
+#include <openssl/x509.h>
 
 #include <array>
 #include <boost/asio/io_context.hpp>
@@ -33,13 +35,15 @@
 #include <vector>
 
 #include "dannan/contract/time_source.h"
+#include "dannan/crypto/openssl/standard.h"
 #include "dannan/identity/certificate.h"
 #include "dannan/identity/signing.h"
+#include "dannan/status/log.h"
 #include "dannan/test/fixtures/ports.h"
+#include "dannan/test/fixtures/recording_sink.h"
 #include "dannan/test/fixtures/temp_dir.h"
 #include "kvasir/server/accounts.h"
 #include "kvasir/server/node.h"
-#include "kvasir/server/system_entropy.h"
 
 namespace kvasir::server {
 namespace {
@@ -48,6 +52,52 @@ constexpr const char* password = "kvasir-client-test";
 
 uint64_t now_ms() {
   return static_cast<uint64_t>(std::chrono::duration_cast<std::chrono::milliseconds>(std::chrono::system_clock::now().time_since_epoch()).count());
+}
+
+// A client that offers only `groups`: it reads the server's greeting, asks
+// for TLS with an SSLRequest (manual, "Protocol::SSLRequest"), and makes the
+// handshake. Then it signs in as an account that does not exist and reads the
+// answer: the listener hands a stream up only once its Relaxations have
+// admitted it, so an answer means any WARN is written. The group agreed, or
+// empty when the handshake fails.
+// OpenSSL names groups without regard to case, and OpenSSL 3.5 gives X25519
+// as "x25519": the tests compare the names so.
+std::string agreed_group(uint16_t port, const char* groups) {
+  boost::asio::io_context io;
+  boost::asio::ip::tcp::socket socket(io);
+  socket.connect({boost::asio::ip::make_address("127.0.0.1"), port});
+  std::array<uint8_t, 4> header{};
+  boost::asio::read(socket, boost::asio::buffer(header));
+  std::vector<uint8_t> greeting(header[0] | (header[1] << 8) | (header[2] << 16));
+  boost::asio::read(socket, boost::asio::buffer(greeting));
+  // CLIENT_PROTOCOL_41, CLIENT_SSL, CLIENT_SECURE_CONNECTION and
+  // CLIENT_PLUGIN_AUTH; a 16 MiB packet; utf8mb4_0900_ai_ci; 23 zeros.
+  std::array<uint8_t, 36> request{32, 0, 0, 1, 0x00, 0x8a, 0x08, 0x00, 0, 0, 0, 1, 255};
+  boost::asio::write(socket, boost::asio::buffer(request));
+  std::unique_ptr<SSL_CTX, decltype(&SSL_CTX_free)> context(SSL_CTX_new(TLS_client_method()), SSL_CTX_free);
+  SSL_CTX_set_verify(context.get(), SSL_VERIFY_NONE, nullptr);
+  if (SSL_CTX_set1_groups_list(context.get(), groups) != 1) return "";
+  std::unique_ptr<SSL, decltype(&SSL_free)> session(SSL_new(context.get()), SSL_free);
+  SSL_set_fd(session.get(), socket.native_handle());
+  if (SSL_connect(session.get()) != 1) return "";
+  const char* name = SSL_get0_group_name(session.get());
+  const std::string agreed = name ? name : "";
+  // HandshakeResponse41: the same capabilities, an unknown user, no
+  // auth response, caching_sha2_password.
+  std::vector<uint8_t> response{0x00, 0x8a, 0x08, 0x00, 0, 0, 0, 1, 255};
+  response.resize(32, 0);
+  for (const char c : std::string("kvasir-no-such-user")) response.push_back(static_cast<uint8_t>(c));
+  response.push_back(0);
+  response.push_back(0);
+  for (const char c : std::string("caching_sha2_password")) response.push_back(static_cast<uint8_t>(c));
+  response.push_back(0);
+  std::vector<uint8_t> packet{static_cast<uint8_t>(response.size()), 0, 0, 2};
+  packet.insert(packet.end(), response.begin(), response.end());
+  if (SSL_write(session.get(), packet.data(), static_cast<int>(packet.size())) <= 0) return "";
+  std::array<uint8_t, 4> answer{};
+  if (SSL_read(session.get(), answer.data(), static_cast<int>(answer.size())) <= 0) return "";
+  SSL_shutdown(session.get());
+  return agreed;
 }
 
 std::string key_pem(const dannan::identity::SigningKey& key) {
@@ -217,7 +267,10 @@ class MysqlClient : public ::testing::Test {
     settings.ack_level = "ephemeral";
     const std::string text(password);
     settings.users = {"root:" + make_credential({reinterpret_cast<const uint8_t*>(text.data()), text.size()}, cheap())};
-    _node = std::make_unique<Node>(settings, _time, _clock, _entropy);
+    settings.classical_groups = {"mysql.groups", "a classical key exchange group agreed with a MySQL client"};
+    settings.classical_certificate = {"mysql.certificate", "the MySQL listener's classical certificate"};
+    adjust(settings);
+    _node = std::make_unique<Node>(settings, _time, _clock, _suite.suite().entropy, _suite.suite().tls, dannan::status::ScopedLogger(_log, "mysql"));
     for (auto& thread : _serving) thread = std::thread([this] { _node->run(); });
   }
 
@@ -228,6 +281,9 @@ class MysqlClient : public ::testing::Test {
   }
 
   uint16_t port() const { return _node->port(); }
+  const dannan::test::RecordingSink& log() const { return *_log; }
+  // A fixture's own settings, before the node starts.
+  virtual void adjust(NodeSettings&) {}
 
   // A connection over TLS, required, signing in with caching_sha2_password
   // as a MySQL 8.4 client does by default. The node's certificate is the
@@ -257,7 +313,8 @@ class MysqlClient : public ::testing::Test {
   dannan::test::TempDir _dir;
   dannan::contract::SteadyTimeSource _time;
   dannan::contract::SystemWallClock _clock;
-  SystemEntropy _entropy;
+  const dannan::crypto::openssl::StandardSuite _suite;
+  const std::shared_ptr<dannan::test::RecordingSink> _log = std::make_shared<dannan::test::RecordingSink>();
   std::unique_ptr<Node> _node;
   std::array<std::thread, 2> _serving;
 };
@@ -486,6 +543,72 @@ TEST_F(MysqlClient, APeerThatHangsUpEndsOnlyItsConnection) {
   auto c = connect();
   ASSERT_TRUE(c);
   EXPECT_EQ(single_int(c.get(), "SELECT 1"), 1);
+}
+
+// A client that offers ML-KEM agrees the Suite's post-quantum group first
+// (the maintainer's post-quantum order).
+TEST_F(MysqlClient, AClientOfferingMlKemAgreesThePostQuantumGroup) { EXPECT_STRCASEEQ(agreed_group(port(), "X25519MLKEM768:X25519").c_str(), "X25519MLKEM768"); }
+
+// Today's MySQL clients offer only classical groups: they are served, each
+// handshake WARNed under mysql.groups (the maintainer, 2026-12-22: admitted,
+// WARNed, refusable), and the test's ECDSA certificate under
+// mysql.certificate.
+TEST_F(MysqlClient, AClassicalClientIsServedAndWarned) {
+  EXPECT_STRCASEEQ(agreed_group(port(), "X25519").c_str(), "X25519");
+  EXPECT_EQ(log().count(dannan::status::LogLevel::warn, "mysql.groups"), 1u) << log().text();
+  EXPECT_EQ(log().count(dannan::status::LogLevel::warn, "mysql.certificate"), 1u) << log().text();
+}
+
+// With mysql.groups refused the node serves post-quantum key exchange only.
+class MysqlClientGroupsRefused : public MysqlClient {
+ protected:
+  void adjust(NodeSettings& settings) override { settings.classical_groups.refuse = true; }
+};
+
+TEST_F(MysqlClientGroupsRefused, AClassicalClientIsRefusedAndAPostQuantumOneServed) {
+  EXPECT_EQ(agreed_group(port(), "X25519:secp256r1"), "");
+  EXPECT_STRCASEEQ(agreed_group(port(), "X25519MLKEM768").c_str(), "X25519MLKEM768");
+}
+
+// The stack takes no RSA: a node given an RSA certificate does not start.
+TEST(MysqlNode, AnRsaCertificateIsRefusedAtStart) {
+  dannan::test::TempDir dir;
+  std::unique_ptr<EVP_PKEY, decltype(&EVP_PKEY_free)> key(EVP_RSA_gen(3072), EVP_PKEY_free);
+  ASSERT_TRUE(key);
+  std::unique_ptr<X509, decltype(&X509_free)> certificate(X509_new(), X509_free);
+  ASN1_INTEGER_set(X509_get_serialNumber(certificate.get()), 1);
+  X509_gmtime_adj(X509_getm_notBefore(certificate.get()), -60);
+  X509_gmtime_adj(X509_getm_notAfter(certificate.get()), 3600);
+  X509_set_pubkey(certificate.get(), key.get());
+  X509_NAME_add_entry_by_txt(X509_get_subject_name(certificate.get()), "CN", MBSTRING_ASC, reinterpret_cast<const unsigned char*>("rsa"), -1, -1, 0);
+  X509_set_issuer_name(certificate.get(), X509_get_subject_name(certificate.get()));
+  ASSERT_GT(X509_sign(certificate.get(), key.get(), EVP_sha256()), 0);
+  const auto pem = [](auto write) {
+    std::unique_ptr<BIO, decltype(&BIO_free)> bio(BIO_new(BIO_s_mem()), BIO_free);
+    write(bio.get());
+    char* data = nullptr;
+    const long size = BIO_get_mem_data(bio.get(), &data);
+    return std::string(data, static_cast<size_t>(size));
+  };
+  write(dir.path() / "rsa.crt", pem([&](BIO* b) { PEM_write_bio_X509(b, certificate.get()); }));
+  write(dir.path() / "rsa.key", pem([&](BIO* b) { PEM_write_bio_PrivateKey(b, key.get(), nullptr, nullptr, 0, nullptr, nullptr); }));
+
+  NodeSettings settings;
+  settings.host = "127.0.0.1";
+  settings.port = 0;
+  settings.certificate = (dir.path() / "rsa.crt").string();
+  settings.key = (dir.path() / "rsa.key").string();
+  settings.ack_level = "ephemeral";
+  const std::string text(password);
+  settings.users = {"root:" + make_credential({reinterpret_cast<const uint8_t*>(text.data()), text.size()}, cheap())};
+  settings.classical_groups = {"mysql.groups", "a classical key exchange group"};
+  settings.classical_certificate = {"mysql.certificate", "a classical certificate"};
+  const dannan::contract::SteadyTimeSource time;
+  const dannan::contract::SystemWallClock clock;
+  const dannan::crypto::openssl::StandardSuite suite;
+  EXPECT_THROW(Node(settings, time, clock, suite.suite().entropy, suite.suite().tls,
+                    dannan::status::ScopedLogger(std::make_shared<dannan::test::RecordingSink>(), "mysql")),
+               std::runtime_error);
 }
 
 // A transaction rolled back leaves nothing behind (manual, "START

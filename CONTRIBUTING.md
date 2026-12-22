@@ -67,7 +67,9 @@ changes is merged, and to hunt a bug. Until Dannan ships sanitized packages
 its own switch, `DANNAN_SANITIZE`, into a prefix under `build-ci/` (cloned
 from `../dannan` when there is one, else from the repository
 `KVASIR_DANNAN_REPOSITORY` names), and check that the test binary loads it. Hosted CI runs `tools/ci.sh`'s `check`, `release`, `clang`,
-`tidy`, `coverage`, `fuzz` and `deb` steps on pushes to `develop` and `main`.
+`tidy`, `coverage`, `fuzz` and `deb` steps on pushes to `develop` and `main`;
+it installs Dannan at the pinned release through `tools/install_dannan.sh`,
+not whatever the apt repository serves that day.
 The differential gate replays MySQL 8.4's recorded answers inside
 `kvasir_tests`; recording them against a MySQL 8.4 server
 (`tools/record_mysql.sh`) is done by hand. The commit protocol's simulations

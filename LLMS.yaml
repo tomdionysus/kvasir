@@ -68,6 +68,12 @@ project:
       - Clients sign in only over TLS, and only with caching_sha2_password.
       - Certificates and handshakes that use RSA are refused.
       - >-
+        Key exchange is post-quantum first (X25519MLKEM768). Classical groups
+        and an ECDSA or Ed25519 certificate are taken for today's MySQL
+        clients, each WARNed per handshake and refused by
+        tls.relaxations.mysql.groups.refuse or
+        tls.relaxations.mysql.certificate.refuse.
+      - >-
         Accounts come from the settings and are read when the node starts.
         There are no SQL accounts, roles or privileges.
       - The only time zone besides numeric offsets is UTC. Named zones are refused.
@@ -128,7 +134,8 @@ integration:
     requirements:
       - Debian 13 on arm64 or amd64.
       - A C++20 compiler (GCC 14 or Clang 19) and CMake 3.24 or later.
-      - Dannan's development package, 0.14.1 or a later 0.14 release.
+      - Dannan's development package, 0.15.0 or a later 0.15 release.
+      - OpenSSL 3.5 or later (ML-KEM and ML-DSA).
       - A TLS certificate and key for the node, not RSA.
   - kind: package
     name: Debian package built from source
@@ -209,7 +216,7 @@ interfaces:
       Dannan's C++ library, found as an installed package. The node uses its
       listener, TLS, password hashing, sign-in back-off, settings, logging,
       clocks and worker pool. The tests also use its agreement and simulator.
-    versions: ["0.14"]
+    versions: ["0.15"]
     specification: https://github.com/tomdionysus/dannan
 
 standards:
@@ -254,9 +261,10 @@ standards:
     url: https://www.rfc-editor.org/rfc/rfc8446
     relationship: uses
     conformance: >-
-      Kvasir leaves key exchange groups to OpenSSL. Debian 13's version
-      offers the post-quantum hybrid X25519MLKEM768 beside classical ones;
-      Kvasir's tests do not check it.
+      Key exchange is the post-quantum hybrid X25519MLKEM768 first, and the
+      tests check the group a client agrees. Classical groups are taken from
+      MySQL clients only while tls.relaxations.mysql.groups is admitted, each
+      handshake WARNed.
   - name: TLS 1.2
     title: The Transport Layer Security (TLS) Protocol Version 1.2
     publisher: IETF
@@ -324,7 +332,7 @@ dependencies:
     kind: project
     relationship: requires
     needed_for: [build, runtime, test]
-    version: "0.14.1 or a later 0.14 release"
+    version: "0.15.0 or a later 0.15 release"
     url: https://github.com/tomdionysus/dannan
     description: >-
       The listener, TLS, password hashing, sign-in back-off, settings, logging,
@@ -345,7 +353,7 @@ dependencies:
     kind: library
     relationship: requires
     needed_for: [build, runtime]
-    version: "3"
+    version: "3.5 or later"
     url: https://www.openssl.org/
     description: Linked for Dannan's TLS and cryptography. The tests make their certificates with it.
   - name: yaml-cpp

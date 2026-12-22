@@ -1,6 +1,6 @@
 # Kvasir - Active Work
 
-Last updated: 2026-12-11, written for a session starting with no memory of
+Last updated: 2026-12-22, written for a session starting with no memory of
 it. What landed, and how, is in `TODO/COMPLETED.md`; this file is the plan.
 
 ## Read, in this order
@@ -23,114 +23,32 @@ it. What landed, and how, is in `TODO/COMPLETED.md`; this file is the plan.
    `TODO/2026-12-11-syntax-gaps-notes.md`,
    `TODO/2026-12-11-parameter-types-notes.md`.
 
-## Resume here (2026-12-22, evening)
+## Resume here (2026-12-22, night)
 
 - **Resumed 2026-12-22** at the maintainer's "Resume all". Tags, version
   bumps, releases, package staging and deploys each wait for his fresh yes.
   Push every commit to the forge, and to GitHub after a passed gate, never
-  forced.
-- **Done today:**
-  - The author rewrite: 552 commits and both tags moved to the tomcully.com
-    address, every tree id unchanged, on both servers (the map is
-    `build/author-rewrite-commit-map.txt`). The old history's bundle was
-    deleted at the coordinator's word, main being green. GitHub's
-    refs/pull/1-3 keep the old ids.
-  - The CodeQL fix on develop (e878f0b). Red first: run 50984156778 on
-    0ba39eb found Dannan 0.15.0 where 0.14.1 was asked for. Then green: run
-    50984440404 installed 0.14.2 through `tools/install_dannan.sh`. ci.yml is
-    left alone, because tools/ci.sh builds the pinned tag. Main's CI
-    (50983451101) and CodeQL (50983450972) are green.
-  - Sent to the coordinator: the post-quantum inventory and the capability
-    audit. The README and LLMS.yaml name MySQL 8.4 as the reference and
-    the floor.
-- **In progress: `feature/collation-functions`**, gated green on node-b
-  2026-12-22 (release and clang, 584 tests, 4996 of 4996 statements; entry
-  in COMPLETED.md). Next, in order:
-  5. Done 2026-12-22: merged as e6fc16c, on both servers; the branch is
-     deleted (recorded in build/deleted-branches.txt). Develop's CI was red
-     because the apt repository serves Dannan 0.15.0; at the maintainer's
-     word CI installs through tools/install_dannan.sh (ccc5a0f, 8 of 8 green).
-  6. Done 2026-12-22 (entry in COMPLETED.md): ROUND overflow gives 1690,
-     5018 of 5018 on node-e, release and clang.
-  7. Tell the maintainer what 0.1.0 and 0.1.1 have of these defects:
-     - a literal or ROUND past 81 digits;
-     - DIV past 2^53;
-     - a quotient past 81 digits;
-     - a computed DOUBLE's text;
-     - quotients grouped, sorted or added up by digits not shown.
-  8. Drop the scratch database `probe_m` on the reference server.
-- **Then: the Dannan 0.15.0 repin, as 0.2.0** (develop merged in as
-  162abf8; it was rebased by mistake and put back, the forge never forced) (worktree `build/wt-repin`,
-  branch feature/dannan-0.15). Preparation needs no word. The version, the
-  release and the merge to main wait for the maintainer's yes, and
-  LLMS.yaml is to be updated before it. It needs:
-  - OpenSSL 3.5, and debian/control's libdannan range;
-  - the Suite, entropy, clocks, file system, environment and log sinks from
-    the root;
-  - TLS groups named, classical ones only to MySQL clients under a
-    Relaxation, and a test that reads the agreed group;
-  - custody and cluster key v2: none (Kvasir uses neither; checked).
-  What 0.15.0 breaks is the 0.15.0 section of Dannan's CHANGELOG.md. The
-  tag's sources are unpacked for reading in the main checkout's
-  `build/dannan-0.15.0/`.
-  The map, worked out 2026-12-22, applied in order in wt-repin:
-  1. CMake pin 0.15.0, `find_package(OpenSSL 3.5)`; debian/control
-     libdannan-dev [0.15.0, 0.16~), libssl-dev (>= 3.5). Done, committed
-     as WIP.
-  2. Kvasir's own `server/entropy.h` and `system_entropy.*` go. Their users
-     take `dannan::crypto::Entropy&` (`dannan/crypto/ports.h`, the same
-     shape): connection, sign_in, node, and the tests. The tests use
-     `dannan::crypto::openssl::SystemEntropy` (`crypto/openssl/adapters.h`).
-     The ioc check's exemption for system_entropy goes, and
-     `StandardSuite` and `ProcessEnvironment` join its concrete names.
-     Done, committed as WIP (96aa1b3).
-     Steps 3 to 6 written and pushed to the forge, unbuilt (02f0f73,
-     e351b84): NodeSettings keeps the two Relaxations; `add_node_settings`
-     replaces `node_settings()`; the root makes the clocks,
-     ProcessEnvironment and StandardSuite in main; Node takes the Suite's
-     TlsAlgorithms and a ScopedLogger. Found in the tag: a context listing a
-     classical group under a refused Relaxation fails to build, so Node lists
-     classical groups and signature schemes only while admitted (refused:
-     post-quantum only). Tests in server_mysql_client_test (a raw SSLRequest
-     client reads the agreed group, then signs in as an unknown user so the
-     WARN is known written; groups refused; RSA refused at start), and in
-     server_node_settings_test. Docs: mysql-compatibility.md and LLMS.yaml.
-     Next: build on a Pi after the collation branch lands. The sim's Time
-     lives in Dannan's fixtures; the build shows whether it touches Kvasir.
-     Kvasir uses no custody or cluster key yet (single node), so v2 needs
-     nothing here. Then rebase onto develop, and ask for the 0.2.0 yes.
-  3. The root (tools/kvasir_node.cpp) makes, in main:
-     - SteadyTimeSource and SystemWallClock (the classes remain; only the
-       functions went);
-     - `console_sink(format, level, wall)`;
-     - `config::ProcessEnvironment`, with `reader.environment = &env`;
-     - `crypto::openssl::StandardSuite`, whose `suite().entropy` and
-       `suite().tls` it hands to Node.
-  4. Node takes `const crypto::TlsAlgorithms&` and a ScopedLogger.
-     - `ClassGates(&time)` and `WorkerPool(config, gates, &time)`.
-     - `StreamListener(io, config, &time)`.
-     - `config.tls.tuning.groups` is the Suite's plus
-       ":X25519:secp256r1:secp384r1"; its `signature_algorithms` is the
-       Suite's plus the ECDSA P-256/384/521 and ed25519 schemes.
-     - `tuning.classical` = {logger, groups, certificate}, each a
-       Relaxation read through `supervise::add_relaxation_setting(reader,
-       "KVASIR", "mysql.groups" / "mysql.certificate", ...)` and
-       `supervise::relaxation_setting` (both are in libdannan), and kept in
-       NodeSettings. Default: admitted, WARNed per handshake. The default is
-       for the maintainer, and admitted is the recommendation.
-  5. Tests: a handshake's `Stream::group()` is X25519MLKEM768 where the
-     client offers it. A classical group or certificate refused by its
-     setting is refused. An RSA certificate is refused at start.
-     `txn_commit_sim_test`'s sim Time takes a non-const World&.
-     Check that `caching_sha2.cpp`'s calls into `identity/crypto.h` are
-     unchanged.
-  6. Docs: mysql-compatibility.md, LLMS.yaml (lines 125 and 321 still say
-     0.14.1), the README, CONTRIBUTING.md and packaging.md.
-- **Waiting on the maintainer, through the coordinator:**
+  forced. Today's finished work (author rewrite, CodeQL and CI fixes,
+  collation functions, ROUND overflow) is in COMPLETED.md.
+- **Done: the Dannan 0.15.0 port**, merged to develop 2026-12-22 (entry in
+  COMPLETED.md): release, clang, ASan+UBSan and TSan, each 590 tests and
+  5018 of 5018. `sh build/repin-build.txt <ip>` from the main checkout
+  builds Dannan 0.15.0 from its tag into a prefix, never system-wide.
+- **Next: 0.2.0**, which waits on the maintainer's yes (the version, the
+  tag, the release, the merge to main, the packages). What 0.15.0 breaks
+  for a host is the 0.15.0 section of Dannan's CHANGELOG.md: a 0.1 node's
+  settings carry over, and the two new options are refusals, off by
+  default.
+- **Next after 0.2.0:** step 2b waits on Dagda 0.9.0 (DurableStore on Dannan
+  0.15.0; custody v2, one-way, 0.8.x cannot read it). The coordinator says
+  when it lands. Dagda 0.10.0 (v20) is a second one-way move.
+- **Waiting on the maintainer:**
   - his yes to 0.2.0;
-  - whether MySQL clients may agree a classical group by default
-    (recommended: yes, WARNed, refusable by a setting);
   - the order for fixing the capability gaps.
+- **Told the maintainer 2026-12-22:** the defects 0.1.0 and 0.1.1 carry (a
+  literal or ROUND past 81 digits, DIV past 2^53, a quotient past 81
+  digits, a computed DOUBLE's text, quotients grouped or sorted by digits
+  not shown, ROUND overflow); all fixed on develop.
 - Kvasir runs no collector of its own; Dagda's runs always (Dagda's rule).
 - Found, for later:
   - Index hints and SQL_BIG_RESULT are refused with 1064.
@@ -310,6 +228,18 @@ Relaxations `mysql.groups` and `mysql.certificate`, refused by
 `--tls-relaxations-mysql-certificate-refuse`. RSA stays refused either way.
 Why: today's MySQL clients offer only classical groups and check only
 classical certificates; without this none could connect.
+
+### Kvasir's own, 2026-12-22
+
+- ROUND of a BIGINT to a negative place checks overflow (1690); TRUNCATE
+  does not. Why: TRUNCATE moves toward zero and cannot overflow, and
+  MySQL's TRUNCATE(b, -19) of a signed value wraps 10^19 to signed, which
+  Kvasir matched; the prepared edit would have broken that.
+- The 0.15.0 port is built against Dannan built from its tag into a prefix
+  under the work tree. Why: every build machine has libdannan-dev 0.14.2
+  installed for other sessions, and changing it is disruptive.
+- TLS group names are compared without case in the tests. Why: OpenSSL's
+  names are caseless and 3.5 gives "x25519" for X25519.
 
 ### Relayed by the coordinator, 2026-12-22
 

@@ -97,7 +97,7 @@ std::string principal_key(const std::string& user) { return "principal:" + user;
 std::string source_key(const std::string& host) { return "source:" + host; }
 }  // namespace
 
-std::array<uint8_t, protocol::nonce_size> make_nonce(Entropy& entropy) {
+std::array<uint8_t, protocol::nonce_size> make_nonce(dannan::crypto::Entropy& entropy) {
   std::array<uint8_t, protocol::nonce_size> nonce{};
   entropy.fill(nonce);
   // MySQL's: 1 to 127, never '$' (observed); Connector/J reads it as ASCII.

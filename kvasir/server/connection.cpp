@@ -17,7 +17,7 @@ namespace kvasir::server {
 
 namespace {
 
-SignInSettings sign_in_settings(const ConnectionSettings& settings, const Transport& transport, Entropy& entropy) {
+SignInSettings sign_in_settings(const ConnectionSettings& settings, const Transport& transport, dannan::crypto::Entropy& entropy) {
   SignInSettings s;
   s.server_version = settings.server_version;
   s.connection_id = settings.connection_id;
