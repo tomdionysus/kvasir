@@ -40,16 +40,20 @@ jobs:
         run: |
           apt-get update
           apt-get install -y --no-install-recommends curl ca-certificates
-          # Dannan's packages, from the stack's apt repository.
+          # The stack's apt repository; Dannan is installed after the checkout,
+          # at the version debian/control admits (tools/install_dannan.sh).
           curl -fsSLo /etc/apt/sources.list.d/tomcully.sources https://tomcully.com/apt/tomcully.sources
           apt-get update
           apt-get install -y --no-install-recommends \
-            g++ cmake ninja-build git libdannan-dev libssl-dev
+            g++ cmake ninja-build git libssl-dev
 
       - uses: actions/checkout@v4
 
       - name: Trust the checkout
         run: git config --global --add safe.directory "$GITHUB_WORKSPACE"
+
+      - name: Install Dannan
+        run: sh tools/install_dannan.sh
 
       - uses: github/codeql-action/init@v4
         with:
