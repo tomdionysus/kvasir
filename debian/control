@@ -5,9 +5,9 @@ Maintainer: tomdionysus <tomdionysus@users.noreply.github.com>
 Build-Depends:
  debhelper-compat (= 13),
  cmake,
- libdannan-dev (>= 0.14.1),
- libdannan-dev (<< 0.15~),
- libssl-dev,
+ libdannan-dev (>= 0.15.0),
+ libdannan-dev (<< 0.16~),
+ libssl-dev (>= 3.5),
  libgtest-dev <!nocheck>,
  libmariadb-dev <!nocheck>,
  pkgconf <!nocheck>,
