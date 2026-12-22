@@ -39,7 +39,7 @@
 #include "dannan/test/fixtures/temp_dir.h"
 #include "kvasir/server/accounts.h"
 #include "kvasir/server/node.h"
-#include "kvasir/server/system_entropy.h"
+#include "dannan/crypto/openssl/adapters.h"
 
 namespace kvasir::server {
 namespace {
@@ -257,7 +257,7 @@ class MysqlClient : public ::testing::Test {
   dannan::test::TempDir _dir;
   dannan::contract::SteadyTimeSource _time;
   dannan::contract::SystemWallClock _clock;
-  SystemEntropy _entropy;
+  dannan::crypto::openssl::SystemEntropy _entropy;
   std::unique_ptr<Node> _node;
   std::array<std::thread, 2> _serving;
 };

@@ -27,7 +27,7 @@
 #include "kvasir/protocol/caching_sha2.h"
 #include "kvasir/protocol/messages.h"
 #include "kvasir/server/connection.h"
-#include "kvasir/server/system_entropy.h"
+#include "dannan/crypto/openssl/adapters.h"
 
 namespace kvasir::server {
 namespace {
@@ -201,7 +201,7 @@ struct Bed {
   txn::Store rows;
   dannan::test::SteppedTime time;
   dannan::test::SteppedWall clock;
-  SystemEntropy entropy;
+  dannan::crypto::openssl::SystemEntropy entropy;
   VerifierCache verifiers;
   FakeChecker checker;
   dannan::listen::Backoff principals{{5, std::chrono::seconds(1), std::chrono::minutes(15), std::chrono::hours(1)}};
