@@ -55,7 +55,23 @@ it. What landed, and how, is in `TODO/COMPLETED.md`; this file is the plan.
     Dagda's GC rule (Kvasir runs no collector of its own).
   - Build machines: only node-a and node-c are left (one retired, node-b
     down since 2026-12-18); Tir ML holds their cores and yields.
-- **Next, in order:** one release run of this branch
+  - Hosted CodeQL has failed on develop since 2026-12-14: it installs the
+    newest libdannan-dev (0.15.0) and CMake asks for 0.14 (CI itself
+    passes: tools/ci.sh builds Dannan from the pinned tag). The fix, approved
+    by the coordinator: CI and CodeQL install the libdannan-dev debian/control
+    admits (`tools/install_dannan.sh`, 0ade2e5), on develop, red seen first,
+    then green; CodeQL gains workflow_dispatch so that is seen without
+    waiting a week.
+  - The old-history bundle stays until main is green after a merge (the
+    coordinator); merging to main waits with 0.2.0.
+  - Post-quantum inventory and capability audit sent (2026-12-22); the
+    coordinator takes both to the maintainer, with one call that is his:
+    whether MySQL clients may agree a classical group by default
+    (recommended: yes, WARNed, refusable by setting).
+  - The Dannan 0.15.0 repin is 0.2.0 and waits for the maintainer's yes.
+    Its worktree is `build/wt-repin` (branch feature/dannan-0.15, from
+    0ade2e5); what 0.15.0 breaks is CHANGELOG.md's 0.15.0 section in Dannan.
+- **Next, in order:** the CodeQL fix on develop; one release run of this branch
   (cores waited for in the background); clang; the steps below.
 - **No push to the forge** until the coordinator lifts the hold for all. It
   released one push (14:48Z, c3b040c..1f2e68a, no error). Commits stay local;
