@@ -33,15 +33,19 @@ it. What landed, and how, is in `TODO/COMPLETED.md`; this file is the plan.
     named HEAD.
   - No tag, version bump, release or package staging without the
     coordinator's fresh yes (2026-12-13).
-  - Dannan 0.15.0 is on apt. Kvasir releases on it, needing nothing
-    0.16-only; the coordinator lists "Kvasir's repin" as waiting on the
-    maintainer: asked (2026-12-22).
-  - The author rewrite (2026-12-14): every commit to Tom Cully at the
-    tomcully.com address, tags re-cut, force-with-lease to both servers,
-    the old history bundled first. Kvasir was stopped then; 548 commits
-    still carry the old address, and 0.1.0 and 0.1.1 (released) lie under
-    nearly all of it, which a later note holds. Asked the coordinator which
-    to rewrite; nothing rewritten until answered.
+  - Dannan 0.15.0 is on apt.
+  - The author rewrite, done 2026-12-22 at the maintainer's "Rewrite
+    everything": all 552 commits and both tags rewritten to the
+    tomcully.com address with git filter-repo, every tree id unchanged,
+    0.1.0 and 0.1.1 re-cut with their messages, force-with-lease to both
+    servers. Commit ids in older notes are from before the rewrite; the
+    map is `build/author-rewrite-commit-map.txt`, and the old history is
+    kept in `build/before-author-fix.bundle` until both servers are seen
+    right. The apt packages are unchanged. GitHub's own refs/pull/1-3
+    cannot be rewritten and keep the old ids.
+  - Building on Dannan 0.15.0 is allowed (2026-12-22): this branch releases
+    on it; transactions across ranges stay on 0.16.0. The release waits
+    for the maintainer's yes, after LLMS.yaml.
   - The coordinator's "named schedules before the gate" is done on this
     branch (a319d48, 1f2fdf9): each schedule run once, and each fails for
     its own rule's reason with that rule out.
