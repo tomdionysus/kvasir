@@ -48,7 +48,8 @@ it. What landed, and how, is in `TODO/COMPLETED.md`; this file is the plan.
   with their tests and recording (4996 statements), are uncommitted; a copy
   is in `build/rw-uncommitted/`. The last run (2026-12-11) had 4989 of 4993
   statements, and both causes of the failures are mended since. I am queued
-  in the background for 2 cores on node-b or node-c (node-a is down).
+  in the background (wait b8j5ldrju, log `build/wait.log`) for 2 cores on
+  node-a, node-b or node-c; second in line at 18:16Z.
   Next, in order:
   1. Run `sh build/gate.txt <ip> release` once. When it is green, commit the
      mends.
@@ -77,7 +78,7 @@ it. What landed, and how, is in `TODO/COMPLETED.md`; this file is the plan.
     the root;
   - TLS groups named, classical ones only to MySQL clients under a
     Relaxation, and a test that reads the agreed group;
-  - custody and cluster key v2.
+  - custody and cluster key v2: none (Kvasir uses neither; checked).
   What 0.15.0 breaks is the 0.15.0 section of Dannan's CHANGELOG.md. The
   tag's sources are unpacked for reading in the main checkout's
   `build/dannan-0.15.0/`.
