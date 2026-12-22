@@ -50,15 +50,8 @@ it. What landed, and how, is in `TODO/COMPLETED.md`; this file is the plan.
      deleted (recorded in build/deleted-branches.txt). Develop's CI was red
      because the apt repository serves Dannan 0.15.0; at the maintainer's
      word CI installs through tools/install_dannan.sh (ccc5a0f, 8 of 8 green).
-  6. In progress on `feature/round-overflow` (this worktree): the statements
-     and recording are committed (ea34329, 5018 statements). Red on node-e
-     2026-12-22: 5005 of 5018, the 13 failures all ROUND overflows wrapping
-     where MySQL gives 1690. The mend (uncommitted in functions.cpp) is
-     edit37 changed: TRUNCATE keeps its old path, because MySQL's own
-     TRUNCATE(b, -19) wraps 10^19 to signed and Kvasir already matched it;
-     only ROUND checks for overflow. Green run on node-e in flight
-     (build/gate-green.out); then the clang gate, commit, merge to develop,
-     push both servers, delete the branch (recording it first).
+  6. Done 2026-12-22 (entry in COMPLETED.md): ROUND overflow gives 1690,
+     5018 of 5018 on node-e, release and clang.
   7. Tell the maintainer what 0.1.0 and 0.1.1 have of these defects:
      - a literal or ROUND past 81 digits;
      - DIV past 2^53;
