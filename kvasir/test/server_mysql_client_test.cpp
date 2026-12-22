@@ -60,6 +60,8 @@ uint64_t now_ms() {
 // answer: the listener hands a stream up only once its Relaxations have
 // admitted it, so an answer means any WARN is written. The group agreed, or
 // empty when the handshake fails.
+// OpenSSL names groups without regard to case, and OpenSSL 3.5 gives X25519
+// as "x25519": the tests compare the names so.
 std::string agreed_group(uint16_t port, const char* groups) {
   boost::asio::io_context io;
   boost::asio::ip::tcp::socket socket(io);
@@ -545,14 +547,14 @@ TEST_F(MysqlClient, APeerThatHangsUpEndsOnlyItsConnection) {
 
 // A client that offers ML-KEM agrees the Suite's post-quantum group first
 // (the maintainer's post-quantum order).
-TEST_F(MysqlClient, AClientOfferingMlKemAgreesThePostQuantumGroup) { EXPECT_EQ(agreed_group(port(), "X25519MLKEM768:X25519"), "X25519MLKEM768"); }
+TEST_F(MysqlClient, AClientOfferingMlKemAgreesThePostQuantumGroup) { EXPECT_STRCASEEQ(agreed_group(port(), "X25519MLKEM768:X25519").c_str(), "X25519MLKEM768"); }
 
 // Today's MySQL clients offer only classical groups: they are served, each
 // handshake WARNed under mysql.groups (the maintainer, 2026-12-22: admitted,
 // WARNed, refusable), and the test's ECDSA certificate under
 // mysql.certificate.
 TEST_F(MysqlClient, AClassicalClientIsServedAndWarned) {
-  EXPECT_EQ(agreed_group(port(), "X25519"), "X25519");
+  EXPECT_STRCASEEQ(agreed_group(port(), "X25519").c_str(), "X25519");
   EXPECT_EQ(log().count(dannan::status::LogLevel::warn, "mysql.groups"), 1u) << log().text();
   EXPECT_EQ(log().count(dannan::status::LogLevel::warn, "mysql.certificate"), 1u) << log().text();
 }
@@ -565,7 +567,7 @@ class MysqlClientGroupsRefused : public MysqlClient {
 
 TEST_F(MysqlClientGroupsRefused, AClassicalClientIsRefusedAndAPostQuantumOneServed) {
   EXPECT_EQ(agreed_group(port(), "X25519:secp256r1"), "");
-  EXPECT_EQ(agreed_group(port(), "X25519MLKEM768"), "X25519MLKEM768");
+  EXPECT_STRCASEEQ(agreed_group(port(), "X25519MLKEM768").c_str(), "X25519MLKEM768");
 }
 
 // The stack takes no RSA: a node given an RSA certificate does not start.
