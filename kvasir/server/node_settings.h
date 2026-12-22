@@ -12,6 +12,7 @@
 #include <vector>
 
 #include "dannan/config/config.h"
+#include "dannan/crypto/relaxation.h"
 #include "dannan/status/log.h"
 
 // What a Kvasir node reads at start, through Dannan's settings reader (a YAML
@@ -33,10 +34,18 @@ struct NodeSettings {
   // The log's filter and form (the stack's log.level and log.format).
   dannan::status::LogLevel log_level = dannan::status::LogLevel::info;
   dannan::status::LogFormat log_format = dannan::status::LogFormat::text;
+  // What the MySQL listener takes that is not post-quantum, for MySQL's
+  // clients: a classical key exchange group, and the operator's classical
+  // (ECDSA or Ed25519) certificate. Each is admitted and WARNed at every
+  // handshake that uses it, unless its setting refuses it.
+  dannan::crypto::Relaxation classical_groups;
+  dannan::crypto::Relaxation classical_certificate;
 };
 
-// The settings, for the reader and its usage text.
-std::vector<dannan::config::Setting> node_settings();
+// Adds the settings to `reader`, for reading and for its usage text: Kvasir's
+// own, and the toggles that refuse each Relaxation (Dannan's
+// tls.relaxations.<name>.refuse).
+void add_node_settings(dannan::config::Reader& reader);
 
 // Reads and checks them. Throws dannan::config::ConfigError naming the
 // setting and where it came from.

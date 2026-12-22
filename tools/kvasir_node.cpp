@@ -28,21 +28,23 @@
 #include <vector>
 
 #include "dannan/config/config.h"
+#include "dannan/config/environment.h"
 #include "dannan/contract/time_source.h"
+#include "dannan/crypto/openssl/standard.h"
 #include "dannan/status/log.h"
 #include "kvasir/server/accounts.h"
 #include "kvasir/server/node.h"
 #include "kvasir/server/node_settings.h"
-#include "kvasir/server/system_entropy.h"
 #include "kvasir/version.h"
 
 namespace {
 
-dannan::config::Reader reader() {
+dannan::config::Reader reader(const dannan::config::Environment& environment) {
   dannan::config::Reader r;
   r.config_variable = "KVASIR_CONFIG";
   r.default_path = "/etc/kvasir/config.yaml";
-  r.settings = kvasir::server::node_settings();
+  r.environment = &environment;
+  kvasir::server::add_node_settings(r);
   return r;
 }
 
@@ -59,13 +61,11 @@ int hash_password() {
   return 0;
 }
 
-// The composition root: what the node takes from the process is made here, and
-// outlives it.
-int serve(const kvasir::server::NodeSettings& settings, const dannan::status::ScopedLogger& log) {
-  const dannan::contract::SteadyTimeSource time;
-  const dannan::contract::SystemWallClock clock;
-  kvasir::server::SystemEntropy entropy;
-  kvasir::server::Node node(settings, time, clock, entropy);
+// Serves until a signal. What the node is handed is main's, and outlives it.
+int serve(const kvasir::server::NodeSettings& settings, const dannan::status::ScopedLogger& log, const dannan::contract::TimeSource& time,
+          const dannan::contract::WallClock& clock, const dannan::crypto::openssl::StandardSuite& standard) {
+  const auto& suite = standard.suite();
+  kvasir::server::Node node(settings, time, clock, suite.entropy, suite.tls, log.child("mysql"));
   boost::asio::signal_set signals(node.io(), SIGINT, SIGTERM);
   signals.async_wait([&node](const boost::system::error_code&, int) { node.stop(); });
   log.info(std::string(kvasir::version) + " serving MySQL on " + settings.host + ":" + std::to_string(node.port()) + " (" + std::to_string(node.accounts()) +
@@ -83,14 +83,19 @@ int serve(const kvasir::server::NodeSettings& settings, const dannan::status::Sc
 
 }  // namespace
 
+// The composition root: the clocks, the environment, the crypto Suite and the
+// log sink are made here, once, and outlive everything handed them.
 int main(int argc, char** argv) {
+  const dannan::contract::SteadyTimeSource time;
+  const dannan::contract::SystemWallClock clock;
+  const dannan::config::ProcessEnvironment environment;
   // The process's sink from its first line, text at INFO on stderr; what is
   // behind it may be swapped later without the loggers handed out changing.
-  const auto sink =
-      std::make_shared<dannan::status::SwappableSink>(dannan::status::console_sink(dannan::status::LogFormat::text, dannan::status::LogLevel::info));
+  const auto sink = std::make_shared<dannan::status::SwappableSink>(
+      dannan::status::console_sink(dannan::status::LogFormat::text, dannan::status::LogLevel::info, clock));
   const dannan::status::ScopedLogger log(sink, "kvasir-node");
   try {
-    const auto settings = reader().read(std::vector<std::string>(argv + 1, argv + argc));
+    const auto settings = reader(environment).read(std::vector<std::string>(argv + 1, argv + argc));
     if (settings.toggle("version").value_or(false)) {
       std::cout << "kvasir-node " << kvasir::version << std::endl;
       return 0;
@@ -102,9 +107,10 @@ int main(int argc, char** argv) {
     }
     const auto node = kvasir::server::read_node_settings(settings);
     // From here, the node's own level and format.
-    sink->set(dannan::status::console_sink(node.log_format, node.log_level));
+    sink->set(dannan::status::console_sink(node.log_format, node.log_level, clock));
     for (const auto& warning : settings.warnings) log.warn(warning);
-    return serve(node, log);
+    const dannan::crypto::openssl::StandardSuite standard;
+    return serve(node, log, time, clock, standard);
   } catch (const dannan::config::ConfigError& e) {
     log.error(e.what());
     return 2;

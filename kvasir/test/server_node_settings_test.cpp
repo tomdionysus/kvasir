@@ -30,7 +30,7 @@ class NoEnvironment : public dannan::config::Environment {
 dannan::config::Settings settings_of(std::vector<std::string> arguments) {
   static const NoEnvironment none;
   dannan::config::Reader reader;
-  reader.settings = node_settings();
+  add_node_settings(reader);
   reader.environment = &none;
   return reader.read(arguments);
 }
@@ -150,7 +150,9 @@ TEST(ServerNodeSettings, UsersAreRequiredAndChecked) {
 // Each key a.b is the flag --a-b and the variable KVASIR_A_B (the maintainer,
 // 2026-11-20); users has no variable, which would split its credentials.
 TEST(ServerNodeSettings, NamesFollowTheKeys) {
-  for (const auto& s : node_settings()) {
+  dannan::config::Reader reader;
+  add_node_settings(reader);
+  for (const auto& s : reader.settings) {
     if (s.key == "version") continue;
     std::string flag = "--", variable = "KVASIR_";
     for (const char c : s.key) {
@@ -166,6 +168,33 @@ TEST(ServerNodeSettings, APortOutOfRangeIsRefused) {
   auto args = complete();
   args.insert(args.end(), {"--listen-port", "70000"});
   EXPECT_NE(refusal(args).find("listen.port"), std::string::npos);
+}
+
+// MySQL's clients agree classical groups and check classical certificates, so
+// the MySQL listener admits both, each under a named Relaxation WARNed at every
+// handshake that uses it, and each refused by its setting (Dannan 0.15.0;
+// the maintainer's post-quantum order, MySQL clients the external exception).
+TEST(ServerNodeSettings, ClassicalTlsIsAdmittedByDefaultUnderNamedRelaxations) {
+  const auto s = read_node_settings(settings_of(complete()));
+  EXPECT_EQ(s.classical_groups.name, "mysql.groups");
+  EXPECT_FALSE(s.classical_groups.refuse);
+  EXPECT_FALSE(s.classical_groups.allows.empty());
+  EXPECT_EQ(s.classical_certificate.name, "mysql.certificate");
+  EXPECT_FALSE(s.classical_certificate.refuse);
+  EXPECT_FALSE(s.classical_certificate.allows.empty());
+}
+
+TEST(ServerNodeSettings, EachClassicalRelaxationIsRefusedByItsSetting) {
+  auto args = complete();
+  args.push_back("--tls-relaxations-mysql-groups-refuse");
+  auto s = read_node_settings(settings_of(args));
+  EXPECT_TRUE(s.classical_groups.refuse);
+  EXPECT_FALSE(s.classical_certificate.refuse);
+  args = complete();
+  args.push_back("--tls-relaxations-mysql-certificate-refuse");
+  s = read_node_settings(settings_of(args));
+  EXPECT_FALSE(s.classical_groups.refuse);
+  EXPECT_TRUE(s.classical_certificate.refuse);
 }
 
 }  // namespace
