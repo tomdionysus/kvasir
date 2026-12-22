@@ -321,8 +321,10 @@ classical certificates; without this none could connect.
 
 ### Relayed by the coordinator, 2026-12-22
 
-- Dagda's DurableStore comes first, as Dagda 0.9.0 on Dannan 0.15.0; its
-  v20 and P0 stages 2 to 4 become 0.10.0, which is one-way. Dagda sends its
+- Dagda's DurableStore comes first, as Dagda 0.9.0 on Dannan 0.15.0. Both
+  0.9.0 and 0.10.0 (v20, P0 stages 2 to 4) are one-way: 0.9.0 wraps with
+  custody v2, which 0.8.x cannot read, so moving to it stops the whole
+  cluster and cannot be undone. Dagda sends its
   keeps-a-second bench (one space and eight); the coordinator says when
   0.9.0 lands. Step 2b ("each node's state in Dagda") waits on 0.9.0.
 - **Rewrite every commit's author** ("Rewrite everything"): done that day,
