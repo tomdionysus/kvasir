@@ -38,16 +38,15 @@ it. What landed, and how, is in `TODO/COMPLETED.md`; this file is the plan.
     OpenSSL 3.5 names the classical group "x25519", and group names are
     caseless, so the group tests compare without case. The WARN count of
     exactly 1 and txn_commit_sim_test held.
-  - Now: the green run on node-e (`sh build/repin-build.txt <ip>` from the
+  - Green 2026-12-22 on node-e, release and clang: 590 tests, 5018 of
+    5018 (entry in COMPLETED.md). `sh build/repin-build.txt <ip>` from the
     main checkout builds Dannan 0.15.0 from its tag into
-    `/root/kvasir-work/dannan-0.15.0-prefix`, never system-wide, since
-    every machine has 0.14.2 installed for other sessions).
-  - Then: the clang build; the README, CONTRIBUTING.md and packaging.md
-    (CONTRIBUTING still says CI installs libdannan-dev from apt); LLMS.yaml
-    rationalised; then ask the maintainer for the 0.2.0 yes (version,
-    tag, release, merge to main, packages). What 0.15.0 breaks is the
-    0.15.0 section of Dannan's CHANGELOG.md; the tag's sources are unpacked
-    for reading in the main checkout's `build/dannan-0.15.0/`.
+    `/root/kvasir-work/dannan-0.15.0-prefix`, never system-wide.
+  - Now: ASan and TSan once (`tools/ci.sh asan`, `tsan`), as CONTRIBUTING
+    asks before a feature with code changes merges; then merge to develop.
+  - Then ask the maintainer for the 0.2.0 yes (version, tag, release,
+    merge to main, packages). What 0.15.0 breaks is the 0.15.0 section of
+    Dannan's CHANGELOG.md.
   - Custody and cluster key v2 need nothing: Kvasir uses neither yet.
 - **Next after 0.2.0:** step 2b waits on Dagda 0.9.0 (DurableStore on Dannan
   0.15.0; custody v2, one-way, 0.8.x cannot read it). The coordinator says
