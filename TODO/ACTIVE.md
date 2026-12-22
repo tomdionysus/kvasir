@@ -43,20 +43,9 @@ it. What landed, and how, is in `TODO/COMPLETED.md`; this file is the plan.
   - Sent to the coordinator: the post-quantum inventory and the capability
     audit. The README and LLMS.yaml name MySQL 8.4 as the reference and
     the floor.
-- **In progress: `feature/collation-functions`** (this worktree, forge
-  only). All its code is written. The mends of DECIMALs in temporary tables,
-  with their tests and recording (4996 statements), are uncommitted; a copy
-  is in `build/rw-uncommitted/`. The last run (2026-12-11) had 4989 of 4993
-  statements, and both causes of the failures are mended since. I am queued
-  in the background (wait b8j5ldrju, log `build/wait.log`) for 2 cores on
-  node-a, node-b or node-c; second in line at 18:16Z.
-  Next, in order:
-  1. Run `sh build/gate.txt <ip> release` once. When it is green, commit the
-     mends.
-  2. (The install script needs no dry run: hosted CodeQL ran it for real.)
-  3. Run `sh build/gate.txt <ip> clang`.
-  4. Change README's 4811 (twice) to the final count. Move COMPLETED.md's
-     entry in from `build/completed-entry.md`.
+- **In progress: `feature/collation-functions`**, gated green on node-b
+  2026-12-22 (release and clang, 584 tests, 4996 of 4996 statements; entry
+  in COMPLETED.md). Next, in order:
   5. Merge develop in, then merge to develop. Push to GitHub and the forge,
      and read the hosted run. Delete the merged branch on both servers,
      recording it first.
