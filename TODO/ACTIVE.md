@@ -266,6 +266,30 @@ it. What landed, and how, is in `TODO/COMPLETED.md`; this file is the plan.
    `../tir-admin-ui/docs/using.md`), its API on Dannan's HTTP core with that
    core's CORS (0.16.0) and its own scope in the token.
 
+## Gaps under the capability principle (audit, 2026-12-22)
+
+The reference is MySQL 8.4. Each gap is a defect, not a choice, and goes
+to the coordinator with its cause and layer before any fix.
+- A range is one register value, so its rows are bound by Dannan's value
+  limit (Dannan: large values in pieces).
+- One agreement request at a time per space caps commits near one a sync
+  (Dannan: slots run at once).
+- Memory only, `ephemeral` only (Dagda's DurableStore).
+- Transactions across ranges refused, 1235 (Kvasir, on Dannan 0.15.0's
+  `transact()`, now on apt).
+- COM_STMT_SEND_LONG_DATA fixed at 64 MiB; MySQL's max_allowed_packet is a
+  setting up to 1 GiB (Kvasir).
+- SET GLOBAL and SET PERSIST refused (Kvasir: settings the cluster shares,
+  kept in Dagda).
+- Kvasir's own, until now "by demand": grants and users; BIT, ENUM, SET,
+  JSON and spatial types; full-text and spatial indexes; other character
+  sets; named time zones; cursors; several statements in a query;
+  compression; GROUP_CONCAT, JSON aggregates, WITH ROLLUP; CAST AS YEAR;
+  non-strict storing; index hints and SQL_BIG_RESULT; an intermediate
+  DECIMAL past 65 digits (1690 where MySQL keeps it).
+- Not caps: the bounds before sign-in (user and database 256 bytes, an
+  authentication answer 1024) are above MySQL's own.
+
 ## Decisions
 
 The maintainer's, on the date given; relayed ones say who relayed them.
