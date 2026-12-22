@@ -69,6 +69,22 @@ struct ResultType {
 // at the column's scale, a double as MySQL shows it. Nothing for NULL.
 std::optional<std::string> to_text(const Value& value, const ResultType& type);
 
+// A DECIMAL as a temporary table's field holds it (observed): with any decimals
+// it has 65 digits at the most, and then its decimals stop at 30, beside the
+// whole digits those 65 leave; more decimals than 65 leave it all 65. One
+// without decimals keeps the length of a SUM past them. A literal loses its
+// decimals past 30 before its digits are held to 65.
+ResultType held_decimal(ResultType t, bool literal = false);
+
+// A value of `type` as a temporary table's field holds it (observed): a
+// DECIMAL rounded to the field's decimals and, past its digits, the most those
+// hold, without a warning; any other as it is.
+Value as_field_value(Value value, const ResultType& type);
+
+// A value of `type` as ORDER BY sorts it: a DECIMAL rounded to the type's
+// decimals, which a quotient carries more than (observed).
+Value as_sort_key(Value value, const ResultType& type);
+
 // A value as an expression over it reads its text (CONCAT, CAST AS CHAR, a
 // TEXT column it is copied to): with ZEROFILL's zeros, and a FLOAT whole where
 // the type says.

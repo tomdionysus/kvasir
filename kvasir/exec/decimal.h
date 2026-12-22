@@ -55,6 +55,9 @@ class Decimal {
   // Rounded half away from zero to `frac` digits, or padded with zeros.
   Decimal rounded(int frac) const;
   Decimal truncated(int frac) const;
+  // As a column of `places` decimals (30 at the most) and `precision` digits
+  // (65 at the most) holds it: rounded, and too big for it, the most it can.
+  Decimal held(int places, int precision = decimal_max_precision) const;
   Decimal negated() const;
 
   // Each throws std::overflow_error past decimal_max_digits. A product's

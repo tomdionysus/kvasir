@@ -774,7 +774,7 @@ std::optional<ResultType> Evaluator::number_function(const Expr& e) const {
   const int scale = *places ? static_cast<int>(std::clamp<int64_t>(**places, 0, std::min<int>(a.decimals, decimal_max_scale))) : 0;
   // ROUND keeps a digit for its carry, when it drops any or rounds to a whole
   // number (observed: ROUND(d) of a DECIMAL(5,0) has six).
-  const bool drops = !*places || **places <= 0 || **places < a.decimals;
+  const bool drops = !*places || **places <= 0 || scale < a.decimals;
   // A literal counts every digit it carries, any other argument no more than
   // a DECIMAL has; the carry's digit comes on top of either (observed).
   const int whole = counted_precision(*e.args[0], a) - a.decimals + (name == "ROUND" && drops ? 1 : 0);

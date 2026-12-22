@@ -173,7 +173,9 @@ std::optional<Decimal> Decimal::parse(std::string_view text) {
   for (const auto part : {whole, fraction})
     for (const char c : part)
       if (c < '0' || c > '9') return std::nullopt;
-  if (whole.size() + fraction.size() > static_cast<size_t>(decimal_max_digits)) return std::nullopt;
+  // Zeros that lead are no digits of it.
+  const size_t leading = std::min(whole.find_first_not_of('0'), whole.size());
+  if (whole.size() - leading + fraction.size() > static_cast<size_t>(decimal_max_digits)) return std::nullopt;
   Decimal out;
   out._words = magnitude_of(std::string(whole) + std::string(fraction));
   out._frac = static_cast<int>(fraction.size());
@@ -238,6 +240,18 @@ Decimal Decimal::truncated(int frac) const {
   out._frac = frac;
   out._negative = _negative && !out._words.empty();
   return out;
+}
+
+Decimal Decimal::held(int places, int precision) const {
+  const auto out = _frac > places ? rounded(places) : *this;
+  // The 0 before a point takes none of the digits.
+  const int whole = std::max(0, static_cast<int>(digit_count(out._words)) - out._frac);
+  if (whole + places <= precision) return out;
+  Decimal most;
+  most._words = magnitude_of(std::string(static_cast<size_t>(precision), '9'));
+  most._frac = places;
+  most._negative = _negative;
+  return most;
 }
 
 Decimal Decimal::negated() const {
@@ -371,6 +385,13 @@ std::optional<Decimal> Decimal::remainder(const Decimal& a, const Decimal& b) {
   out._words = divide_magnitudes(scale_up(a._words, frac - a._frac), scale_up(b._words, frac - b._frac)).second;
   out._frac = frac;
   out._negative = a._negative && !out._words.empty();
+  // Of nine words of decimals the last is lost, unless the first is zero
+  // (observed); what is left gives its whole part none.
+  constexpr int kept = word_digits * (max_words - 1);
+  if (frac > kept && static_cast<int>(digit_count(out._words)) > frac - word_digits) {
+    out = out.truncated(kept);
+    out._whole_words = 0;
+  }
   return out;
 }
 

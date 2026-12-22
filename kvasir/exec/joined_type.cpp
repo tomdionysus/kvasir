@@ -256,7 +256,9 @@ ResultType joined_type(const std::vector<ResultType>& parts, uint16_t collation)
       digits = std::max(digits, 4);
       length = std::max(length, 4u);
     } else if (family == Family::decimal) {
-      digits = std::max(digits, p.precision - p.decimals);
+      // Of 31 decimals, the mark of a number whose decimals are not fixed,
+      // every digit counts as a whole one (observed).
+      digits = std::max(digits, p.decimals == protocol::not_fixed_decimals ? p.precision : p.precision - p.decimals);
       scale = std::max<int>(scale, p.decimals);
     }
   }

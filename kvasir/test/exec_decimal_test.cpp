@@ -103,6 +103,38 @@ TEST(ExecDecimal, DivisionByZeroIsNothing) {
   EXPECT_FALSE(Decimal::remainder(d("1"), d("0")));
 }
 
+// Zeros that lead are not among a number's 81 digits.
+TEST(ExecDecimal, LeadingZerosAreNotCounted) {
+  const std::string sixes(81, '6');
+  EXPECT_EQ(d("0." + sixes).to_string(), "0." + sixes);
+  EXPECT_EQ(d("000" + sixes).to_string(), sixes);
+  EXPECT_FALSE(Decimal::parse("1." + sixes));
+  EXPECT_FALSE(Decimal::parse("0." + sixes + "6"));
+}
+
+// A remainder of nine words of decimals loses the last, unless the first is
+// zero (observed).
+TEST(ExecDecimal, RemaindersPastSeventyTwoDecimals) {
+  const std::string sixes(81, '6');
+  EXPECT_EQ(Decimal::remainder(d("0." + sixes), d("3"))->text(81), "0." + std::string(72, '6') + std::string(9, '0'));
+  EXPECT_EQ(Decimal::remainder(d("0." + std::string(72, '6')), d("3"))->to_string(), "0." + std::string(72, '6'));
+  const std::string small = "0." + std::string(9, '0') + std::string(72, '6');
+  EXPECT_EQ(Decimal::remainder(d(small), d("3"))->to_string(), small);
+}
+
+// As a column holds it: at its decimals, and the most 65 digits can be.
+TEST(ExecDecimal, HeldByAColumn) {
+  EXPECT_EQ(d("1.25").held(1).to_string(), "1.3");
+  EXPECT_EQ(d("1.2").held(30).to_string(), "1.2");
+  EXPECT_EQ(d("-1" + std::string(63, '0') + ".5").held(2).to_string(), "-" + std::string(63, '9') + ".99");
+  EXPECT_EQ(d("123.4").held(1, 4).to_string(), "123.4");
+  EXPECT_EQ(d("1234.5").held(1, 4).to_string(), "999.9");
+  EXPECT_EQ(d("0.666").held(3, 3).to_string(), "0.666");
+  EXPECT_EQ(d("0.05").held(1, 1).to_string(), "0.1");
+  EXPECT_EQ(d("0.96").held(1, 1).to_string(), "0.9");
+  EXPECT_EQ(d(std::string(63, '9') + ".999").held(2).to_string(), std::string(63, '9') + ".99");
+}
+
 TEST(ExecDecimal, Remainders) {
   EXPECT_EQ(Decimal::remainder(d("7.5"), d("2"))->to_string(), "1.5");
   EXPECT_EQ(Decimal::remainder(d("-7"), d("3"))->to_string(), "-1");

@@ -32,9 +32,9 @@ it. What landed, and how, is in `TODO/COMPLETED.md`; this file is the plan.
 - **Done today:**
   - The author rewrite: 552 commits and both tags moved to the tomcully.com
     address, every tree id unchanged, on both servers (the map is
-    `build/author-rewrite-commit-map.txt`). The old history,
-    `build/before-author-fix.bundle`, is kept until main is green after a
-    merge. GitHub's refs/pull/1-3 keep the old ids.
+    `build/author-rewrite-commit-map.txt`). The old history's bundle was
+    deleted at the coordinator's word, main being green. GitHub's
+    refs/pull/1-3 keep the old ids.
   - The CodeQL fix on develop (e878f0b). Red first: run 50984156778 on
     0ba39eb found Dannan 0.15.0 where 0.14.1 was asked for. Then green: run
     50984440404 installed 0.14.2 through `tools/install_dannan.sh`. ci.yml is
@@ -52,7 +52,7 @@ it. What landed, and how, is in `TODO/COMPLETED.md`; this file is the plan.
   Next, in order:
   1. Run `sh build/gate.txt <ip> release` once. When it is green, commit the
      mends.
-  2. Dry-run `tools/install_dannan.sh` on the Pi with a fake apt-get.
+  2. (The install script needs no dry run: hosted CodeQL ran it for real.)
   3. Run `sh build/gate.txt <ip> clang`.
   4. Change README's 4811 (twice) to the final count. Move COMPLETED.md's
      entry in from `build/completed-entry.md`.
@@ -78,7 +78,46 @@ it. What landed, and how, is in `TODO/COMPLETED.md`; this file is the plan.
   - TLS groups named, classical ones only to MySQL clients under a
     Relaxation, and a test that reads the agreed group;
   - custody and cluster key v2.
-  What 0.15.0 breaks is the 0.15.0 section of Dannan's CHANGELOG.md.
+  What 0.15.0 breaks is the 0.15.0 section of Dannan's CHANGELOG.md. The
+  tag's sources are unpacked for reading in the main checkout's
+  `build/dannan-0.15.0/`.
+  The map, worked out 2026-12-22, applied in order in wt-repin:
+  1. CMake pin 0.15.0, `find_package(OpenSSL 3.5)`; debian/control
+     libdannan-dev [0.15.0, 0.16~), libssl-dev (>= 3.5). Done, committed
+     as WIP.
+  2. Kvasir's own `server/entropy.h` and `system_entropy.*` go. Their users
+     take `dannan::crypto::Entropy&` (`dannan/crypto/ports.h`, the same
+     shape): connection, sign_in, node, and the tests. The tests use
+     `dannan::crypto::openssl::SystemEntropy` (`crypto/openssl/adapters.h`).
+     The ioc check's exemption for system_entropy goes, and
+     `StandardSuite` and `ProcessEnvironment` join its concrete names.
+  3. The root (tools/kvasir_node.cpp) makes, in main:
+     - SteadyTimeSource and SystemWallClock (the classes remain; only the
+       functions went);
+     - `console_sink(format, level, wall)`;
+     - `config::ProcessEnvironment`, with `reader.environment = &env`;
+     - `crypto::openssl::StandardSuite`, whose `suite().entropy` and
+       `suite().tls` it hands to Node.
+  4. Node takes `const crypto::TlsAlgorithms&` and a ScopedLogger.
+     - `ClassGates(&time)` and `WorkerPool(config, gates, &time)`.
+     - `StreamListener(io, config, &time)`.
+     - `config.tls.tuning.groups` is the Suite's plus
+       ":X25519:secp256r1:secp384r1"; its `signature_algorithms` is the
+       Suite's plus the ECDSA P-256/384/521 and ed25519 schemes.
+     - `tuning.classical` = {logger, groups, certificate}, each a
+       Relaxation read through `supervise::add_relaxation_setting(reader,
+       "KVASIR", "mysql.groups" / "mysql.certificate", ...)` and
+       `supervise::relaxation_setting` (both are in libdannan), and kept in
+       NodeSettings. Default: admitted, WARNed per handshake. The default is
+       for the maintainer, and admitted is the recommendation.
+  5. Tests: a handshake's `Stream::group()` is X25519MLKEM768 where the
+     client offers it. A classical group or certificate refused by its
+     setting is refused. An RSA certificate is refused at start.
+     `txn_commit_sim_test`'s sim Time takes a non-const World&.
+     Check that `caching_sha2.cpp`'s calls into `identity/crypto.h` are
+     unchanged.
+  6. Docs: mysql-compatibility.md, LLMS.yaml (lines 125 and 321 still say
+     0.14.1), the README, CONTRIBUTING.md and packaging.md.
 - **Waiting on the maintainer, through the coordinator:**
   - his yes to 0.2.0;
   - whether MySQL clients may agree a classical group by default
