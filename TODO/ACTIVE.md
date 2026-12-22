@@ -91,6 +91,10 @@ it. What landed, and how, is in `TODO/COMPLETED.md`; this file is the plan.
      `dannan::crypto::openssl::SystemEntropy` (`crypto/openssl/adapters.h`).
      The ioc check's exemption for system_entropy goes, and
      `StandardSuite` and `ProcessEnvironment` join its concrete names.
+     Done, committed as WIP (96aa1b3); node.h/.cpp still to follow in step 4.
+     Begun in step 3: NodeSettings keeps the two Relaxations, and
+     `add_node_settings(reader)` replaces `node_settings()`, with tests
+     (uncommitted in wt-repin when this was written).
   3. The root (tools/kvasir_node.cpp) makes, in main:
      - SteadyTimeSource and SystemWallClock (the classes remain; only the
        functions went);
