@@ -23,16 +23,35 @@ it. What landed, and how, is in `TODO/COMPLETED.md`; this file is the plan.
    `TODO/2026-12-11-syntax-gaps-notes.md`,
    `TODO/2026-12-11-parameter-types-notes.md`.
 
-## Resume here (2026-12-11)
+## Resume here (2026-12-22)
 
-- **Stopped at the maintainer's order** (relayed by the coordinator,
-  15:35Z, 2026-12-11): nothing new starts until the maintainer says so, or the
-  coordinator passes on their word. Cut off: the release run of this branch on
-  a build machine, at step 20 of 42 of its compile, so it showed nothing.
-  Nothing of Kvasir's runs, no cores are held, no wait is queued. The worktree
-  holds the uncommitted DECIMAL mends with their tests and recording. Next
-  step, when allowed: claim two cores and run that release run from its start,
-  then the list below.
+- **Resumed 2026-12-22** at the maintainer's "Resume all" (stopped from
+  2026-12-11). What changed meanwhile (the coordinator's
+  `build/resume-all-2026-12-13.md` and orders beside it, read 2026-12-22):
+  - There never was a forge hold: the forge is a copy of everything. Push
+    every branch and tag to both, as before; check neither has a branch
+    named HEAD.
+  - No tag, version bump, release or package staging without the
+    coordinator's fresh yes (2026-12-13).
+  - Dannan 0.15.0 is on apt. Kvasir releases on it, needing nothing
+    0.16-only; the coordinator lists "Kvasir's repin" as waiting on the
+    maintainer: asked (2026-12-22).
+  - The author rewrite (2026-12-14): every commit to Tom Cully at the
+    tomcully.com address, tags re-cut, force-with-lease to both servers,
+    the old history bundled first. Kvasir was stopped then; 548 commits
+    still carry the old address, and 0.1.0 and 0.1.1 (released) lie under
+    nearly all of it, which a later note holds. Asked the coordinator which
+    to rewrite; nothing rewritten until answered.
+  - Owed before this branch's gate (the coordinator): the commit
+    simulator's four tests of 40 seeds become eight named schedules.
+  - Owed replies: the capability principle (a line in CLAUDE.md, and a
+    report of every limit that exists only because of how Kvasir is built,
+    with its cause and layer, before fixing); a post-quantum inventory;
+    Dagda's GC rule (Kvasir runs no collector of its own).
+  - Build machines: only node-a and node-c are left (one retired, node-b
+    down since 2026-12-18); Tir ML holds their cores and yields.
+- **Next, in order:** the named schedules; one release run of this branch
+  (cores waited for in the background); clang; the steps below.
 - **No push to the forge** until the coordinator lifts the hold for all. It
   released one push (14:48Z, c3b040c..1f2e68a, no error). Commits stay local;
   GitHub still waits for a passed gate. Then bring the forge level: every
