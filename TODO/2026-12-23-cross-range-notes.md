@@ -71,7 +71,8 @@ composition root, faked in tests), with two adapters:
   the accept carries the stamp, each acceptor refuses it when its slot's
   floor is at or above the stamp, telling the floor, and the same accept
   raises the floor; the proposer retries at max(highest floor told + 1,
-  now). The acceptor's check closes the fast-path and per-name holes; the
+  now). PLACED in 0.16.0 by the coordinator (2026-12-23), built after the
+  snapshot raise. The acceptor's check closes the fast-path and per-name holes; the
   rule below (one range, one name) is kept all the same.
   Its conditions (Dannan's review, 2026-12-23): no `change_deltas` (Kvasir
   uses none); the change is not `Changed::repeatable` under a stamp, so an

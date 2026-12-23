@@ -51,10 +51,12 @@ it. What landed, and how, is in `TODO/COMPLETED.md`; this file is the plan.
   holds `feature/cross-range`; `sh build/crossrange-build.txt <ip> [sha]`
   builds it against Dannan develop (091f2b53 by default) in a prefix. Next:
   the baseline build there (queued for cores), then tests first for the
-  range value's stamps and intents and the `RangeCommitter` seam. Waiting:
-  the coordinator's placing of the stamped change (A); if not in 0.16.0,
-  the maintainer chooses (question tool, recommendation first). Merged
-  after Dannan 0.16.0's tag. Then max_allowed_packet; then the SQL
+  range value's stamps and intents and the `RangeCommitter` seam. Dannan
+  0.16.0 will carry the snapshot raise (B) and then the stamped change (A,
+  the accept checks the stamp); one-range commits use (A), commits across
+  ranges the stepwise path. Build the stepwise path and the range value
+  first; (A)'s adapter when Dannan says it landed. Merged after Dannan
+  0.16.0's tag. Then max_allowed_packet; then the SQL
   surface. Step 2b comes first when Dagda 0.9.0 is tagged; check it against
   Dagda's interim collector rule (item 5).
 - **Waiting on the maintainer:** signing and publishing 0.2.0's packages.
@@ -291,8 +293,8 @@ commit_stamp will not change before 0.16.0.
 Kvasir never chooses a commit stamp, and stamps no plain change: a
 `raise_stamp` below the floor is silently kept below, and learning the floor
 first races. A one-range commit is stamped by Dannan's stepwise transaction,
-or by a stamped plain change if the coordinator places it (asked, with
-Dannan's three conditions accepted). Both sit behind one seam
+or by Dannan's stamped plain change, which the coordinator placed in
+0.16.0 (the accept carries the stamp; one round). Both sit behind one seam
 (`RangeCommitter`), at the coordinator's word. A snapshot raises each slot's
 floor through the range's own name (an identity change with `raise_stamp`
 S, in 0.16.0). Why: a snapshot that misorders commits breaks isolation, and
@@ -301,8 +303,8 @@ a stamp Kvasir picked could fall below a reader's floor.
 ### The 256-part cap (2026-12-23, the coordinator)
 
 Counted before laying and refused past, with a stated reason, documented as
-a temporary difference from MySQL, until Dannan lifts it (a shared ask with
-Mimir). Why: the capability principle; the cap is Dannan's, fixed there.
+a temporary difference from MySQL, until Dannan 0.17.0 lifts it (piece
+registers and record format 2; a shared ask with Mimir). Why: the capability principle; the cap is Dannan's, fixed there.
 
 ### Release 0.2.0 (2026-12-23, the maintainer, question tool)
 
