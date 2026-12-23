@@ -1,6 +1,6 @@
 # Kvasir - Active Work
 
-Last updated: 2026-12-22, written for a session starting with no memory of
+Last updated: 2026-12-23, written for a session starting with no memory of
 it. What landed, and how, is in `TODO/COMPLETED.md`; this file is the plan.
 
 ## Read, in this order
@@ -59,6 +59,15 @@ it. What landed, and how, is in `TODO/COMPLETED.md`; this file is the plan.
   0.16.0's tag. Then max_allowed_packet; then the SQL
   surface. Step 2b comes first when Dagda 0.9.0 is tagged; check it against
   Dagda's interim collector rule (item 5).
+- **Low priority: dependency updates** (the maintainer's order of
+  2026-12-23, relayed; Decisions). GitHub Actions moved to their latest
+  majors on develop (b2884e0; CI's run on it was in progress at the last
+  look). Kvasir has no lockfile, FetchContent or vendored copy; its
+  libraries are Debian 13's packages (the Pis' are the coordinator's, CI's
+  come from the floating `debian:trixie` image). Left: confirm CI green,
+  check the MySQL 8.4 reference image for a newer 8.4 patch, report to the
+  coordinator with the audit (no ecosystem audit tool applies; no CVE
+  fixed by the Actions move is known).
 - **Waiting on the maintainer:** signing and publishing 0.2.0's packages.
 - **Told the maintainer 2026-12-22:** the defects 0.1.0 and 0.1.1 carry (a
   literal or ROUND past 81 digits, DIV past 2^53, a quotient past 81
@@ -287,6 +296,15 @@ Why: the maintainer ruled on 2026-12-15 that 0.15.x gets no patch for the
 stamp-order fault, and Kvasir's snapshots rest on commit stamps and
 stamped reads; Dannan confirmed transact(), the stamped txn_state and
 commit_stamp will not change before 0.16.0.
+
+### Dependency updates at low priority (2026-12-23, relayed)
+
+Third-party dependencies go to their latest releases, after the
+critical-path item and in its gaps; our own stack keeps its planned pins;
+the Pis' and the Mac's system packages are not Kvasir's to touch. Gate: a
+feature branch, CI green, squash onto develop; a fixed CVE reachable in
+something published goes to the coordinator at once. Why: exploits in the
+wild (the maintainer).
 
 ### Stamps are Dannan's (2026-12-23, Dannan and the coordinator)
 
