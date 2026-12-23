@@ -51,12 +51,16 @@ it. What landed, and how, is in `TODO/COMPLETED.md`; this file is the plan.
   coordinator 2026-12-23: "Your Tir Admin plugin should be higher priority";
   how much higher was not said). The coordinator's reading: ahead of work not
   on the critical path, a run in hand finishing first. Not started; its place
-  was in item 8. It needs an admin API in the node, on Dannan's HTTP core with
-  CORS (0.16.0, untagged). To do: read `../tir-admin/docs/plugins.md`,
-  `admin-api.md` and `../tir-admin-ui/docs/using.md`; answer Tir Admin and the
-  coordinator (where it stands, what it needs, what is next; no answer sent
-  yet); ask the maintainer whether it goes before the SQL surface, which they
-  had put next.
+  was in item 8. Tir Admin and the coordinator are answered (2026-12-23). It
+  needs an admin API in the node, on Dannan's admin kit (`dannan/admin`, on
+  its develop; 0.16.0, untagged), which serves the common routes and
+  `/api/v1/dannan/*`, and tir-admin-ui 0.1.7. Lugh is optional: the kit's own
+  token verifier serves without it. Kvasir's own resources start read-only
+  (sessions, databases and tables, variables, statistics); scopes
+  `kvasir:read`, `kvasir:<area>.write`, `kvasir:admin`. The contract is
+  `../tir-admin/docs/admin-api.md`. To ask the maintainer when
+  max_allowed_packet is done: does it go before the SQL surface, which they
+  had put next (recommended: yes)?
 - **Then:** the SQL surface (Decisions). Step 2b
   comes first when Dagda 0.9.0 is tagged. It may be built on Dagda's develop
   before that (Decisions), against Dagda's interim collector rule (item 5).
