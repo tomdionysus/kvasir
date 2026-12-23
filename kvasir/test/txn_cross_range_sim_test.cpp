@@ -122,13 +122,18 @@ class World {
     return rows;
   }
 
-  // The commit's answer, once the world has run to it.
+  // The commit's answer, once the world has run to it; its stamp is `told()`.
   std::optional<Answer> commit(size_t at, std::map<dannan::agree::Slot, std::vector<RowWrite>> writes) {
     std::optional<Answer> answer;
-    committer(at).commit(std::move(writes), [&](Answer a, uint64_t) { answer = a; });
+    committer(at).commit(std::move(writes), [&](Answer a, uint64_t stamp) {
+      answer = a;
+      _told = stamp;
+    });
     _world.run_until([&] { return answer.has_value(); }, 1'000'000);
     return answer;
   }
+
+  uint64_t told() const { return _told; }
 
   // A range read strictly from a node; none if the read is not answered.
   void fetch(size_t at, dannan::agree::Slot slot, std::function<void(std::optional<RangeState>)> done) {
@@ -200,8 +205,9 @@ class World {
   // The dead coordinator's lay of range 1, delivered once more, by node `at`.
   std::optional<Verdict> late_lay(size_t at) { return lay(at, 1, *_dead); }
 
-  // Where a coordinator dies.
-  enum class Death { after_the_first_lay, after_every_lay, after_the_commit };
+  // Where a coordinator dies; `not_yet` stops it after every lay, alive, for
+  // finish_pending().
+  enum class Death { after_the_first_lay, after_every_lay, after_the_commit, not_yet };
   // Node 0 writes "new" to row "k" of ranges 1 and 2, over what node 1 committed
   // there ("old"), step by step as CrossRangeCommitter does, and stops for good
   // at `death`. A resolver that does nothing stands for the resolves it never
@@ -232,9 +238,20 @@ class World {
       if (!committed) return false;
     }
     _dead = transaction;
+    _after = after;
+    if (death == Death::not_yet) return true;
     _committers[0].reset();
     _cluster.crash(0);
     return true;
+  }
+
+  // The coordinator stopped at `not_yet` goes on: its commit's stamp, or none.
+  std::optional<uint64_t> finish_pending() {
+    std::optional<dannan::agree::TxnOutcome> outcome;
+    _dead->commit({1, 2}, _after, committer(0).resolver(), 2000ms, _world.io.get_executor(), [&](dannan::agree::TxnOutcome o) { outcome = std::move(o); });
+    _world.run_until([&] { return outcome.has_value(); }, 100'000);
+    if (!outcome || !outcome->committed) return std::nullopt;
+    return outcome->commit_stamp;
   }
 
   // A stamp above the commit of "old" and below the dead coordinator's.
@@ -282,6 +299,8 @@ class World {
   std::array<std::unique_ptr<SnapshotReader>, 3> _readers;
   std::shared_ptr<dannan::agree::Agreement::Transaction> _dead;
   uint64_t _between = 0;
+  uint64_t _after = 0;
+  uint64_t _told = 0;
 };
 
 std::optional<std::string> value_of(const std::optional<RangeState>& state, const std::string& key) {
@@ -449,7 +468,7 @@ TEST(TxnCrossRangeSim, OneRowTakesACommitAcrossRangesOrOneOnItsOwnRange) {
 // write in one range holds the row it read over in the other. The row lies in
 // range 2, so the record, in range 1, knows nothing of the first one's stamp.
 TEST(TxnCrossRangeSim, ACommitOverAnothersRowIsStampedAboveItWhateverTheClocks) {
-  for (const int64_t ahead : {3000, -3000}) {
+  for (const int64_t ahead : {500'000, -500'000}) {
     World world;
     world.skew(0, ahead);
     world.skew(1, -ahead);
@@ -457,7 +476,11 @@ TEST(TxnCrossRangeSim, ACommitOverAnothersRowIsStampedAboveItWhateverTheClocks) 
     world.settle();
     const auto before = world.read(1, 2);
     ASSERT_TRUE(before);
+    // The clocks are still that far apart: settling runs the world's on.
+    const auto first = before->rows.at("a").versions.at(0).stamp;
+    ASSERT_EQ(world.stamp(1) < first, ahead > 0);
     ASSERT_EQ(world.commit(1, {{1, {{"b", 0, "two"}}}, {2, {{"a", before->rows.at("a").version, "two"}}}}), Answer::committed);
+    const auto told = world.told();
     world.settle();
     const auto one = world.read(2, 1);
     const auto two = world.read(2, 2);
@@ -465,6 +488,7 @@ TEST(TxnCrossRangeSim, ACommitOverAnothersRowIsStampedAboveItWhateverTheClocks) 
     const auto& versions = two->rows.at("a").versions;
     ASSERT_EQ(versions.size(), 2u) << ahead;
     EXPECT_GT(versions[0].stamp, versions[1].stamp) << ahead;
+    EXPECT_EQ(told, versions[0].stamp) << ahead;
     EXPECT_EQ(one->rows.at("b").versions.at(0).stamp, versions[0].stamp) << ahead;
     // The snapshots at each commit's stamp: the later has both writes, the
     // earlier neither.
@@ -505,6 +529,43 @@ TEST(TxnCrossRangeSim, ASnapshotHoldsAnUnresolvedCommitOnlyAboveItsStamp) {
     ASSERT_TRUE(state);
     EXPECT_TRUE(state->rows.at("k").intent) << "a snapshot read finished what it met in slot " << slot;
   }
+}
+
+// What a snapshot read of a range settles it for good: a commit begun after it,
+// by a node whose clock is far behind the snapshot, goes above it, in the range
+// that was read and in the one that was not yet.
+TEST(TxnCrossRangeSim, ACommitAfterASnapshotReadGoesAboveItWhateverTheClocks) {
+  const SnapshotReader::Rows old{{"k", "old"}};
+  World world;
+  ASSERT_EQ(world.commit(0, {{1, {{"k", 0, "old"}}}, {2, {{"k", 0, "old"}}}}), Answer::committed);
+  world.settle();
+  const auto before = world.read(1, 1);
+  const auto other = world.read(1, 2);
+  ASSERT_TRUE(before && other);
+  const auto snapshot = world.stamp(0) + 500'000;
+  ASSERT_EQ(world.snapshot(0, 1, snapshot), old);
+  ASSERT_EQ(world.commit(1, {{1, {{"k", before->rows.at("k").version, "new"}}}, {2, {{"k", other->rows.at("k").version, "new"}}}}), Answer::committed);
+  ASSERT_LT(world.stamp(1), snapshot);
+  EXPECT_GT(world.told(), snapshot);
+  EXPECT_EQ(world.snapshot(0, 1, snapshot), old);
+  EXPECT_EQ(world.snapshot(0, 2, snapshot), old);
+}
+
+// The same of a transaction met pending: its intents were laid before the
+// snapshot was read, so only its record can hold its commit above it.
+TEST(TxnCrossRangeSim, APendingTransactionMetByASnapshotCommitsAboveIt) {
+  const SnapshotReader::Rows old{{"k", "old"}};
+  World world;
+  ASSERT_TRUE(world.coordinator_dies(World::Death::not_yet));
+  // Within its lifetime, and above any stamp node 0 has to commit at.
+  const auto snapshot = world.stamp(0) + 5000;
+  ASSERT_EQ(world.snapshot(1, 1, snapshot), old);
+  const auto stamp = world.finish_pending();
+  ASSERT_TRUE(stamp);
+  ASSERT_LT(world.stamp(0), snapshot);
+  EXPECT_GT(*stamp, snapshot);
+  EXPECT_EQ(world.snapshot(1, 1, snapshot), old);
+  EXPECT_EQ(world.snapshot(1, 2, snapshot), old);
 }
 
 // Clients on every node running transactions of reads and appends over rows of
