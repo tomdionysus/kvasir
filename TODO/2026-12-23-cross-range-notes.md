@@ -94,6 +94,18 @@ range. The range value, the lay-twice rule, reads and the simulator's
 schedules are the same under either adapter, and each schedule runs under
 both.
 
+As written (2026-12-23, `kvasir/txn/range_committer.h`): the port is
+`RangeCommitter::commit(commits, done)`, one answer per commit. The
+proposer batches onto it and keeps a batch's commits row-disjoint, holding a
+commit that shares a row for the next batch: so a lay retried after an
+unknown outcome is told laid by its first row alone, and two commits of one
+batch can never both be answered committed over one row. `StepwiseCommitter`
+gives its `resolver()` to Dannan for its own commits and, later, for the
+root's sweeps and finishers. A lay whose outcome is unknown is aborted, and
+its commits answered refused: the resolve is the node's next change of the
+range, so the lay never takes effect after it, and the resolved set refuses
+it if it arrives later.
+
 ## The range value, format 2 (2026-12-23, in hand)
 
 `kvasir/txn/range_commit.h` on `feature/cross-range`. A batch holds three
