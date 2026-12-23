@@ -55,9 +55,10 @@ it. What landed, and how, is in `TODO/COMPLETED.md`; this file is the plan.
   38ddd7c), built against Dannan develop 091f2b53 (version 0.16.0) on
   node-a at 19:40Z: release, no warnings, 597 tests (590 and seven new) and
   5018 of 5018. The range value's format 2 (note, "The range value, format
-  2"; six tests kept, seven added: the new ones were written with the code,
-  not seen failing first, so each still owes a proof that it refuses, by a
-  broken rule as the simulator's do); the `RangeCommitter` port
+  2"; six tests kept, seven added, each proved on node-a by a mutant of
+  `range_commit.cpp` that breaks its one rule and fails it alone: the
+  stamp check, the horizon trim, a lay whole, an abort's erase, the
+  lay-twice rule, the floor under a laid intent, the window's "ahead"); the `RangeCommitter` port
   (`kvasir/txn/range_committer.{h,cpp}`) with its `StepwiseCommitter`
   (txn_begin in the range's slot; one Lay batch, `raise_stamp` 0; commit
   above the floor told; the resolver's Resolve batch raising the floor to
@@ -66,7 +67,7 @@ it. What landed, and how, is in `TODO/COMPLETED.md`; this file is the plan.
   moved (its `send()` path stamps with the schedule's own clock until
   Dannan's stamped change, its proposer path runs stepwise). The build
   script passes `-DKVASIR_DANNAN_VERSION=0.16.0`; the default moves at the
-  tag. Next: the seven tests' proofs, then the part count with the 256 refusal and the cross-range sim
+  tag. Next: the part count with the 256 refusal and the cross-range sim
   schedules (`txn_cross_range_sim_test.cpp`). Kvasir never picks a stamp. Dannan
   0.16.0 will carry the snapshot raise (B) and then the stamped change (A,
   the accept checks the stamp); one-range commits use (A), commits across
