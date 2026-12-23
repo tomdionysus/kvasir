@@ -32,7 +32,7 @@ it. What landed, and how, is in `TODO/COMPLETED.md`; this file is the plan.
 - **In hand: commits across ranges** (item 6 below; design and what is
   written: `TODO/2026-12-23-cross-range-notes.md`; record and counts:
   COMPLETED.md). Branch `feature/cross-range`, worktree `build/wt-cross`,
-  WIP, last 582de54; the last build that finished was 5991150, on Dannan
+  WIP, last 0c2abb2; the last build that finished was 5991150, on Dannan
   develop 091f2b53 in a prefix with `-DKVASIR_DANNAN_VERSION=0.16.0`. Done and proved by mutants: the range
   value's format 2, the stepwise committer, the cross-range committer.
   Scripts (`J` is the cores claimed): `J=1 sh build/crossrange-build.txt
@@ -51,9 +51,11 @@ it. What landed, and how, is in `TODO/COMPLETED.md`; this file is the plan.
   2. `J=1 sh build/mutants-finish/run.txt <ip>`: d1 to d4, each to fail a
      schedule (expiry never passed; lifetime ignored; live told as finished;
      a commit put back).
-  3. The rest of the note's "What the simulator proves", each with its rule
-     taken out once: isolation, the one rule, stamp order, unknown and
-     lay-twice.
+  3. The note's "What the simulator proves": the one rule, stamp order and a
+     late lay are written (0c2abb2, never built), their mutants f1 to f3 in
+     `build/mutants-schedules/run.txt`, run as step 4's are and after them.
+     Isolation (`check_isolation` over list appends) is still to write; it
+     needs the snapshot's raise.
   4. The stamped committer, `StampedCommitter` (1d8c0f6, 582de54; written,
      never built; what it does is in the note, "The stamped adapter"). After
      steps 1 and 2, which run on the node's copy of 6995f44: run
