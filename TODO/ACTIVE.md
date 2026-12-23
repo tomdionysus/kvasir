@@ -32,7 +32,7 @@ it. What landed, and how, is in `TODO/COMPLETED.md`; this file is the plan.
 - **In hand: commits across ranges** (item 6 below; design and what is
   written: `TODO/2026-12-23-cross-range-notes.md`; record and counts:
   COMPLETED.md). Branch `feature/cross-range`, worktree `build/wt-cross`,
-  WIP, last 3899124 (braces in a test only, not built); the last build that
+  WIP, last 19b1381 (not built); the last build that
   finished was d1e5eff, 612 of 612 and 5018 of 5018, on Dannan
   develop 9cfb925a in a prefix with `-DKVASIR_DANNAN_VERSION=0.16.0`.
   Scripts (`J` is the cores claimed): `J=1 sh build/crossrange-build.txt
@@ -40,14 +40,20 @@ it. What landed, and how, is in `TODO/COMPLETED.md`; this file is the plan.
   `J=1 sh build/crossrange-one.txt <ip> '<filter>'` needs that tree there
   already.
 - **Next, in order:**
-  1. `build/mutants-stamped/run.txt` (e1 to e5) then
-     `build/mutants-schedules/run.txt` (f1 to f3), `J=1 sh ... 10.44.1.170`,
-     each to fail a test: running on node-b on the tree of d1e5eff. Sync
-     nothing there until they end; then release the claim.
-  2. The snapshot read: its raise through the range's register name, and
-     `txn_state(at)` where it meets an intent (the note, "Meeting an intent").
-  3. The last schedule, isolation (`check_isolation` over list appends), which
-     needs step 2; then the build, the whole suite and their mutants.
+  1. `J=1 sh build/mutants-schedules/run.txt 10.44.1.170` (f1 to f3), each to
+     fail a test: running on node-b on the tree of d1e5eff, under Kvasir's
+     claim there. Sync nothing there until it prints "restored" the second
+     time (e1 to e5 ran before it, each caught).
+  2. Then `J=1 sh build/crossrange-build.txt <ip>` for 19b1381, whole suite:
+     the first build of `SnapshotReader` (`kvasir/txn/snapshot_reader.*`; the
+     note, "The snapshot read"), of the commit stamp in
+     `CrossRangeCommitter::Done`, and of the isolation schedule
+     (`TxnCrossRangeIsolation`, `snapshot` and `read_committed`). 612 tests
+     before it, 616 expected.
+  3. Mutants of the snapshot reader, still to write, each to fail a schedule:
+     no raise at the read; `txn_state` asked without the snapshot; an intent
+     met taken as uncommitted; a commit stamp not compared; a record gone
+     never remembered; the session's own stamp ignored. Release the claim.
   4. The root's `txn_sweep` timer; `too_many_ranges` named to the client.
   5. After Dannan 0.16.0's tag: the CMake default, CI and packaging moved to
      it, the gate, and the merge to develop.

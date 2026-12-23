@@ -183,6 +183,23 @@ go out together, one change per range; its resolver and
   are forgotten on every replica or not at all, and at 9cfb925a it stops at
   the first slot with one to forget (reported to Dannan).
 
+### The snapshot read
+
+As written (19b1381, not yet built): `SnapshotReader::read(slot, keys, snapshot,
+done)` gives the rows of one range as they stood at the snapshot. Its read is
+an identity change of the range's register raising the floor to the snapshot;
+if the floor told is lower (a store that keeps none), it answers nothing
+rather than guess. It finishes no intent and waits for no writer. A
+transaction whose record is gone is met again on a second read; an intent of
+it still there was never committed, so the kept row stands. An aborted one
+reads as the kept row.
+
+`CrossRangeCommitter` tells a commit's stamp with its answer: a session's next
+snapshot is taken no lower than its last commit, or a node whose clock is
+behind would not show a session its own commit. Between sessions on different
+nodes no such order is given: a snapshot may miss a commit answered just before
+it elsewhere, by up to the clocks' difference.
+
 As built (6995f44): `CrossRangeCommitter::finish(slot,
 intent, done)` calls `txn_finish` and answers finished (read the range
 again), live (wait, and meet it again) or unfinished (no answer in time). A

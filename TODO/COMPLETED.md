@@ -24,6 +24,7 @@ on node-a unless said.
 - `StampedCommitter`, the schedules of the one rule, stamp order and a late
   lay, and the corrected sweep test (d1e5eff, same Dannan, node-b): 612 of
   612, 5018 of 5018. Four brace warnings in the new test, mended in 3899124.
+  Five mutants of the stamped committer (e1 to e5), each caught.
 
 ## 2026-12-23: Release 0.2.0, post-quantum TLS first, on Dannan 0.15
 
