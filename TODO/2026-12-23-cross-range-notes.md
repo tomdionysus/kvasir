@@ -32,11 +32,25 @@ change "has no stamp". So Kvasir's one-range commit becomes a stamped change:
 - The range value keeps, beside each row's position, the commit stamp of the
   transaction that wrote it, and the versions a live snapshot may still read
   (back to the oldest snapshot any node holds open, its horizon).
-- A batch's change passes `raise_stamp` so the slot's floor reaches the
-  batch's stamp in the same accept. OPEN (Dannan, asked 2026-12-23): the
-  change's function does not see the floor, so how the stamp is chosen: the
-  hybrid clock's now passed in (and what happens when the floor is above it),
-  or two rounds (learn the floor with `raise_stamp` 0, then commit above it).
+- Kvasir never chooses a stamp itself (Dannan, 2026-12-23): `raise_stamp`
+  only raises the floor, a value below it is silently ignored, and the change
+  function never sees the floor, so a stamp Kvasir picked could land below
+  the floor; two rounds (learn the floor, then commit above it) race.
+  Commit stamps are Dannan's, chosen at decide.
+- So today the only correct path for a one-range commit is the stepwise
+  transaction too: `txn_begin`, one lay, `Transaction::commit`, one resolve
+  (the coordinator, 2026-12-23), at about three agreement rounds more than a
+  plain change. ASKED (the coordinator, 2026-12-23, recommended for 0.16.0):
+  a stamped plain change, Dannan picking max(promised floor + 1, now) from
+  the prepare's majority, handing it to the change function and raising the
+  floor in the same accept, one round as now. If it cannot be in 0.16.0, the
+  choice between waiting for it and paying the record's rounds on every
+  commit goes to the maintainer.
+- A snapshot read at S is an identity change on each range it reads, with
+  `raise_stamp` S: no later commit in that slot then stamps at or below S
+  (the coordinator put it in 0.16.0, 2026-12-23; Dannan writes it test first
+  and documents it). It costs a writing round per slot read, once per
+  snapshot.
 
 Stamps order only what one transaction follows (overwrites, reads under its
 lock, or a guard); transactions sharing nothing are not ordered by real time
@@ -82,7 +96,8 @@ a snapshot: it never holds a later write without the one it followed.
   decided transaction's intent finishes it (`txn_finish` with Kvasir's
   resolver); a live one makes the statement wait, under its lock wait
   timeout (1205), as a row lock does.
-- A snapshot read at S that meets an intent asks `txn_state(..., at = S)`:
+- A snapshot read at S raises each slot's floor to S as it reads it (above),
+  and one that meets an intent asks `txn_state(..., at = S)`:
   pending, the floor is raised so it commits above S and the kept row is read;
   committed above S, the kept row; committed at or below S, the new row.
 - Each node calls `txn_sweep` with the resolver now and then, from a timer the
@@ -112,8 +127,10 @@ run once with its rule taken out and seen to fail (the maintainer,
 ## Gaps
 
 - `max_txn_parts` (256) bounds the ranges one transaction writes; MySQL has no
-  such bound. A cap from a lower layer: to the coordinator, for Dannan, before
-  anything is built around it.
+  such bound. Reported 2026-12-23; the coordinator accepted it as a shared
+  ask (Mimir needs it too) for Dannan to design and size. Until it lifts,
+  Kvasir counts the parts before laying and refuses past it with a stated
+  reason, documented as a temporary difference from MySQL.
 - A range is one register value, so its rows and their kept versions are
   bound by Dannan's value limit (already in the plan's gaps).
 
