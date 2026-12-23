@@ -65,10 +65,11 @@ must be seen to fail first. The design it serves is
 
 1. **Versions.** Commits that touch two tables need `CrossRangeCommitter`, so
    Dannan 0.16.0 (develop until tagged), while Dagda's develop is built on
-   0.15.0. First of all: does Dagda develop build and pass its DurableStore
-   tests against Dannan develop, both in prefixes? If not, the fault goes to
-   Dagda and the coordinator at once, and stage 1 begins with one range alone
-   on 0.15.0.
+   0.15.0. Dagda's branch `feature/dannan-0160` (c32134309, 2026-12-23) holds
+   its develop on Dannan 0.16.0; its last two mended cases wait for a machine.
+   Stage 1 builds on that branch at a pinned commit, once Dagda says it passes,
+   with Dannan at the commit it names, both in prefixes. Nothing merges before
+   both tags.
 2. **Stage 1, one node**, tests first:
    - *the kill schedules*, on Dannan's simulated disk, which crashes at a named
      point: killed before the commit's sync, after the sync and before the

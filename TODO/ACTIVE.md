@@ -89,8 +89,9 @@ it. What landed, and how, is in `TODO/COMPLETED.md`; this file is the plan.
   SQL surface (recommended: yes)?
 - **Next, before the admin plugin and the SQL surface: step 2b, storage**
   (the maintainer, 2026-12-24; Decisions, "Storage next").
-  The design is written (proposed): `TODO/2026-12-24-storage-design.md`. Its
-  first step: does Dagda develop build and pass against Dannan develop?
+  The design is written (proposed): `TODO/2026-12-24-storage-design.md`. It
+  is built on Dagda's `feature/dannan-0160`, pinned, once Dagda says it passes
+  (asked 2026-12-24).
   The server still commits to its own memory: it must move onto the range
   classes in `kvasir/txn` with `dagda::agree::DurableStore` beneath them. In
   order: (1) the design, then one node that commits to disk and recovers its
