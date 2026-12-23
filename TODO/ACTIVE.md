@@ -81,7 +81,16 @@ it. What landed, and how, is in `TODO/COMPLETED.md`; this file is the plan.
   warnings; each proved by a mutant (`build/mutants-cross/`: the count at
   `>=`, a refused lay committed, no abort, every resolve an abort).
   Scripts: `J=1 sh build/crossrange-one.txt <ip> '<filter>'`, and
-  `build/crossrange-build.txt` for the whole suite. Next: the schedules of
+  `build/crossrange-build.txt` for the whole suite. FOUND: a coordinator
+  dead before its commit leaves intents no sweep clears (a pending record
+  names no parts; `txn_sweep` aborts it past expiry, and the intents go
+  only when met, by `txn_finish` with `met` and the resolver), so the
+  atomicity schedule needs Kvasir's finisher first: the note's "Meeting an
+  intent" (a reader or writer that meets one builds Dannan's `Intent` from
+  the range's and calls `txn_finish`; live, it waits under 1205). The
+  schedule drives the dying coordinator by hand (txn_begin, lays, commit
+  with a resolver that dies) so the point of death is exact. Next: the
+  finisher, then the schedules of
   the note's "What the simulator proves" with their broken rules, then
   the root's txn_sweep timer. Kvasir never picks a stamp. Dannan
   0.16.0 will carry the snapshot raise (B) and then the stamped change (A,
