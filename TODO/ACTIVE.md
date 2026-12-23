@@ -44,15 +44,18 @@ it. What landed, and how, is in `TODO/COMPLETED.md`; this file is the plan.
      whole suite: `CrossRangeCommitter::finish`
      (a met intent: finished, live or unfinished) and four schedules of a
      coordinator dead after its first lay, after every lay, and after its
-     commit (met, and swept). Building since 21:15Z
-     (`build/crossrange-build.log`).
+     commit (met, and swept). Building on
+     node-b since 21:15Z on one claimed core, Dannan first (its log on the
+     node, then `build/crossrange-build.log` here); release the claim when it
+     ends, or keep it for step 2.
   2. `J=1 sh build/mutants-finish/run.txt <ip>`: d1 to d4, each to fail a
      schedule (expiry never passed; lifetime ignored; live told as finished;
      a commit put back).
   3. The rest of the note's "What the simulator proves", each with its rule
      taken out once: isolation, the one rule, stamp order, unknown and
      lay-twice.
-  4. The stamped `RangeCommitter` adapter on `Agreement::change_stamped`,
+  4. The stamped `RangeCommitter` adapter (design in the note, "The stamped
+     adapter"; no code yet) on `Agreement::change_stamped`,
      (header and guide in `build/dannan-dev/9cfb925a/`), and the snapshot's raise through the
      range's register name.
   5. The root's `txn_sweep` timer; `too_many_ranges` named to the client.
@@ -300,6 +303,9 @@ commit_stamp will not change before 0.16.0.
 A range's record of applied commits is Dannan's `AppliedWindow`, keyed by
 `OperationId`. Why: the stack's rule 3 (no duplicated code), and format 1's
 own map was never trimmed, so a range grew with every commit.
+Its ids are released once answered (format v3). Why: at its defaults an
+unreleased window fills at about 8 commits a second on one range and refuses
+the rest, a cap MySQL has not.
 
 ### Dependency updates at low priority (2026-12-23, relayed)
 

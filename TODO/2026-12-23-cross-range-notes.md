@@ -188,6 +188,28 @@ committed is put back only in the range it was met in, because its record
 does not name its ranges; the others are put back as they are met. No
 statement calls it yet.
 
+## The stamped adapter (design, 2026-12-23; not yet written)
+
+`StampedCommitter`, the second `RangeCommitter`, in `range_committer.{h,cpp}`:
+
+- One `Agreement::change_stamped` on the range's name for the whole batch. Its
+  `StampedChange` is handed the stamp and applies the batch's `Commit`s at it.
+  Each `Commit` takes its id from `Agreement::operation_id()` and its issue
+  time from an injected wall clock; `now` is the injected hybrid clock.
+- A verdict of committed is committed; refused and `not_applied` are refused
+  (no effect); `unknown` is unknown.
+- An unknown outcome is settled by one strict read of the range: an id in its
+  applied window gives its verdict, and an id absent took no effect, as the
+  read is ordered after the change. If the read fails, the answer is unknown.
+- The applied window must be released. FOUND by reading: at Dannan's defaults
+  (1024 ids, 120 s) a full window refuses new ids, so a range would take about
+  8 commits a second. So the window is written in `WindowEncoding::v3` (no
+  0.15 node ever holds a range) and each batch releases its issuer's ids below
+  the lowest this committer still has open on the range. Ids are open until
+  their commit is answered. One committer per range and node, so nobody else
+  issues that node's ids there. To be tested: more commits than the window
+  holds, in less than its horizon, all commit.
+
 ## What the simulator proves
 
 Named schedules in `txn_cross_range_sim_test.cpp`, each run once, each also
