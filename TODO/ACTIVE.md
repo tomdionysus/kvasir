@@ -63,11 +63,13 @@ it. What landed, and how, is in `TODO/COMPLETED.md`; this file is the plan.
   Dagda 0.9.0 is one-way (custody v2, unreadable by 0.8.x), 0.10.0 a second.
 - **Waits on others:** Dannan's 0.16.0 tag (all Kvasir asked of it is on its
   develop); Dagda's 0.9.0 tag.
-- **With Dannan since 2026-12-23:** a fault found: with a replica down,
-  `txn_sweep` spends its whole deadline forgetting names at the first slot
-  with a cleared record and never reaches the later slots. No wrong answer
-  (a met intent is still finished), and it does not hold the merge. Dannan
-  reads it after its gates, then proposes a mend for 0.16.0 or 0.17.0.
+- **Dannan's mend of `txn_sweep` is in 0.16.0** (the maintainer's yes,
+  2026-12-23, relayed by Dannan; the commit is to come): with a replica down
+  every slot's records are finished first, and the forgetting is a second
+  pass, each forget bounded. `whole` stays false and `left` still counts names
+  while a replica is away, by design: tests and the root's timer go by records
+  finished, not `whole`, then. When the commit lands on develop: the prefix
+  moved to it, and a sweep with a replica down tested over several slots.
 - **Answered by Dannan:** 0.16.0's MemoryStore answers `keeps_stamp_floor()`
   true. 0.16.0 is still open: no pin on it yet.
 - **For the maintainer's next round of questions, blocking nothing:** the
