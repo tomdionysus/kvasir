@@ -32,16 +32,100 @@ change "has no stamp". So Kvasir's one-range commit becomes a stamped change:
 - The range value keeps, beside each row's position, the commit stamp of the
   transaction that wrote it, and the versions a live snapshot may still read
   (back to the oldest snapshot any node holds open, its horizon).
-- A batch's change passes `raise_stamp` so the slot's floor reaches the
-  batch's stamp in the same accept. OPEN (Dannan, asked 2026-12-23): the
-  change's function does not see the floor, so how the stamp is chosen: the
-  hybrid clock's now passed in (and what happens when the floor is above it),
-  or two rounds (learn the floor with `raise_stamp` 0, then commit above it).
+- Kvasir never chooses a stamp itself (Dannan, 2026-12-23): `raise_stamp`
+  only raises the floor, a value below it is silently ignored, and the change
+  function never sees the floor, so a stamp Kvasir picked could land below
+  the floor; two rounds (learn the floor, then commit above it) race.
+  Commit stamps are Dannan's, chosen at decide.
+- A one-range commit has two correct paths. The stepwise transaction, written:
+  `txn_begin`, one lay, `Transaction::commit`, one resolve, about three
+  agreement rounds more than a plain change. And Dannan's stamped change (on
+  its develop at 9cfb925a, 2026-12-23), whose adapter is next:
+  `Agreement::change_stamped` hands the change a stamp above the slot's
+  floor, its accept raises the floor to it, an acceptor refuses one at or
+  below its floor and the change is made again above, and `Outcome::stamp`
+  tells the stamp committed. It is never repeatable and gives no deltas.
+- A snapshot read at S is an identity change on each range it reads, with
+  `raise_stamp` S: no later commit in that slot then stamps at or below S
+  (on Dannan's develop at 91b7a856). It costs a writing round per slot read,
+  once per snapshot. It orders only stamped changes of its own name, so it
+  goes through the range's register name, which all the range's rows share.
 
 Stamps order only what one transaction follows (overwrites, reads under its
 lock, or a guard); transactions sharing nothing are not ordered by real time
 (Dannan, 2026-12-23). That is what REPEATABLE READ and READ COMMITTED need of
 a snapshot: it never holds a later write without the one it followed.
+
+## One seam for a commit's stamp
+
+The coordinator, 2026-12-23: either way of stamping a one-range commit must
+fit behind one seam. The range proposer takes a batch and gives each commit
+its verdict and stamp through one port, `RangeCommitter` (built in the
+composition root, faked in tests), with two adapters:
+
+- **stamped**: one stamped change per batch, the stamp handed to the change
+  function (needs Dannan's stamped change, asked).
+  Dannan's sound form (2026-12-23, recommended for 0.16.0 after the
+  snapshot raise, about a day and a half; placing it is the coordinator's):
+  the accept carries the stamp, each acceptor refuses it when its slot's
+  floor is at or above the stamp, telling the floor, and the same accept
+  raises the floor; the proposer retries at max(highest floor told + 1,
+  now). PLACED in 0.16.0 by the coordinator (2026-12-23), built after the
+  snapshot raise. The acceptor's check closes the fast-path and per-name holes; the
+  rule below (one range, one name) is kept all the same.
+  Its conditions (Dannan's review, 2026-12-23): no `change_deltas` (Kvasir
+  uses none); the change is not `Changed::repeatable` under a stamp, so an
+  earlier attempt's lower stamp is never committed by another proposer, and
+  an unknown outcome is settled by reading the commit id back, as on one
+  range today; on the fast path the accept's answer carries the floor and an
+  accept is refused when the floor has risen past the stamp (Dannan's
+  recommendation, one round kept). Promises are per name and the floor per
+  slot, so a stamp is ordered only against what goes through the same name:
+  every raise and every follow for a range goes through that range's own
+  name (a snapshot's raise, a lay, a resolve's write, a stamped commit), and
+  nothing of a range goes through another name of its slot.
+- **stepwise**: per batch, `txn_begin`, one lay of the whole batch, a commit,
+  one resolve at the commit stamp; the batch is one Dannan transaction, so
+  its commits share a stamp, which orders them no worse.
+
+A commit across ranges always takes the stepwise path, with one lay per
+range. The range value, the lay-twice rule, reads and the simulator's
+schedules are the same under either adapter, and each schedule runs under
+both.
+
+As written (2026-12-23, `kvasir/txn/range_committer.h`): the port is
+`RangeCommitter::commit(commits, done)`, one answer per commit. The
+proposer batches onto it and keeps a batch's commits row-disjoint, holding a
+commit that shares a row for the next batch: so a lay retried after an
+unknown outcome is told laid by its first row alone, and two commits of one
+batch can never both be answered committed over one row. `StepwiseCommitter`
+gives its `resolver()` to Dannan for its own commits and, later, for the
+root's sweeps and finishers. A lay whose outcome is unknown is aborted, and
+its commits answered refused: the resolve is the node's next change of the
+range, so the lay never takes effect after it, and the resolved set refuses
+it if it arrives later.
+
+## The range value, format 2 (2026-12-23, in hand)
+
+`kvasir/txn/range_commit.h` on `feature/cross-range`. A batch holds three
+operations: Commit (one range, stamped), Lay and Resolve (a part of a Dannan
+transaction). Each row keeps its committed versions newest first with their
+commit stamps, back to the batch's horizon (the oldest open snapshot), and
+at most one intent (the TxnId, record slot and new value; the value before is
+the newest version, so it is not stored twice). The resolved ids and their
+floor are in the value; resolved ids begun before the batch's
+`forget_before` go, raising the floor, but never past a laid intent.
+`read_at(state, key, S)` gives the newest version at or below S and the
+intent, which the reader settles with `txn_state`.
+
+FOUND 2026-12-23: format 1's applied map (`CommitId` to verdict) duplicated
+Dannan's `OperationId` and `AppliedWindow` (`dannan/agree/operations.h`,
+rule 3 of the stack) and was never trimmed, so a range's value grew with
+every commit. Format 2 keeps Dannan's window (bounded by count and horizon,
+its refusals told as `not_applied` or `unknown`); a Commit's id comes from
+`Agreement::operation_id` and carries its issue time; the change is given
+the proposer's wall clock. Format 1 was never stored (memory only, not yet
+wired into the server), so it is refused, not read.
 
 ## A commit across ranges
 
@@ -76,17 +160,81 @@ a snapshot: it never holds a later write without the one it followed.
    for, as on one range; `TxnOutcome::unknown` is answered as unknown, and the
    record settles it.
 
+As written (2026-12-23): `CrossRangeCommitter` does steps 2 to 5, its
+range map a `Locate` the root gives it; a slot it does not know is refused
+before anything is begun, as is a transaction past `max_txn_parts`, with
+its own answer so the server can name the difference from MySQL. The lays
+go out together, one change per range; its resolver and
+`StepwiseCommitter`'s are one function, `resolve_range()`.
+
 ## Meeting an intent
 
 - A current read or a writing statement at a range's proposer that meets a
   decided transaction's intent finishes it (`txn_finish` with Kvasir's
   resolver); a live one makes the statement wait, under its lock wait
   timeout (1205), as a row lock does.
-- A snapshot read at S that meets an intent asks `txn_state(..., at = S)`:
+- A snapshot read at S raises each slot's floor to S as it reads it (above),
+  and one that meets an intent asks `txn_state(..., at = S)`:
   pending, the floor is raised so it commits above S and the kept row is read;
   committed above S, the kept row; committed at or below S, the new row.
 - Each node calls `txn_sweep` with the resolver now and then, from a timer the
   composition root owns, and after a member is lost (Dannan has no timer).
+  With a replica down a sweep finishes what it meets but is not whole: names
+  are forgotten on every replica or not at all, and at 9cfb925a it stops at
+  the first slot with one to forget (reported to Dannan).
+
+### The snapshot read
+
+As built (19b1381): `SnapshotReader::read(slot, keys, snapshot,
+done)` gives the rows of one range as they stood at the snapshot. Its read is
+an identity change of the range's register raising the floor to the snapshot;
+if the floor told is lower (a store that keeps none), it answers nothing
+rather than guess. It finishes no intent and waits for no writer. A
+transaction whose record is gone is met again on a second read; an intent of
+it still there was never committed, so the kept row stands. An aborted one
+reads as the kept row.
+
+`CrossRangeCommitter` tells a commit's stamp with its answer: a session's next
+snapshot is taken no lower than its last commit, or a node whose clock is
+behind would not show a session its own commit. Between sessions on different
+nodes no such order is given: a snapshot may miss a commit answered just before
+it elsewhere, by up to the clocks' difference. The design accepts this
+("Time").
+
+As built (6995f44): `CrossRangeCommitter::finish(slot,
+intent, done)` calls `txn_finish` and answers finished (read the range
+again), live (wait, and meet it again) or unfinished (no answer in time). A
+committed transaction is resolved in every range it wrote. One that never
+committed is put back only in the range it was met in, because its record
+does not name its ranges; the others are put back as they are met. No
+statement calls it yet.
+
+## The stamped adapter (written 2026-12-23 on the branch, not yet built)
+
+`StampedCommitter`, the second `RangeCommitter`, in `range_committer.{h,cpp}`:
+
+- One `Agreement::change_stamped` on the range's name for the whole batch. Its
+  `StampedChange` is handed the stamp and applies the batch's `Commit`s at it.
+  Each `Commit` takes its id from `Agreement::operation_id()` and its issue
+  time from an injected wall clock; `now` is the injected hybrid clock.
+- A verdict of committed is committed; refused and `not_applied` are refused
+  (no effect); `unknown` is unknown.
+- An unknown outcome is settled by one strict read of the range: an id in its
+  applied window gives its verdict, and an id absent took no effect, as the
+  read is ordered after the change. If the read fails, the answer is unknown.
+- The applied window must be released. FOUND by reading: at Dannan's defaults
+  (1024 ids, 120 s) a full window refuses new ids, so a range would take about
+  8 commits a second. So the window is written in `WindowEncoding::v3` (no
+  0.15 node ever holds a range) and each batch releases its issuer's ids below
+  the lowest this committer still has open on the range. Ids are open until
+  their commit is answered. One committer per range and node, so nobody else
+  issues that node's ids there.
+- Its tests, in `txn_commit_sim_test.cpp`: a commit whose answers were lost is
+  settled by the read; more commits than the window holds, inside its horizon,
+  all commit; proposers on every node batch through it and stay safe. In
+  `txn_range_commit_test.cpp`: the stamp handed in is the one committed at, and
+  a release makes room and keeps what is open. The mutants e1 to e5 are in
+  `build/mutants-stamped/`.
 
 ## What the simulator proves
 
@@ -112,8 +260,10 @@ run once with its rule taken out and seen to fail (the maintainer,
 ## Gaps
 
 - `max_txn_parts` (256) bounds the ranges one transaction writes; MySQL has no
-  such bound. A cap from a lower layer: to the coordinator, for Dannan, before
-  anything is built around it.
+  such bound. Reported 2026-12-23; a shared ask with Mimir, which Dannan
+  places in 0.17.0. Until it lifts,
+  Kvasir counts the parts before laying and refuses past it with a stated
+  reason, documented as a temporary difference from MySQL.
 - A range is one register value, so its rows and their kept versions are
   bound by Dannan's value limit (already in the plan's gaps).
 

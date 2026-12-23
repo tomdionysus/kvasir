@@ -1,6 +1,6 @@
 # Kvasir - Active Work
 
-Last updated: 2026-12-22, written for a session starting with no memory of
+Last updated: 2026-12-24, written for a session starting with no memory of
 it. What landed, and how, is in `TODO/COMPLETED.md`; this file is the plan.
 
 ## Read, in this order
@@ -23,35 +23,104 @@ it. What landed, and how, is in `TODO/COMPLETED.md`; this file is the plan.
    `TODO/2026-12-11-syntax-gaps-notes.md`,
    `TODO/2026-12-11-parameter-types-notes.md`.
 
-## Resume here (2026-12-23)
+## Resume here (2026-12-24)
 
-- **Resumed 2026-12-22** at the maintainer's "Resume all". Tags, version
-  bumps, releases, package staging and deploys each wait for his fresh yes.
-  Push every commit to the forge, and to GitHub after a passed gate, never
-  forced. Today's finished work (author rewrite, CodeQL and CI fixes,
-  collation functions, ROUND overflow) is in COMPLETED.md.
-- **Done: the Dannan 0.15.0 port**, merged to develop 2026-12-22 (entry in
-  COMPLETED.md): release, clang, ASan+UBSan and TSan, each 590 tests and
-  5018 of 5018. `sh build/repin-build.txt <ip>` from the main checkout
-  builds Dannan 0.15.0 from its tag into a prefix, never system-wide.
-- **Done: release 0.2.0** (2026-12-23; COMPLETED.md). Tag on main at
-  03ae7ff; all four packages staged in
-  `../tomcully-apt/incoming/kvasir/0.2.0/`, waiting for the maintainer to
-  sign and publish. Release packages are built by deb.yml for both
-  architectures now (docs/packaging.md).
-- **Next after 0.2.0:** step 2b waits on Dagda 0.9.0 (DurableStore on Dannan
-  0.15.0; custody v2, one-way, 0.8.x cannot read it). The coordinator says
-  when it lands; its DurableStore v2 is merged to Dagda develop at
-  991539310 (the coordinator, 2026-12-22), not yet tagged. Dagda 0.10.0
-  (v20) is a second one-way move.
-- **In hand: commits across ranges** (item 6 below), at the maintainer's
-  order of 2026-12-23 (Decisions). Dannan develop's headers and guide are
-  read (copies in `build/dannan-dev/`); next is the design note, then
-  `feature/cross-range` with tests first, on Dannan develop in a prefix;
-  merged after Dannan 0.16.0's tag. Then max_allowed_packet; then the SQL
-  surface. Step 2b comes first when Dagda 0.9.0 is tagged; check it against
-  Dagda's interim collector rule (item 5).
-- **Waiting on the maintainer:** signing and publishing 0.2.0's packages.
+- **Standing:** tags, version bumps, releases, package staging and deploys
+  each wait for the maintainer's fresh yes. Push every commit to the forge,
+  and to GitHub after a passed gate, never forced; feature WIP to the forge
+  only.
+- **Built, waiting for Dannan 0.16.0's tag: commits across ranges** (item 6 below; design and what is
+  written: `TODO/2026-12-23-cross-range-notes.md`; record and counts:
+  COMPLETED.md). Branch `feature/cross-range`, worktree `build/wt-cross`,
+  WIP, last 1cfbbbb, built: 618 of 618 and 5018 of 5018, on Dannan
+  develop 9cfb925a in a prefix with `-DKVASIR_DANNAN_VERSION=0.16.0`.
+  Scripts (`J` is the cores claimed): `J=1 sh build/crossrange-build.txt
+  <ip> [dannan-sha]` builds all, Dannan too, and runs the whole suite;
+  `J=1 sh build/crossrange-one.txt <ip> '<filter>'` needs that tree there
+  already.
+  After the tag: the CMake default, CI and packaging moved to it, the gate,
+  and the merge to develop. No server code uses `kvasir/txn`'s range classes
+  yet, so the root's `txn_sweep` timer and naming `too_many_ranges` to the
+  client are part of the cluster (item 7), not of this branch.
+- **In hand: max_allowed_packet as a setting up to 1 GiB** (Decisions), branch
+  `feature/max-allowed-packet` off develop, worktree `build/wt-packet`. MySQL's
+  behaviour, every edge settled, and the shape:
+  `TODO/2026-12-23-max-allowed-packet-notes.md` (the branch's copy is the newer).
+  First whole run with the code (2026-12-23, node-c, Dannan 0.15.0): 596 of
+  597, and 5035 of 5035 SQL statements. The one failure was the test's
+  (LongDataIsBoundedForEachParameter): an execute uses up the data sent ahead
+  whatever its fate, so its last step must send both parameters again. Mended,
+  with two compiler warnings; not run since. Script: `J=<cores> sh
+  build/packet-build.txt <ip> [filter]`. Settled: a start value out of range is
+  refused by name, not lowered as MySQL does (discipline 3).
+  Found on the way and mended there: CAST AS BINARY(n) was not padded with
+  zeros to n (MySQL pads: probed with HEX). The differential recording
+  hid zero bytes (the client's table shows one as a space); the branch's
+  recorder and replay now give binary strings in hexadecimal, and the list is
+  5035 statements, re-recorded, with BINARY(n) and the 1301 edges added. The
+  only older row that changes in fact is `CAST('abc' AS BINARY(5))`, so the
+  mended cast is needed for the gate. The red run is done (2026-12-23: 6
+  new tests failed, each for its intended reason, 93 passed). Next, in order:
+  clang-format; the whole suite again (code changed since the last run);
+  the audit entry below; the handoff in COMPLETED.md; merge; then storage.
+  The compatibility page, the man page and the shipped
+  config are written on the branch.
+- **The Tir Admin plugin moves up** (the maintainer, relayed by the
+  coordinator 2026-12-23: "Your Tir Admin plugin should be higher priority";
+  how much higher was not said). The coordinator's reading: ahead of work not
+  on the critical path, a run in hand finishing first. Not started; its place
+  was in item 8. Tir Admin and the coordinator are answered (2026-12-23). It
+  needs an admin API in the node, on Dannan's admin kit (`dannan/admin`, on
+  its develop; 0.16.0, untagged), which serves the common routes and
+  `/api/v1/dannan/*`, and tir-admin-ui 0.1.7. Lugh is optional: the kit's own
+  token verifier serves without it. Kvasir's own resources start read-only
+  (sessions, databases and tables, variables, statistics); scopes
+  `kvasir:read`, `kvasir:<area>.write`, `kvasir:admin`. The contract is
+  `../tir-admin/docs/admin-api.md`, version 1. Tir Admin (2026-12-24): pin
+  tir-admin-ui 0.1.7 and contract 1, the scopes fit; `kvasir:admin` is to
+  include every other Kvasir scope, applied by the service, and
+  `kvasir:<area>.read` keeps apart what `kvasir:read` should not show (statement
+  text in session lists, table contents). The library brings the overview and
+  the Dannan screens. The username and password sign-on the maintainer asked
+  for on 2026-11-20 is built once, in Dannan's admin kit, in 0.16.0 (the
+  maintainer's ruling, 2026-12-23, relayed by the coordinator): never written
+  here; until then the page takes Lugh or a configured token. It
+  follows storage. To ask the maintainer after storage: does it go before the
+  SQL surface (recommended: yes)?
+- **Next, before the admin plugin and the SQL surface: step 2b, storage**
+  (the maintainer, 2026-12-24; Decisions, "Storage next").
+  The design is written (proposed): `TODO/2026-12-24-storage-design.md`. It
+  is built on Dagda's `feature/dannan-0160`, pinned, once Dagda says it passes
+  (asked 2026-12-24).
+  The server still commits to its own memory: it must move onto the range
+  classes in `kvasir/txn` with `dagda::agree::DurableStore` beneath them. In
+  order: (1) the design, then one node that commits to disk and recovers its
+  tables and rows after a kill mid-commit, the kill test first; (2) folding
+  older data out of the register into objects; (3) `persisted` accepted by
+  `--ack-level`, with the docs. Read: Dagda develop's
+  `docs/guide/agreement.md` (`git -C ../dagda show develop:<path>`; its code
+  is checked out at develop in `../dagda/build/wt-retry`, read only), and
+  item 5.
+- **Then:** the Tir Admin plugin, then the SQL surface (Decisions).
+  Dagda 0.9.0 is one-way (custody v2, unreadable by 0.8.x), 0.10.0 a second.
+- **Waits on others:** Dannan's 0.16.0 tag (all Kvasir asked of it is on its
+  develop); Dagda's 0.9.0 tag.
+- **Dannan's mend of `txn_sweep` is in 0.16.0** (the maintainer's yes,
+  2026-12-23, relayed by Dannan; the commit is to come): with a replica down
+  every slot's records are finished first, and the forgetting is a second
+  pass, each forget bounded. `whole` stays false and `left` still counts names
+  while a replica is away, by design: tests and the root's timer go by records
+  finished, not `whole`, then. When the commit lands on develop: the prefix
+  moved to it, and a sweep with a replica down tested over several slots.
+- **Answered by Dannan:** 0.16.0's MemoryStore answers `keeps_stamp_floor()`
+  true. 0.16.0 is still open: no pin on it yet.
+- **For the maintainer's next round of questions, blocking nothing:** the
+  design ("Time") accepts that a transaction may not see another session's
+  commit answered milliseconds earlier on another node. The capability
+  principle came later, and one MySQL server never does this. Does the design's
+  rule stand? Work out what a cure costs each snapshot before asking.
+- **0.2.0 is published** (2026-12-23; the live index checked for amd64 and
+  arm64, checksums as staged). Deploying it waits for the maintainer's word.
 - **Told the maintainer 2026-12-22:** the defects 0.1.0 and 0.1.1 carry (a
   literal or ROUND past 81 digits, DIV past 2^53, a quotient past 81
   digits, a computed DOUBLE's text, quotients grouped or sorted by digits
@@ -183,6 +252,13 @@ it. What landed, and how, is in `TODO/COMPLETED.md`; this file is the plan.
    an object only a register names frees it. In 0.10.0 agreement spaces
    become claim spaces: claim before the commit, and a reader port that
    answers Dagda's audit.
+   Splits (Dagda, 2026-12-24): when a split outlasts dead_after, both sides'
+   register commits are acknowledged and the heal discards one, unflagged.
+   Dagda is designing siblings the owner settles. "manifest/<range>" is
+   exposed: whichever node folds writes it. Asked of Dagda: every sibling's
+   references count as held. When 2b is built, settle siblings by the
+   manifest the range's agreement register names, and decide whether the
+   head space asks for a majority.
 6. **Commits across ranges**, built on Dannan develop and shipped on Dannan
    0.16.0 (Decisions, 2026-12-23): `txn_begin()`, each range's proposer
    laying and resolving its own intents, `Transaction::commit(slots, after,
@@ -190,9 +266,11 @@ it. What landed, and how, is in `TODO/COMPLETED.md`; this file is the plan.
    `txn_finish()` and `txn_sweep()` with Kvasir's resolver (design at
    `../dannan/TODO/2026-11-29-atomic-commit.md`, the guide's
    `docs/guide/transactions.md`; shape confirmed 2026-12-10). The draft
-   design is `TODO/2026-12-23-cross-range-notes.md`; its two OPEN points
-   (how a one-range commit is stamped, a snapshot read's floor) are with
-   Dannan, and the 256-part cap with the coordinator. Branch
+   design is `TODO/2026-12-23-cross-range-notes.md`. Dannan 0.16.0 brings
+   the snapshot's floor raise; a stamped plain change is asked of the
+   coordinator (else every commit takes the stepwise path, or waits: the
+   maintainer's choice); the 256-part cap is a shared ask, refused past
+   with a stated reason meanwhile. Branch
    `feature/cross-range`, Dannan develop (df8e2ae1 or later) built into a
    prefix on a build node; merged to develop only after 0.16.0's tag. The
    design note comes first: how every commit, one range's too, takes a
@@ -206,7 +284,8 @@ it. What landed, and how, is in `TODO/COMPLETED.md`; this file is the plan.
    wall clock: 0.15.0's applied window refuses as too_old an id it may have
    dropped, and an issue time too far ahead (Dannan, 2026-12-11). Such an
    answer is an unknown outcome, never a failed commit.
-7. **The cluster** at `decided` and `replicated`: ranges on Dannan's replica
+7. **The cluster** (with the root's `txn_sweep` timer, and `too_many_ranges`
+   named to the client) at `decided` and `replicated`: ranges on Dannan's replica
    sets, moves by `transfer()`, the range map in slot registers; readiness,
    the node-program helper and keyed limits adopted here.
 8. Backup and restore to a point in time: a restore of the whole cluster, or
@@ -269,6 +348,17 @@ the heart of ACID), then max_allowed_packet as a setting up to 1 GiB, then
 the SQL surface, users and grants first, then BIT, ENUM, SET, JSON,
 GROUP_CONCAT and WITH ROLLUP. Step 2b goes first whenever Dagda 0.9.0 lands.
 
+### Storage next, on Dagda's develop (2026-12-24, the maintainer, question tool)
+
+Step 2b starts as soon as max_allowed_packet's run in hand is finished, ahead
+of the Tir Admin plugin and the SQL surface. It is built against Dagda develop
+at a pinned commit in a prefix, and merged after the 0.9.0 tag. Why: Kvasir
+keeps everything in memory and loses it when the node stops, and DurableStore
+has been on Dagda's develop since 2026-12-23 (merge 991539310), so waiting for
+the tag to start was a mistake. First proof: a node killed mid-commit loses
+nothing it acknowledged at `persisted`. This replaces "waits on 0.9.0"
+wherever this file says it of starting; only the merge waits.
+
 ### Cross-range commits ship on Dannan 0.16.0 (2026-12-23, relayed)
 
 Built on `feature/cross-range` against Dannan develop in a prefix, merged
@@ -277,6 +367,74 @@ Why: the maintainer ruled on 2026-12-15 that 0.15.x gets no patch for the
 stamp-order fault, and Kvasir's snapshots rest on commit stamps and
 stamped reads; Dannan confirmed transact(), the stamped txn_state and
 commit_stamp will not change before 0.16.0.
+
+### Kvasir keeps Dannan's AppliedWindow, not its own (2026-12-23)
+
+A range's record of applied commits is Dannan's `AppliedWindow`, keyed by
+`OperationId`. Why: the stack's rule 3 (no duplicated code), and format 1's
+own map was never trimmed, so a range grew with every commit.
+Its ids are released once answered (format v3). Why: at its defaults an
+unreleased window fills at about 8 commits a second on one range and refuses
+the rest, a cap MySQL has not.
+
+### Dependency updates at low priority (2026-12-23, relayed)
+
+Third-party dependencies go to their latest releases, after the
+critical-path item and in its gaps; our own stack keeps its planned pins;
+the Pis' and the Mac's system packages are not Kvasir's to touch. Gate: a
+feature branch, CI green, squash onto develop; a fixed CVE reachable in
+something published goes to the coordinator at once. Why: exploits in the
+wild (the maintainer).
+
+### Building on an untagged sibling (2026-12-23, the maintainer, relayed)
+
+- A session waiting on a sibling's tag builds against its develop, at a
+  pinned commit in a prefix, and merges only after the tag. For Kvasir:
+  Dannan now, Dagda for step 2b. Nothing is packaged, released or deployed on
+  an untagged pin, and an integration fault goes to that session and the
+  coordinator at once. Why: work goes on while the tag is waited for, and
+  faults show before it.
+
+### Meeting an intent is the committer's (2026-12-23, Kvasir's own)
+
+- `finish` is a method of `CrossRangeCommitter`, not a class of its own. Why:
+  it needs the same range map, clock and resolver, and nothing else.
+- A live transaction is told to the caller, not waited for inside. Why: how
+  long to wait is the statement's lock wait timeout (1205).
+- A raise goes through the range's register name. Why: Dannan's raise orders
+  only stamped changes of its own name, and a range's rows share one.
+
+### One port, two adapters, for a range's commits (2026-12-23)
+
+The proposer batches onto a `RangeCommitter`; the stepwise adapter is the
+only one Dannan develop allows, the stamped one comes with Dannan 0.16.0's
+(A). A batch's commits share no row, so a retried lay is told laid by its
+first row alone and no two commits of one batch are answered committed over
+one row. Why: the same answers whichever Dannan path stamps them, and the
+simulator proves both.
+
+### Stamps are Dannan's (2026-12-23, Dannan and the coordinator)
+
+Kvasir never chooses a commit stamp, and stamps no plain change: a
+`raise_stamp` below the floor is silently kept below, and learning the floor
+first races. A one-range commit is stamped by Dannan's stepwise transaction,
+or by Dannan's stamped plain change, which the coordinator placed in
+0.16.0 (the accept carries the stamp; one round). Both sit behind one seam
+(`RangeCommitter`), at the coordinator's word. A snapshot raises each slot's
+floor through the range's own name (an identity change with `raise_stamp`
+S, in 0.16.0). Why: a snapshot that misorders commits breaks isolation, and
+a stamp Kvasir picked could fall below a reader's floor.
+
+### The 256-part cap (2026-12-23, the coordinator)
+
+Counted before laying and refused past, with a stated reason, documented as
+a temporary difference from MySQL, until Dannan 0.17.0 lifts it (piece
+registers and record format 2; a shared ask with Mimir). Why: the capability principle; the cap is Dannan's, fixed there.
+The refusal is its own answer (`CrossRangeCommitter::Answer::too_many_ranges`),
+not a plain refusal, and comes before txn_begin, and the bound is Dannan's
+constant, never a copy of 256. Why: a refusal means "took no effect, retry
+may succeed", which this is not; the server must name the temporary
+difference; and the bound moves with Dannan 0.17.0 by itself.
 
 ### Release 0.2.0 (2026-12-23, the maintainer, question tool)
 
