@@ -19,7 +19,11 @@ on node-a unless said.
 - `finish` and four schedules of a dead coordinator (6995f44, on Dannan
   9cfb925a, node-b): 603 of 604, 5018 of 5018. The one failure was the sweep
   test expecting a sweep to be whole with a replica dead; the sweep had
-  finished the commit in both ranges. Corrected in d1e5eff, not yet built.
+  finished the commit in both ranges. Corrected in d1e5eff. Four mutants
+  (d1 to d4), each caught by a dead-coordinator schedule besides that test.
+- `StampedCommitter`, the schedules of the one rule, stamp order and a late
+  lay, and the corrected sweep test (d1e5eff, same Dannan, node-b): 612 of
+  612, 5018 of 5018. Four brace warnings in the new test, mended in 3899124.
 
 ## 2026-12-23: Release 0.2.0, post-quantum TLS first, on Dannan 0.15
 

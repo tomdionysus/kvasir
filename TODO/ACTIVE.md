@@ -32,26 +32,24 @@ it. What landed, and how, is in `TODO/COMPLETED.md`; this file is the plan.
 - **In hand: commits across ranges** (item 6 below; design and what is
   written: `TODO/2026-12-23-cross-range-notes.md`; record and counts:
   COMPLETED.md). Branch `feature/cross-range`, worktree `build/wt-cross`,
-  WIP, last d1e5eff; the last build that finished was 6995f44, on Dannan
+  WIP, last 3899124 (braces in a test only, not built); the last build that
+  finished was d1e5eff, 612 of 612 and 5018 of 5018, on Dannan
   develop 9cfb925a in a prefix with `-DKVASIR_DANNAN_VERSION=0.16.0`.
   Scripts (`J` is the cores claimed): `J=1 sh build/crossrange-build.txt
   <ip> [dannan-sha]` builds all, Dannan too, and runs the whole suite;
   `J=1 sh build/crossrange-one.txt <ip> '<filter>'` needs that tree there
   already.
 - **Next, in order:**
-  1. `J=1 sh build/mutants-finish/run.txt 10.44.1.170`, running on node-b
-     under one claimed core on the tree of 6995f44: d1 and d2 caught, d3 and
-     d4 to come. The sweep test fails there under every mutant (its own
-     wrong expectation, corrected in d1e5eff), so it proves none of them.
-  2. Then `J=1 sh build/crossrange-build.txt <ip>` for d1e5eff, whole suite.
-     First build of `StampedCommitter` (the note, "The stamped adapter") and
-     of the schedules of the one rule, stamp order and a late lay.
-  3. Then their mutants, `build/mutants-stamped/run.txt` (e1 to e5) and
-     `build/mutants-schedules/run.txt` (f1 to f3), each to fail a test.
-  4. The snapshot's raise through the range's register name, then the last
-     schedule, isolation (`check_isolation` over list appends).
-  5. The root's `txn_sweep` timer; `too_many_ranges` named to the client.
-  6. After Dannan 0.16.0's tag: the CMake default, CI and packaging moved to
+  1. `build/mutants-stamped/run.txt` (e1 to e5) then
+     `build/mutants-schedules/run.txt` (f1 to f3), `J=1 sh ... 10.44.1.170`,
+     each to fail a test: running on node-b on the tree of d1e5eff. Sync
+     nothing there until they end; then release the claim.
+  2. The snapshot read: its raise through the range's register name, and
+     `txn_state(at)` where it meets an intent (the note, "Meeting an intent").
+  3. The last schedule, isolation (`check_isolation` over list appends), which
+     needs step 2; then the build, the whole suite and their mutants.
+  4. The root's `txn_sweep` timer; `too_many_ranges` named to the client.
+  5. After Dannan 0.16.0's tag: the CMake default, CI and packaging moved to
      it, the gate, and the merge to develop.
 - **Then:** max_allowed_packet to 1 GiB; the SQL surface (Decisions). Step 2b
   comes first when Dagda 0.9.0 is tagged. It may be built on Dagda's develop
