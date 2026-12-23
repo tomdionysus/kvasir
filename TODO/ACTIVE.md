@@ -84,6 +84,8 @@ it. What landed, and how, is in `TODO/COMPLETED.md`; this file is the plan.
   maintainer when
   max_allowed_packet is done: does it go before the SQL surface, which they
   had put next (recommended: yes)?
+- **Next, before the admin plugin and the SQL surface: step 2b, storage**
+  (the maintainer, 2026-12-24; Decisions, "Storage next").
 - **Then:** the SQL surface (Decisions). Step 2b
   comes first when Dagda 0.9.0 is tagged. It may be built on Dagda's develop
   before that (Decisions), against Dagda's interim collector rule (item 5).
@@ -332,6 +334,17 @@ Kvasir's own gaps in this order: commits across ranges first (refused
 the heart of ACID), then max_allowed_packet as a setting up to 1 GiB, then
 the SQL surface, users and grants first, then BIT, ENUM, SET, JSON,
 GROUP_CONCAT and WITH ROLLUP. Step 2b goes first whenever Dagda 0.9.0 lands.
+
+### Storage next, on Dagda's develop (2026-12-24, the maintainer, question tool)
+
+Step 2b starts as soon as max_allowed_packet's run in hand is finished, ahead
+of the Tir Admin plugin and the SQL surface. It is built against Dagda develop
+at a pinned commit in a prefix, and merged after the 0.9.0 tag. Why: Kvasir
+keeps everything in memory and loses it when the node stops, and DurableStore
+has been on Dagda's develop since 2026-12-23 (merge 991539310), so waiting for
+the tag to start was a mistake. First proof: a node killed mid-commit loses
+nothing it acknowledged at `persisted`. This replaces "waits on 0.9.0"
+wherever this file says it of starting; only the merge waits.
 
 ### Cross-range commits ship on Dannan 0.16.0 (2026-12-23, relayed)
 
