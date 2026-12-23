@@ -104,6 +104,13 @@ struct Batch {
   // Resolved transactions begun before this stamp are forgotten, raising the
   // floor below which a lay is refused (the lay-twice rule).
   uint64_t forget_before = 0;
+  // Before the operations: the issuer is done with every commit id of its below
+  // `open` on this range, so the applied window drops them and has room.
+  struct Release {
+    dannan::agree::OperationIssuer issuer;
+    uint64_t open = 0;
+  };
+  std::optional<Release> release{};
 };
 
 // A range's agreed value.
@@ -146,13 +153,18 @@ struct RangeState {
   friend bool operator==(const RangeState&, const RangeState&) = default;
 };
 
-// How much the applied window keeps.
+// How much the applied window keeps. Its format is the one that holds a
+// release: no node older than Dannan 0.16.0 ever holds a range.
 struct RangeBounds {
-  dannan::agree::AppliedWindowBounds window{};
+  dannan::agree::AppliedWindowBounds window{.encoding = dannan::agree::WindowEncoding::v3};
 };
 
 // Applies the batch in order and gives each operation's verdict.
 std::vector<Verdict> apply_batch(RangeState& state, const Batch& batch, const RangeBounds& bounds = {});
+
+// What the commit `id` was answered as it was applied; none if the range's
+// applied window does not hold it.
+std::optional<Verdict> applied_verdict(const RangeState& state, const dannan::agree::OperationId& id, const RangeBounds& bounds = {});
 
 // What a reader at `stamp` sees of a row: the newest committed version at or
 // below it (none: absent or deleted), and the intent the row holds, which the
@@ -178,5 +190,8 @@ std::vector<Verdict> decode_verdicts(std::span<const uint8_t> bytes);
 // reading the ids back. A batch holding a Commit without a stamp is refused
 // here (std::invalid_argument).
 dannan::agree::Change commit_change(Batch batch, RangeBounds bounds = {});
+// The same for Dannan's stamped change: the batch commits at the stamp it is
+// handed, whatever Batch::stamp says.
+dannan::agree::StampedChange stamped_commit_change(Batch batch, RangeBounds bounds = {});
 
 }  // namespace kvasir::txn

@@ -134,6 +134,10 @@ void forget(RangeState& state, uint64_t before) {
 std::vector<Verdict> apply_batch(RangeState& state, const Batch& batch, const RangeBounds& bounds) {
   auto window = state.applied.empty() ? dannan::agree::AppliedWindow(bounds.window) : dannan::agree::AppliedWindow::decode(state.applied, bounds.window);
   bool noted = false;
+  if (batch.release) {
+    window.release(batch.release->issuer, batch.release->open);
+    noted = true;
+  }
   std::vector<Verdict> out;
   out.reserve(batch.operations.size());
   for (const auto& operation : batch.operations) {
@@ -150,6 +154,13 @@ std::vector<Verdict> apply_batch(RangeState& state, const Batch& batch, const Ra
   trim(state, batch.horizon);
   forget(state, batch.forget_before);
   return out;
+}
+
+std::optional<Verdict> applied_verdict(const RangeState& state, const dannan::agree::OperationId& id, const RangeBounds& bounds) {
+  if (state.applied.empty()) return std::nullopt;
+  const auto reply = dannan::agree::AppliedWindow::decode(state.applied, bounds.window).find(id);
+  if (!reply || reply->size() != 1) return std::nullopt;
+  return static_cast<Verdict>(reply->front());
 }
 
 Seen read_at(const RangeState& state, const std::string& key, uint64_t stamp) {
@@ -284,14 +295,28 @@ std::vector<Verdict> decode_verdicts(std::span<const uint8_t> bytes) {
   return out;
 }
 
+namespace {
+
+dannan::agree::Changed changed_by(const Batch& batch, const RangeBounds& bounds, std::span<const std::optional<dannan::agree::Bytes>> current) {
+  auto state = current.empty() || !current[0] ? RangeState{} : decode_range(*current[0]);
+  const auto verdicts = apply_batch(state, batch, bounds);
+  return dannan::agree::Changed{{encode_range(state)}, encode_verdicts(verdicts)};
+}
+
+}  // namespace
+
 dannan::agree::Change commit_change(Batch batch, RangeBounds bounds) {
   if (batch.stamp == 0)
     for (const auto& operation : batch.operations)
       if (std::holds_alternative<Commit>(operation)) throw std::invalid_argument("a commit on one range needs the stamp its change commits at");
-  return [batch = std::move(batch), bounds](std::span<const std::optional<dannan::agree::Bytes>> current) {
-    auto state = current.empty() || !current[0] ? RangeState{} : decode_range(*current[0]);
-    const auto verdicts = apply_batch(state, batch, bounds);
-    return dannan::agree::Changed{{encode_range(state)}, encode_verdicts(verdicts)};
+  return [batch = std::move(batch), bounds](std::span<const std::optional<dannan::agree::Bytes>> current) { return changed_by(batch, bounds, current); };
+}
+
+dannan::agree::StampedChange stamped_commit_change(Batch batch, RangeBounds bounds) {
+  return [batch = std::move(batch), bounds](std::span<const std::optional<dannan::agree::Bytes>> current, uint64_t stamp) {
+    auto stamped = batch;
+    stamped.stamp = stamp;
+    return changed_by(stamped, bounds, current);
   };
 }
 

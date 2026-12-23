@@ -90,11 +90,15 @@ enum class Broken : uint8_t {
   sharing,        // a proposer's batch holds one commit
 };
 
-dannan::agree::Change change_of(Batch batch, Broken broken) {
-  if (broken != Broken::version_check && broken != Broken::commit_ids) return commit_change(std::move(batch));
-  return [batch = std::move(batch), broken](std::span<const std::optional<dannan::agree::Bytes>> values) {
+// The adapter a node's proposer commits through.
+enum class Path : uint8_t { stepwise, stamped };
+
+dannan::agree::StampedChange change_of(Batch batch, Broken broken) {
+  if (broken != Broken::version_check && broken != Broken::commit_ids) return stamped_commit_change(std::move(batch));
+  return [batch = std::move(batch), broken](std::span<const std::optional<dannan::agree::Bytes>> values, uint64_t stamp) {
     auto state = values.empty() || !values[0] ? RangeState{} : decode_range(*values[0]);
     auto judged = batch;
+    judged.stamp = stamp;
     if (broken == Broken::commit_ids) state.applied.clear();
     if (broken == Broken::version_check)
       for (auto& operation : judged.operations)
@@ -129,8 +133,8 @@ class Schedule {
   };
 
   // `replicated` syncs each keep before answering; `decided` answers from memory.
-  explicit Schedule(Broken broken, sim::AckLevel level = sim::AckLevel::replicated, bool every_request_twice = false)
-      : _broken(broken), _level(level), _world(1), _cluster(_world, 3, faults_of(every_request_twice), level == sim::AckLevel::replicated) {
+  explicit Schedule(Broken broken, sim::AckLevel level = sim::AckLevel::replicated, bool every_request_twice = false, Path path = Path::stepwise)
+      : _broken(broken), _path(path), _level(level), _world(1), _cluster(_world, 3, faults_of(every_request_twice), level == sim::AckLevel::replicated) {
     for (size_t i = 0; i < _cluster.size(); ++i) _cluster.store(i).lying_sync = broken == Broken::sync;
   }
 
@@ -189,23 +193,24 @@ class Schedule {
   }
 
   // Sends a transaction's commit from a node as one stamped change; sent again,
-  // it is the same commit retried. The stamp is the schedule's own until
-  // Dannan's stamped change (0.16.0) chooses it: nothing here reads by stamp.
+  // it is the same commit retried.
   void send(Transaction& transaction, size_t from) {
     transaction.answer.reset();
     Batch batch;
     batch.operations.push_back(transaction.commit);
-    batch.stamp = stamp_now();
     batch.now_unix_ms = _world.now_ms();
-    _cluster.agreement(from).change(sim::Cluster::space, range_slot, {range_name}, _cluster.ids(), sim::Cluster::genesis_version,
-                                    change_of(std::move(batch), _broken), {}, 2000ms, _world.io.get_executor(),
-                                    [this, &transaction](dannan::agree::Outcome outcome) {
-                                      if (!outcome.committed) return answered(transaction, Answer::unknown);
-                                      const auto verdict = decode_verdicts(outcome.result).at(0);
-                                      answered(transaction, verdict == Verdict::committed ? Answer::committed : Answer::refused);
-                                    });
+    _cluster.agreement(from).change_stamped(
+        sim::Cluster::space, range_slot, {range_name}, _cluster.ids(), sim::Cluster::genesis_version, change_of(std::move(batch), _broken),
+        [this] { return stamp_now(); }, 2000ms, _world.io.get_executor(),
+        [this, &transaction](dannan::agree::Outcome outcome) {
+          if (!outcome.committed) return answered(transaction, Answer::unknown);
+          const auto verdict = decode_verdicts(outcome.result).at(0);
+          answered(transaction, verdict == Verdict::committed ? Answer::committed : Answer::refused);
+        });
   }
-  // The same through the node's proposer, in a batch, laid and resolved stepwise.
+  // Runs `task` once the world's clock has moved on by `ms`.
+  void after(uint64_t ms, std::function<void()> task) { _world.after(ms, std::move(task)); }
+  // The same through the node's proposer, in a batch, by the schedule's path.
   void submit(Transaction& transaction, size_t from) {
     proposer(from).submit(transaction.commit.writes, [this, &transaction](Answer answer) { answered(transaction, answer); });
   }
@@ -227,8 +232,8 @@ class Schedule {
     return transaction;
   }
 
-  RangeProposer& proposer(size_t i) {
-    if (!_proposers[i]) {
+  RangeCommitter& committer(size_t i) {
+    if (!_committers[i] && _path == Path::stepwise) {
       StepwiseCommitter::Settings range;
       range.space = sim::Cluster::space;
       range.slot = range_slot;
@@ -236,10 +241,25 @@ class Schedule {
       range.replicas = _cluster.ids();
       range.version = sim::Cluster::genesis_version;
       _committers[i] = std::make_unique<StepwiseCommitter>(_cluster.agreement(i), _world.io.get_executor(), range, [this] { return stamp_now(); });
+    }
+    if (!_committers[i]) {
+      StampedCommitter::Settings range;
+      range.space = sim::Cluster::space;
+      range.slot = range_slot;
+      range.name = range_name;
+      range.replicas = _cluster.ids();
+      range.version = sim::Cluster::genesis_version;
+      _committers[i] = std::make_unique<StampedCommitter>(
+          _cluster.agreement(i), _world.io.get_executor(), range, [this] { return stamp_now(); }, [this] { return _world.now_ms(); });
+    }
+    return *_committers[i];
+  }
+  RangeProposer& proposer(size_t i) {
+    if (!_proposers[i]) {
       RangeProposer::Settings settings;
       if (_broken == Broken::sharing) settings.most = 1;
       _proposers[i] = std::make_unique<RangeProposer>(
-          *_committers[i], _world.io.get_executor(), settings,
+          committer(i), _world.io.get_executor(), settings,
           [this](std::chrono::milliseconds after, std::function<void()> task) { _world.after(static_cast<uint64_t>(after.count()), std::move(task)); });
     }
     return *_proposers[i];
@@ -337,6 +357,7 @@ class Schedule {
   }
 
   const Broken _broken;
+  const Path _path;
   const sim::AckLevel _level;
   Failures _failures;
   // A deque: a transaction stays where it is while later ones begin.
@@ -344,7 +365,7 @@ class Schedule {
   sim::History _history;
   sim::World _world;
   sim::Cluster _cluster;
-  std::array<std::unique_ptr<StepwiseCommitter>, 3> _committers;
+  std::array<std::unique_ptr<RangeCommitter>, 3> _committers;
   std::array<std::unique_ptr<RangeProposer>, 3> _proposers;
 };
 
@@ -494,8 +515,8 @@ Failures a_majority_killed_unsynced(Broken broken) {
 
 // Commits within one window share a batch, those that arrive while it is in
 // flight share the next, and the proposers of two nodes compete for a row.
-Failures proposers_on_every_node(Broken broken) {
-  Schedule range(broken);
+Failures proposers_on_every_node(Broken broken, Path path = Path::stepwise) {
+  Schedule range(broken, sim::AckLevel::replicated, false, path);
   const auto all_committed = [&](const std::vector<Schedule::Transaction*>& sent) {
     for (const auto* each : sent) range.expect(range.end_of(*each) == Answer::committed, "a batched commit with no rival was not committed");
   };
@@ -528,6 +549,43 @@ Failures proposers_on_every_node(Broken broken) {
   return range.failures();
 }
 
+// The stamped path's change is taken by all and its answers are lost past its
+// deadline: the committer reads the range once it can, finds the commit's id
+// there, and answers as it was applied.
+TEST(TxnCommitSim, AStampedCommitWhoseAnswersWereLostIsSettledByAReadOfTheRange) {
+  Schedule range(Broken::nothing, sim::AckLevel::replicated, false, Path::stamped);
+  auto& cluster = range.cluster();
+  range.commits_everywhere(1, keys);
+  auto& commit = range.begin(0, {"x", "y"});
+  range.submit(commit, 0);
+  range.until([&] { return range.holds(0, commit); }, "node 0's accept on itself");
+  cluster.block(1, 0);
+  cluster.block(2, 0);
+  range.after(2500, [&] { cluster.unblock_all(); });
+  range.until([&] { return range.holds(1, commit) && range.holds(2, commit); }, "the commit on the others");
+  range.expect(!commit.answer, "a commit whose answers were lost was answered at once");
+  range.expect(range.end_of(commit) == Answer::committed, "the commit was not settled as committed");
+  range.check();
+  EXPECT_EQ(range.failures(), Failures{});
+}
+
+// More commits from one node than the range's applied window holds, well inside
+// its horizon: each batch releases the ids answered before it, so none is refused.
+TEST(TxnCommitSim, MoreStampedCommitsThanTheAppliedWindowHoldsAllCommit) {
+  Schedule range(Broken::nothing, sim::AckLevel::replicated, false, Path::stamped);
+  constexpr size_t each = 64;
+  const size_t batches = dannan::agree::AppliedWindowBounds{}.count / each + 2;
+  for (size_t batch = 0; batch < batches; ++batch) {
+    std::vector<std::vector<RowWrite>> commits;
+    for (size_t i = 0; i < each; ++i) commits.push_back({{"k" + std::to_string(i), batch == 0 ? 0 : (batch - 1) * each + i + 1, "v"}});
+    std::optional<std::vector<Answer>> answers;
+    range.committer(0).commit(std::move(commits), [&](std::vector<Answer> a) { answers = std::move(a); });
+    range.until([&] { return answers.has_value(); }, "a batch's answers");
+    ASSERT_EQ(answers, std::vector<Answer>(each, Answer::committed)) << "batch " << batch;
+  }
+  EXPECT_EQ(range.failures(), Failures{});
+}
+
 TEST(TxnCommitSim, OneRangeKeepsSerializabilityAndLosesNothingUnderFaults) { EXPECT_EQ(every_node_killed(Broken::nothing), Failures{}); }
 
 TEST(TxnCommitSim, OfTwoWritersFromOneVersionOneCommitsAndTheOtherIsRefusedWhole) { EXPECT_EQ(two_writers_from_one_version(Broken::nothing), Failures{}); }
@@ -544,6 +602,8 @@ TEST(TxnCommitSim, AtDecidedAMinorityLosesNothingAndAMajorityStalls) {
 }
 
 TEST(TxnCommitSim, ProposersOnEveryNodeBatchAndStaySafe) { EXPECT_EQ(proposers_on_every_node(Broken::nothing), Failures{}); }
+
+TEST(TxnCommitSim, StampedProposersOnEveryNodeBatchAndStaySafe) { EXPECT_EQ(proposers_on_every_node(Broken::nothing, Path::stamped), Failures{}); }
 
 // Each schedule, its rule taken out, must fail as that rule's absence makes it:
 // any other failure alone is a schedule that never reached its point.

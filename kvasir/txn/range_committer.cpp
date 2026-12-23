@@ -104,4 +104,59 @@ dannan::agree::Agreement::Resolver StepwiseCommitter::resolver() {
       };
 }
 
+namespace {
+
+RangeCommitter::Answer answer_of(Verdict verdict) {
+  if (verdict == Verdict::committed) return RangeCommitter::Answer::committed;
+  // Refused and not applied alike took no effect.
+  return verdict == Verdict::unknown ? RangeCommitter::Answer::unknown : RangeCommitter::Answer::refused;
+}
+
+}  // namespace
+
+StampedCommitter::StampedCommitter(dannan::agree::Agreement& agreement, boost::asio::any_io_executor executor, Settings settings, Clock now, Clock unix_ms)
+    : _agreement(agreement), _executor(std::move(executor)), _settings(std::move(settings)), _now(std::move(now)), _unix_ms(std::move(unix_ms)) {}
+
+void StampedCommitter::commit(std::vector<std::vector<RowWrite>> commits, Done done) {
+  if (commits.empty()) return answer({}, {}, std::move(done));
+  Batch batch;
+  batch.now_unix_ms = _unix_ms();
+  Ids ids;
+  for (auto& writes : commits) {
+    ids.push_back(_agreement.operation_id());
+    _open.insert(ids.back().counter());
+    batch.operations.push_back(Commit{ids.back(), batch.now_unix_ms, std::move(writes)});
+  }
+  batch.release = Batch::Release{ids.front().issuer(), *_open.begin()};
+  _agreement.change_stamped(_settings.space, _settings.slot, {_settings.name}, _settings.replicas, _settings.version, stamped_commit_change(std::move(batch)),
+                            _now, _settings.deadline, _executor, [this, ids = std::move(ids), done = std::move(done)](dannan::agree::Outcome outcome) {
+                              if (outcome.unknown) return settle(ids, done);
+                              std::vector<Answer> answers;
+                              if (outcome.committed)
+                                for (const auto verdict : decode_verdicts(outcome.result)) answers.push_back(answer_of(verdict));
+                              answers.resize(ids.size(), Answer::refused);
+                              answer(ids, std::move(answers), done);
+                            });
+}
+
+void StampedCommitter::settle(Ids ids, Done done) {
+  _agreement.read(_settings.space, _settings.slot, {_settings.name}, _settings.replicas, _settings.version, {}, _settings.deadline, _executor,
+                  [this, ids = std::move(ids), done = std::move(done)](dannan::agree::Outcome outcome) {
+                    std::vector<Answer> answers(ids.size(), Answer::unknown);
+                    if (outcome.committed) {
+                      const auto state = outcome.values.empty() || !outcome.values[0] ? RangeState{} : decode_range(*outcome.values[0]);
+                      for (size_t i = 0; i < ids.size(); ++i) {
+                        const auto verdict = applied_verdict(state, ids[i]);
+                        answers[i] = verdict ? answer_of(*verdict) : Answer::refused;
+                      }
+                    }
+                    answer(ids, std::move(answers), done);
+                  });
+}
+
+void StampedCommitter::answer(const Ids& ids, std::vector<Answer> answers, Done done) {
+  for (const auto& id : ids) _open.erase(id.counter());
+  boost::asio::post(_executor, [answers = std::move(answers), done = std::move(done)] { done(answers); });
+}
+
 }  // namespace kvasir::txn
