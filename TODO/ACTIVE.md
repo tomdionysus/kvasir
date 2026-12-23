@@ -40,19 +40,20 @@ it. What landed, and how, is in `TODO/COMPLETED.md`; this file is the plan.
   `J=1 sh build/crossrange-one.txt <ip> '<filter>'` needs that tree there
   already.
 - **Next, in order:**
-  1. **A mutant not caught:** f3 (the committer commits above zero, not above
-     the lays' stamp floors) printed no failure; whether the tests passed, or
-     the run crashed or timed out, its script did not say. f1 and f2 were each
-     caught. `ACommitOverAnothersRowIsStampedAboveItWhateverTheClocks` should
-     fail under it. Run it again as g7 (3 below), whose script tells the exit
-     code and the totals; if it passes, find why and mend that test.
-  2. Built: 19b1381, the snapshot reader and the isolation schedule at both
-     levels, 616 of 616 and 5018 of 5018, no warnings (COMPLETED).
-  3. `J=1 sh build/mutants-snapshot/run.txt <ip>`: g1 to g7, each to fail a
-     test (no raise at the read; the record asked without the snapshot; an
-     intent met taken as uncommitted; the commit stamp not compared; a record
-     gone never remembered; the session's own stamp ignored; the lays' floors ignored). If the schedule
-     misses one, write the test that catches it. Release the claim.
+  1. Four mutants passed every test at 19b1381: no raise at a snapshot's read
+     (g1), a pending record asked without the snapshot (g2), the lays' floors
+     ignored (g7, first seen as f3) and, in the test's own client, a session's
+     last stamp ignored (g6). g3, g4 and g5 were caught. The code does what the
+     mutants undo; the tests did not reach it. For f3, settling the simulated
+     world probably ran its clock past the 6 s of skew the test relied on;
+     g7's run will tell. The random schedule catches none of the four: it is
+     not evidence for the stamp rules.
+  2. Fixed tests, each asserting its own precondition: 1cfbbbb, not built.
+     Waiting in the queue for 1 core on node-b, then
+     `J=1 sh build/crossrange-build.txt <ip>` (618 expected).
+  3. `J=1 sh build/mutants-snapshot/run.txt <ip>`: g1, g2, g7 and g8 (the
+     committer telling its own clock for the commit's stamp), each to fail a
+     test. Release the claim.
   4. The root's `txn_sweep` timer; `too_many_ranges` named to the client.
   5. After Dannan 0.16.0's tag: the CMake default, CI and packaging moved to
      it, the gate, and the merge to develop.
@@ -69,11 +70,11 @@ it. What landed, and how, is in `TODO/COMPLETED.md`; this file is the plan.
   reads it after its gates, then proposes a mend for 0.16.0 or 0.17.0.
 - **Answered by Dannan:** 0.16.0's MemoryStore answers `keeps_stamp_floor()`
   true. 0.16.0 is still open: no pin on it yet.
-- **Open, before the merge:** a snapshot begun on one node just after a commit
-  was answered on another may miss it, by up to the clocks' difference. MySQL
-  never does this, so by the capability principle it is a gap. Work out the
-  cure (and whether Dannan's hybrid clock bounds it) and take it to the
-  maintainer with a recommendation.
+- **For the maintainer's next round of questions, blocking nothing:** the
+  design ("Time") accepts that a transaction may not see another session's
+  commit answered milliseconds earlier on another node. The capability
+  principle came later, and one MySQL server never does this. Does the design's
+  rule stand? Work out what a cure costs each snapshot before asking.
 - **0.2.0 is published** (2026-12-23; the live index checked for amd64 and
   arm64, checksums as staged). Deploying it waits for the maintainer's word.
 - **Told the maintainer 2026-12-22:** the defects 0.1.0 and 0.1.1 carry (a

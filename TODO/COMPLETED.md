@@ -28,6 +28,8 @@ on node-a unless said.
 - feature/cross-range 19b1381 on node-b, Dannan 9cfb925a: `SnapshotReader`, a
   commit's stamp told with its answer, `TxnCrossRangeIsolation` at `snapshot`
   and `read_committed`: 616 of 616, 5018 of 5018, no warnings.
+  Its mutants: g3, g4 and g5 caught; g1, g2, g6 and g7 passed every test, as
+  f3 had before (f1 and f2 were caught). Tests mended in 1cfbbbb.
 
 ## 2026-12-23: Release 0.2.0, post-quantum TLS first, on Dannan 0.15
 
