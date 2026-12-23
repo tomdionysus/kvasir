@@ -56,6 +56,15 @@ class RangeCommitter {
 // Thread safety: none of its own. Its calls, and the completions it is given,
 // run on the one executor it is built with (Dannan's agreement posts there).
 // It outlives every commit it was given and every resolve it handed Dannan.
+// Finishes a range's intents of transaction `id`: one change of the range that
+// turns them into versions at `commit_stamp` (raising its stamp floor there)
+// or, for an aborted one, puts the rows back; either way the id is remembered.
+// `done` is told why not, or empty once it committed. What every resolver of
+// Kvasir's hands Dannan does.
+void resolve_range(dannan::agree::Agreement& agreement, const boost::asio::any_io_executor& executor, const std::string& space, dannan::agree::Slot slot,
+                   const dannan::agree::Name& name, const std::vector<dannan::identity::NodeId>& replicas, uint64_t version, std::chrono::milliseconds deadline,
+                   const dannan::agree::TxnId& id, dannan::agree::TxnState state, uint64_t commit_stamp, std::function<void(std::string)> done);
+
 class StepwiseCommitter final : public RangeCommitter {
  public:
   struct Settings {

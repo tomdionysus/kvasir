@@ -80,21 +80,27 @@ void StepwiseCommitter::answer(const std::shared_ptr<Batch>& batch) {
   boost::asio::post(_executor, [batch] { batch->done(batch->answers); });
 }
 
+void resolve_range(dannan::agree::Agreement& agreement, const boost::asio::any_io_executor& executor, const std::string& space, dannan::agree::Slot slot,
+                   const dannan::agree::Name& name, const std::vector<dannan::identity::NodeId>& replicas, uint64_t version, std::chrono::milliseconds deadline,
+                   const dannan::agree::TxnId& id, dannan::agree::TxnState state, uint64_t commit_stamp, std::function<void(std::string)> done) {
+  const bool committed = state == dannan::agree::TxnState::committed;
+  Batch resolve;
+  resolve.operations.push_back(Resolve{id, committed, committed ? commit_stamp : 0});
+  std::optional<uint64_t> raise;
+  if (committed) raise = commit_stamp;
+  agreement.change(
+      space, slot, {name}, replicas, version, commit_change(std::move(resolve)), {}, deadline, executor,
+      [done = std::move(done)](dannan::agree::Outcome outcome) {
+        done(outcome.committed ? std::string() : outcome.why.empty() ? std::string("the range's resolve did not commit") : outcome.why);
+      },
+      raise);
+}
+
 dannan::agree::Agreement::Resolver StepwiseCommitter::resolver() {
   return
       [this](dannan::agree::Slot, const dannan::agree::TxnId& id, dannan::agree::TxnState state, uint64_t commit_stamp, std::function<void(std::string)> done) {
-        const bool committed = state == dannan::agree::TxnState::committed;
-        txn::Batch resolve;
-        resolve.operations.push_back(Resolve{id, committed, committed ? commit_stamp : 0});
-        std::optional<uint64_t> raise;
-        if (committed) raise = commit_stamp;
-        _agreement.change(
-            _settings.space, _settings.slot, {_settings.name}, _settings.replicas, _settings.version, commit_change(std::move(resolve)), {}, _settings.deadline,
-            _executor,
-            [done = std::move(done)](dannan::agree::Outcome outcome) {
-              done(outcome.committed ? std::string() : outcome.why.empty() ? std::string("the range's resolve did not commit") : outcome.why);
-            },
-            raise);
+        resolve_range(_agreement, _executor, _settings.space, _settings.slot, _settings.name, _settings.replicas, _settings.version, _settings.deadline, id,
+                      state, commit_stamp, std::move(done));
       };
 }
 

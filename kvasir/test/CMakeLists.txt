@@ -36,6 +36,7 @@ add_executable(kvasir_tests
   sql_lexer_test.cpp
   sql_parser_test.cpp
   txn_commit_sim_test.cpp
+  txn_cross_range_sim_test.cpp
   txn_range_commit_test.cpp
   txn_store_test.cpp
   version_test.cpp
