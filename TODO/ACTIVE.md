@@ -35,25 +35,22 @@ it. What landed, and how, is in `TODO/COMPLETED.md`; this file is the plan.
   5018 of 5018. `sh build/repin-build.txt <ip>` from the main checkout
   builds Dannan 0.15.0 from its tag into a prefix, never system-wide.
 - **In progress: releasing 0.2.0** (the maintainer's yes, 2026-12-23).
-  Develop's CI 51181519295 is 8 of 8 at 05ad03f. In order:
-  1. Bump `project(kvasir VERSION 0.2.0)` on develop; plan and COMPLETED.
-  2. Fast-forward main to develop; push main to GitHub and the forge; read
-     main's CI.
-  3. Tag `0.2.0` on main, annotated, with notes in 0.1.1's form (what is
-     mended since 0.1.1, what 0.15.0 changes for a host, what is not
-     mended); push the tag to both servers.
-  4. The arm64 package on a build machine from the tag
-     (`tools/build-deb.sh`, needs libdannan-dev 0.15 installed: the Pis
-     have 0.14.2, so a board note first, or a trixie container where
-     there is one); the x86-64 package by `gh workflow run deb.yml -f
-     version=0.2.0`.
-  5. Stage both, with their dbgsym, in
+  Done: version 03ae7ff on develop and main, main's CI 51244861293 8 of 8
+  and CodeQL green, tag `0.2.0` (annotated, notes from
+  `build/tag-0.2.0.txt`) on both servers. deb.yml now builds arm64 as well
+  as x86-64 (5d76afa; the build nodes keep Dannan 0.14.2 for other
+  projects). Left, in order:
+  1. Read deb.yml's run 51245955422 (both architectures, from the tag).
+  2. Stage its packages, kvasir and kvasir-dbgsym for amd64 and arm64, in
      `../tomcully-apt/incoming/kvasir/0.2.0/`; the maintainer signs and
      publishes (`release.sh`). Never published by Kvasir.
-  6. Tell the coordinator the tag and the counts.
+  3. Tell the coordinator the tag and the counts; a release entry in
+     COMPLETED.md.
 - **Next after 0.2.0:** step 2b waits on Dagda 0.9.0 (DurableStore on Dannan
   0.15.0; custody v2, one-way, 0.8.x cannot read it). The coordinator says
-  when it lands. Dagda 0.10.0 (v20) is a second one-way move.
+  when it lands; its DurableStore v2 is merged to Dagda develop at
+  991539310 (the coordinator, 2026-12-22), not yet tagged. Dagda 0.10.0
+  (v20) is a second one-way move.
 - **Waiting on the maintainer:**
   - the order for fixing the capability gaps.
 - **Told the maintainer 2026-12-22:** the defects 0.1.0 and 0.1.1 carry (a
