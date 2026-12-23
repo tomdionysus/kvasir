@@ -26,8 +26,9 @@ documentation is.
 
 ## Install
 
-The 0.1 releases, from 0.1.1 on, are for Debian 13 (x86-64 or arm64) in the
-tomcully.com apt repository. They are the same prototype: one node, in memory.
+The releases from 0.1.1 on are for Debian 13 (x86-64 or arm64) in the
+tomcully.com apt repository; 0.2.0 needs Dannan 0.15 and OpenSSL 3.5, which
+apt brings. They are the same prototype: one node, in memory.
 
 ```
 sudo curl -fsSLo /etc/apt/sources.list.d/tomcully.sources https://tomcully.com/apt/tomcully.sources

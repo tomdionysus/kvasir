@@ -142,7 +142,7 @@ integration:
     description: >-
       Build a package that installs the node, its settings, a manual page and a
       systemd unit that is left disabled.
-    use_when: You want a node run by systemd. The 0.1 releases are packages in the tomcully.com apt repository; build your own for anything newer.
+    use_when: You want a node run by systemd. The releases from 0.1.1 on are packages in the tomcully.com apt repository; build your own for anything newer.
     interfaces: [kvasir-node command line, Node settings]
     entry_point: docs/packaging.md
     documentation: docs/packaging.md
