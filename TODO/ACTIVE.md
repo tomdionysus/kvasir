@@ -23,7 +23,7 @@ it. What landed, and how, is in `TODO/COMPLETED.md`; this file is the plan.
    `TODO/2026-12-11-syntax-gaps-notes.md`,
    `TODO/2026-12-11-parameter-types-notes.md`.
 
-## Resume here (2026-12-22, night)
+## Resume here (2026-12-23)
 
 - **Resumed 2026-12-22** at the maintainer's "Resume all". Tags, version
   bumps, releases, package staging and deploys each wait for his fresh yes.
@@ -44,8 +44,11 @@ it. What landed, and how, is in `TODO/COMPLETED.md`; this file is the plan.
   when it lands; its DurableStore v2 is merged to Dagda develop at
   991539310 (the coordinator, 2026-12-22), not yet tagged. Dagda 0.10.0
   (v20) is a second one-way move.
-- **Next, now:** commits across ranges (item 6 below), at the maintainer's
-  order of 2026-12-23 (Decisions); then max_allowed_packet; then the SQL
+- **In hand: commits across ranges** (item 6 below), at the maintainer's
+  order of 2026-12-23 (Decisions). Dannan develop's headers and guide are
+  read (copies in `build/dannan-dev/`); next is the design note, then
+  `feature/cross-range` with tests first, on Dannan develop in a prefix;
+  merged after Dannan 0.16.0's tag. Then max_allowed_packet; then the SQL
   surface. Step 2b comes first when Dagda 0.9.0 is tagged; check it against
   Dagda's interim collector rule (item 5).
 - **Waiting on the maintainer:** signing and publishing 0.2.0's packages.
@@ -180,9 +183,22 @@ it. What landed, and how, is in `TODO/COMPLETED.md`; this file is the plan.
    an object only a register names frees it. In 0.10.0 agreement spaces
    become claim spaces: claim before the commit, and a reader port that
    answers Dagda's audit.
-6. **Commits across ranges** on Dannan 0.15.0's `transact()` (its item 26,
-   design at `../dannan/TODO/2026-11-29-atomic-commit.md`, confirmed
-   2026-12-10). Until then such a transaction is refused (1235).
+6. **Commits across ranges**, built on Dannan develop and shipped on Dannan
+   0.16.0 (Decisions, 2026-12-23): `txn_begin()`, each range's proposer
+   laying and resolving its own intents, `Transaction::commit(slots, after,
+   resolver)`, `txn_state(at)` for a snapshot read that meets an intent,
+   `txn_finish()` and `txn_sweep()` with Kvasir's resolver (design at
+   `../dannan/TODO/2026-11-29-atomic-commit.md`, the guide's
+   `docs/guide/transactions.md`; shape confirmed 2026-12-10). Branch
+   `feature/cross-range`, Dannan develop (df8e2ae1 or later) built into a
+   prefix on a build node; merged to develop only after 0.16.0's tag. The
+   design note comes first: how every commit, one range's too, takes a
+   stamp so a snapshot orders it (`raise_stamp`; 0 on a lay, the commit
+   stamp on a resolve; the highest `Outcome::stamp_floor` as `after`), and
+   that stamps order only what one transaction follows (overwrites, reads
+   under its lock, or guards), never real time; it holds only where every
+   replica publishes `stamps_advert` and its store `keeps_stamp_floor()`.
+   Until it lands such a transaction is refused (1235).
    A retried operation must carry its first issue time, the proposing node's
    wall clock: 0.15.0's applied window refuses as too_old an id it may have
    dropped, and an issue time too far ahead (Dannan, 2026-12-11). Such an
@@ -214,8 +230,8 @@ to the coordinator with its cause and layer before any fix.
 - One agreement request at a time per space caps commits near one a sync
   (Dannan: slots run at once).
 - Memory only, `ephemeral` only (Dagda's DurableStore).
-- Transactions across ranges refused, 1235 (Kvasir, on Dannan 0.15.0's
-  `transact()`, now on apt).
+- Transactions across ranges refused, 1235 (Kvasir, on Dannan 0.16.0's
+  stamped transactions; item 6, in hand).
 - COM_STMT_SEND_LONG_DATA fixed at 64 MiB; MySQL's max_allowed_packet is a
   setting up to 1 GiB (Kvasir).
 - SET GLOBAL and SET PERSIST refused (Kvasir: settings the cluster shares,
@@ -245,10 +261,19 @@ classical certificates; without this none could connect.
 ### The capability gaps' order (2026-12-23, the maintainer, question tool)
 
 Kvasir's own gaps in this order: commits across ranges first (refused
-1235 today; Dannan 0.15.0's `transact()` makes them possible, and they are
+1235 today; Dannan's transactions make them possible, and they are
 the heart of ACID), then max_allowed_packet as a setting up to 1 GiB, then
 the SQL surface, users and grants first, then BIT, ENUM, SET, JSON,
 GROUP_CONCAT and WITH ROLLUP. Step 2b goes first whenever Dagda 0.9.0 lands.
+
+### Cross-range commits ship on Dannan 0.16.0 (2026-12-23, relayed)
+
+Built on `feature/cross-range` against Dannan develop in a prefix, merged
+to develop only after 0.16.0 is tagged (the coordinator accepted it).
+Why: the maintainer ruled on 2026-12-15 that 0.15.x gets no patch for the
+stamp-order fault, and Kvasir's snapshots rest on commit stamps and
+stamped reads; Dannan confirmed transact(), the stamped txn_state and
+commit_stamp will not change before 0.16.0.
 
 ### Release 0.2.0 (2026-12-23, the maintainer, question tool)
 
