@@ -45,11 +45,15 @@ it. What landed, and how, is in `TODO/COMPLETED.md`; this file is the plan.
 - **In hand: max_allowed_packet as a setting up to 1 GiB** (Decisions), branch
   `feature/max-allowed-packet` off develop, worktree `build/wt-packet`. No
   code yet: MySQL's behaviour is observed, with what differs here and the
-  shape, in `TODO/2026-12-23-max-allowed-packet-notes.md` (the edges for each
-  character set and CAST's own check added 2026-12-24). Settled: a start value
+  shape, in `TODO/2026-12-23-max-allowed-packet-notes.md` (the branch's copy is
+  the newer: CAST is checked on the length asked for). The tests are written on
+  the branch and not yet compiled or run. Settled: a start value
   out of range is refused by name, not lowered as MySQL does (discipline 3).
-  Next: the tests, red, then the code, then the compatibility page, the man
-  page and the shipped config.
+  Next: the names the tests need, without behaviour (`NodeSettings` and
+  `EvalSettings::max_allowed_packet`, `VariableRegistry`'s fourth argument);
+  a build to see them fail; then the code (reader, long data, string functions,
+  CAST, the node's wiring, the packet fuzz target's bound), then the
+  compatibility page, the man page and the shipped config.
 - **The Tir Admin plugin moves up** (the maintainer, relayed by the
   coordinator 2026-12-23: "Your Tir Admin plugin should be higher priority";
   how much higher was not said). The coordinator's reading: ahead of work not
@@ -61,7 +65,12 @@ it. What landed, and how, is in `TODO/COMPLETED.md`; this file is the plan.
   token verifier serves without it. Kvasir's own resources start read-only
   (sessions, databases and tables, variables, statistics); scopes
   `kvasir:read`, `kvasir:<area>.write`, `kvasir:admin`. The contract is
-  `../tir-admin/docs/admin-api.md`. To ask the maintainer when
+  `../tir-admin/docs/admin-api.md`, version 1. Tir Admin (2026-12-24): pin
+  tir-admin-ui 0.1.7 and contract 1, the scopes fit; `kvasir:admin` is to
+  include every other Kvasir scope, applied by the service, and
+  `kvasir:<area>.read` keeps apart what `kvasir:read` should not show (statement
+  text in session lists, table contents). The library brings the overview and
+  the Dannan screens. To ask the maintainer when
   max_allowed_packet is done: does it go before the SQL surface, which they
   had put next (recommended: yes)?
 - **Then:** the SQL surface (Decisions). Step 2b
