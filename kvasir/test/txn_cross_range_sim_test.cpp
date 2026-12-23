@@ -201,6 +201,8 @@ class World {
     return true;
   }
 
+  void restart(size_t at) { _cluster.restart(at); }
+
   // The world run on until the dead coordinator's lifetime has passed.
   void outlive() {
     bool passed = false;
@@ -327,6 +329,8 @@ TEST(TxnCrossRangeSim, ACoordinatorDeadAfterItsCommitLeavesBothWrites) {
 }
 
 // The same with nobody to meet the intents: the other nodes' sweeps finish it.
+// Those sweeps are not whole: forgetting a cleared record's name takes every
+// replica, and one is dead. Once it is back, a sweep is.
 TEST(TxnCrossRangeSim, ASweepFinishesADeadCoordinatorsCommit) {
   World world;
   ASSERT_TRUE(world.coordinator_dies(World::Death::after_the_commit));
@@ -334,7 +338,6 @@ TEST(TxnCrossRangeSim, ASweepFinishesADeadCoordinatorsCommit) {
   for (const size_t at : {1u, 2u}) {
     const auto swept = world.sweep(at);
     ASSERT_TRUE(swept);
-    EXPECT_TRUE(swept->whole) << swept->why;
     finished += swept->finished;
   }
   EXPECT_GE(finished, 1u);
@@ -344,6 +347,11 @@ TEST(TxnCrossRangeSim, ASweepFinishesADeadCoordinatorsCommit) {
     EXPECT_FALSE(state->rows.at("k").intent) << "slot " << slot;
     EXPECT_EQ(value_of(state, "k"), "new") << "slot " << slot;
   }
+  world.restart(0);
+  const auto after = world.sweep(1);
+  ASSERT_TRUE(after);
+  EXPECT_TRUE(after->whole) << after->why;
+  EXPECT_EQ(after->left, 0u) << after->why;
 }
 
 // A lay is never laid twice: delivered again once its transaction was put back,
