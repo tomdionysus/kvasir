@@ -40,20 +40,22 @@ it. What landed, and how, is in `TODO/COMPLETED.md`; this file is the plan.
   `J=1 sh build/crossrange-one.txt <ip> '<filter>'` needs that tree there
   already.
 - **Next, in order:**
-  1. `J=1 sh build/mutants-schedules/run.txt 10.44.1.170` (f1 to f3), each to
-     fail a test: running on node-b on the tree of d1e5eff, under Kvasir's
-     claim there. Sync nothing there until it prints "restored" the second
-     time (e1 to e5 ran before it, each caught).
-  2. Then `J=1 sh build/crossrange-build.txt <ip>` for 19b1381, whole suite:
+  1. **A mutant not caught:** f3 (the committer commits above zero, not above
+     the lays' stamp floors) printed no failure; whether the tests passed, or
+     the run crashed or timed out, its script did not say. f1 and f2 were each
+     caught. `ACommitOverAnothersRowIsStampedAboveItWhateverTheClocks` should
+     fail under it. Run it again as g7 (3 below), whose script tells the exit
+     code and the totals; if it passes, find why and mend that test.
+  2. Building on node-b: `J=1 sh build/crossrange-build.txt <ip>` for 19b1381, whole suite:
      the first build of `SnapshotReader` (`kvasir/txn/snapshot_reader.*`; the
      note, "The snapshot read"), of the commit stamp in
      `CrossRangeCommitter::Done`, and of the isolation schedule
      (`TxnCrossRangeIsolation`, `snapshot` and `read_committed`). 612 tests
      before it, 616 expected.
-  3. `J=1 sh build/mutants-snapshot/run.txt <ip>`: g1 to g6, each to fail a
+  3. `J=1 sh build/mutants-snapshot/run.txt <ip>`: g1 to g7, each to fail a
      test (no raise at the read; the record asked without the snapshot; an
      intent met taken as uncommitted; the commit stamp not compared; a record
-     gone never remembered; the session's own stamp ignored). If the schedule
+     gone never remembered; the session's own stamp ignored; the lays' floors ignored). If the schedule
      misses one, write the test that catches it. Release the claim.
   4. The root's `txn_sweep` timer; `too_many_ranges` named to the client.
   5. After Dannan 0.16.0's tag: the CMake default, CI and packaging moved to
