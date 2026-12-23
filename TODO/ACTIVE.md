@@ -53,11 +53,16 @@ it. What landed, and how, is in `TODO/COMPLETED.md`; this file is the plan.
   baseline build was running on node-a at 18:52Z (output in
   `build/crossrange-build.out`; compare with 590 tests and 5018 of 5018).
   In hand: the range value's format 2 (note, "The range value, format 2"):
-  header written in the worktree, uncommitted; next its tests (adapt the six
-  in `txn_range_commit_test.cpp`, never delete one, then add lay, resolve,
-  read_at, horizon, forget and encoding tests), then the code, then the
-  proposer (wall clock injected, OperationId from the agreement) and
-  `txn_commit_sim_test.cpp`; then the `RangeCommitter` seam. Dannan
+  header, code and tests (the six kept, eight added) are WIP commits on
+  `feature/cross-range` (forge only), NOT YET COMPILED. The tree does not
+  build yet: `range_proposer.cpp` and `txn_commit_sim_test.cpp` still use
+  format 1 (`CommitId`, `commit_change(std::vector<Commit>)`). Next: the
+  `RangeCommitter` port in the proposer with its stepwise adapter (the only
+  one Dannan develop allows: txn_begin, a Lay batch with `raise_stamp` 0,
+  `Transaction::commit` with `after` the floor told, a Resolve batch at the
+  commit stamp), the proposer given a wall clock and `operation_id`; the
+  simulator moved onto it; then build and run on a Pi, see the new tests
+  fail where the code is wrong, fix. Kvasir never picks a stamp. Dannan
   0.16.0 will carry the snapshot raise (B) and then the stamped change (A,
   the accept checks the stamp); one-range commits use (A), commits across
   ranges the stepwise path. Build the stepwise path and the range value
