@@ -91,7 +91,10 @@ it. What landed, and how, is in `TODO/COMPLETED.md`; this file is the plan.
   (the maintainer, 2026-12-24; Decisions, "Storage next").
   The design is written (proposed): `TODO/2026-12-24-storage-design.md`. It
   is built on Dagda's `feature/dannan-0160`, pinned, once Dagda says it passes
-  (asked 2026-12-24).
+  and installs its shared prefix (its answer, 2026-12-24, is in the design).
+  Branch `feature/storage` (off feature/cross-range), worktree
+  `build/wt-storage`: `Store`'s commit split into prepare and finish, which
+  needs no Dagda.
   The server still commits to its own memory: it must move onto the range
   classes in `kvasir/txn` with `dagda::agree::DurableStore` beneath them. In
   order: (1) the design, then one node that commits to disk and recovers its

@@ -31,6 +31,13 @@ must be seen to fail first. The design it serves is
    - *finish*: committed, the rows become visible and the locks go; refused,
      all of it is rolled back, 1213; unknown, the commit's id is looked up in
      the range, and the client is told unknown only if that cannot be settled.
+   A row's version is its commit's stamp, not the range's position as the
+   cross-range branch has it: a committer's answer tells the stamp and not the
+   position, and a node must know the version of the row it just wrote to
+   write it again. No row is written twice at one stamp (a batch never holds
+   two commits of one row, and a range's stamps only rise). What a snapshot on
+   the node sees goes by the order commits finished there, not by stamp, so a
+   commit that finishes late never appears in a snapshot already taken.
 3. **The session waits as it waits for a lock**: the command phase already
    answers `waiting` and is resumed by a posted wake. A commit's wait differs in
    one way: the statement is not run again on resuming, its outcome is kept
@@ -67,9 +74,14 @@ must be seen to fail first. The design it serves is
    Dannan 0.16.0 (develop until tagged), while Dagda's develop is built on
    0.15.0. Dagda's branch `feature/dannan-0160` (c32134309, 2026-12-23) holds
    its develop on Dannan 0.16.0; its last two mended cases wait for a machine.
-   Stage 1 builds on that branch at a pinned commit, once Dagda says it passes,
-   with Dannan at the commit it names, both in prefixes. Nothing merges before
-   both tags.
+   Dagda's answer (2026-12-24): link its shared prefix read-only,
+   `/root/dagda-0160/dagda-prefix/usr` on the build machines (a COMMIT file
+   beside it), on Dannan 5ad4c7ea in `/root/dagda-0160/prefix/usr`; it tells us
+   when the cases pass and the prefix is in, and before either is rebuilt.
+   Read `durable_store.h` on that branch, not on develop. The interface is
+   expected to hold; **the file format is not fixed before the tag**, so no
+   data is kept across a pin, and a change to how a kept delta is checked may
+   come (Dannan's chained Codec call). Nothing merges before both tags.
 2. **Stage 1, one node**, tests first:
    - *the kill schedules*, on Dannan's simulated disk, which crashes at a named
      point: killed before the commit's sync, after the sync and before the
