@@ -32,30 +32,15 @@ it. What landed, and how, is in `TODO/COMPLETED.md`; this file is the plan.
 - **In hand: commits across ranges** (item 6 below; design and what is
   written: `TODO/2026-12-23-cross-range-notes.md`; record and counts:
   COMPLETED.md). Branch `feature/cross-range`, worktree `build/wt-cross`,
-  WIP, last 1cfbbbb (not built; 19b1381 built, 616 of 616); the last build that
-  finished was d1e5eff, 612 of 612 and 5018 of 5018, on Dannan
+  WIP, last 1cfbbbb, built: 618 of 618 and 5018 of 5018, on Dannan
   develop 9cfb925a in a prefix with `-DKVASIR_DANNAN_VERSION=0.16.0`.
   Scripts (`J` is the cores claimed): `J=1 sh build/crossrange-build.txt
   <ip> [dannan-sha]` builds all, Dannan too, and runs the whole suite;
   `J=1 sh build/crossrange-one.txt <ip> '<filter>'` needs that tree there
   already.
 - **Next, in order:**
-  1. Four mutants passed every test at 19b1381: no raise at a snapshot's read
-     (g1), a pending record asked without the snapshot (g2), the lays' floors
-     ignored (g7, first seen as f3) and, in the test's own client, a session's
-     last stamp ignored (g6). g3, g4 and g5 were caught. The code does what the
-     mutants undo; the tests did not reach it. For f3, settling the simulated
-     world probably ran its clock past the 6 s of skew the test relied on;
-     g7's run will tell. The random schedule catches none of the four: it is
-     not evidence for the stamp rules.
-  2. Fixed tests, each asserting its own precondition: 1cfbbbb, not built.
-     Waiting in the queue for 1 core on node-b, then
-     `J=1 sh build/crossrange-build.txt <ip>` (618 expected).
-  3. `J=1 sh build/mutants-snapshot/run.txt <ip>`: g1, g2, g7 and g8 (the
-     committer telling its own clock for the commit's stamp), each to fail a
-     test. Release the claim.
-  4. The root's `txn_sweep` timer; `too_many_ranges` named to the client.
-  5. After Dannan 0.16.0's tag: the CMake default, CI and packaging moved to
+  1. The root's `txn_sweep` timer; `too_many_ranges` named to the client.
+  2. After Dannan 0.16.0's tag: the CMake default, CI and packaging moved to
      it, the gate, and the merge to develop.
 - **Then:** max_allowed_packet to 1 GiB; the SQL surface (Decisions). Step 2b
   comes first when Dagda 0.9.0 is tagged. It may be built on Dagda's develop

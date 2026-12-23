@@ -30,6 +30,13 @@ on node-a unless said.
   and `read_committed`: 616 of 616, 5018 of 5018, no warnings.
   Its mutants: g3, g4 and g5 caught; g1, g2, g6 and g7 passed every test, as
   f3 had before (f1 and f2 were caught). Tests mended in 1cfbbbb.
+- feature/cross-range 1cfbbbb, the same places: 618 of 618, 5018 of 5018, no
+  warnings. The mutants again, each caught by a fixed test: g1, g2, g7 (f3's)
+  and g8 (the commit's stamp told from the committer's own clock, in place of
+  g6, which altered only the test). f3 had passed because settling ran the
+  simulated clock on by some 1,000 s, past the test's 6 s of skew; the test now
+  asserts the skew. The random schedule catches g3 and g4 and is no evidence
+  for the rules g1, g2, g7 and g8 break: the fixed tests are.
 
 ## 2026-12-23: Release 0.2.0, post-quantum TLS first, on Dannan 0.15
 
