@@ -210,12 +210,12 @@ struct Bed {
   NodeStatistics statistics{time};
   std::shared_ptr<Connection> connection;
 
-  Bed() {
+  explicit Bed(const exec::VariableRegistry& variables = registry()) {
     ConnectionSettings settings;
     settings.server_version = "8.4.13-kvasir";
     settings.connection_id = 7;
     connection = std::make_shared<Connection>(transport, io.get_executor(), settings,
-                                              NodeServices{registry(), node, rows, verifiers, checker, backoff, statistics, time, clock, entropy});
+                                              NodeServices{variables, node, rows, verifiers, checker, backoff, statistics, time, clock, entropy});
     connection->start();
     run();
   }
@@ -547,6 +547,36 @@ TEST(ServerConnection, ALargePacketBeforeSignInIsRefusedUnread) {
   EXPECT_EQ(r.u16(), protocol::er_net_packet_too_large);
   EXPECT_TRUE(bed.transport->closed);
   EXPECT_LE(bed.transport->largest_read, 4u);
+}
+
+// max_allowed_packet, the node's: a command's payload one byte under it is
+// taken, and one of exactly it is refused with 1153 (08S01) and the connection
+// closed (observed on MySQL 8.4.13, 2026-12-23).
+TEST(ServerConnection, ASignedInPayloadIsUnderTheNodesMaxAllowedPacket) {
+  const exec::VariableRegistry small("ephemeral", "8.4.13-kvasir", "Kvasir", 2048);
+  Bed bed(small);
+  bed.verifiers.remember("root", sha2::fast_verifier({reinterpret_cast<const uint8_t*>("secret"), 6}));
+  bed.through_tls("secret");
+  ASSERT_TRUE(bed.connection->signed_in());
+  const auto padded = [](size_t payload) {
+    std::string sql = "SELECT 1";
+    sql.resize(payload - 1, ' ');
+    return query(sql);
+  };
+  bed.transport->push(framed(padded(2047), 0));
+  bed.run();
+  EXPECT_EQ(bed.sent_after(3).size(), 4u);
+  EXPECT_FALSE(bed.transport->closed);
+
+  bed.transport->push(framed(padded(2048), 0));
+  bed.run();
+  const auto sent = bed.sent_after(7);
+  ASSERT_EQ(sent.size(), 1u);
+  Reader r(sent[0].payload);
+  EXPECT_EQ(r.u8(), 0xff);
+  EXPECT_EQ(r.u16(), protocol::er_net_packet_too_large);
+  EXPECT_EQ(std::string(sent[0].payload.begin() + 3, sent[0].payload.begin() + 9), "#08S01");
+  EXPECT_TRUE(bed.transport->closed);
 }
 
 TEST(ServerConnection, AClientThatGoesIsFinished) {

@@ -9,6 +9,7 @@
 
 #include <algorithm>
 #include <limits>
+#include <utility>
 
 #include "kvasir/protocol/messages.h"
 #include "kvasir/protocol/statements.h"
@@ -203,7 +204,7 @@ CommandStep CommandPhase::prepare(std::string_view text) {
     if (!p.params.empty()) definitions(step.out, p.params);
     if (!p.columns.empty()) definitions(step.out, p.columns);
     _statements[p.id] =
-        Statement{std::vector<std::optional<protocol::ValueType>>(p.params.size()), std::vector<std::optional<std::string>>(p.params.size()), 0};
+        Statement{std::vector<std::optional<protocol::ValueType>>(p.params.size()), std::vector<std::optional<std::string>>(p.params.size()), false};
   } catch (const exec::SqlError& e) {
     refuse(e.code(), e.sqlstate(), e.what());
   }
@@ -220,11 +221,11 @@ CommandStep CommandPhase::execute(std::span<const uint8_t> body) {
     kept.long_data.resize(count);
     // What was sent ahead is used once, whatever the execute's fate.
     auto long_data = std::move(kept.long_data);
-    const bool too_long = kept.long_bytes > max_long_data_bytes;
     kept.long_data.assign(count, std::nullopt);
-    kept.long_bytes = 0;
-    if (too_long) throw exec::SqlError(protocol::er_net_packet_too_large, "08S01", "Got a packet bigger than 'max_allowed_packet' bytes");
     const auto e = protocol::decode_execute(body, kept.bound, long_data);
+    if (std::exchange(kept.too_long, false))
+      throw exec::SqlError(1105, "HY000",
+                           "Parameter of prepared statement which is set through mysql_send_long_data() is longer than 'max_allowed_packet' bytes");
     if (e.flags != 0) throw exec::SqlError(exec::er_not_supported_yet, "42000", "This version of Kvasir doesn't yet support 'cursors'");
     return run_prepared(id, _session.bind(id, e.params));
   } catch (const exec::SqlError& e) {
@@ -264,11 +265,13 @@ void CommandPhase::send_long_data(std::span<const uint8_t> body) {
   const auto it = _statements.find(id);
   if (it == _statements.end() || param >= it->second.long_data.size()) return;
   auto& kept = it->second;
-  // Past max_allowed_packet nothing more is kept, and the execute is refused.
-  kept.long_bytes += data.size();
-  if (kept.long_bytes > max_long_data_bytes) return;
   auto& value = kept.long_data[param];
   if (!value) value.emplace();
+  // Past max_allowed_packet nothing more is kept, and an execute is refused.
+  if (data.size() > _session.variables().number("max_allowed_packet") - value->size()) {
+    kept.too_long = true;
+    return;
+  }
   value->append(reinterpret_cast<const char*>(data.data()), data.size());
 }
 
@@ -278,7 +281,7 @@ CommandStep CommandPhase::reset_statement(std::span<const uint8_t> body) {
   const auto count = _session.parameter_types(id, "mysqld_stmt_reset").size();
   auto& kept = _statements[id];
   kept.long_data.assign(count, std::nullopt);
-  kept.long_bytes = 0;
+  kept.too_long = false;
   ok(step.out);
   return step;
 }

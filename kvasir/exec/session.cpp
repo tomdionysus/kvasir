@@ -586,6 +586,7 @@ EvalSettings Session::eval_settings() const {
   e.parameters = _parameters;
   e.typing = _typing;
   e.div_precision_increment = static_cast<int>(_variables.number("div_precision_increment"));
+  e.max_allowed_packet = _variables.number("max_allowed_packet");
   const auto* collation = find_collation(_variables.text("collation_connection"));
   e.result_collation = collation ? collation->id : protocol::collation::utf8mb4_0900_ai_ci;
   e.result_max_bytes = widest_character(e.result_collation);

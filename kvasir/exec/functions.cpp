@@ -37,8 +37,9 @@ constexpr uint16_t binary_collation = protocol::collation::binary;
 // The longest a VARCHAR result can be, in bytes; longer is a BLOB.
 constexpr uint64_t max_varchar_bytes = 65535;
 constexpr uint64_t max_medium_blob_bytes = 16777215;
-// max_allowed_packet's default: no string result can be longer.
-constexpr uint64_t max_allowed_packet = 67108864;
+// The longest a string result is reported as: max_allowed_packet's default,
+// whatever the node's is (observed).
+constexpr uint64_t reported_packet = default_max_allowed_packet;
 // The length of a DOUBLE's text, as a string result counts it (observed).
 constexpr uint64_t double_text_length = 22;
 
@@ -60,13 +61,6 @@ bool is_locate(const std::string& name) { return name == "LOCATE" || name == "IN
 bool is_collation_name(const std::string& name) { return name == "COLLATION" || name == "CHARSET"; }
 bool is_trim(const std::string& name) { return name == "TRIM" || name == "LTRIM" || name == "RTRIM"; }
 bool is_case(const std::string& name) { return name == "UPPER" || name == "UCASE" || name == "LOWER" || name == "LCASE"; }
-
-// The warning for a result max_allowed_packet cannot hold, which is NULL.
-Warning too_long(const std::string& name) {
-  std::string lower;
-  for (const char ch : name) lower.push_back(static_cast<char>(std::tolower(static_cast<unsigned char>(ch))));
-  return {"Warning", 1301, "Result of " + lower + "() was larger than max_allowed_packet (67108864) - truncated"};
-}
 
 // Where each character of `s` starts, then its end: each byte when `bytes`.
 std::vector<size_t> character_starts(const std::string& s, bool bytes) {
@@ -287,7 +281,7 @@ std::optional<Evaluator::Merged> Evaluator::string_function_typed(const Expr& e)
   };
   const auto constant = [&](size_t i) { return constant_integer(*e.args[i]); };
   // Past max_allowed_packet a length is as long as anything can be.
-  constexpr uint64_t past_packet = max_allowed_packet + 1;
+  constexpr uint64_t past_reported = reported_packet + 1;
   uint64_t total = 0;
   // A length or count that is not a constant: as long as anything can be,
   // reported as max_allowed_packet in characters (observed).
@@ -322,7 +316,7 @@ std::optional<Evaluator::Merged> Evaluator::string_function_typed(const Expr& e)
     if (!n || !*n) {
       unbounded = true;
     } else {
-      total = **n < 0 ? past_packet : std::min(static_cast<uint64_t>(**n), past_packet);
+      total = **n < 0 ? past_reported : std::min(static_cast<uint64_t>(**n), past_reported);
     }
   } else if (name == "REPEAT") {
     // The string times the count; a negative count reads as past any limit.
@@ -331,10 +325,10 @@ std::optional<Evaluator::Merged> Evaluator::string_function_typed(const Expr& e)
     if (!n || !*n) {
       unbounded = true;
     } else if (**n < 0) {
-      total = each == 0 ? 0 : past_packet;
+      total = each == 0 ? 0 : past_reported;
     } else {
       const auto count = static_cast<uint64_t>(**n);
-      total = each != 0 && count > past_packet / each ? past_packet : each * count;
+      total = each != 0 && count > past_reported / each ? past_reported : each * count;
     }
   } else {
     // A piece of the string: what a constant position or length takes
@@ -362,20 +356,20 @@ std::optional<Evaluator::Merged> Evaluator::string_function_typed(const Expr& e)
   }
   // In the aggregated collation, its own character set's bytes.
   const uint64_t per_character = binary ? 1 : widest_character(m.derivation.first);
-  const uint64_t bytes = std::min(total, past_packet) * per_character;
+  const uint64_t bytes = std::min(total, past_reported) * per_character;
   ResultType& t = m.type;
   t.collation = binary ? binary_collation : m.derivation.first;
   t.decimals = protocol::not_fixed_decimals;
   t.flags = static_cast<uint16_t>(binary || is_bin_collation(m.derivation.first) ? c::binary : 0);
   if (unbounded) {
     t.field_type = f::long_blob;
-    t.length = static_cast<uint32_t>(max_allowed_packet);
+    t.length = static_cast<uint32_t>(reported_packet);
   } else if (bytes > max_varchar_bytes) {
     // A BLOB, whose length is its bytes, at most max_allowed_packet's worth
     // of characters (observed: reported as max_allowed_packet under
     // utf8mb4 results, a quarter of it under NULL or binary results).
     t.field_type = bytes > max_medium_blob_bytes ? f::long_blob : f::medium_blob;
-    t.length = static_cast<uint32_t>(std::min(bytes, max_allowed_packet / per_character));
+    t.length = static_cast<uint32_t>(std::min(bytes, reported_packet / per_character));
   } else {
     t.field_type = f::var_string;
     t.length = static_cast<uint32_t>(bytes);
@@ -430,6 +424,14 @@ Value Evaluator::hex_value(const Expr& x) {
   do out.insert(out.begin(), digits[bits & 0xf]);
   while (bits >>= 4);
   return out;
+}
+
+Value Evaluator::past_packet(const std::string& name) {
+  std::string lower;
+  for (const char ch : name) lower.push_back(static_cast<char>(std::tolower(static_cast<unsigned char>(ch))));
+  _warnings.push_back(
+      {"Warning", 1301, "Result of " + lower + "() was larger than max_allowed_packet (" + std::to_string(_settings.max_allowed_packet) + ") - truncated"});
+  return {};
 }
 
 Value Evaluator::string_function_value(const Expr& e) {
@@ -498,6 +500,12 @@ Value Evaluator::string_function_value(const Expr& e) {
   const auto beside_first = [&](const Expr& a) { return text_under(a, text_derivation(*e.args[0]).first); };
   // Whether the result counts bytes rather than characters.
   const auto in_bytes = [&]() { return string_function(e)->type.collation == binary_collation; };
+  // What max_allowed_packet counts: a string's bytes in the result's own set,
+  // where a character of latin1 or ascii is one.
+  const uint64_t limit = _settings.max_allowed_packet;
+  const auto own_size = [](uint16_t collation, const std::string& s) -> uint64_t {
+    return collation != binary_collation && widest_character(collation) == 1 ? characters(s) : s.size();
+  };
   if (is_trim(name)) {
     // Whole runs of `remstr` (a space by default), matched byte for byte.
     const auto s = text(*e.args[0]);
@@ -525,9 +533,15 @@ Value Evaluator::string_function_value(const Expr& e) {
     const auto to = beside_first(*e.args[2]);
     if (!to) return {};
     if (from->empty()) return *s;
+    // Only a replacement that lengthens is checked (observed: a string already
+    // past the limit is kept by one that does not).
+    const auto collation = string_function(e)->derivation.first;
+    const uint64_t added = own_size(collation, *to), removed = own_size(collation, *from);
+    uint64_t size = added > removed ? own_size(collation, *s) : 0;
     std::string out;
     size_t at = 0;
     for (size_t found = s->find(*from); found != std::string::npos; found = s->find(*from, at)) {
+      if (added > removed && (size += added - removed) > limit) return past_packet(name);
       out.append(*s, at, found - at);
       out += *to;
       at = found + from->size();
@@ -624,11 +638,12 @@ Value Evaluator::string_function_value(const Expr& e) {
     const auto starts = character_starts(*s, bytes);
     const auto count = static_cast<int64_t>(starts.size()) - 1;
     if (*n <= count) return s->substr(0, starts[static_cast<size_t>(*n)]);
+    // The string's bytes and, for each character to pad, the set's widest,
+    // before an empty pad is looked at (observed).
+    const auto collation = string_function(e)->derivation.first;
+    const uint64_t widest = bytes ? 1 : widest_character(collation), size = own_size(collation, *s);
+    if (size > limit || static_cast<uint64_t>(*n - count) > (limit - size) / widest) return past_packet(name);
     if (pad->empty()) return std::string();
-    if (static_cast<uint64_t>(*n) > max_allowed_packet) {
-      _warnings.push_back(too_long(name));
-      return {};
-    }
     const auto pad_starts = character_starts(*pad, bytes);
     const auto pad_count = pad_starts.size() - 1;
     std::string fill;
@@ -636,12 +651,7 @@ Value Evaluator::string_function_value(const Expr& e) {
       const auto k = static_cast<size_t>(i) % pad_count;
       fill.append(*pad, pad_starts[k], pad_starts[k + 1] - pad_starts[k]);
     }
-    std::string out = name == "LPAD" ? fill + *s : *s + fill;
-    if (out.size() > max_allowed_packet) {
-      _warnings.push_back(too_long(name));
-      return {};
-    }
-    return out;
+    return name == "LPAD" ? fill + *s : *s + fill;
   }
   if (name == "REPEAT") {
     const auto s = text(*e.args[0]);
@@ -649,22 +659,29 @@ Value Evaluator::string_function_value(const Expr& e) {
     const auto n = integer_argument(*e.args[1]);
     if (!n) return {};
     if (*n <= 0 || s->empty()) return std::string();
-    if (static_cast<uint64_t>(*n) > max_allowed_packet / s->size()) {
-      _warnings.push_back(too_long(name));
-      return {};
-    }
+    // Once is the string itself, never refused (observed).
+    if (*n > 1 && static_cast<uint64_t>(*n) > limit / own_size(string_function(e)->derivation.first, *s)) return past_packet(name);
     std::string out;
     out.reserve(s->size() * static_cast<size_t>(*n));
     for (int64_t i = 0; i < *n; ++i) out += *s;
     return out;
   }
+  // Checked as each argument is added: a NULL after the overflow is too late
+  // to hide it (observed).
   std::string out;
+  uint64_t size = 0;
   const auto joined = string_function(e)->derivation.first;
+  const auto add = [&](const std::string& s) {
+    size += own_size(joined, s);
+    if (size > limit) return false;
+    out += s;
+    return true;
+  };
   if (name == "CONCAT") {
     for (const auto& a : e.args) {
       const auto s = text_under(*a, joined);
       if (!s) return {};
-      out += *s;
+      if (!add(*s)) return past_packet(name);
     }
     return out;
   }
@@ -675,8 +692,7 @@ Value Evaluator::string_function_value(const Expr& e) {
   for (size_t i = 1; i < e.args.size(); ++i) {
     const auto s = text_under(*e.args[i], joined);
     if (!s) continue;
-    if (!first) out += *separator;
-    out += *s;
+    if ((!first && !add(*separator)) || !add(*s)) return past_packet(name);
     first = false;
   }
   return out;

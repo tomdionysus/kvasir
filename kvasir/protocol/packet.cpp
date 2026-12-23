@@ -34,7 +34,8 @@ void PacketReader::feed(std::span<const uint8_t> bytes) {
 
 std::optional<Packet> PacketReader::next() {
   if (_failed) throw *_failed;
-  const size_t limit = _restricted ? _limits.restricted_payload : _limits.max_payload;
+  // The most a payload may be: one byte under max_allowed_packet.
+  const size_t limit = _restricted ? _limits.restricted_payload : _limits.max_payload - 1;
   for (;;) {
     const size_t available = _buffer.size() - _position;
     if (available < 4) return std::nullopt;

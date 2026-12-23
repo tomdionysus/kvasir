@@ -19,6 +19,7 @@
 
 #include "kvasir/exec/temporal.h"
 #include "kvasir/exec/value.h"
+#include "kvasir/exec/variables.h"
 #include "kvasir/protocol/types.h"
 #include "kvasir/sql/ast.h"
 
@@ -212,6 +213,8 @@ struct EvalSettings {
   const ColumnSource* outer = nullptr;
   // div_precision_increment.
   int div_precision_increment = 4;
+  // max_allowed_packet: a string result past it is NULL with warning 1301.
+  uint64_t max_allowed_packet = default_max_allowed_packet;
   // The connection's collation: a string literal's own, and a number's as
   // text. Types are each expression's own; what is reported to the client
   // is `reported()`'s.
@@ -542,6 +545,8 @@ class Evaluator {
   std::pair<uint16_t, int> derivation(const sql::Expr& e, const ResultType& t) const;
   // The character set an operand's value is in.
   std::string charset_of(const sql::Expr& e, const ResultType& t) const;
+  // A string result of `name` past max_allowed_packet: NULL, with warning 1301.
+  Value past_packet(const std::string& name);
   // A COLLATE clause's collation, checked against its operand's character
   // set (1253, 1273).
   uint16_t explicit_collation(const sql::Expr& collate) const;

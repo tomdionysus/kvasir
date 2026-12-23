@@ -881,9 +881,10 @@ TEST(ExecExpression, MoreStringFunctions) {
 // A string result past max_allowed_packet is NULL with warning 1301, naming
 // the function and the limit in force; one of exactly the limit is kept
 // (observed on MySQL 8.4.13 at several limits, 2026-12-23 and 24). REPEAT,
-// CONCAT, CONCAT_WS and REPLACE count the result's bytes; LPAD and RPAD the
-// length asked for at the set's widest character; CAST the length asked for,
-// whatever its argument. The reported type and length do not follow it.
+// CONCAT, CONCAT_WS and REPLACE count the result's bytes in its own set; LPAD
+// and RPAD the string's bytes and the set's widest character for each one to
+// pad; CAST the length asked for, whatever its argument. REPEAT once and a
+// REPLACE that does not lengthen are not checked. The reported type and length do not follow it.
 TEST(ExecExpression, AStringResultPastMaxAllowedPacket) {
   EvalSettings settings;
   settings.max_allowed_packet = 1024;
@@ -907,6 +908,14 @@ TEST(ExecExpression, AStringResultPastMaxAllowedPacket) {
            {"REPLACE(CONCAT('x',REPEAT('a',1022)),'x','yy')", 1024},
            {"LPAD('a',256,'b')", 256},
            {"RPAD('a',256,'b')", 256},
+           {"LPAD(REPEAT('a',10),263,'b')", 263},
+           {"LPAD(REPEAT('\xC3\xA9',10),261,'b')", 271},
+           {"RPAD(REPEAT('a',10),263,'')", 0},
+           {"LPAD(CONVERT('a' USING latin1),1024,'b')", 1024},
+           {"REPEAT(CONVERT('\xC3\xA9' USING latin1),1024)", 2048},
+           {"REPEAT(HEX(REPEAT('a',1000)),1)", 2000},
+           {"REPLACE(HEX(REPEAT('a',1000)),'61','zz')", 2000},
+           {"REPLACE(HEX(REPEAT('a',1000)),'q','zz')", 2000},
            {"LPAD(_binary'a',1024,_binary'b')", 1024},
            {"LPAD(REPEAT('a',1024),1000,'b')", 1000},
            {"LPAD(REPEAT('a',1024),1024,'')", 1024},
@@ -930,6 +939,14 @@ TEST(ExecExpression, AStringResultPastMaxAllowedPacket) {
            {"LPAD('a',257,'b')", "lpad"},
            {"RPAD('a',257,'b')", "rpad"},
            {"LPAD('a',257,'')", "lpad"},
+           {"LPAD(REPEAT('a',10),264,'b')", "lpad"},
+           {"LPAD(REPEAT('\xC3\xA9',10),262,'b')", "lpad"},
+           {"RPAD(REPEAT('a',10),264,'')", "rpad"},
+           {"LPAD(CONVERT('a' USING latin1),1025,'b')", "lpad"},
+           {"REPEAT(CONVERT('\xC3\xA9' USING latin1),1025)", "repeat"},
+           {"REPEAT(HEX(REPEAT('a',1000)),2)", "repeat"},
+           {"CONCAT(HEX(REPEAT('a',1000)),'')", "concat"},
+           {"CAST(CAST('x' AS SIGNED) AS CHAR(1025))", "cast_as_char"},
            {"LPAD(_binary'a',1025,_binary'b')", "lpad"},
            {"CAST('a' AS CHAR(1025))", "cast_as_char"},
            {"CONVERT('a', CHAR(1025))", "cast_as_char"},

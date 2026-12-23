@@ -1,7 +1,7 @@
 # max_allowed_packet as a setting (2026-12-23)
 
 Item 2 of the maintainer's order. Branch `feature/max-allowed-packet`,
-worktree `build/wt-packet`, cut from develop; no code written yet.
+worktree `build/wt-packet`, cut from develop.
 
 ## Observed on MySQL 8.4.13
 
@@ -42,14 +42,18 @@ not seen: what MySQL makes of a value below 1024 is not known from them.
   from it, one after does. An argument that is itself NULL by 1301 gives its
   own warning only. CONCAT_WS skips such an argument, keeping its warning, and
   counts its separators (L/2 + 1 + L/2 is past L).
-- LPAD and RPAD: the length asked for times the widest character of the
-  result's set, past L: 4 for utf8mb4 (L/4 kept, L/4 + 1 not), 1 for binary.
-  A string already that long is cut and never refused. Probed at 1 MiB: latin1,
-  ascii and binary keep L; a utf8mb3 column keeps L/3 (349,525); a number's text
-  L/4. A utf8mb3 literal, or CONVERT('a' USING utf8mb3), kept one more, 349,526,
-  which is 2 bytes past L at three a character: not explained. An empty pad
-  does not escape the check (1301 before the empty result); a NULL pad is NULL
-  with no warning.
+- LPAD and RPAD, when the length asked for, n, is more than the string's c
+  characters: the string's bytes in the result's set, and (n - c) times that
+  set's widest character, past L (settled 2026-12-24 by the edges at 64 MiB;
+  it explains every earlier probe, the utf8mb3 literal's one more included).
+  It comes before an empty pad's empty result. A string already that long is
+  cut and never refused. A NULL pad is NULL with no warning.
+- REPLACE is checked only where it lengthens: a string already past L (HEX's)
+  is kept by a replacement no longer than what it replaces, and when nothing is
+  found. REPEAT once is the string itself, unchecked. CONCAT of one argument,
+  or with '', is checked.
+- CAST past L does not evaluate its argument: what that would warn of is not
+  said.
 - A result's column type and length do not follow the setting: at 32 MiB and
   at 64 MiB they are the same (64 MiB, 268435456 for a length not known).
 - One row may be longer than L (two columns of L each).

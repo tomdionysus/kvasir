@@ -61,7 +61,7 @@ dannan::listen::ListenerConfig listener_config(const NodeSettings& settings, con
 Node::Node(const NodeSettings& settings, const dannan::contract::TimeSource& time, const dannan::contract::WallClock& clock, dannan::crypto::Entropy& entropy,
            const dannan::crypto::TlsAlgorithms& tls, dannan::status::ScopedLogger log, NodeIdentity identity)
     : _identity(std::move(identity)),
-      _registry(settings.ack_level, _identity.server_version, _identity.version_comment),
+      _registry(settings.ack_level, _identity.server_version, _identity.version_comment, settings.max_allowed_packet),
       _accounts(settings.users),
       _gates(&time),
       _pool(pool_config(), _gates, &time),
