@@ -20,3 +20,7 @@ log:
 # This release is one node in memory, so it keeps only ephemeral: a committed
 # transaction is lost when the node stops.
 ack_level: ephemeral
+
+# The largest packet a client may send and the longest string a function may
+# make, in bytes: 1024 to 1073741824 (1 GiB), a multiple of 1024.
+max_allowed_packet: 67108864

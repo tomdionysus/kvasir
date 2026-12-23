@@ -76,6 +76,12 @@ Protocol version 10, for clients of the 4.1 protocol.
 - **Not covered.** Cursors, several statements in one query, changing user on an
   open connection, compression, replication, the X Protocol and Unix sockets.
 
+`max_allowed_packet` is set when a node starts (`--max-allowed-packet`), from
+1024 bytes to 1 GiB, 64 MiB by default, and bounds what MySQL's does: a command,
+each parameter sent as long data, and the results of the string functions and
+CAST. A start value out of that range is refused, where MySQL adjusts it. SET
+GLOBAL does not change it yet.
+
 Sign-in happens only over TLS 1.2 or later. The exchange that sends a password
 under an RSA key is refused, and so are certificates, key exchange and signatures
 that use RSA. Stored credentials are Argon2id hashes, not MySQL's format.
