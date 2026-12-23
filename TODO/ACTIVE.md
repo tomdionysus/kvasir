@@ -1,6 +1,6 @@
 # Kvasir - Active Work
 
-Last updated: 2026-12-23, written for a session starting with no memory of
+Last updated: 2026-12-24, written for a session starting with no memory of
 it. What landed, and how, is in `TODO/COMPLETED.md`; this file is the plan.
 
 ## Read, in this order
@@ -23,7 +23,7 @@ it. What landed, and how, is in `TODO/COMPLETED.md`; this file is the plan.
    `TODO/2026-12-11-syntax-gaps-notes.md`,
    `TODO/2026-12-11-parameter-types-notes.md`.
 
-## Resume here (2026-12-23)
+## Resume here (2026-12-24)
 
 - **Standing:** tags, version bumps, releases, package staging and deploys
   each wait for the maintainer's fresh yes. Push every commit to the forge,
@@ -43,17 +43,16 @@ it. What landed, and how, is in `TODO/COMPLETED.md`; this file is the plan.
   yet, so the root's `txn_sweep` timer and naming `too_many_ranges` to the
   client are part of the cluster (item 7), not of this branch.
 - **In hand: max_allowed_packet as a setting up to 1 GiB** (Decisions), branch
-  `feature/max-allowed-packet` off develop, worktree `build/wt-packet`. No
-  code yet: MySQL's behaviour is observed, with what differs here and the
-  shape, in `TODO/2026-12-23-max-allowed-packet-notes.md` (the branch's copy is
-  the newer: CAST is checked on the length asked for). The tests are written on
-  the branch and not yet compiled or run. Settled: a start value
+  `feature/max-allowed-packet` off develop, worktree `build/wt-packet`. MySQL's
+  behaviour, every edge settled, and the shape:
+  `TODO/2026-12-23-max-allowed-packet-notes.md` (the branch's copy is the newer).
+  The tests and the code are written; not yet built together. The build against
+  the stubs, to see the tests fail, runs on node-c
+  (`J=<cores> sh build/packet-build.txt <ip> [filter]`). Settled: a start value
   out of range is refused by name, not lowered as MySQL does (discipline 3).
-  Next: the names the tests need, without behaviour (`NodeSettings` and
-  `EvalSettings::max_allowed_packet`, `VariableRegistry`'s fourth argument);
-  a build to see them fail; then the code (reader, long data, string functions,
-  CAST, the node's wiring, the packet fuzz target's bound), then the
-  compatibility page, the man page and the shipped config.
+  Found on the way and mended there: CAST AS BINARY(n) was not padded with
+  zeros to n. Next: green, then the gate, then the compatibility page, the man
+  page and the shipped config.
 - **The Tir Admin plugin moves up** (the maintainer, relayed by the
   coordinator 2026-12-23: "Your Tir Admin plugin should be higher priority";
   how much higher was not said). The coordinator's reading: ahead of work not
@@ -70,7 +69,11 @@ it. What landed, and how, is in `TODO/COMPLETED.md`; this file is the plan.
   include every other Kvasir scope, applied by the service, and
   `kvasir:<area>.read` keeps apart what `kvasir:read` should not show (statement
   text in session lists, table contents). The library brings the overview and
-  the Dannan screens. To ask the maintainer when
+  the Dannan screens. The username and password sign-on the maintainer asked
+  for on 2026-11-20 is built once, in Dannan's admin kit, in 0.16.0 (the
+  maintainer's ruling, 2026-12-23, relayed by the coordinator): never written
+  here; until then the page takes Lugh or a configured token. To ask the
+  maintainer when
   max_allowed_packet is done: does it go before the SQL surface, which they
   had put next (recommended: yes)?
 - **Then:** the SQL surface (Decisions). Step 2b
