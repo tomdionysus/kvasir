@@ -198,7 +198,8 @@ reads as the kept row.
 snapshot is taken no lower than its last commit, or a node whose clock is
 behind would not show a session its own commit. Between sessions on different
 nodes no such order is given: a snapshot may miss a commit answered just before
-it elsewhere, by up to the clocks' difference.
+it elsewhere, by up to the clocks' difference. The design accepts this
+("Time").
 
 As built (6995f44): `CrossRangeCommitter::finish(slot,
 intent, done)` calls `txn_finish` and answers finished (read the range

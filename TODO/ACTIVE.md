@@ -32,7 +32,7 @@ it. What landed, and how, is in `TODO/COMPLETED.md`; this file is the plan.
 - **In hand: commits across ranges** (item 6 below; design and what is
   written: `TODO/2026-12-23-cross-range-notes.md`; record and counts:
   COMPLETED.md). Branch `feature/cross-range`, worktree `build/wt-cross`,
-  WIP, last 19b1381 (built, 616 of 616); the last build that
+  WIP, last 1cfbbbb (not built; 19b1381 built, 616 of 616); the last build that
   finished was d1e5eff, 612 of 612 and 5018 of 5018, on Dannan
   develop 9cfb925a in a prefix with `-DKVASIR_DANNAN_VERSION=0.16.0`.
   Scripts (`J` is the cores claimed): `J=1 sh build/crossrange-build.txt
