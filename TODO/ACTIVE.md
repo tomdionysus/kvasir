@@ -51,8 +51,13 @@ it. What landed, and how, is in `TODO/COMPLETED.md`; this file is the plan.
   (`J=<cores> sh build/packet-build.txt <ip> [filter]`). Settled: a start value
   out of range is refused by name, not lowered as MySQL does (discipline 3).
   Found on the way and mended there: CAST AS BINARY(n) was not padded with
-  zeros to n. Next: green, then the gate, then the compatibility page, the man
-  page and the shipped config.
+  zeros to n (MySQL pads: probed with HEX). The differential gate could not
+  see it: its recording drops zero bytes (`CAST('abc' AS BINARY(5))` is
+  recorded as `abc`), so any difference in NULs is hidden. Mend the recorder
+  and the test's reader to show them, record again, and expect that line to
+  change; without it the mended cast may fail the gate. Next, in order: that;
+  green on the filter; the gate; the compatibility page. The man page and the
+  shipped config are written on the branch.
 - **The Tir Admin plugin moves up** (the maintainer, relayed by the
   coordinator 2026-12-23: "Your Tir Admin plugin should be higher priority";
   how much higher was not said). The coordinator's reading: ahead of work not
