@@ -57,6 +57,24 @@ lock, or a guard); transactions sharing nothing are not ordered by real time
 (Dannan, 2026-12-23). That is what REPEATABLE READ and READ COMMITTED need of
 a snapshot: it never holds a later write without the one it followed.
 
+## One seam for a commit's stamp
+
+The coordinator, 2026-12-23: either way of stamping a one-range commit must
+fit behind one seam. The range proposer takes a batch and gives each commit
+its verdict and stamp through one port, `RangeCommitter` (built in the
+composition root, faked in tests), with two adapters:
+
+- **stamped**: one stamped change per batch, the stamp handed to the change
+  function (needs Dannan's stamped change, asked).
+- **stepwise**: per batch, `txn_begin`, one lay of the whole batch, a commit,
+  one resolve at the commit stamp; the batch is one Dannan transaction, so
+  its commits share a stamp, which orders them no worse.
+
+A commit across ranges always takes the stepwise path, with one lay per
+range. The range value, the lay-twice rule, reads and the simulator's
+schedules are the same under either adapter, and each schedule runs under
+both.
+
 ## A commit across ranges
 
 1. **Statement time** is as on one range: each row's lock at its range's
