@@ -67,8 +67,23 @@ it. What landed, and how, is in `TODO/COMPLETED.md`; this file is the plan.
   moved (its `send()` path stamps with the schedule's own clock until
   Dannan's stamped change, its proposer path runs stepwise). The build
   script passes `-DKVASIR_DANNAN_VERSION=0.16.0`; the default moves at the
-  tag. Next: the part count with the 256 refusal and the cross-range sim
-  schedules (`txn_cross_range_sim_test.cpp`). Kvasir never picks a stamp. Dannan
+  tag. Since (5991150, forge, WIP): `CrossRangeCommitter`
+  (`kvasir/txn/cross_range_committer.{h,cpp}`): the ranges counted against
+  `dannan::agree::max_txn_parts` before anything is begun (its own answer,
+  `too_many_ranges`), txn_begin in the first range's slot, a lay per
+  range, the commit above the highest floor told, any lay refused or
+  unknown aborted; a `Locate` (slot to range) injected; `resolve_range()`
+  now shared with `StepwiseCommitter`. `txn_cross_range_sim_test.cpp`:
+  two ranges commit in both, and one refused lay refuses the whole (both
+  pass, 599 of 600 on node-a at 20:40Z); the part-count test failed only
+  because the simulator's slot table is 4, so it now restarts the three
+  nodes with a table of `max_txn_parts + 2` first (`restart_with_slots`,
+  untried; if Dannan's fixture refuses that, ask Dannan for a slot count
+  on `sim::Cluster`). Script: `J=1 sh build/crossrange-one.txt <ip>
+  '<filter>'`. Next: that test, then a mutant for each of the three
+  (count `>=`, a refused lay committed, no abort), then the schedules of
+  the note's "What the simulator proves" with their broken rules, then
+  the root's txn_sweep timer. Kvasir never picks a stamp. Dannan
   0.16.0 will carry the snapshot raise (B) and then the stamped change (A,
   the accept checks the stamp); one-range commits use (A), commits across
   ranges the stepwise path. Build the stepwise path and the range value
@@ -351,6 +366,11 @@ a stamp Kvasir picked could fall below a reader's floor.
 Counted before laying and refused past, with a stated reason, documented as
 a temporary difference from MySQL, until Dannan 0.17.0 lifts it (piece
 registers and record format 2; a shared ask with Mimir). Why: the capability principle; the cap is Dannan's, fixed there.
+The refusal is its own answer (`CrossRangeCommitter::Answer::too_many_ranges`),
+not a plain refusal, and comes before txn_begin, and the bound is Dannan's
+constant, never a copy of 256. Why: a refusal means "took no effect, retry
+may succeed", which this is not; the server must name the temporary
+difference; and the bound moves with Dannan 0.17.0 by itself.
 
 ### Release 0.2.0 (2026-12-23, the maintainer, question tool)
 

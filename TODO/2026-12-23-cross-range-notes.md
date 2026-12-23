@@ -161,6 +161,13 @@ wired into the server), so it is refused, not read.
    for, as on one range; `TxnOutcome::unknown` is answered as unknown, and the
    record settles it.
 
+As written (2026-12-23): `CrossRangeCommitter` does steps 2 to 5, its
+range map a `Locate` the root gives it; a slot it does not know is refused
+before anything is begun, as is a transaction past `max_txn_parts`, with
+its own answer so the server can name the difference from MySQL. The lays
+go out together, one change per range; its resolver and
+`StepwiseCommitter`'s are one function, `resolve_range()`.
+
 ## Meeting an intent
 
 - A current read or a writing statement at a range's proposer that meets a
