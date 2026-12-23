@@ -269,5 +269,40 @@ TEST(TxnRangeCommit, TheWindowsRefusalsAreTold) {
   EXPECT_FALSE(state.rows.contains("b"));
 }
 
+// Dannan's stamped change hands the stamp in, and that one is committed at,
+// not the batch's own, on every attempt.
+TEST(TxnRangeCommit, AStampedChangeCommitsAtTheStampItIsHanded) {
+  const auto change = stamped_commit_change(at(5, {txn(1, {{"a", 0, "x"}})}));
+  const std::vector<std::optional<dannan::agree::Bytes>> absent(1);
+  for (const uint64_t stamp : {70u, 90u}) {
+    const auto changed = change(absent, stamp);
+    ASSERT_EQ(changed.values.size(), 1u);
+    ASSERT_TRUE(changed.values[0]);
+    EXPECT_EQ(decode_range(*changed.values[0]).rows.at("a").versions, (std::vector<RangeState::Version>{{stamp, "x"}}));
+    EXPECT_FALSE(changed.repeatable);
+  }
+}
+
+// A full applied window takes no commit until its issuer releases the ids it
+// is done with; the ones still open keep their verdicts, and a released id
+// sent again is told unknown and writes nothing.
+TEST(TxnRangeCommit, AReleaseMakesRoomAndKeepsWhatIsOpen) {
+  RangeBounds bounds;
+  bounds.window.count = 2;
+  RangeState state;
+  apply_batch(state, at(10, {txn(1, {{"a", 0, "x"}}), txn(2, {{"b", 0, "y"}, {"a", 9, "stale"}})}), bounds);
+  EXPECT_EQ(applied_verdict(state, op(1), bounds), Verdict::committed);
+  EXPECT_EQ(applied_verdict(state, op(2), bounds), Verdict::refused);
+  EXPECT_EQ(applied_verdict(state, op(3), bounds), std::nullopt);
+  EXPECT_EQ(apply_batch(state, at(20, {txn(3, {{"c", 0, "z"}})}), bounds), v({Verdict::not_applied}));
+  auto batch = at(30, {txn(3, {{"c", 0, "z"}})});
+  batch.release = Batch::Release{op(1).issuer(), 2};
+  EXPECT_EQ(apply_batch(state, batch, bounds), v({Verdict::committed}));
+  EXPECT_EQ(applied_verdict(state, op(2), bounds), Verdict::refused);
+  EXPECT_EQ(applied_verdict(state, op(1), bounds), std::nullopt);
+  EXPECT_EQ(apply_batch(state, at(40, {txn(1, {{"a", 1, "twice"}})}), bounds), v({Verdict::unknown}));
+  EXPECT_EQ(read_at(state, "a", 40).value, "x");
+}
+
 }  // namespace
 }  // namespace kvasir::txn
