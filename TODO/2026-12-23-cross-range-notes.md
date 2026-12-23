@@ -66,6 +66,13 @@ composition root, faked in tests), with two adapters:
 
 - **stamped**: one stamped change per batch, the stamp handed to the change
   function (needs Dannan's stamped change, asked).
+  Dannan's sound form (2026-12-23, recommended for 0.16.0 after the
+  snapshot raise, about a day and a half; placing it is the coordinator's):
+  the accept carries the stamp, each acceptor refuses it when its slot's
+  floor is at or above the stamp, telling the floor, and the same accept
+  raises the floor; the proposer retries at max(highest floor told + 1,
+  now). The acceptor's check closes the fast-path and per-name holes; the
+  rule below (one range, one name) is kept all the same.
   Its conditions (Dannan's review, 2026-12-23): no `change_deltas` (Kvasir
   uses none); the change is not `Changed::repeatable` under a stamp, so an
   earlier attempt's lower stamp is never committed by another proposer, and
@@ -156,8 +163,8 @@ run once with its rule taken out and seen to fail (the maintainer,
 ## Gaps
 
 - `max_txn_parts` (256) bounds the ranges one transaction writes; MySQL has no
-  such bound. Reported 2026-12-23; the coordinator accepted it as a shared
-  ask (Mimir needs it too) for Dannan to design and size. Until it lifts,
+  such bound. Reported 2026-12-23; a shared ask with Mimir, which Dannan
+  places in 0.17.0. Until it lifts,
   Kvasir counts the parts before laying and refuses past it with a stated
   reason, documented as a temporary difference from MySQL.
 - A range is one register value, so its rows and their kept versions are
