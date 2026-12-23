@@ -237,6 +237,13 @@ it. What landed, and how, is in `TODO/COMPLETED.md`; this file is the plan.
    an object only a register names frees it. In 0.10.0 agreement spaces
    become claim spaces: claim before the commit, and a reader port that
    answers Dagda's audit.
+   Splits (Dagda, 2026-12-24): when a split outlasts dead_after, both sides'
+   register commits are acknowledged and the heal discards one, unflagged.
+   Dagda is designing siblings the owner settles. "manifest/<range>" is
+   exposed: whichever node folds writes it. Asked of Dagda: every sibling's
+   references count as held. When 2b is built, settle siblings by the
+   manifest the range's agreement register names, and decide whether the
+   head space asks for a majority.
 6. **Commits across ranges**, built on Dannan develop and shipped on Dannan
    0.16.0 (Decisions, 2026-12-23): `txn_begin()`, each range's proposer
    laying and resolving its own intents, `Transaction::commit(slots, after,
