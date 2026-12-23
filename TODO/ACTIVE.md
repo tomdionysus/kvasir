@@ -29,7 +29,7 @@ it. What landed, and how, is in `TODO/COMPLETED.md`; this file is the plan.
   each wait for the maintainer's fresh yes. Push every commit to the forge,
   and to GitHub after a passed gate, never forced; feature WIP to the forge
   only.
-- **In hand: commits across ranges** (item 6 below; design and what is
+- **Built, waiting for Dannan 0.16.0's tag: commits across ranges** (item 6 below; design and what is
   written: `TODO/2026-12-23-cross-range-notes.md`; record and counts:
   COMPLETED.md). Branch `feature/cross-range`, worktree `build/wt-cross`,
   WIP, last 1cfbbbb, built: 618 of 618 and 5018 of 5018, on Dannan
@@ -38,11 +38,13 @@ it. What landed, and how, is in `TODO/COMPLETED.md`; this file is the plan.
   <ip> [dannan-sha]` builds all, Dannan too, and runs the whole suite;
   `J=1 sh build/crossrange-one.txt <ip> '<filter>'` needs that tree there
   already.
-- **Next, in order:**
-  1. The root's `txn_sweep` timer; `too_many_ranges` named to the client.
-  2. After Dannan 0.16.0's tag: the CMake default, CI and packaging moved to
-     it, the gate, and the merge to develop.
-- **Then:** max_allowed_packet to 1 GiB; the SQL surface (Decisions). Step 2b
+  After the tag: the CMake default, CI and packaging moved to it, the gate,
+  and the merge to develop. No server code uses `kvasir/txn`'s range classes
+  yet, so the root's `txn_sweep` timer and naming `too_many_ranges` to the
+  client are part of the cluster (item 7), not of this branch.
+- **In hand: max_allowed_packet as a setting up to 1 GiB** (Decisions), branch
+  `feature/max-allowed-packet` off develop, worktree `build/wt-packet`.
+- **Then:** the SQL surface (Decisions). Step 2b
   comes first when Dagda 0.9.0 is tagged. It may be built on Dagda's develop
   before that (Decisions), against Dagda's interim collector rule (item 5).
   Dagda 0.9.0 is one-way (custody v2, unreadable by 0.8.x), 0.10.0 a second.
@@ -220,7 +222,8 @@ it. What landed, and how, is in `TODO/COMPLETED.md`; this file is the plan.
    wall clock: 0.15.0's applied window refuses as too_old an id it may have
    dropped, and an issue time too far ahead (Dannan, 2026-12-11). Such an
    answer is an unknown outcome, never a failed commit.
-7. **The cluster** at `decided` and `replicated`: ranges on Dannan's replica
+7. **The cluster** (with the root's `txn_sweep` timer, and `too_many_ranges`
+   named to the client) at `decided` and `replicated`: ranges on Dannan's replica
    sets, moves by `transfer()`, the range map in slot registers; readiness,
    the node-program helper and keyed limits adopted here.
 8. Backup and restore to a point in time: a restore of the whole cluster, or
