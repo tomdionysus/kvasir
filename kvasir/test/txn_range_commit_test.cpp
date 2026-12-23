@@ -5,14 +5,17 @@
 // Licensed under the GNU GPLv3 - see <https://www.gnu.org/licenses/gpl-3.0.html>
 //
 
-// A commit on one range (TODO/2026-11-20-commit-protocol.md, "A commit on one
-// range"): each transaction of a batch is checked against its rows' expected
-// versions inside the agreed change, applied whole or refused whole, and
-// applied at most once by its commit id.
+// A range's agreed value (TODO/2026-11-20-commit-protocol.md, "A commit on one
+// range"; TODO/2026-12-23-cross-range-notes.md, "The range value, format 2"):
+// each operation of a batch is checked against its rows' expected versions
+// inside the agreed change, applied whole or refused whole; a commit applied
+// at most once by its id; a lay never laid twice; committed versions kept
+// with their stamps for snapshots.
 
 #include <gtest/gtest.h>
 
 #include <optional>
+#include <stdexcept>
 #include <string>
 #include <vector>
 
@@ -22,18 +25,47 @@
 namespace kvasir::txn {
 namespace {
 
-Commit txn(uint64_t sequence, std::vector<RowWrite> writes) { return {CommitId{1, 1, sequence}, std::move(writes)}; }
+using dannan::agree::OperationId;
+using dannan::agree::TxnId;
+
+constexpr uint64_t now_ms = 1'000'000;
+
+OperationId op(uint64_t counter) {
+  OperationId id;
+  id.bytes[0] = 1;
+  for (int i = 0; i < 8; ++i) id.bytes[39 - i] = static_cast<uint8_t>(counter >> (8 * i));
+  return id;
+}
+
+TxnId tx(uint64_t begin_stamp, uint8_t node = 1) {
+  TxnId id;
+  for (int i = 0; i < 8; ++i) id.bytes[7 - i] = static_cast<uint8_t>(begin_stamp >> (8 * i));
+  id.bytes[8] = node;
+  return id;
+}
+
+Commit txn(uint64_t counter, std::vector<RowWrite> writes) { return {op(counter), now_ms, std::move(writes)}; }
+
+Batch at(uint64_t stamp, std::vector<Operation> operations) {
+  Batch batch;
+  batch.operations = std::move(operations);
+  batch.stamp = stamp;
+  batch.now_unix_ms = now_ms;
+  return batch;
+}
+
+std::vector<Verdict> v(std::initializer_list<Verdict> verdicts) { return verdicts; }
 
 TEST(TxnRangeCommit, AWriteFromTheCurrentVersionCommits) {
   RangeState state;
-  EXPECT_EQ(apply_batch(state, {txn(1, {{"a", 0, "x"}, {"b", 0, "y"}})}), (std::vector<Verdict>{Verdict::committed}));
+  EXPECT_EQ(apply_batch(state, at(10, {txn(1, {{"a", 0, "x"}, {"b", 0, "y"}})})), v({Verdict::committed}));
   EXPECT_EQ(state.position, 1u);
   EXPECT_EQ(state.rows.at("a").version, 1u);
-  EXPECT_EQ(state.rows.at("a").value, "x");
+  EXPECT_EQ(state.rows.at("a").versions, (std::vector<RangeState::Version>{{10, "x"}}));
   EXPECT_EQ(state.rows.at("b").version, 1u);
-  EXPECT_EQ(apply_batch(state, {txn(2, {{"a", 1, "x2"}})}), (std::vector<Verdict>{Verdict::committed}));
+  EXPECT_EQ(apply_batch(state, at(20, {txn(2, {{"a", 1, "x2"}})})), v({Verdict::committed}));
   EXPECT_EQ(state.rows.at("a").version, 2u);
-  EXPECT_EQ(state.rows.at("a").value, "x2");
+  EXPECT_EQ(state.rows.at("a").versions.front(), (RangeState::Version{20, "x2"}));
   EXPECT_EQ(state.rows.at("b").version, 1u);
 }
 
@@ -41,10 +73,10 @@ TEST(TxnRangeCommit, AWriteFromTheCurrentVersionCommits) {
 // refused, whole: none of its other writes is applied.
 TEST(TxnRangeCommit, AStaleWriteIsRefusedWhole) {
   RangeState state;
-  apply_batch(state, {txn(1, {{"a", 0, "x"}})});
-  EXPECT_EQ(apply_batch(state, {txn(2, {{"a", 1, "first"}}), txn(3, {{"b", 0, "y"}, {"a", 1, "second"}})}),
-            (std::vector<Verdict>{Verdict::committed, Verdict::refused}));
-  EXPECT_EQ(state.rows.at("a").value, "first");
+  apply_batch(state, at(10, {txn(1, {{"a", 0, "x"}})}));
+  EXPECT_EQ(apply_batch(state, at(20, {txn(2, {{"a", 1, "first"}}), txn(3, {{"b", 0, "y"}, {"a", 1, "second"}})})),
+            v({Verdict::committed, Verdict::refused}));
+  EXPECT_EQ(read_at(state, "a", 20).value, "first");
   EXPECT_FALSE(state.rows.contains("b"));
   EXPECT_EQ(state.position, 2u);
 }
@@ -54,57 +86,189 @@ TEST(TxnRangeCommit, AStaleWriteIsRefusedWhole) {
 // one is refused (no ABA).
 TEST(TxnRangeCommit, AbsenceAndDeletionAreVersioned) {
   RangeState state;
-  apply_batch(state, {txn(1, {{"a", 0, "x"}})});
-  EXPECT_EQ(apply_batch(state, {txn(2, {{"a", 0, "again"}})}), (std::vector<Verdict>{Verdict::refused}));
-  EXPECT_EQ(apply_batch(state, {txn(3, {{"a", 1, std::nullopt}})}), (std::vector<Verdict>{Verdict::committed}));
-  EXPECT_FALSE(state.rows.contains("a"));
-  EXPECT_EQ(apply_batch(state, {txn(4, {{"a", 0, "back"}})}), (std::vector<Verdict>{Verdict::committed}));
+  apply_batch(state, at(10, {txn(1, {{"a", 0, "x"}})}));
+  EXPECT_EQ(apply_batch(state, at(20, {txn(2, {{"a", 0, "again"}})})), v({Verdict::refused}));
+  EXPECT_EQ(apply_batch(state, at(30, {txn(3, {{"a", 1, std::nullopt}})})), v({Verdict::committed}));
+  EXPECT_EQ(read_at(state, "a", 30).value, std::nullopt);
+  EXPECT_EQ(apply_batch(state, at(40, {txn(4, {{"a", 0, "back"}})})), v({Verdict::committed}));
   EXPECT_EQ(state.rows.at("a").version, 3u);
-  EXPECT_EQ(apply_batch(state, {txn(5, {{"a", 1, "stale"}})}), (std::vector<Verdict>{Verdict::refused}));
+  EXPECT_EQ(apply_batch(state, at(50, {txn(5, {{"a", 1, "stale"}})})), v({Verdict::refused}));
 }
 
 // A batch applied again (a retried change) applies nothing twice and answers
-// each transaction as it was answered: what makes the change repeatable.
+// each commit as it was answered, through the applied window.
 TEST(TxnRangeCommit, ABatchAppliedTwiceAppliesOnce) {
   RangeState state;
-  const std::vector<Commit> batch{txn(1, {{"a", 0, "x"}}), txn(2, {{"a", 0, "y"}})};
-  EXPECT_EQ(apply_batch(state, batch), (std::vector<Verdict>{Verdict::committed, Verdict::refused}));
+  const auto batch = at(10, {txn(1, {{"a", 0, "x"}}), txn(2, {{"a", 0, "y"}})});
+  EXPECT_EQ(apply_batch(state, batch), v({Verdict::committed, Verdict::refused}));
   const auto after = state;
-  EXPECT_EQ(apply_batch(state, batch), (std::vector<Verdict>{Verdict::committed, Verdict::refused}));
+  EXPECT_EQ(apply_batch(state, batch), v({Verdict::committed, Verdict::refused}));
   EXPECT_EQ(state, after);
 }
 
 TEST(TxnRangeCommit, StateAndVerdictsRoundTrip) {
   RangeState state;
-  apply_batch(state, {txn(1, {{"a", 0, "x"}, {"b", 0, std::string("\0y", 2)}}), txn(2, {{"a", 1, std::nullopt}})});
+  apply_batch(state, at(10, {txn(1, {{"a", 0, "x"}, {"b", 0, std::string("\0y", 2)}}), txn(2, {{"a", 1, std::nullopt}})}));
+  apply_batch(state, at(0, {Lay{tx(15), 7, {{"c", 0, "z"}}}, Resolve{tx(12), false, 0}}));
   EXPECT_EQ(decode_range(encode_range(state)), state);
   EXPECT_EQ(decode_range({}), RangeState{});
-  const std::vector<Verdict> verdicts{Verdict::committed, Verdict::refused};
+  const std::vector<Verdict> verdicts{Verdict::committed, Verdict::refused, Verdict::laid, Verdict::resolved, Verdict::not_applied,
+                                      Verdict::unknown};
   EXPECT_EQ(decode_verdicts(encode_verdicts(verdicts)), verdicts);
-  // Bytes cut short, or a verdict that is not one, are refused, never guessed.
+  // Bytes cut short, a verdict that is not one, or another format are
+  // refused, never guessed.
   auto bytes = encode_range(state);
-  bytes.pop_back();
-  EXPECT_THROW(decode_range(bytes), dannan::net::DecodeError);
+  auto cut = bytes;
+  cut.pop_back();
+  EXPECT_THROW(decode_range(cut), dannan::net::DecodeError);
   EXPECT_THROW(decode_verdicts(dannan::net::Bytes{0, 0, 0, 1, 7}), dannan::net::DecodeError);
+  bytes[0] = 1;
+  EXPECT_THROW(decode_range(bytes), dannan::net::DecodeError);
 }
 
 // The agreed change: given the range's current value (none, before its first
-// change), the new value and the batch's verdicts, and it is repeatable.
+// change), the new value and the batch's verdicts. Not repeatable: a stamped
+// change never is.
 TEST(TxnRangeCommit, TheChangeAppliesTheBatch) {
-  const auto change = commit_change({txn(1, {{"a", 0, "x"}}), txn(2, {{"a", 0, "y"}})});
+  const auto change = commit_change(at(10, {txn(1, {{"a", 0, "x"}}), txn(2, {{"a", 0, "y"}})}));
   const std::vector<std::optional<dannan::agree::Bytes>> none{std::nullopt};
   const auto changed = change(none);
   ASSERT_EQ(changed.values.size(), 1u);
   ASSERT_TRUE(changed.values[0]);
-  EXPECT_TRUE(changed.repeatable);
+  EXPECT_FALSE(changed.repeatable);
   const auto state = decode_range(*changed.values[0]);
-  EXPECT_EQ(state.rows.at("a").value, "x");
-  EXPECT_EQ(decode_verdicts(changed.result), (std::vector<Verdict>{Verdict::committed, Verdict::refused}));
+  EXPECT_EQ(read_at(state, "a", 10).value, "x");
+  EXPECT_EQ(decode_verdicts(changed.result), v({Verdict::committed, Verdict::refused}));
   // Run again on its own output (a retry that finds it applied): the same.
   const std::vector<std::optional<dannan::agree::Bytes>> current{changed.values[0]};
   const auto again = change(current);
   EXPECT_EQ(again.values, changed.values);
   EXPECT_EQ(again.result, changed.result);
+}
+
+// A commit needs the stamp Dannan chose; a batch holding one without it is a
+// caller's error, refused before anything is proposed.
+TEST(TxnRangeCommit, ACommitWithoutAStampIsRefusedAtOnce) {
+  EXPECT_THROW(commit_change(at(0, {txn(1, {{"a", 0, "x"}})})), std::invalid_argument);
+  EXPECT_NO_THROW(commit_change(at(0, {Lay{tx(5), 1, {{"a", 0, "x"}}}})));
+}
+
+// A snapshot at S reads the newest version at or below S; the versions it
+// needs are kept until the horizon passes them, and then only the newest at
+// or below the horizon stays.
+TEST(TxnRangeCommit, SnapshotsReadByStampAndTheHorizonTrims) {
+  RangeState state;
+  apply_batch(state, at(10, {txn(1, {{"a", 0, "one"}})}));
+  apply_batch(state, at(20, {txn(2, {{"a", 1, "two"}})}));
+  apply_batch(state, at(30, {txn(3, {{"a", 2, std::nullopt}})}));
+  EXPECT_EQ(read_at(state, "a", 5).value, std::nullopt);
+  EXPECT_EQ(read_at(state, "a", 10).value, "one");
+  EXPECT_EQ(read_at(state, "a", 25).value, "two");
+  EXPECT_EQ(read_at(state, "a", 30).value, std::nullopt);
+  auto trim = at(0, {});
+  trim.horizon = 25;
+  apply_batch(state, trim);
+  EXPECT_EQ(state.rows.at("a").versions.size(), 2u);
+  EXPECT_EQ(read_at(state, "a", 25).value, "two");
+  // Past the delete, nothing reads the row: it goes.
+  trim.horizon = 35;
+  apply_batch(state, trim);
+  EXPECT_FALSE(state.rows.contains("a"));
+}
+
+// A lay holds each row with an intent, whole or not at all; a commit or
+// another lay that meets an intent is refused (1213); a lay retried is laid.
+TEST(TxnRangeCommit, ALayHoldsItsRowsWhole) {
+  RangeState state;
+  apply_batch(state, at(10, {txn(1, {{"a", 0, "x"}})}));
+  EXPECT_EQ(apply_batch(state, at(0, {Lay{tx(15), 3, {{"a", 9, "stale"}, {"b", 0, "y"}}}})), v({Verdict::refused}));
+  EXPECT_FALSE(state.rows.contains("b"));
+  EXPECT_FALSE(state.rows.at("a").intent);
+  const Lay lay{tx(16), 3, {{"a", 1, "x2"}, {"b", 0, "y"}}};
+  EXPECT_EQ(apply_batch(state, at(0, {lay})), v({Verdict::laid}));
+  EXPECT_EQ(state.rows.at("a").intent, (RangeState::Intent{tx(16), 3, "x2"}));
+  EXPECT_EQ(state.rows.at("b").intent, (RangeState::Intent{tx(16), 3, "y"}));
+  EXPECT_EQ(apply_batch(state, at(0, {lay})), v({Verdict::laid}));
+  EXPECT_EQ(apply_batch(state, at(20, {txn(2, {{"a", 1, "mine"}})})), v({Verdict::refused}));
+  EXPECT_EQ(apply_batch(state, at(0, {Lay{tx(17), 3, {{"b", 0, "z"}}}})), v({Verdict::refused}));
+  // A reader sees the committed version and the intent, to settle itself.
+  EXPECT_EQ(read_at(state, "a", 50), (Seen{"x", RangeState::Intent{tx(16), 3, "x2"}}));
+  EXPECT_EQ(read_at(state, "b", 50), (Seen{std::nullopt, RangeState::Intent{tx(16), 3, "y"}}));
+}
+
+// A committed resolve turns each intent into a version at the commit stamp;
+// an aborted one leaves the rows as they were. Either way the id is resolved,
+// and resolving again changes nothing.
+TEST(TxnRangeCommit, AResolveFinishesTheIntents) {
+  RangeState state;
+  apply_batch(state, at(10, {txn(1, {{"a", 0, "x"}})}));
+  apply_batch(state, at(0, {Lay{tx(16), 3, {{"a", 1, "x2"}, {"b", 0, "y"}}}}));
+  EXPECT_EQ(apply_batch(state, at(0, {Resolve{tx(16), true, 40}})), v({Verdict::resolved}));
+  EXPECT_FALSE(state.rows.at("a").intent);
+  EXPECT_EQ(state.position, 2u);
+  EXPECT_EQ(state.rows.at("a").version, 2u);
+  EXPECT_EQ(read_at(state, "a", 39).value, "x");
+  EXPECT_EQ(read_at(state, "a", 40).value, "x2");
+  EXPECT_EQ(read_at(state, "b", 40).value, "y");
+  const auto after = state;
+  EXPECT_EQ(apply_batch(state, at(0, {Resolve{tx(16), true, 40}})), v({Verdict::resolved}));
+  EXPECT_EQ(state, after);
+
+  apply_batch(state, at(0, {Lay{tx(50), 4, {{"a", 2, std::nullopt}, {"c", 0, "z"}}}}));
+  EXPECT_EQ(apply_batch(state, at(0, {Resolve{tx(50), false, 0}})), v({Verdict::resolved}));
+  EXPECT_EQ(read_at(state, "a", 100).value, "x2");
+  EXPECT_FALSE(state.rows.contains("c"));
+  EXPECT_EQ(state.position, 2u);
+}
+
+// The lay-twice rule (TODO/2026-11-20-commit-protocol.md): a lay that arrives
+// after its transaction resolved here, laid or not, lays nothing, even where
+// every row is at its expected version again.
+TEST(TxnRangeCommit, ALayIsNeverLaidTwice) {
+  RangeState state;
+  const Lay lay{tx(16), 3, {{"a", 0, "x"}}};
+  apply_batch(state, at(0, {lay}));
+  apply_batch(state, at(0, {Resolve{tx(16), true, 20}}));
+  apply_batch(state, at(30, {txn(1, {{"a", 1, std::nullopt}})}));
+  EXPECT_EQ(apply_batch(state, at(0, {lay})), v({Verdict::refused}));
+  // Resolved before its lay arrived: remembered, and the lay refused.
+  EXPECT_EQ(apply_batch(state, at(0, {Resolve{tx(60), false, 0}})), v({Verdict::resolved}));
+  EXPECT_EQ(apply_batch(state, at(0, {Lay{tx(60), 3, {{"q", 0, "late"}}}})), v({Verdict::refused}));
+  EXPECT_FALSE(state.rows.contains("q"));
+}
+
+// Resolved ids begun before `forget_before` go, and the floor rises to the
+// highest begin stamp forgotten, so a late lay of one is still refused; the
+// floor never passes an intent still laid.
+TEST(TxnRangeCommit, ForgottenIdsRaiseTheFloor) {
+  RangeState state;
+  apply_batch(state, at(0, {Resolve{tx(10), false, 0}, Resolve{tx(20), false, 0}, Lay{tx(25), 1, {{"held", 0, "h"}}}, Resolve{tx(30), false, 0}}));
+  auto forget = at(0, {});
+  forget.forget_before = 40;
+  apply_batch(state, forget);
+  EXPECT_EQ(state.resolved, (std::set<TxnId>{tx(30)}));
+  EXPECT_EQ(state.resolved_floor, 20u);
+  EXPECT_EQ(apply_batch(state, at(0, {Lay{tx(10), 1, {{"late", 0, "l"}}}})), v({Verdict::refused}));
+  apply_batch(state, at(0, {Resolve{tx(25), false, 0}}));
+  apply_batch(state, forget);
+  EXPECT_TRUE(state.resolved.empty());
+  EXPECT_EQ(state.resolved_floor, 30u);
+}
+
+// The applied window's refusals are told, never taken as new: an id issued
+// too far ahead is not applied, and one older than the window can judge is
+// unknown.
+TEST(TxnRangeCommit, TheWindowsRefusalsAreTold) {
+  RangeState state;
+  Commit ahead = txn(1, {{"a", 0, "x"}});
+  ahead.issued_unix_ms = now_ms + 60'000;
+  EXPECT_EQ(apply_batch(state, at(10, {ahead})), v({Verdict::not_applied}));
+  EXPECT_FALSE(state.rows.contains("a"));
+  RangeBounds bounds;
+  bounds.window.count = 1;
+  apply_batch(state, at(10, {txn(2, {{"a", 0, "x"}})}), bounds);
+  EXPECT_EQ(apply_batch(state, at(20, {txn(3, {{"b", 0, "y"}})}), bounds), v({Verdict::not_applied}));
+  EXPECT_FALSE(state.rows.contains("b"));
 }
 
 }  // namespace
