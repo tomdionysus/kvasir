@@ -50,10 +50,11 @@ it. What landed, and how, is in `TODO/COMPLETED.md`; this file is the plan.
      `CrossRangeCommitter::Done`, and of the isolation schedule
      (`TxnCrossRangeIsolation`, `snapshot` and `read_committed`). 612 tests
      before it, 616 expected.
-  3. Mutants of the snapshot reader, still to write, each to fail a schedule:
-     no raise at the read; `txn_state` asked without the snapshot; an intent
-     met taken as uncommitted; a commit stamp not compared; a record gone
-     never remembered; the session's own stamp ignored. Release the claim.
+  3. `J=1 sh build/mutants-snapshot/run.txt <ip>`: g1 to g6, each to fail a
+     test (no raise at the read; the record asked without the snapshot; an
+     intent met taken as uncommitted; the commit stamp not compared; a record
+     gone never remembered; the session's own stamp ignored). If the schedule
+     misses one, write the test that catches it. Release the claim.
   4. The root's `txn_sweep` timer; `too_many_ranges` named to the client.
   5. After Dannan 0.16.0's tag: the CMake default, CI and packaging moved to
      it, the gate, and the merge to develop.
@@ -70,6 +71,11 @@ it. What landed, and how, is in `TODO/COMPLETED.md`; this file is the plan.
   reads it after its gates, then proposes a mend for 0.16.0 or 0.17.0.
 - **Answered by Dannan:** 0.16.0's MemoryStore answers `keeps_stamp_floor()`
   true. 0.16.0 is still open: no pin on it yet.
+- **Open, before the merge:** a snapshot begun on one node just after a commit
+  was answered on another may miss it, by up to the clocks' difference. MySQL
+  never does this, so by the capability principle it is a gap. Work out the
+  cure (and whether Dannan's hybrid clock bounds it) and take it to the
+  maintainer with a recommendation.
 - **0.2.0 is published** (2026-12-23; the live index checked for amd64 and
   arm64, checksums as staged). Deploying it waits for the maintainer's word.
 - **Told the maintainer 2026-12-22:** the defects 0.1.0 and 0.1.1 carry (a
