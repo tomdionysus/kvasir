@@ -46,10 +46,13 @@ it. What landed, and how, is in `TODO/COMPLETED.md`; this file is the plan.
   `feature/max-allowed-packet` off develop, worktree `build/wt-packet`. MySQL's
   behaviour, every edge settled, and the shape:
   `TODO/2026-12-23-max-allowed-packet-notes.md` (the branch's copy is the newer).
-  The tests and the code are written; not yet built together. The build against
-  the stubs, to see the tests fail, runs on node-c
-  (`J=<cores> sh build/packet-build.txt <ip> [filter]`). Settled: a start value
-  out of range is refused by name, not lowered as MySQL does (discipline 3).
+  First whole run with the code (2026-12-23, node-c, Dannan 0.15.0): 596 of
+  597, and 5035 of 5035 SQL statements. The one failure was the test's
+  (LongDataIsBoundedForEachParameter): an execute uses up the data sent ahead
+  whatever its fate, so its last step must send both parameters again. Mended,
+  with two compiler warnings; not run since. Script: `J=<cores> sh
+  build/packet-build.txt <ip> [filter]`. Settled: a start value out of range is
+  refused by name, not lowered as MySQL does (discipline 3).
   Found on the way and mended there: CAST AS BINARY(n) was not padded with
   zeros to n (MySQL pads: probed with HEX). The differential recording
   hid zero bytes (the client's table shows one as a space); the branch's
@@ -58,8 +61,9 @@ it. What landed, and how, is in `TODO/COMPLETED.md`; this file is the plan.
   only older row that changes in fact is `CAST('abc' AS BINARY(5))`, so the
   mended cast is needed for the gate. The red run is done (2026-12-23: 6
   new tests failed, each for its intended reason, 93 passed). Next, in order:
-  the whole suite green with the code; clang-format; the audit entry below;
-  merge. The compatibility page, the man page and the shipped
+  clang-format; the whole suite again (code changed since the last run);
+  the audit entry below; the handoff in COMPLETED.md; merge; then storage.
+  The compatibility page, the man page and the shipped
   config are written on the branch.
 - **The Tir Admin plugin moves up** (the maintainer, relayed by the
   coordinator 2026-12-23: "Your Tir Admin plugin should be higher priority";
@@ -80,15 +84,21 @@ it. What landed, and how, is in `TODO/COMPLETED.md`; this file is the plan.
   the Dannan screens. The username and password sign-on the maintainer asked
   for on 2026-11-20 is built once, in Dannan's admin kit, in 0.16.0 (the
   maintainer's ruling, 2026-12-23, relayed by the coordinator): never written
-  here; until then the page takes Lugh or a configured token. To ask the
-  maintainer when
-  max_allowed_packet is done: does it go before the SQL surface, which they
-  had put next (recommended: yes)?
+  here; until then the page takes Lugh or a configured token. It
+  follows storage. To ask the maintainer after storage: does it go before the
+  SQL surface (recommended: yes)?
 - **Next, before the admin plugin and the SQL surface: step 2b, storage**
   (the maintainer, 2026-12-24; Decisions, "Storage next").
-- **Then:** the SQL surface (Decisions). Step 2b
-  comes first when Dagda 0.9.0 is tagged. It may be built on Dagda's develop
-  before that (Decisions), against Dagda's interim collector rule (item 5).
+  The server still commits to its own memory: it must move onto the range
+  classes in `kvasir/txn` with `dagda::agree::DurableStore` beneath them. In
+  order: (1) the design, then one node that commits to disk and recovers its
+  tables and rows after a kill mid-commit, the kill test first; (2) folding
+  older data out of the register into objects; (3) `persisted` accepted by
+  `--ack-level`, with the docs. Read: Dagda develop's
+  `docs/guide/agreement.md` (`git -C ../dagda show develop:<path>`; its code
+  is checked out at develop in `../dagda/build/wt-retry`, read only), and
+  item 5.
+- **Then:** the Tir Admin plugin, then the SQL surface (Decisions).
   Dagda 0.9.0 is one-way (custody v2, unreadable by 0.8.x), 0.10.0 a second.
 - **Waits on others:** Dannan's 0.16.0 tag (all Kvasir asked of it is on its
   develop); Dagda's 0.9.0 tag.
