@@ -596,5 +596,117 @@ TEST(TxnStore, AnUndoneStatementGivesBackItsReadLocks) {
   EXPECT_EQ(s.insert(b, 1, "k0", {}, row("0"), nullptr), Store::Inserted::inserted);
 }
 
+// A commit decided elsewhere (TODO/2026-12-24-storage-design.md): prepared,
+// its writes leave with the version each row was read at; nobody sees them,
+// and its locks hold, until it is finished at the stamp it was decided at.
+TEST(TxnStore, APreparedCommitIsSeenOnlyWhenFinished) {
+  Store s;
+  auto t = s.begin();
+  s.insert(t, 1, "a", {"u:1"}, row("1"), nullptr);
+  const auto writes = s.prepare(t);
+  ASSERT_TRUE(writes);
+  ASSERT_EQ(writes->size(), 1u);
+  EXPECT_EQ(writes->front().table, 1u);
+  EXPECT_EQ(writes->front().key, "a");
+  EXPECT_EQ(writes->front().expected, 0u);
+  EXPECT_EQ(writes->front().row, row("1"));
+  EXPECT_EQ(writes->front().unique, (std::vector<std::string>{"u:1"}));
+  auto other = s.begin();
+  uint64_t holder = 0;
+  EXPECT_TRUE(values(s, other, 1).empty());
+  EXPECT_EQ(s.insert(other, 1, "a", {}, row("x"), nullptr, &holder), Store::Inserted::locked);
+  EXPECT_EQ(holder, t.id());
+  bool woken = false;
+  EXPECT_EQ(s.wait(other.id(), t.id(), [&] { woken = true; }), Store::Wait::waiting);
+  s.finish(t, 700);
+  EXPECT_TRUE(woken);
+  s.take_snapshot(other, true);
+  EXPECT_EQ(values(s, other, 1), (std::vector<std::string>{"1"}));
+}
+
+// The version a row is next written against is the stamp it was committed at,
+// and none for a row deleted, as the range has it.
+TEST(TxnStore, ARowIsPreparedAgainstTheStampItWasCommittedAt) {
+  Store s;
+  auto a = s.begin();
+  s.insert(a, 1, "k", {}, row("1"), nullptr);
+  ASSERT_TRUE(s.prepare(a));
+  s.finish(a, 700);
+  auto b = s.begin();
+  s.update(b, 1, "k", "k", {}, row("2"), nullptr);
+  const auto update = s.prepare(b);
+  ASSERT_TRUE(update);
+  EXPECT_EQ(update->at(0).expected, 700u);
+  s.finish(b, 900);
+  // A snapshot keeps the deleted row's versions in the store.
+  auto reader = s.begin();
+  EXPECT_EQ(values(s, reader, 1), (std::vector<std::string>{"2"}));
+  auto c = s.begin();
+  EXPECT_TRUE(s.remove(c, 1, "k"));
+  const auto removal = s.prepare(c);
+  ASSERT_TRUE(removal);
+  EXPECT_EQ(removal->at(0).expected, 900u);
+  EXPECT_FALSE(removal->at(0).row);
+  s.finish(c, 950);
+  auto d = s.begin();
+  EXPECT_EQ(s.insert(d, 1, "k", {}, row("3"), nullptr), Store::Inserted::inserted);
+  const auto again = s.prepare(d);
+  ASSERT_TRUE(again);
+  EXPECT_EQ(again->at(0).expected, 0u);
+}
+
+// Commits of different rows may finish out of their stamps' order. A snapshot
+// taken between them does not gain the later finisher's row.
+TEST(TxnStore, ASnapshotGainsNothingFromACommitThatFinishesLate) {
+  Store s;
+  auto early = s.begin(), late = s.begin();
+  s.insert(early, 1, "a", {}, row("a"), nullptr);
+  s.insert(late, 1, "b", {}, row("b"), nullptr);
+  ASSERT_TRUE(s.prepare(early));
+  ASSERT_TRUE(s.prepare(late));
+  s.finish(late, 800);
+  auto reader = s.begin();
+  EXPECT_EQ(values(s, reader, 1), (std::vector<std::string>{"b"}));
+  s.finish(early, 700);
+  EXPECT_EQ(values(s, reader, 1), (std::vector<std::string>{"b"}));
+  s.take_snapshot(reader, true);
+  EXPECT_EQ(values(s, reader, 1), (std::vector<std::string>{"a", "b"}));
+}
+
+// Refused where it was decided: rolled back, and nothing of it is left.
+TEST(TxnStore, APreparedCommitRefusedLeavesNothing) {
+  Store s;
+  auto t = s.begin();
+  s.insert(t, 1, "a", {"u:1"}, row("1"), nullptr);
+  ASSERT_TRUE(s.prepare(t));
+  s.rollback(t);
+  auto u = s.begin();
+  EXPECT_TRUE(values(s, u, 1).empty());
+  EXPECT_EQ(s.insert(u, 1, "b", {"u:1"}, row("2"), nullptr), Store::Inserted::inserted);
+}
+
+// A table dropped before the commit is prepared refuses it whole. Dropped
+// while it is being decided, the commit stands if it was decided so: the
+// other tables' rows are kept, and the dropped table does not come back.
+TEST(TxnStore, ATableDroppedAroundAPreparedCommit) {
+  Store s;
+  auto refused = s.begin();
+  s.insert(refused, 1, "a", {}, row("a"), nullptr);
+  s.insert(refused, 2, "a", {}, row("a"), nullptr);
+  s.drop_table(1);
+  EXPECT_FALSE(s.prepare(refused));
+  auto reader = s.begin();
+  EXPECT_TRUE(values(s, reader, 2).empty());
+  auto t = s.begin();
+  EXPECT_EQ(s.insert(t, 2, "a", {}, row("kept"), nullptr), Store::Inserted::inserted);
+  s.insert(t, 3, "a", {}, row("gone"), nullptr);
+  ASSERT_TRUE(s.prepare(t));
+  s.drop_table(3);
+  s.finish(t, 700);
+  s.take_snapshot(reader, true);
+  EXPECT_EQ(values(s, reader, 2), (std::vector<std::string>{"kept"}));
+  EXPECT_EQ(s.keys(3), 0u);
+}
+
 }  // namespace
 }  // namespace kvasir::txn

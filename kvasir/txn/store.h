@@ -98,6 +98,26 @@ class Store {
   // everything it wrote dropped as rollback() does, when a table it wrote or
   // held locks in was dropped since: no part of it is kept without the rest.
   [[nodiscard]] bool commit(Transaction& t);
+
+  // The same commit in two halves, for one decided elsewhere (the range's
+  // agreement, TODO/2026-12-24-storage-design.md). A row it writes: the stamp
+  // the row was last committed at (0 for one absent or deleted), which the
+  // decision checks, and the row it becomes (nothing: deleted).
+  struct Write {
+    uint64_t table = 0;
+    std::string key;
+    uint64_t expected = 0;
+    std::optional<Row> row;
+    std::vector<std::string> unique;
+  };
+  // What `t` writes, by table and key. It keeps its locks, and nobody sees
+  // its writes; it runs nothing more, and ends by finish() or rollback().
+  // Nothing, and all of it rolled back, where commit() would be false.
+  [[nodiscard]] std::optional<std::vector<Write>> prepare(Transaction& t);
+  // Decided, at `stamp`: its writes become visible as one commit and its
+  // locks go. A table dropped since it was prepared stays gone; the rest of
+  // the commit stands.
+  void finish(Transaction& t, uint64_t stamp);
   // Drops its writes and frees its locks.
   void rollback(Transaction& t);
   // Marks the start of a statement: what it adds can be undone alone.
@@ -210,6 +230,9 @@ class Store {
   // A committed row as of a commit: nothing when deleted then.
   struct Version {
     uint64_t commit = 0;
+    // The stamp it was decided at. Visibility goes by `commit`, the order
+    // commits finished here: they may finish out of their stamps' order.
+    uint64_t stamp = 0;
     std::optional<Row> row;
     std::vector<std::string> unique;
   };
@@ -271,8 +294,9 @@ class Store {
   // Its writes from `place` in its undo on undone, newest first.
   void undo_writes(Transaction& t, size_t place) DANNAN_REQUIRES(_mutex);
   void release(Transaction& t) DANNAN_REQUIRES(_mutex);
-  // False when `t` is refused, its writes not made visible.
-  bool commit_locked(Transaction& t) DANNAN_REQUIRES(_mutex);
+  // Its writes made visible at `stamp` (none given: the commit's own
+  // sequence), leaving out tables dropped since; then its locks go.
+  void apply(Transaction& t, std::optional<uint64_t> stamp) DANNAN_REQUIRES(_mutex);
   // The wakes of those waiting for `holder`, taken out to be called once the
   // lock is let go.
   std::vector<std::function<void()>> waking(uint64_t holder) DANNAN_REQUIRES(_mutex);
@@ -286,8 +310,8 @@ class Store {
   std::vector<RangeLock> _ranges DANNAN_GUARDED_BY(_mutex);
   uint64_t _next_range DANNAN_GUARDED_BY(_mutex) = 1;
   uint64_t _last_commit DANNAN_GUARDED_BY(_mutex) = 0;
-  // Transactions that held a lock in a table dropped since.
-  std::set<uint64_t> _refused DANNAN_GUARDED_BY(_mutex);
+  // Transactions that held a lock in a table dropped since, and those tables.
+  std::map<uint64_t, std::set<uint64_t>> _refused DANNAN_GUARDED_BY(_mutex);
   // Live snapshots, by transaction id.
   std::map<uint64_t, uint64_t> _snapshots DANNAN_GUARDED_BY(_mutex);
   // Rows with versions a live snapshot still needed when last folded.

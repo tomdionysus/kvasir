@@ -197,7 +197,9 @@ bool Store::commit(Transaction& t) {
   bool committed = false;
   {
     dannan::contract::Lock lock(_mutex);
-    committed = commit_locked(t);
+    committed = !_refused.contains(t._id);
+    if (!committed) t._writes.clear();
+    apply(t, std::nullopt);
     wakes = waking(t._id);
     _waits.erase(t._id);
   }
@@ -205,10 +207,44 @@ bool Store::commit(Transaction& t) {
   return committed;
 }
 
-bool Store::commit_locked(Transaction& t) {
-  const bool refused = _refused.contains(t._id);
+std::optional<std::vector<Store::Write>> Store::prepare(Transaction& t) {
+  {
+    dannan::contract::Lock lock(_mutex);
+    if (!_refused.contains(t._id)) {
+      std::vector<Write> out;
+      for (const auto& [table, writes] : t._writes) {
+        const auto rows = _tables.find(table);
+        for (const auto& [key, pending] : writes) {
+          Write write{table, key, 0, pending.row, pending.unique};
+          if (rows != _tables.end())
+            if (const auto held = rows->second.by_key.find(key); held != rows->second.by_key.end() && !held->second.empty() && held->second.back().row)
+              write.expected = held->second.back().stamp;
+          out.push_back(std::move(write));
+        }
+      }
+      return out;
+    }
+  }
+  rollback(t);
+  return std::nullopt;
+}
+
+void Store::finish(Transaction& t, uint64_t stamp) {
+  std::vector<std::function<void()>> wakes;
+  {
+    dannan::contract::Lock lock(_mutex);
+    apply(t, stamp);
+    wakes = waking(t._id);
+    _waits.erase(t._id);
+  }
+  for (auto& wake : wakes) wake();
+}
+
+void Store::apply(Transaction& t, std::optional<uint64_t> stamp) {
+  if (const auto dropped = _refused.find(t._id); dropped != _refused.end())
+    for (const auto table : dropped->second) t._writes.erase(table);
   std::vector<std::pair<uint64_t, std::string>> written;
-  if (!refused && !t._writes.empty()) {
+  if (!t._writes.empty()) {
     const uint64_t at = ++_last_commit;
     for (auto& [table, writes] : t._writes) {
       auto& rows = _tables[table];
@@ -222,14 +258,13 @@ bool Store::commit_locked(Transaction& t) {
             if (held != rows.unique.end() && held->second == key) rows.unique.erase(held);
           }
         for (const auto& name : pending.unique) rows.unique[name] = key;
-        versions.push_back({at, std::move(pending.row), std::move(pending.unique)});
+        versions.push_back({at, stamp.value_or(at), std::move(pending.row), std::move(pending.unique)});
       }
     }
   }
   release(t);
   // What the commit wrote, and what waited on its snapshot, folded.
   fold_written(written);
-  return !refused;
 }
 
 void Store::rollback(Transaction& t) {
@@ -553,11 +588,11 @@ void Store::drop_table(uint64_t table) {
   // Every write and locking read holds a lock named for its table.
   const auto prefix = lock_name(table, "");
   for (auto it = _locks.lower_bound(prefix); it != _locks.end() && it->first.starts_with(prefix); ++it) {
-    if (it->second.exclusive != 0) _refused.insert(it->second.exclusive);
-    _refused.insert(it->second.shared.begin(), it->second.shared.end());
+    if (it->second.exclusive != 0) _refused[it->second.exclusive].insert(table);
+    for (const auto holder : it->second.shared) _refused[holder].insert(table);
   }
   for (const auto& r : _ranges)
-    if (r.table == table) _refused.insert(r.holder);
+    if (r.table == table) _refused[r.holder].insert(table);
   _tables.erase(table);
   std::erase_if(_unfolded, [&](const auto& waiting) { return waiting.first == table; });
 }
