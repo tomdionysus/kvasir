@@ -43,7 +43,7 @@ column 0x41|VAR_STRING|63|1|0|NOT_NULL UNSIGNED BINARY
 column X'4142'|VAR_STRING|63|2|0|NOT_NULL UNSIGNED BINARY
 column 0b1000001|VAR_STRING|63|1|0|NOT_NULL BINARY
 column NULL|NULL|63|0|0|BINARY NUM
-row abc		x	n	A	AB	A	\N
+row abc		x	n	0x41	0x4142	0x41	\N
 end
 statement SELECT 'a' 'b'
 column a|VAR_STRING|255|8|31|NOT_NULL
@@ -1402,7 +1402,7 @@ column d|FLOAT|63|12|31|NUM
 column e|DOUBLE|63|22|31|NUM
 column f|LONGLONG|63|20|0|UNSIGNED NUM
 column g|BLOB|255|262140|0|BLOB
-row 1	ab	x	1.1	1.1	18446744073709551615	long text
+row 1	ab	0x78	1.1	1.1	18446744073709551615	long text
 row 4	\N	\N	3.4e38	\N	\N	\N
 row -3	\N	\N	0.0000000001	\N	\N	\N
 row 3	\N	\N	\N	\N	\N	\N
@@ -1777,7 +1777,7 @@ column MIN(bs)|VAR_STRING|63|4|31|BINARY
 column MIN(tx)|BLOB|255|1048560|31|
 column MAX(f)|DOUBLE|63|22|31|BINARY NUM
 column MIN(n)|LONG|63|11|0|BINARY NUM
-row 1	b	p	t	3	1
+row 1	b	0x70	t	3	1
 end
 statement SELECT COUNT(*), SUM(i), AVG(i), MIN(i), MAX(s) FROM t WHERE id > 100
 column COUNT(*)|LONGLONG|63|21|0|NOT_NULL BINARY NUM
@@ -2055,9 +2055,9 @@ column s|VAR_STRING|255|20|0|NOT_NULL
 column z|LONG|63|4|0|UNSIGNED ZEROFILL NUM
 column bs|VAR_STRING|63|4|0|BINARY
 column id|LONG|63|11|0|NOT_NULL PRI_KEY NO_DEFAULT_VALUE NUM PART_KEY
-row 1	1	1.00	1	a	x	0001	p	1
-row 1	2	2.00	2	a	y	0002	q	2
-row 2	3	3.00	3	b	z	0003	r	3
+row 1	1	1.00	1	a	x	0001	0x70	1
+row 1	2	2.00	2	a	y	0002	0x71	2
+row 2	3	3.00	3	b	z	0003	0x72	3
 end
 statement SELECT k, k + 1, 'lit', 5, 2.5, NULL, COUNT(*), SUM(n), MIN(c), MAX(s), MIN(z), MAX(bs), AVG(d) FROM v GROUP BY k
 column k|LONG|63|11|0|NOT_NULL NO_DEFAULT_VALUE NUM
@@ -2073,8 +2073,8 @@ column MAX(s)|VAR_STRING|255|20|0|
 column MIN(z)|LONG|63|4|0|UNSIGNED ZEROFILL NUM
 column MAX(bs)|VAR_STRING|63|4|0|BINARY
 column AVG(d)|NEWDECIMAL|63|12|6|BINARY NUM
-row 1	2	lit	5	2.5	\N	2	3	a	y	0001	q	1.500000
-row 2	3	lit	5	2.5	\N	1	3	b	z	0003	r	3.000000
+row 1	2	lit	5	2.5	\N	2	3	a	y	0001	0x71	1.500000
+row 2	3	lit	5	2.5	\N	1	3	b	z	0003	0x72	3.000000
 end
 statement SELECT k AS kk, MIN(tx), COUNT(n) FROM v GROUP BY kk
 column kk|LONG|63|11|0|NOT_NULL NO_DEFAULT_VALUE NUM
@@ -2222,7 +2222,7 @@ column IFNULL(18446744073709551615,0x01)|VAR_STRING|63|20|31|NOT_NULL BINARY
 column IFNULL(2.5,'a')|VAR_STRING|255|16|31|NOT_NULL
 column IFNULL(1.5e0,'a')|VAR_STRING|255|88|31|NOT_NULL
 column IFNULL(2.5,1.5e0)|DOUBLE|63|23|31|NOT_NULL BINARY NUM
-row -12	18446744073709551615	18446744073709551615	2.5	1.5	2.5
+row -12	18446744073709551615	0x3138343436373434303733373039353531363135	2.5	1.5	2.5
 end
 statement SELECT IFNULL(12.345,123.4), IFNULL(0x41,'a'), IFNULL(0x41,1), IFNULL(_binary'ab','a'), IFNULL(TRUE,5), IFNULL(1.5,2.25)
 column IFNULL(12.345,123.4)|NEWDECIMAL|63|8|3|NOT_NULL BINARY NUM
@@ -2231,7 +2231,7 @@ column IFNULL(0x41,1)|VAR_STRING|63|2|31|NOT_NULL BINARY
 column IFNULL(_binary'ab','a')|VAR_STRING|63|4|31|NOT_NULL BINARY
 column IFNULL(TRUE,5)|LONGLONG|63|2|0|NOT_NULL BINARY NUM
 column IFNULL(1.5,2.25)|NEWDECIMAL|63|5|2|NOT_NULL BINARY NUM
-row 12.345	A	A	ab	1	1.50
+row 12.345	0x41	0x41	0x6162	1	1.50
 end
 statement SELECT COALESCE(NULL,1), COALESCE(NULL,NULL,'x'), COALESCE(1,2.25), COALESCE(NULL), COALESCE(1,NULL)
 column COALESCE(NULL,1)|LONGLONG|63|2|0|NOT_NULL BINARY NUM
@@ -2313,7 +2313,7 @@ end
 statement SELECT _binary'ab', _binary'12' + 1
 column ab|VAR_STRING|63|2|31|NOT_NULL BINARY
 column _binary'12' + 1|DOUBLE|63|23|31|NOT_NULL BINARY NUM
-row ab	13
+row 0x6162	13
 end
 statement CREATE DATABASE kv_flow
 end
@@ -2338,7 +2338,7 @@ column IFNULL(db,d)|DOUBLE|63|23|31|BINARY NUM
 column IFNULL(vb,v)|VAR_STRING|63|40|31|BINARY
 column IFNULL(u,-1)|LONGLONG|63|10|0|NOT_NULL BINARY NUM
 column IFNULL(c,c)|STRING|255|12|31|BINARY
-row 1	2	7	7	1	4.50	abc	abc	abc	1	1.25	zz	2	x
+row 1	2	7	7	1	4.50	abc	abc	abc	1	1.25	0x7A7A	2	x
 row 3	3	\N	\N	\N	\N	\N	\N	\N	\N	\N	\N	3	\N
 end
 statement SELECT IFNULL(db,'a'), IFNULL(c,'a'), IFNULL(x,x), IFNULL(i,'a'), IFNULL(d,'a'), IFNULL(c,v), IFNULL(v,_binary'a'), IFNULL(t,1), IFNULL(i,1.5), IFNULL(u,1.5), IFNULL(b,1.5), IFNULL(t,2.5), IFNULL(i,1e0), IFNULL(c,1) FROM f
@@ -2399,7 +2399,7 @@ column CONCAT('a' COLLATE utf8mb4_bin,'b')|VAR_STRING|255|8|31|BINARY
 column CONCAT(1.5e0)|VAR_STRING|255|88|31|
 column CONCAT(NULL)|VAR_STRING|63|0|31|BINARY
 column CONCAT(-12)|VAR_STRING|255|12|31|
-row abc	a1	\N	12.5	Ab	ab	1.5	\N	-12
+row abc	a1	\N	12.5	0x4162	ab	1.5	\N	-12
 end
 statement SELECT CONCAT_WS(',','a','b'), CONCAT_WS(',','a',NULL,'b'), CONCAT_WS(NULL,'a'), CONCAT_WS(',',1,2), CONCAT_WS('--','a')
 column CONCAT_WS(',','a','b')|VAR_STRING|255|12|31|
@@ -2455,7 +2455,7 @@ column LENGTH(v)|LONGLONG|63|10|0|BINARY NUM
 column CHAR_LENGTH(x)|LONGLONG|63|10|0|BINARY NUM
 column LENGTH(u)|LONGLONG|63|10|0|NOT_NULL BINARY NUM
 column CONCAT(v, v, v, v)|VAR_STRING|255|160|31|
-row abcx	1abc	2	tta	zzabc	x	4.50	1.25	xabc1	3	2	1	abcabcabcabc
+row abcx	1abc	2	tta	0x7A7A616263	x	4.50	1.25	xabc1	3	2	1	abcabcabcabc
 row \N	\N	3	\N	\N	\N	\N	\N	\N	\N	\N	1	\N
 end
 statement CREATE TABLE g (a VARCHAR(100), m VARCHAR(8000), t TINYTEXT, bl BLOB, vb VARBINARY(300), mt MEDIUMTEXT, x TEXT)
@@ -2483,7 +2483,7 @@ column LEFT(vb,1)|VAR_STRING|63|1|31|BINARY
 column SUBSTRING(v,-1)|VAR_STRING|255|4|31|
 column LEFT(d, 2)|VAR_STRING|255|8|31|
 column MID(v FROM 2 FOR 1)|VAR_STRING|255|4|31|
-row bc	abc	a	ab	x	tt	1	z	c	4.	b
+row bc	abc	a	ab	x	tt	1	0x7A	c	4.	b
 row \N	\N	\N	\N	\N	\N	\N	\N	\N	\N	\N
 end
 statement DROP DATABASE kv_strings
@@ -2520,7 +2520,7 @@ column LEFT('abc',-1)|VAR_STRING|255|0|31|
 column RIGHT('abc',-1)|VAR_STRING|255|0|31|
 column LEFT('abc',10)|VAR_STRING|255|12|31|
 column LEFT(NULL,1)|VAR_STRING|63|0|31|BINARY
-row \N	\N	é	ab	ef			abc	\N
+row \N	\N	0xC3A9	ab	ef			abc	\N
 end
 statement SELECT LEFT('abc',NULL), LEFT(12345,2), RIGHT('héllo',3), LEFT('abc',1.5), RIGHT(_binary'héllo',2), LEFT(_binary'ab',1)
 column LEFT('abc',NULL)|VAR_STRING|255|12|31|
@@ -2529,7 +2529,7 @@ column RIGHT('héllo',3)|VAR_STRING|255|12|31|
 column LEFT('abc',1.5)|VAR_STRING|255|8|31|
 column RIGHT(_binary'héllo',2)|VAR_STRING|63|2|31|BINARY
 column LEFT(_binary'ab',1)|VAR_STRING|63|1|31|BINARY
-row \N	12	llo	ab	lo	a
+row \N	12	llo	ab	0x6C6F	0x61
 end
 statement SELECT SUBSTRING('a')
 error 1064|42000|You have an error in your SQL syntax; check the manual that corresponds to your MySQL server version for the right syntax to use near ')' at line 1
@@ -2548,7 +2548,7 @@ column TRIM('x' FROM 'xabx')|VAR_STRING|255|16|31|
 column TRIM(NULL)|VAR_STRING|63|0|31|BINARY
 column TRIM(12)|VAR_STRING|255|12|31|
 column TRIM(_binary' a ')|VAR_STRING|63|3|31|BINARY
-row ab	ab	ab	abxx	xxab	ab	ab	\N	12	a
+row ab	ab	ab	abxx	xxab	ab	ab	\N	12	0x61
 end
 statement SELECT TRIM('a' FROM NULL), TRIM(NULL FROM 'a'), TRIM(LEADING FROM '  a'), TRIM(TRAILING '' FROM 'a'), TRIM(BOTH 'ab' FROM 'ababa')
 column TRIM('a' FROM NULL)|VAR_STRING|63|0|31|BINARY
@@ -2811,7 +2811,7 @@ row 3	c	4	\N	\N	\N	\N	4	\N	\N	\N	x
 row 4	ddd	0	127	0	\N	\N	0	\N	\N	\N	
 row 5	e	0	-128	255	\N	\N	1.7976931348623157e308	\N	\N	\N	yyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyy
 row 6	f	0	\N	\N	999.9	0	7	\N	\N	\N	x
-row 7	i	1	\N	\N	1.3	\N	2	ab	xy	ab	x
+row 7	i	1	\N	\N	1.3	\N	2	ab	0x7879	0x6162	x
 row 8	j	1	\N	\N	12.3	\N	1	\N	\N	\N	x
 row 9	k	1	\N	\N	1.0	\N	1	\N	\N	\N	x
 end
@@ -3482,7 +3482,7 @@ column CAST('abc' AS BINARY(5))|VAR_STRING|63|5|31|BINARY
 column CAST(1.5 AS CHAR)|VAR_STRING|255|16|31|
 column CAST(1e3 AS CHAR)|VAR_STRING|255|88|31|
 column CAST(NULL AS CHAR)|VAR_STRING|255|0|31|
-row 123	12	abc	abc	1.5	1000	\N
+row 123	12	0x616263	0x6162630000	1.5	1000	\N
 end
 statement SHOW WARNINGS
 column Level|VAR_STRING|255|28|31|NOT_NULL
@@ -3541,7 +3541,7 @@ column CONVERT('abc' USING utf8mb4)|VAR_STRING|255|12|31|
 column CONVERT('abc' USING binary)|VAR_STRING|63|12|31|BINARY
 column CAST('abc' AS CHAR CHARACTER SET binary)|VAR_STRING|63|12|31|BINARY
 column CAST(1 AS CHAR(3) CHARSET utf8mb4)|VAR_STRING|255|12|31|
-row abc	abc	abc	1
+row abc	0x616263	0x616263	1
 end
 statement SELECT CAST(1 AS CHAR(0)), CAST('' AS SIGNED), CAST(' 7 ' AS UNSIGNED)
 column CAST(1 AS CHAR(0))|VAR_STRING|255|0|31|
@@ -5248,7 +5248,7 @@ column REVERSE('héllo')|VAR_STRING|255|20|31|
 column REVERSE(NULL)|VAR_STRING|63|0|31|BINARY
 column REVERSE(123)|VAR_STRING|255|16|31|
 column REVERSE(_binary'ab')|VAR_STRING|63|2|31|BINARY
-row ababab			\N	11	cba	olléh	\N	321	ba
+row ababab			\N	11	cba	olléh	\N	321	0x6261
 end
 statement SELECT REPEAT('ab', 40000000)
 column REPEAT('ab', 40000000)|LONG_BLOB|255|67108864|31|
@@ -5288,7 +5288,7 @@ column RPAD(c, 4, v)|VAR_STRING|255|16|31|BINARY
 column TRIM(BOTH c FROM v)|VAR_STRING|255|40|31|
 column REPEAT(vb, 2)|VAR_STRING|63|10|31|BINARY
 column LPAD(v, 3, vb)|VAR_STRING|255|12|31|
-row a	abc	x	axc	tt	0	xabc	abc	zzzz	abc
+row a	abc	x	axc	tt	0	xabc	abc	0x7A7A7A7A	abc
 row \N	\N	\N	\N	\N	\N	\N	\N	\N	\N
 end
 statement SELECT REPLACE(v,'b',v), REPLACE(v,v,'xyz'), REPLACE(v,'bc',c), REPLACE(c,'b',v), REPLACE('abc','b',c), REPLACE(v,'b',''), REPLACE(v, c, 'x') FROM f
@@ -5627,7 +5627,7 @@ column i|LONG|63|11|0|NUM
 column CONCAT(v, m)|VAR_STRING|255|56|31|
 column CONCAT(v, @@sql_mode)|MEDIUM_BLOB|255|87420|31|
 column é|VAR_STRING|255|4|31|NOT_NULL
-row a	b	c	x	y	m	1	am	aONLY_FULL_GROUP_BY,STRICT_TRANS_TABLES,NO_ZERO_IN_DATE,NO_ZERO_DATE,ERROR_FOR_DIVISION_BY_ZERO,NO_ENGINE_SUBSTITUTION	é
+row a	b	c	x	0x79	m	1	am	aONLY_FULL_GROUP_BY,STRICT_TRANS_TABLES,NO_ZERO_IN_DATE,NO_ZERO_DATE,ERROR_FOR_DIVISION_BY_ZERO,NO_ENGINE_SUBSTITUTION	é
 end
 statement SELECT 'a', @@sql_mode, @@character_set_results, @@collation_connection, DATABASE(), CONCAT('a', @@sql_mode)
 column a|VAR_STRING|255|4|31|NOT_NULL
@@ -5668,14 +5668,14 @@ column m|VAR_STRING|63|4|0|
 column i|LONG|63|11|0|NUM
 column CONCAT(v, m)|VAR_STRING|63|14|31|
 column é|VAR_STRING|63|1|31|NOT_NULL
-row a	b	c	x	y	m	1	am	é
+row 0x61	0x62	0x63	0x78	0x79	0x6D	1	0x616D	0xC3A9
 end
 statement SELECT 'a', @@sql_mode, DATABASE(), CONCAT('a', @@sql_mode)
 column a|VAR_STRING|63|1|31|NOT_NULL
 column @@sql_mode|VAR_STRING|63|21845|31|
 column DATABASE()|VAR_STRING|63|64|31|
 column CONCAT('a', @@sql_mode)|MEDIUM_BLOB|63|65538|31|
-row a	ONLY_FULL_GROUP_BY,STRICT_TRANS_TABLES,NO_ZERO_IN_DATE,NO_ZERO_DATE,ERROR_FOR_DIVISION_BY_ZERO,NO_ENGINE_SUBSTITUTION	kv_meta	aONLY_FULL_GROUP_BY,STRICT_TRANS_TABLES,NO_ZERO_IN_DATE,NO_ZERO_DATE,ERROR_FOR_DIVISION_BY_ZERO,NO_ENGINE_SUBSTITUTION
+row 0x61	0x4F4E4C595F46554C4C5F47524F55505F42592C5354524943545F5452414E535F5441424C45532C4E4F5F5A45524F5F494E5F444154452C4E4F5F5A45524F5F444154452C4552524F525F464F525F4449564953494F4E5F42595F5A45524F2C4E4F5F454E47494E455F535542535449545554494F4E	0x6B765F6D657461	0x614F4E4C595F46554C4C5F47524F55505F42592C5354524943545F5452414E535F5441424C45532C4E4F5F5A45524F5F494E5F444154452C4E4F5F5A45524F5F444154452C4552524F525F464F525F4449564953494F4E5F42595F5A45524F2C4E4F5F454E47494E455F535542535449545554494F4E
 end
 statement SELECT 1/0
 column 1/0|NEWDECIMAL|63|7|4|BINARY NUM
@@ -5685,11 +5685,11 @@ statement SHOW WARNINGS
 column Level|VAR_STRING|63|7|31|NOT_NULL
 column Code|LONG|63|5|0|NOT_NULL UNSIGNED BINARY NUM
 column Message|VAR_STRING|63|512|31|NOT_NULL
-row Warning	1365	Division by 0
+row 0x5761726E696E67	1365	0x4469766973696F6E2062792030
 end
 statement SHOW TABLES
 column Tables_in_kv_meta|VAR_STRING|63|64|0|NOT_NULL BINARY NO_DEFAULT_VALUE
-row t
+row 0x74
 end
 statement SET character_set_results = utf8mb4
 end
@@ -5703,7 +5703,7 @@ column m|VAR_STRING|255|16|0|
 column i|LONG|63|11|0|NUM
 column CONCAT(v, m)|VAR_STRING|255|56|31|
 column é|VAR_STRING|255|4|31|NOT_NULL
-row a	b	c	x	y	m	1	am	é
+row a	b	c	x	0x79	m	1	am	é
 end
 statement SHOW TABLES
 column Tables_in_kv_meta|VAR_STRING|255|256|0|NOT_NULL BINARY NO_DEFAULT_VALUE
@@ -7019,9 +7019,9 @@ row \N
 end
 statement SELECT ti AS x FROM kv_union.t UNION SELECT vb FROM kv_union.t
 column x|VAR_STRING|63|8|0|BINARY
-row 1
-row -1
-row 
+row 0x31
+row 0x2D31
+row 0x0C
 row \N
 end
 statement SELECT ti AS x FROM kv_union.t UNION SELECT d FROM kv_union.t
@@ -7129,9 +7129,9 @@ row eleven
 end
 statement SELECT si AS x FROM kv_union.t UNION SELECT vb FROM kv_union.t
 column x|VAR_STRING|63|8|0|BINARY
-row 2
+row 0x32
 row \N
-row 
+row 0x0C
 end
 statement SELECT si AS x FROM kv_union.t UNION SELECT d FROM kv_union.t
 column x|VAR_STRING|255|40|0|
@@ -7238,9 +7238,9 @@ row \N
 end
 statement SELECT i AS x FROM kv_union.t UNION SELECT vb FROM kv_union.t
 column x|VAR_STRING|63|11|0|BINARY
-row 3
-row 0
-row 
+row 0x33
+row 0x30
+row 0x0C
 row \N
 end
 statement SELECT i AS x FROM kv_union.t UNION SELECT d FROM kv_union.t
@@ -7348,9 +7348,9 @@ row eleven
 end
 statement SELECT bi AS x FROM kv_union.t UNION SELECT vb FROM kv_union.t
 column x|VAR_STRING|63|20|0|BINARY
-row 4
+row 0x34
 row \N
-row 
+row 0x0C
 end
 statement SELECT bi AS x FROM kv_union.t UNION SELECT d FROM kv_union.t
 column x|VAR_STRING|255|80|0|
@@ -7457,9 +7457,9 @@ row \N
 end
 statement SELECT ub AS x FROM kv_union.t UNION SELECT vb FROM kv_union.t
 column x|VAR_STRING|63|20|0|BINARY
-row 5
-row 18446744073709551615
-row 
+row 0x35
+row 0x3138343436373434303733373039353531363135
+row 0x0C
 row \N
 end
 statement SELECT ub AS x FROM kv_union.t UNION SELECT d FROM kv_union.t
@@ -7571,9 +7571,9 @@ row \N
 end
 statement SELECT dc AS x FROM kv_union.t UNION SELECT vb FROM kv_union.t
 column x|VAR_STRING|63|12|0|BINARY
-row 6.500
-row -0.125
-row 
+row 0x362E353030
+row 0x2D302E313235
+row 0x0C
 row \N
 end
 statement SELECT dc AS x FROM kv_union.t UNION SELECT d FROM kv_union.t
@@ -7681,9 +7681,9 @@ row eleven
 end
 statement SELECT dbl AS x FROM kv_union.t UNION SELECT vb FROM kv_union.t
 column x|VAR_STRING|63|22|0|BINARY
-row 7.5
+row 0x372E35
 row \N
-row 
+row 0x0C
 end
 statement SELECT dbl AS x FROM kv_union.t UNION SELECT d FROM kv_union.t
 column x|VAR_STRING|255|88|0|
@@ -7786,9 +7786,9 @@ row eleven
 end
 statement SELECT fl AS x FROM kv_union.t UNION SELECT vb FROM kv_union.t
 column x|VAR_STRING|63|12|0|BINARY
-row 8.5
+row 0x382E35
 row \N
-row 
+row 0x0C
 end
 statement SELECT fl AS x FROM kv_union.t UNION SELECT d FROM kv_union.t
 column x|VAR_STRING|255|48|0|
@@ -7885,9 +7885,9 @@ row \N
 end
 statement SELECT vc AS x FROM kv_union.t UNION SELECT vb FROM kv_union.t
 column x|VAR_STRING|63|40|0|BINARY
-row nine
-row Nine
-row 
+row 0x6E696E65
+row 0x4E696E65
+row 0x0C
 row \N
 end
 statement SELECT vc AS x FROM kv_union.t UNION SELECT d FROM kv_union.t
@@ -7984,8 +7984,8 @@ row \N
 end
 statement SELECT ch AS x FROM kv_union.t UNION SELECT vb FROM kv_union.t
 column x|VAR_STRING|63|20|0|BINARY
-row ten
-row 
+row 0x74656E
+row 0x0C
 row \N
 end
 statement SELECT ch AS x FROM kv_union.t UNION SELECT d FROM kv_union.t
@@ -8088,9 +8088,9 @@ row \N
 end
 statement SELECT tx AS x FROM kv_union.t UNION SELECT vb FROM kv_union.t
 column x|BLOB|63|262140|0|BLOB BINARY
-row eleven
+row 0x656C6576656E
 row \N
-row 
+row 0x0C
 end
 statement SELECT tx AS x FROM kv_union.t UNION SELECT d FROM kv_union.t
 column x|BLOB|255|1048560|0|BLOB
@@ -8124,109 +8124,109 @@ row 2024
 end
 statement SELECT vb AS x FROM kv_union.t UNION SELECT ti FROM kv_union.t
 column x|VAR_STRING|63|8|0|BINARY
-row 
+row 0x0C
 row \N
-row 1
-row -1
+row 0x31
+row 0x2D31
 end
 statement SELECT vb AS x FROM kv_union.t UNION SELECT si FROM kv_union.t
 column x|VAR_STRING|63|8|0|BINARY
-row 
+row 0x0C
 row \N
-row 2
+row 0x32
 end
 statement SELECT vb AS x FROM kv_union.t UNION SELECT i FROM kv_union.t
 column x|VAR_STRING|63|11|0|BINARY
-row 
+row 0x0C
 row \N
-row 3
-row 0
+row 0x33
+row 0x30
 end
 statement SELECT vb AS x FROM kv_union.t UNION SELECT bi FROM kv_union.t
 column x|VAR_STRING|63|20|0|BINARY
-row 
+row 0x0C
 row \N
-row 4
+row 0x34
 end
 statement SELECT vb AS x FROM kv_union.t UNION SELECT ub FROM kv_union.t
 column x|VAR_STRING|63|20|0|BINARY
-row 
+row 0x0C
 row \N
-row 5
-row 18446744073709551615
+row 0x35
+row 0x3138343436373434303733373039353531363135
 end
 statement SELECT vb AS x FROM kv_union.t UNION SELECT dc FROM kv_union.t
 column x|VAR_STRING|63|12|0|BINARY
-row 
+row 0x0C
 row \N
-row 6.500
-row -0.125
+row 0x362E353030
+row 0x2D302E313235
 end
 statement SELECT vb AS x FROM kv_union.t UNION SELECT dbl FROM kv_union.t
 column x|VAR_STRING|63|22|0|BINARY
-row 
+row 0x0C
 row \N
-row 7.5
+row 0x372E35
 end
 statement SELECT vb AS x FROM kv_union.t UNION SELECT fl FROM kv_union.t
 column x|VAR_STRING|63|12|0|BINARY
-row 
+row 0x0C
 row \N
-row 8.5
+row 0x382E35
 end
 statement SELECT vb AS x FROM kv_union.t UNION SELECT vc FROM kv_union.t
 column x|VAR_STRING|63|40|0|BINARY
-row 
+row 0x0C
 row \N
-row nine
-row Nine
+row 0x6E696E65
+row 0x4E696E65
 end
 statement SELECT vb AS x FROM kv_union.t UNION SELECT ch FROM kv_union.t
 column x|VAR_STRING|63|20|0|BINARY
-row 
+row 0x0C
 row \N
-row ten
+row 0x74656E
 end
 statement SELECT vb AS x FROM kv_union.t UNION SELECT tx FROM kv_union.t
 column x|BLOB|63|262140|0|BLOB BINARY
-row 
+row 0x0C
 row \N
-row eleven
+row 0x656C6576656E
 end
 statement SELECT vb AS x FROM kv_union.t UNION SELECT vb FROM kv_union.t
 column x|VAR_STRING|63|8|0|BINARY
-row 
+row 0x0C
 row \N
 end
 statement SELECT vb AS x FROM kv_union.t UNION SELECT d FROM kv_union.t
 column x|VAR_STRING|63|10|0|BINARY
-row 
+row 0x0C
 row \N
-row 2024-02-29
+row 0x323032342D30322D3239
 end
 statement SELECT vb AS x FROM kv_union.t UNION SELECT t FROM kv_union.t
 column x|VAR_STRING|63|13|0|BINARY
-row 
+row 0x0C
 row \N
 end
 statement SELECT vb AS x FROM kv_union.t UNION SELECT dt FROM kv_union.t
 column x|VAR_STRING|63|23|0|BINARY
-row 
+row 0x0C
 row \N
-row 2024-02-29 12:34:56.789
-row 2024-02-29 00:00:00.000
+row 0x323032342D30322D32392031323A33343A35362E373839
+row 0x323032342D30322D32392030303A30303A30302E303030
 end
 statement SELECT vb AS x FROM kv_union.t UNION SELECT ts FROM kv_union.t
 column x|VAR_STRING|63|19|0|BINARY
-row 
+row 0x0C
 row \N
-row 2024-02-29 12:34:56
+row 0x323032342D30322D32392031323A33343A3536
 end
 statement SELECT vb AS x FROM kv_union.t UNION SELECT y FROM kv_union.t
 column x|VAR_STRING|63|8|0|BINARY
-row 
+row 0x0C
 row \N
-row 2024
+row 0x32303234
 end
 statement SELECT d AS x FROM kv_union.t UNION SELECT ti FROM kv_union.t
 column x|VAR_STRING|255|40|0|
@@ -8300,9 +8300,9 @@ row eleven
 end
 statement SELECT d AS x FROM kv_union.t UNION SELECT vb FROM kv_union.t
 column x|VAR_STRING|63|10|0|BINARY
-row 2024-02-29
+row 0x323032342D30322D3239
 row \N
-row 
+row 0x0C
 end
 statement SELECT d AS x FROM kv_union.t UNION SELECT d FROM kv_union.t
 column x|DATE|63|10|0|BINARY
@@ -8394,7 +8394,7 @@ end
 statement SELECT t AS x FROM kv_union.t UNION SELECT vb FROM kv_union.t
 column x|VAR_STRING|63|13|0|BINARY
 row \N
-row 
+row 0x0C
 end
 statement SELECT t AS x FROM kv_union.t UNION SELECT d FROM kv_union.t
 column x|DATETIME|63|22|2|BINARY
@@ -8498,9 +8498,9 @@ row \N
 end
 statement SELECT dt AS x FROM kv_union.t UNION SELECT vb FROM kv_union.t
 column x|VAR_STRING|63|23|0|BINARY
-row 2024-02-29 12:34:56.789
-row 2024-02-29 00:00:00.000
-row 
+row 0x323032342D30322D32392031323A33343A35362E373839
+row 0x323032342D30322D32392030303A30303A30302E303030
+row 0x0C
 row \N
 end
 statement SELECT dt AS x FROM kv_union.t UNION SELECT d FROM kv_union.t
@@ -8606,9 +8606,9 @@ row eleven
 end
 statement SELECT ts AS x FROM kv_union.t UNION SELECT vb FROM kv_union.t
 column x|VAR_STRING|63|19|0|BINARY
-row 2024-02-29 12:34:56
+row 0x323032342D30322D32392031323A33343A3536
 row \N
-row 
+row 0x0C
 end
 statement SELECT ts AS x FROM kv_union.t UNION SELECT d FROM kv_union.t
 column x|DATETIME|63|19|0|BINARY
@@ -8711,9 +8711,9 @@ row eleven
 end
 statement SELECT y AS x FROM kv_union.t UNION SELECT vb FROM kv_union.t
 column x|VAR_STRING|63|8|0|BINARY
-row 2024
+row 0x32303234
 row \N
-row 
+row 0x0C
 end
 statement SELECT y AS x FROM kv_union.t UNION SELECT d FROM kv_union.t
 column x|VAR_STRING|255|40|0|
@@ -9059,32 +9059,32 @@ row 1
 end
 statement SELECT vb AS x FROM kv_union.t UNION SELECT 1 FROM kv_union.t
 column x|VAR_STRING|63|8|0|BINARY
-row 
+row 0x0C
 row \N
-row 1
+row 0x31
 end
 statement SELECT vb AS x FROM kv_union.t UNION SELECT 2.5 FROM kv_union.t
 column x|VAR_STRING|63|8|0|BINARY
-row 
+row 0x0C
 row \N
-row 2.5
+row 0x322E35
 end
 statement SELECT vb AS x FROM kv_union.t UNION SELECT 'xy' FROM kv_union.t
 column x|VAR_STRING|63|8|0|BINARY
-row 
+row 0x0C
 row \N
-row xy
+row 0x7879
 end
 statement SELECT vb AS x FROM kv_union.t UNION SELECT NULL FROM kv_union.t
 column x|VAR_STRING|63|8|0|BINARY
-row 
+row 0x0C
 row \N
 end
 statement SELECT vb AS x FROM kv_union.t UNION SELECT 1e0 FROM kv_union.t
 column x|VAR_STRING|63|8|0|BINARY
-row 
+row 0x0C
 row \N
-row 1
+row 0x31
 end
 statement SELECT d AS x FROM kv_union.t UNION SELECT 1 FROM kv_union.t
 column x|VAR_STRING|255|40|0|
@@ -12111,7 +12111,7 @@ column BINARY 'a'|VAR_STRING|63|4|31|BINARY
 column BINARY 5|VAR_STRING|63|2|31|BINARY
 column BINARY NULL|VAR_STRING|63|0|31|BINARY
 column BINARY 'ab' 'c'|VAR_STRING|63|12|31|BINARY
-row 0	a	5	\N	abc
+row 0	0x61	0x35	\N	0x616263
 end
 statement SHOW WARNINGS
 column Level|VAR_STRING|255|28|31|NOT_NULL
@@ -12128,16 +12128,16 @@ column BINARY('a')|VAR_STRING|63|4|31|BINARY
 column BINARY ('a')|VAR_STRING|63|4|31|BINARY
 column BINARY -1|VAR_STRING|63|2|31|BINARY
 column BINARY -'1'|VAR_STRING|63|23|31|BINARY
-row a	a	-1	-1
+row 0x61	0x61	0x2D31	0x2D31
 end
 statement SELECT BINARY 'a' COLLATE utf8mb4_bin
 column BINARY 'a' COLLATE utf8mb4_bin|VAR_STRING|63|4|31|BINARY
-row a
+row 0x61
 end
 statement SELECT BINARY 1 + 1, BINARY BINARY 'x'
 column BINARY 1 + 1|DOUBLE|63|23|31|BINARY NUM
 column BINARY BINARY 'x'|VAR_STRING|63|4|31|BINARY
-row 2	x
+row 2	0x78
 end
 statement SHOW WARNINGS
 column Level|VAR_STRING|255|28|31|NOT_NULL
@@ -12150,9 +12150,9 @@ end
 statement SELECT a, BINARY a FROM t ORDER BY BINARY a
 column a|VAR_STRING|255|20|0|
 column BINARY a|VAR_STRING|63|20|31|BINARY
-row B	B
-row a	a
-row b	b
+row B	0x42
+row a	0x61
+row b	0x62
 end
 statement SHOW WARNINGS
 column Level|VAR_STRING|255|28|31|NOT_NULL
@@ -12178,15 +12178,15 @@ end
 statement SELECT BINARY a, COUNT(*) FROM t GROUP BY BINARY a ORDER BY 1
 column BINARY a|VAR_STRING|63|20|0|BINARY NUM
 column COUNT(*)|LONGLONG|63|21|0|NOT_NULL NUM
-row B	1
-row a	1
-row b	1
+row 0x42	1
+row 0x61	1
+row 0x62	1
 end
 statement SELECT BINARY _latin1'a', BINARY N'a', BINARY DATE '2024-01-01'
 column BINARY _latin1'a'|VAR_STRING|63|1|31|BINARY
 column BINARY N'a'|VAR_STRING|63|3|31|BINARY
 column BINARY DATE '2024-01-01'|VAR_STRING|63|10|31|BINARY
-row a	a	2024-01-01
+row 0x61	0x61	0x323032342D30312D3031
 end
 statement SHOW WARNINGS
 column Level|VAR_STRING|255|28|31|NOT_NULL
@@ -12557,8 +12557,8 @@ column a|VAR_STRING|255|20|0|NUM
 column d|DATE|63|10|0|BINARY NUM
 column UPPER(a)|VAR_STRING|255|20|0|NUM
 column b|VAR_STRING|63|5|0|BINARY NUM
-row b	2024-01-01	B	x
-row c	2024-01-02	C	y
+row b	2024-01-01	B	0x78
+row c	2024-01-02	C	0x79
 end
 statement SELECT UPPER(a), UPPER(m), COUNT(*) FROM t GROUP BY UPPER(a), UPPER(m) ORDER BY UPPER(a)
 column UPPER(a)|VAR_STRING|255|20|0|NUM
@@ -12570,8 +12570,8 @@ end
 statement SELECT b, CAST(a AS BINARY) FROM t GROUP BY b, a ORDER BY b
 column b|VAR_STRING|63|5|0|BINARY NUM
 column CAST(a AS BINARY)|VAR_STRING|63|20|0|BINARY
-row x	b
-row y	c
+row 0x78	0x62
+row 0x79	0x63
 end
 statement SELECT UPPER(a), COUNT(DISTINCT b) FROM t GROUP BY UPPER(a)
 column UPPER(a)|VAR_STRING|255|20|31|
@@ -12590,8 +12590,8 @@ end
 statement SELECT DISTINCT CAST(a AS BINARY), b FROM t ORDER BY b
 column CAST(a AS BINARY)|VAR_STRING|63|20|0|BINARY NUM
 column b|VAR_STRING|63|5|0|BINARY NUM
-row b	x
-row c	y
+row 0x62	0x78
+row 0x63	0x79
 end
 statement SELECT DISTINCT UPPER(a), n FROM t ORDER BY n
 column UPPER(a)|VAR_STRING|255|20|31|
@@ -12626,8 +12626,8 @@ column CAST(1e0 AS CHAR)|VAR_STRING|255|88|31|
 column CAST('1'+0 AS BINARY)|VAR_STRING|63|23|31|BINARY
 column CAST(-n AS BINARY)|VAR_STRING|63|11|31|BINARY
 column CAST(-1.5 AS BINARY)|VAR_STRING|63|4|31|BINARY
-row 1.5	-1.5	-1.5	1	1	1	-1	-1.5
-row -2.5	2.5	2.5	1	1	1	-2	-1.5
+row 0x312E35	0x2D312E35	-1.5	0x31	1	0x31	0x2D31	0x2D312E35
+row 0x2D322E35	0x322E35	2.5	0x31	1	0x31	0x2D32	0x2D312E35
 end
 statement DROP DATABASE kv_group
 end
@@ -15544,8 +15544,8 @@ column CAST(i AS CHAR(3))|VAR_STRING|255|12|31|
 column CAST(i AS BINARY)|VAR_STRING|63|10|31|BINARY
 column CAST(f AS BINARY)|VAR_STRING|63|12|31|BINARY
 column CAST(p AS BINARY)|VAR_STRING|63|12|31|BINARY
-row 000	000042	0000000000.1	0.1
-row 000	000043	0000000000.2	0.2
+row 000	0x303030303432	0x303030303030303030302E31	0x302E31
+row 000	0x303030303433	0x303030303030303030302E32	0x302E32
 end
 statement SELECT CONCAT_WS('-', i, f), REVERSE(f), UPPER(f), LENGTH(f), LEFT(f, 3), REPLACE(f, '0', 'x'), LPAD(f, 3, 'x'), TRIM(f), CHAR_LENGTH(g) FROM kv_zf.z
 column CONCAT_WS('-', i, f)|VAR_STRING|255|92|31|
@@ -15837,11 +15837,11 @@ column c|STRING|255|120|0|
 column t|BLOB|255|262140|0|BLOB
 column b|VAR_STRING|63|30|0|BINARY
 column l|BLOB|63|65535|0|BLOB BINARY
-row 1	42	42	000042	42	000042
-row 2	1.50	1.50	000001.50	1.50	000001.50
-row 3	0.10000000149011612	0.10000000149011612	0000000000.1	0.10000000149011612	0000000000.1
-row 4	1.5	1.5	001.500	1.5	001.500
-row 5	7	7	00000000000000000007	7	00000000000000000007
+row 1	42	42	000042	0x3432	0x303030303432
+row 2	1.50	1.50	000001.50	0x312E3530	0x3030303030312E3530
+row 3	0.10000000149011612	0.10000000149011612	0000000000.1	0x302E3130303030303030313439303131363132	0x303030303030303030302E31
+row 4	1.5	1.5	001.500	0x312E35	0x3030312E353030
+row 5	7	7	00000000000000000007	0x37	0x3030303030303030303030303030303030303037
 row 6	0.10000000149011612	\N	0.1	\N	\N
 row 7	43	\N	43	\N	\N
 row 8	42	\N	42	\N	\N
@@ -17232,7 +17232,7 @@ statement SELECT COLLATION('a'), CHARSET('a'), COERCIBILITY('a')
 column COLLATION('a')|VAR_STRING|63|64|31|
 column CHARSET('a')|VAR_STRING|63|64|31|
 column COERCIBILITY('a')|LONGLONG|63|10|0|NOT_NULL BINARY NUM
-row binary	binary	4
+row 0x62696E617279	0x62696E617279	4
 end
 statement SET NAMES utf8mb3
 end
@@ -18183,15 +18183,15 @@ row -02:00:00.0
 end
 statement SELECT v FROM t ORDER BY v
 column v|VAR_STRING|63|9|0|BINARY
-row -02
-row -1
-row 10
-row 9
+row 0x2D3032
+row 0x2D31
+row 0x3130
+row 0x39
 end
 statement SELECT MIN(v), MAX(v) FROM t
 column MIN(v)|VAR_STRING|63|9|31|BINARY
 column MAX(v)|VAR_STRING|63|9|31|BINARY
-row -02	9
+row 0x2D3032	0x39
 end
 statement SELECT m FROM (SELECT n, MAX(b) m FROM t GROUP BY n) q ORDER BY m
 column m|TIME|63|12|1|BINARY
@@ -19693,8 +19693,8 @@ row a
 end
 statement SELECT d / 3 FROM d WHERE id = 1 UNION SELECT x'61'
 column d / 3|VAR_STRING|63|14|0|BINARY
-row 0.416666666667
-row a
+row 0x302E343136363636363636363637
+row 0x61
 end
 statement SELECT d / 3 FROM d WHERE id = 1 UNION SELECT p FROM d WHERE id = 2
 column d / 3|DOUBLE|63|23|31|NUM
@@ -23474,4 +23474,103 @@ end
 statement DROP TABLE r37
 end
 statement DROP DATABASE kv_mrg
+end
+statement SELECT CAST('a' AS BINARY(3)), CAST(12 AS BINARY(4)), CAST('é' AS BINARY(4)), CAST(DATE '2024-01-02' AS BINARY(12)), CONVERT('ab', BINARY(4)), CAST('ab' AS CHAR(4) CHARACTER SET binary), CAST(NULL AS BINARY(3))
+column CAST('a' AS BINARY(3))|VAR_STRING|63|3|31|BINARY
+column CAST(12 AS BINARY(4))|VAR_STRING|63|4|31|BINARY
+column CAST('é' AS BINARY(4))|VAR_STRING|63|4|31|BINARY
+column CAST(DATE '2024-01-02' AS BINARY(12))|VAR_STRING|63|12|31|BINARY
+column CONVERT('ab', BINARY(4))|VAR_STRING|63|4|31|BINARY
+column CAST('ab' AS CHAR(4) CHARACTER SET binary)|VAR_STRING|63|4|31|BINARY
+column CAST(NULL AS BINARY(3))|VAR_STRING|63|3|31|BINARY
+row 0x610000	0x31320000	0xC3A90000	0x323032342D30312D30320000	0x61620000	0x61620000	\N
+end
+statement SELECT CAST('a' AS BINARY(3)) = 'a', LENGTH(CAST('a' AS BINARY(3))), HEX(CAST('abc' AS BINARY(2)))
+column CAST('a' AS BINARY(3)) = 'a'|LONGLONG|63|1|0|BINARY NUM
+column LENGTH(CAST('a' AS BINARY(3)))|LONGLONG|63|10|0|BINARY NUM
+column HEX(CAST('abc' AS BINARY(2)))|VAR_STRING|255|16|31|
+row 0	3	6162
+end
+statement SHOW WARNINGS
+column Level|VAR_STRING|255|28|31|NOT_NULL
+column Code|LONG|63|5|0|NOT_NULL UNSIGNED BINARY NUM
+column Message|VAR_STRING|255|2048|31|NOT_NULL
+row Warning	1292	Truncated incorrect BINARY(2) value: 'abc'
+end
+statement SELECT CAST('a' AS BINARY(0))
+column CAST('a' AS BINARY(0))|VAR_STRING|63|0|31|BINARY
+row 0x
+end
+statement SHOW WARNINGS
+column Level|VAR_STRING|255|28|31|NOT_NULL
+column Code|LONG|63|5|0|NOT_NULL UNSIGNED BINARY NUM
+column Message|VAR_STRING|255|2048|31|NOT_NULL
+row Warning	1292	Truncated incorrect BINARY(0) value: 'a'
+end
+statement SELECT LENGTH(REPEAT('a', 67108864)), REPEAT('a', 67108865) IS NULL
+column LENGTH(REPEAT('a', 67108864))|LONGLONG|63|10|0|BINARY NUM
+column REPEAT('a', 67108865) IS NULL|LONGLONG|63|1|0|NOT_NULL BINARY NUM
+row 67108864	1
+end
+statement SHOW WARNINGS
+column Level|VAR_STRING|255|28|31|NOT_NULL
+column Code|LONG|63|5|0|NOT_NULL UNSIGNED BINARY NUM
+column Message|VAR_STRING|255|2048|31|NOT_NULL
+row Warning	1301	Result of repeat() was larger than max_allowed_packet (67108864) - truncated
+end
+statement SELECT LPAD('a', 67108865, 'b') IS NULL, RPAD('a', 67108865, 'b') IS NULL
+column LPAD('a', 67108865, 'b') IS NULL|LONGLONG|63|1|0|NOT_NULL BINARY NUM
+column RPAD('a', 67108865, 'b') IS NULL|LONGLONG|63|1|0|NOT_NULL BINARY NUM
+row 1	1
+end
+statement SHOW WARNINGS
+column Level|VAR_STRING|255|28|31|NOT_NULL
+column Code|LONG|63|5|0|NOT_NULL UNSIGNED BINARY NUM
+column Message|VAR_STRING|255|2048|31|NOT_NULL
+row Warning	1301	Result of lpad() was larger than max_allowed_packet (67108864) - truncated
+row Warning	1301	Result of rpad() was larger than max_allowed_packet (67108864) - truncated
+end
+statement SELECT CONCAT(REPEAT('a', 67108864), 'b') IS NULL, CONCAT_WS(',', REPEAT('a', 67108864), 'b') IS NULL
+column CONCAT(REPEAT('a', 67108864), 'b') IS NULL|LONGLONG|63|1|0|NOT_NULL BINARY NUM
+column CONCAT_WS(',', REPEAT('a', 67108864), 'b') IS NULL|LONGLONG|63|1|0|NOT_NULL BINARY NUM
+row 1	1
+end
+statement SHOW WARNINGS
+column Level|VAR_STRING|255|28|31|NOT_NULL
+column Code|LONG|63|5|0|NOT_NULL UNSIGNED BINARY NUM
+column Message|VAR_STRING|255|2048|31|NOT_NULL
+row Warning	1301	Result of concat() was larger than max_allowed_packet (67108864) - truncated
+row Warning	1301	Result of concat_ws() was larger than max_allowed_packet (67108864) - truncated
+end
+statement SELECT REPLACE(REPEAT('a', 40000000), 'a', 'bb') IS NULL
+column REPLACE(REPEAT('a', 40000000), 'a', 'bb') IS NULL|LONGLONG|63|1|0|NOT_NULL BINARY NUM
+row 1
+end
+statement SHOW WARNINGS
+column Level|VAR_STRING|255|28|31|NOT_NULL
+column Code|LONG|63|5|0|NOT_NULL UNSIGNED BINARY NUM
+column Message|VAR_STRING|255|2048|31|NOT_NULL
+row Warning	1301	Result of replace() was larger than max_allowed_packet (67108864) - truncated
+end
+statement SELECT CAST('x' AS CHAR(67108865)) IS NULL, CAST('x' AS BINARY(67108865)) IS NULL
+column CAST('x' AS CHAR(67108865)) IS NULL|LONGLONG|63|1|0|NOT_NULL BINARY NUM
+column CAST('x' AS BINARY(67108865)) IS NULL|LONGLONG|63|1|0|NOT_NULL BINARY NUM
+row 1	1
+end
+statement SHOW WARNINGS
+column Level|VAR_STRING|255|28|31|NOT_NULL
+column Code|LONG|63|5|0|NOT_NULL UNSIGNED BINARY NUM
+column Message|VAR_STRING|255|2048|31|NOT_NULL
+row Warning	1301	Result of cast_as_char() was larger than max_allowed_packet (67108864) - truncated
+row Warning	1301	Result of cast_as_binary() was larger than max_allowed_packet (67108864) - truncated
+end
+statement SELECT CAST(CAST('x' AS SIGNED) AS CHAR(67108865)) IS NULL
+column CAST(CAST('x' AS SIGNED) AS CHAR(67108865)) IS NULL|LONGLONG|63|1|0|NOT_NULL BINARY NUM
+row 1
+end
+statement SHOW WARNINGS
+column Level|VAR_STRING|255|28|31|NOT_NULL
+column Code|LONG|63|5|0|NOT_NULL UNSIGNED BINARY NUM
+column Message|VAR_STRING|255|2048|31|NOT_NULL
+row Warning	1301	Result of cast_as_char() was larger than max_allowed_packet (67108864) - truncated
 end

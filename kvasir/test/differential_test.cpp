@@ -78,6 +78,22 @@ std::string trimmed(const std::string& s) {
   return s.substr(first, s.find_last_not_of(' ') - first + 1);
 }
 
+// Whether the mysql client prints the column's values in hexadecimal under
+// --binary-as-hex: the binary collation on a string, blob or bit type.
+bool in_hex(const exec::ResultType& t) {
+  return t.collation == 63 && (t.field_type == 15 || t.field_type == 16 || (t.field_type >= 249 && t.field_type <= 255));
+}
+
+std::string hex(const std::string& s) {
+  static constexpr char digits[] = "0123456789ABCDEF";
+  std::string out = "0x";
+  for (const unsigned char c : s) {
+    out += digits[c >> 4];
+    out += digits[c & 15];
+  }
+  return out;
+}
+
 struct Case {
   std::string statement;
   std::vector<std::string> answer;  // the column, row and error lines, as recorded
@@ -110,7 +126,13 @@ std::vector<std::string> answer(exec::Session& session, const std::string& state
                     "|" + std::to_string(c.type.decimals) + "|" + flag_names(c.type.flags));
     for (const auto& row : outcome.result->rows) {
       std::string line = "row ";
-      for (size_t i = 0; i < row.size(); ++i) line += (i ? "\t" : "") + (row[i] ? trimmed(*row[i]) : std::string("\\N"));
+      for (size_t i = 0; i < row.size(); ++i) {
+        if (i) line += "\t";
+        if (!row[i])
+          line += "\\N";
+        else
+          line += in_hex(outcome.result->columns[i].type) ? hex(*row[i]) : trimmed(*row[i]);
+      }
       size_t start = 0;
       for (size_t end = line.find('\n'); end != std::string::npos; end = line.find('\n', start)) {
         out.push_back((start ? "more " : "") + line.substr(start, end - start));
