@@ -25,105 +25,47 @@ it. What landed, and how, is in `TODO/COMPLETED.md`; this file is the plan.
 
 ## Resume here (2026-12-23)
 
-- **Resumed 2026-12-22** at the maintainer's "Resume all". Tags, version
-  bumps, releases, package staging and deploys each wait for his fresh yes.
-  Push every commit to the forge, and to GitHub after a passed gate, never
-  forced. Today's finished work (author rewrite, CodeQL and CI fixes,
-  collation functions, ROUND overflow) is in COMPLETED.md.
-- **Done: the Dannan 0.15.0 port**, merged to develop 2026-12-22 (entry in
-  COMPLETED.md): release, clang, ASan+UBSan and TSan, each 590 tests and
-  5018 of 5018. `sh build/repin-build.txt <ip>` from the main checkout
-  builds Dannan 0.15.0 from its tag into a prefix, never system-wide.
-- **Done: release 0.2.0** (2026-12-23; COMPLETED.md). Tag on main at
-  03ae7ff; all four packages staged in
-  `../tomcully-apt/incoming/kvasir/0.2.0/`, waiting for the maintainer to
-  sign and publish. Release packages are built by deb.yml for both
-  architectures now (docs/packaging.md).
-- **Next after 0.2.0:** step 2b waits on Dagda 0.9.0 (DurableStore on Dannan
-  0.15.0; custody v2, one-way, 0.8.x cannot read it). The coordinator says
-  when it lands; its DurableStore v2 is merged to Dagda develop at
-  991539310 (the coordinator, 2026-12-22), not yet tagged. Dagda 0.10.0
-  (v20) is a second one-way move.
-- **In hand: commits across ranges** (item 6 below), at the maintainer's
-  order of 2026-12-23 (Decisions). Dannan develop's headers and guide are
-  read (copies in `build/dannan-dev/`); the design note is drafted
-  (`TODO/2026-12-23-cross-range-notes.md`). The worktree `build/wt-cross`
-  holds `feature/cross-range`; `sh build/crossrange-build.txt <ip> [sha]`
-  builds it against Dannan develop (091f2b53 by default) in a prefix (`J=`
-  the cores claimed; it once ran -j3 on a 2-core claim, now refused without
-  J). In hand, all WIP commits on `feature/cross-range` (forge only, last
-  38ddd7c), built against Dannan develop 091f2b53 (version 0.16.0) on
-  node-a at 19:40Z: release, no warnings, 597 tests (590 and seven new) and
-  5018 of 5018. The range value's format 2 (note, "The range value, format
-  2"; six tests kept, seven added, each proved on node-a by a mutant of
-  `range_commit.cpp` that breaks its one rule and fails it alone: the
-  stamp check, the horizon trim, a lay whole, an abort's erase, the
-  lay-twice rule, the floor under a laid intent, the window's "ahead"); the `RangeCommitter` port
-  (`kvasir/txn/range_committer.{h,cpp}`) with its `StepwiseCommitter`
-  (txn_begin in the range's slot; one Lay batch, `raise_stamp` 0; commit
-  above the floor told; the resolver's Resolve batch raising the floor to
-  the commit stamp; an unknown lay aborted); `RangeProposer` now batches
-  onto a committer and keeps a batch's commits row-disjoint; the simulator
-  moved (its `send()` path stamps with the schedule's own clock until
-  Dannan's stamped change, its proposer path runs stepwise). The build
-  script passes `-DKVASIR_DANNAN_VERSION=0.16.0`; the default moves at the
-  tag. Since (5991150, forge, WIP): `CrossRangeCommitter`
-  (`kvasir/txn/cross_range_committer.{h,cpp}`): the ranges counted against
-  `dannan::agree::max_txn_parts` before anything is begun (its own answer,
-  `too_many_ranges`), txn_begin in the first range's slot, a lay per
-  range, the commit above the highest floor told, any lay refused or
-  unknown aborted; a `Locate` (slot to range) injected; `resolve_range()`
-  now shared with `StepwiseCommitter`. `txn_cross_range_sim_test.cpp`:
-  two ranges commit in both, one refused lay refuses the whole, and
-  `max_txn_parts + 1` ranges are refused touching nothing while
-  `max_txn_parts` commit (the three nodes restarted with a wider slot
-  table first: the simulator's is 4). All three pass on node-a, no
-  warnings; each proved by a mutant (`build/mutants-cross/`: the count at
-  `>=`, a refused lay committed, no abort, every resolve an abort).
-  Scripts: `J=1 sh build/crossrange-one.txt <ip> '<filter>'`, and
-  `build/crossrange-build.txt` for the whole suite. FOUND: a coordinator
-  dead before its commit leaves intents no sweep clears (a pending record
-  names no parts; `txn_sweep` aborts it past expiry, and the intents go
-  only when met, by `txn_finish` with `met` and the resolver), so the
-  atomicity schedule needs Kvasir's finisher first: the note's "Meeting an
-  intent" (a reader or writer that meets one builds Dannan's `Intent` from
-  the range's and calls `txn_finish`; live, it waits under 1205). The
-  schedule drives the dying coordinator by hand (txn_begin, lays, commit
-  with a resolver that dies) so the point of death is exact. Written, not
-  yet built (uncommitted in `build/wt-cross`): `CrossRangeCommitter::finish`
-  (finished, live or unfinished) and four schedules, the coordinator dead
-  after its first lay, after every lay, after its commit (met, and swept);
-  mutants in `build/mutants-finish/`. Next: build and prove them, then the
-  rest of the schedules of
-  the note's "What the simulator proves" with their broken rules, then
-  the root's txn_sweep timer. Kvasir never picks a stamp. Dannan
-  0.16.0 will carry the snapshot raise (B) and then the stamped change (A,
-  the accept checks the stamp); one-range commits use (A), commits across
-  ranges the stepwise path. (B) landed on Dannan's
-  develop at 91b7a856 (told 2026-12-23, its hosted CI green; 0.16.0 not
-  tagged, so nothing is pinned to it): a snapshot read at S raises each
-  slot it read by an identity change carrying `raise_stamp` S, and holds
-  only while every replica publishes `Agreement::stamps_advert`. (A),
-  `Agreement::change_stamped`, landed at 9cfb925a (told 2026-12-23, 2788 of
-  2788 there; 0.16.0 still untagged; header and guide copied to
-  `build/dannan-dev/9cfb925a/`): the change is handed a stamp above the
-  slot's floor, its accept raises the floor to it, an acceptor refuses one
-  at or below its floor and the change is made again above, and
-  `Outcome::stamp` tells the stamp committed. A raise orders only stamped
-  changes of its own name, so Kvasir raises through the range's register
-  name, which every row of the range shares. A stamped change is never
-  repeatable and gives no deltas, and every replica must publish
-  `stamps_advert`. Next for it, after the finisher: the stamped
-  `RangeCommitter` adapter, the branch built against 9cfb925a or later. Build the stepwise path and the range value
-  first; (A)'s adapter when Dannan says it landed. Merged after Dannan
-  0.16.0's tag. Then max_allowed_packet; then the SQL
-  surface. Step 2b comes first when Dagda 0.9.0 is tagged; check it against
-  Dagda's interim collector rule (item 5).
-- **Done: dependency updates** (the maintainer's order of 2026-12-23,
-  relayed; Decisions). GitHub Actions moved to their latest majors on
-  develop (b2884e0, CI green, all eight jobs); reported to the coordinator.
-  Kvasir has no lockfile, FetchContent or vendored copy; its libraries are
-  Debian 13's packages. The MySQL 8.4.13 reference image is the latest 8.4.
+- **Standing:** tags, version bumps, releases, package staging and deploys
+  each wait for the maintainer's fresh yes. Push every commit to the forge,
+  and to GitHub after a passed gate, never forced; feature WIP to the forge
+  only.
+- **In hand: commits across ranges** (item 6 below; design and what is
+  written: `TODO/2026-12-23-cross-range-notes.md`; record and counts:
+  COMPLETED.md). Branch `feature/cross-range`, worktree `build/wt-cross`,
+  WIP, last 6995f44, built on Dannan develop 091f2b53 in a prefix with
+  `-DKVASIR_DANNAN_VERSION=0.16.0`. Done and proved by mutants: the range
+  value's format 2, the stepwise committer, the cross-range committer.
+  Scripts (`J` is the cores claimed): `J=1 sh build/crossrange-build.txt
+  <ip> [dannan-sha]` builds all, Dannan too, and runs the whole suite;
+  `J=1 sh build/crossrange-one.txt <ip> '<filter>'` needs that tree there
+  already.
+- **Next, in order:**
+  1. Build 6995f44 on Dannan 9cfb925a (the coordinator's word) and run the
+     whole suite: `CrossRangeCommitter::finish`
+     (a met intent: finished, live or unfinished) and four schedules of a
+     coordinator dead after its first lay, after every lay, and after its
+     commit (met, and swept). Building since 21:15Z
+     (`build/crossrange-build.log`).
+  2. `J=1 sh build/mutants-finish/run.txt <ip>`: d1 to d4, each to fail a
+     schedule (expiry never passed; lifetime ignored; live told as finished;
+     a commit put back).
+  3. The rest of the note's "What the simulator proves", each with its rule
+     taken out once: isolation, the one rule, stamp order, unknown and
+     lay-twice.
+  4. The stamped `RangeCommitter` adapter on `Agreement::change_stamped`,
+     (header and guide in `build/dannan-dev/9cfb925a/`), and the snapshot's raise through the
+     range's register name.
+  5. The root's `txn_sweep` timer; `too_many_ranges` named to the client.
+  6. After Dannan 0.16.0's tag: the CMake default, CI and packaging moved to
+     it, the gate, and the merge to develop.
+- **Then:** max_allowed_packet to 1 GiB; the SQL surface (Decisions). Step 2b
+  comes first when Dagda 0.9.0 is tagged. It may be built on Dagda's develop
+  before that (Decisions), against Dagda's interim collector rule (item 5).
+  Dagda 0.9.0 is one-way (custody v2, unreadable by 0.8.x), 0.10.0 a second.
+- **Waits on others:** Dannan's 0.16.0 tag (all Kvasir asked of it is on its
+  develop); Dagda's 0.9.0 tag.
+- **Open question (Dannan):** whether 0.16.0's MemoryStore answers
+  `keeps_stamp_floor()` true.
 - **Waiting on the maintainer:** signing and publishing 0.2.0's packages.
 - **Told the maintainer 2026-12-22:** the defects 0.1.0 and 0.1.1 carry (a
   literal or ROUND past 81 digits, DIV past 2^53, a quotient past 81
@@ -367,6 +309,24 @@ the Pis' and the Mac's system packages are not Kvasir's to touch. Gate: a
 feature branch, CI green, squash onto develop; a fixed CVE reachable in
 something published goes to the coordinator at once. Why: exploits in the
 wild (the maintainer).
+
+### Building on an untagged sibling (2026-12-23, the maintainer, relayed)
+
+- A session waiting on a sibling's tag builds against its develop, at a
+  pinned commit in a prefix, and merges only after the tag. For Kvasir:
+  Dannan now, Dagda for step 2b. Nothing is packaged, released or deployed on
+  an untagged pin, and an integration fault goes to that session and the
+  coordinator at once. Why: work goes on while the tag is waited for, and
+  faults show before it.
+
+### Meeting an intent is the committer's (2026-12-23, Kvasir's own)
+
+- `finish` is a method of `CrossRangeCommitter`, not a class of its own. Why:
+  it needs the same range map, clock and resolver, and nothing else.
+- A live transaction is told to the caller, not waited for inside. Why: how
+  long to wait is the statement's lock wait timeout (1205).
+- A raise goes through the range's register name. Why: Dannan's raise orders
+  only stamped changes of its own name, and a range's rows share one.
 
 ### One port, two adapters, for a range's commits (2026-12-23)
 

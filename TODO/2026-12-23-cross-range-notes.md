@@ -37,20 +37,19 @@ change "has no stamp". So Kvasir's one-range commit becomes a stamped change:
   function never sees the floor, so a stamp Kvasir picked could land below
   the floor; two rounds (learn the floor, then commit above it) race.
   Commit stamps are Dannan's, chosen at decide.
-- So today the only correct path for a one-range commit is the stepwise
-  transaction too: `txn_begin`, one lay, `Transaction::commit`, one resolve
-  (the coordinator, 2026-12-23), at about three agreement rounds more than a
-  plain change. ASKED (the coordinator, 2026-12-23, recommended for 0.16.0):
-  a stamped plain change, Dannan picking max(promised floor + 1, now) from
-  the prepare's majority, handing it to the change function and raising the
-  floor in the same accept, one round as now. If it cannot be in 0.16.0, the
-  choice between waiting for it and paying the record's rounds on every
-  commit goes to the maintainer.
+- A one-range commit has two correct paths. The stepwise transaction, written:
+  `txn_begin`, one lay, `Transaction::commit`, one resolve, about three
+  agreement rounds more than a plain change. And Dannan's stamped change (on
+  its develop at 9cfb925a, 2026-12-23), whose adapter is next:
+  `Agreement::change_stamped` hands the change a stamp above the slot's
+  floor, its accept raises the floor to it, an acceptor refuses one at or
+  below its floor and the change is made again above, and `Outcome::stamp`
+  tells the stamp committed. It is never repeatable and gives no deltas.
 - A snapshot read at S is an identity change on each range it reads, with
   `raise_stamp` S: no later commit in that slot then stamps at or below S
-  (the coordinator put it in 0.16.0, 2026-12-23; Dannan writes it test first
-  and documents it). It costs a writing round per slot read, once per
-  snapshot.
+  (on Dannan's develop at 91b7a856). It costs a writing round per slot read,
+  once per snapshot. It orders only stamped changes of its own name, so it
+  goes through the range's register name, which all the range's rows share.
 
 Stamps order only what one transaction follows (overwrites, reads under its
 lock, or a guard); transactions sharing nothing are not ordered by real time
@@ -180,6 +179,14 @@ go out together, one change per range; its resolver and
   committed above S, the kept row; committed at or below S, the new row.
 - Each node calls `txn_sweep` with the resolver now and then, from a timer the
   composition root owns, and after a member is lost (Dannan has no timer).
+
+As written (2026-12-23, not yet built): `CrossRangeCommitter::finish(slot,
+intent, done)` calls `txn_finish` and answers finished (read the range
+again), live (wait, and meet it again) or unfinished (no answer in time). A
+committed transaction is resolved in every range it wrote. One that never
+committed is put back only in the range it was met in, because its record
+does not name its ranges; the others are put back as they are met. No
+statement calls it yet.
 
 ## What the simulator proves
 
