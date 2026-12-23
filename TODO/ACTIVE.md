@@ -43,7 +43,20 @@ it. What landed, and how, is in `TODO/COMPLETED.md`; this file is the plan.
   yet, so the root's `txn_sweep` timer and naming `too_many_ranges` to the
   client are part of the cluster (item 7), not of this branch.
 - **In hand: max_allowed_packet as a setting up to 1 GiB** (Decisions), branch
-  `feature/max-allowed-packet` off develop, worktree `build/wt-packet`.
+  `feature/max-allowed-packet` off develop, worktree `build/wt-packet`. No
+  code yet: MySQL's behaviour is observed, with what differs here and the
+  shape, in `TODO/2026-12-23-max-allowed-packet-notes.md`. Next: the tests,
+  red, then the code.
+- **The Tir Admin plugin moves up** (the maintainer, relayed by the
+  coordinator 2026-12-23: "Your Tir Admin plugin should be higher priority";
+  how much higher was not said). The coordinator's reading: ahead of work not
+  on the critical path, a run in hand finishing first. Not started; its place
+  was in item 8. It needs an admin API in the node, on Dannan's HTTP core with
+  CORS (0.16.0, untagged). To do: read `../tir-admin/docs/plugins.md`,
+  `admin-api.md` and `../tir-admin-ui/docs/using.md`; answer Tir Admin and the
+  coordinator (where it stands, what it needs, what is next; no answer sent
+  yet); ask the maintainer whether it goes before the SQL surface, which they
+  had put next.
 - **Then:** the SQL surface (Decisions). Step 2b
   comes first when Dagda 0.9.0 is tagged. It may be built on Dagda's develop
   before that (Decisions), against Dagda's interim collector rule (item 5).
