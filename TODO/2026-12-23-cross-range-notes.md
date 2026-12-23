@@ -66,6 +66,17 @@ composition root, faked in tests), with two adapters:
 
 - **stamped**: one stamped change per batch, the stamp handed to the change
   function (needs Dannan's stamped change, asked).
+  Its conditions (Dannan's review, 2026-12-23): no `change_deltas` (Kvasir
+  uses none); the change is not `Changed::repeatable` under a stamp, so an
+  earlier attempt's lower stamp is never committed by another proposer, and
+  an unknown outcome is settled by reading the commit id back, as on one
+  range today; on the fast path the accept's answer carries the floor and an
+  accept is refused when the floor has risen past the stamp (Dannan's
+  recommendation, one round kept). Promises are per name and the floor per
+  slot, so a stamp is ordered only against what goes through the same name:
+  every raise and every follow for a range goes through that range's own
+  name (a snapshot's raise, a lay, a resolve's write, a stamped commit), and
+  nothing of a range goes through another name of its slot.
 - **stepwise**: per batch, `txn_begin`, one lay of the whole batch, a commit,
   one resolve at the commit stamp; the batch is one Dannan transaction, so
   its commits share a stamp, which orders them no worse.
