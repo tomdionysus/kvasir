@@ -94,6 +94,28 @@ range. The range value, the lay-twice rule, reads and the simulator's
 schedules are the same under either adapter, and each schedule runs under
 both.
 
+## The range value, format 2 (2026-12-23, in hand)
+
+`kvasir/txn/range_commit.h` on `feature/cross-range`. A batch holds three
+operations: Commit (one range, stamped), Lay and Resolve (a part of a Dannan
+transaction). Each row keeps its committed versions newest first with their
+commit stamps, back to the batch's horizon (the oldest open snapshot), and
+at most one intent (the TxnId, record slot and new value; the value before is
+the newest version, so it is not stored twice). The resolved ids and their
+floor are in the value; resolved ids begun before the batch's
+`forget_before` go, raising the floor, but never past a laid intent.
+`read_at(state, key, S)` gives the newest version at or below S and the
+intent, which the reader settles with `txn_state`.
+
+FOUND 2026-12-23: format 1's applied map (`CommitId` to verdict) duplicated
+Dannan's `OperationId` and `AppliedWindow` (`dannan/agree/operations.h`,
+rule 3 of the stack) and was never trimmed, so a range's value grew with
+every commit. Format 2 keeps Dannan's window (bounded by count and horizon,
+its refusals told as `not_applied` or `unknown`); a Commit's id comes from
+`Agreement::operation_id` and carries its issue time; the change is given
+the proposer's wall clock. Format 1 was never stored (memory only, not yet
+wired into the server), so it is refused, not read.
+
 ## A commit across ranges
 
 1. **Statement time** is as on one range: each row's lock at its range's

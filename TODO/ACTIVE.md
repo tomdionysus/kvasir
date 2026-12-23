@@ -49,9 +49,15 @@ it. What landed, and how, is in `TODO/COMPLETED.md`; this file is the plan.
   read (copies in `build/dannan-dev/`); the design note is drafted
   (`TODO/2026-12-23-cross-range-notes.md`). The worktree `build/wt-cross`
   holds `feature/cross-range`; `sh build/crossrange-build.txt <ip> [sha]`
-  builds it against Dannan develop (091f2b53 by default) in a prefix. Next:
-  the baseline build there (queued for cores), then tests first for the
-  range value's stamps and intents and the `RangeCommitter` seam. Dannan
+  builds it against Dannan develop (091f2b53 by default) in a prefix. The
+  baseline build was running on node-a at 18:52Z (output in
+  `build/crossrange-build.out`; compare with 590 tests and 5018 of 5018).
+  In hand: the range value's format 2 (note, "The range value, format 2"):
+  header written in the worktree, uncommitted; next its tests (adapt the six
+  in `txn_range_commit_test.cpp`, never delete one, then add lay, resolve,
+  read_at, horizon, forget and encoding tests), then the code, then the
+  proposer (wall clock injected, OperationId from the agreement) and
+  `txn_commit_sim_test.cpp`; then the `RangeCommitter` seam. Dannan
   0.16.0 will carry the snapshot raise (B) and then the stamped change (A,
   the accept checks the stamp); one-range commits use (A), commits across
   ranges the stepwise path. Build the stepwise path and the range value
@@ -292,6 +298,12 @@ Why: the maintainer ruled on 2026-12-15 that 0.15.x gets no patch for the
 stamp-order fault, and Kvasir's snapshots rest on commit stamps and
 stamped reads; Dannan confirmed transact(), the stamped txn_state and
 commit_stamp will not change before 0.16.0.
+
+### Kvasir keeps Dannan's AppliedWindow, not its own (2026-12-23)
+
+A range's record of applied commits is Dannan's `AppliedWindow`, keyed by
+`OperationId`. Why: the stack's rule 3 (no duplicated code), and format 1's
+own map was never trimmed, so a range grew with every commit.
 
 ### Dependency updates at low priority (2026-12-23, relayed)
 
