@@ -74,14 +74,14 @@ it. What landed, and how, is in `TODO/COMPLETED.md`; this file is the plan.
   range, the commit above the highest floor told, any lay refused or
   unknown aborted; a `Locate` (slot to range) injected; `resolve_range()`
   now shared with `StepwiseCommitter`. `txn_cross_range_sim_test.cpp`:
-  two ranges commit in both, and one refused lay refuses the whole (both
-  pass, 599 of 600 on node-a at 20:40Z); the part-count test failed only
-  because the simulator's slot table is 4, so it now restarts the three
-  nodes with a table of `max_txn_parts + 2` first (`restart_with_slots`,
-  untried; if Dannan's fixture refuses that, ask Dannan for a slot count
-  on `sim::Cluster`). Script: `J=1 sh build/crossrange-one.txt <ip>
-  '<filter>'`. Next: that test, then a mutant for each of the three
-  (count `>=`, a refused lay committed, no abort), then the schedules of
+  two ranges commit in both, one refused lay refuses the whole, and
+  `max_txn_parts + 1` ranges are refused touching nothing while
+  `max_txn_parts` commit (the three nodes restarted with a wider slot
+  table first: the simulator's is 4). All three pass on node-a, no
+  warnings; each proved by a mutant (`build/mutants-cross/`: the count at
+  `>=`, a refused lay committed, no abort, every resolve an abort).
+  Scripts: `J=1 sh build/crossrange-one.txt <ip> '<filter>'`, and
+  `build/crossrange-build.txt` for the whole suite. Next: the schedules of
   the note's "What the simulator proves" with their broken rules, then
   the root's txn_sweep timer. Kvasir never picks a stamp. Dannan
   0.16.0 will carry the snapshot raise (B) and then the stamped change (A,
