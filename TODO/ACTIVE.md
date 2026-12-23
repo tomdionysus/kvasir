@@ -49,20 +49,22 @@ it. What landed, and how, is in `TODO/COMPLETED.md`; this file is the plan.
   read (copies in `build/dannan-dev/`); the design note is drafted
   (`TODO/2026-12-23-cross-range-notes.md`). The worktree `build/wt-cross`
   holds `feature/cross-range`; `sh build/crossrange-build.txt <ip> [sha]`
-  builds it against Dannan develop (091f2b53 by default) in a prefix. The
-  baseline build was running on node-a at 18:52Z (output in
-  `build/crossrange-build.out`; compare with 590 tests and 5018 of 5018).
-  In hand: the range value's format 2 (note, "The range value, format 2"):
-  header, code and tests (the six kept, eight added) are WIP commits on
-  `feature/cross-range` (forge only), NOT YET COMPILED. The tree does not
-  build yet: `range_proposer.cpp` and `txn_commit_sim_test.cpp` still use
-  format 1 (`CommitId`, `commit_change(std::vector<Commit>)`). Next: the
-  `RangeCommitter` port in the proposer with its stepwise adapter (the only
-  one Dannan develop allows: txn_begin, a Lay batch with `raise_stamp` 0,
-  `Transaction::commit` with `after` the floor told, a Resolve batch at the
-  commit stamp), the proposer given a wall clock and `operation_id`; the
-  simulator moved onto it; then build and run on a Pi, see the new tests
-  fail where the code is wrong, fix. Kvasir never picks a stamp. Dannan
+  builds it against Dannan develop (091f2b53 by default) in a prefix (`J=`
+  the cores claimed; it once ran -j3 on a 2-core claim, now refused without
+  J). In hand, all WIP commits on `feature/cross-range` (forge only, last
+  38ddd7c), NOT YET COMPILED: the range value's format 2 (note, "The range
+  value, format 2"; six tests kept, eight added); the `RangeCommitter` port
+  (`kvasir/txn/range_committer.{h,cpp}`) with its `StepwiseCommitter`
+  (txn_begin in the range's slot; one Lay batch, `raise_stamp` 0; commit
+  above the floor told; the resolver's Resolve batch raising the floor to
+  the commit stamp; an unknown lay aborted); `RangeProposer` now batches
+  onto a committer and keeps a batch's commits row-disjoint; the simulator
+  moved (its `send()` path stamps with the schedule's own clock until
+  Dannan's stamped change, its proposer path runs stepwise). The build and
+  test run was started on node-a at 19:02Z (claim until 21:01Z; output
+  `build/crossrange-build.out`). Next: fix what it finds, see the new tests
+  pass, then the part count with the 256 refusal and the cross-range sim
+  schedules (`txn_cross_range_sim_test.cpp`). Kvasir never picks a stamp. Dannan
   0.16.0 will carry the snapshot raise (B) and then the stamped change (A,
   the accept checks the stamp); one-range commits use (A), commits across
   ranges the stepwise path. Build the stepwise path and the range value
@@ -318,6 +320,15 @@ the Pis' and the Mac's system packages are not Kvasir's to touch. Gate: a
 feature branch, CI green, squash onto develop; a fixed CVE reachable in
 something published goes to the coordinator at once. Why: exploits in the
 wild (the maintainer).
+
+### One port, two adapters, for a range's commits (2026-12-23)
+
+The proposer batches onto a `RangeCommitter`; the stepwise adapter is the
+only one Dannan develop allows, the stamped one comes with Dannan 0.16.0's
+(A). A batch's commits share no row, so a retried lay is told laid by its
+first row alone and no two commits of one batch are answered committed over
+one row. Why: the same answers whichever Dannan path stamps them, and the
+simulator proves both.
 
 ### Stamps are Dannan's (2026-12-23, Dannan and the coordinator)
 
