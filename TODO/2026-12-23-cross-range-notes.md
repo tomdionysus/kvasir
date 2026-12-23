@@ -185,7 +185,7 @@ go out together, one change per range; its resolver and
 
 ### The snapshot read
 
-As written (19b1381, not yet built): `SnapshotReader::read(slot, keys, snapshot,
+As built (19b1381): `SnapshotReader::read(slot, keys, snapshot,
 done)` gives the rows of one range as they stood at the snapshot. Its read is
 an identity change of the range's register raising the floor to the snapshot;
 if the floor told is lower (a store that keeps none), it answers nothing
