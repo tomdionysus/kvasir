@@ -95,7 +95,14 @@ it. What landed, and how, is in `TODO/COMPLETED.md`; this file is the plan.
   the root's txn_sweep timer. Kvasir never picks a stamp. Dannan
   0.16.0 will carry the snapshot raise (B) and then the stamped change (A,
   the accept checks the stamp); one-range commits use (A), commits across
-  ranges the stepwise path. Build the stepwise path and the range value
+  ranges the stepwise path. (B) landed on Dannan's
+  develop at 91b7a856 (told 2026-12-23, its hosted CI green; 0.16.0 not
+  tagged, so nothing is pinned to it): a snapshot read at S raises each
+  slot it read by an identity change carrying `raise_stamp` S, and holds
+  only while every replica publishes `Agreement::stamps_advert`. (A),
+  `Agreement::change_stamped`, is in Dannan's gate; a raise will order
+  only stamped changes of its own name, so Kvasir raises through the
+  range's register name, which every row of the range shares. Build the stepwise path and the range value
   first; (A)'s adapter when Dannan says it landed. Merged after Dannan
   0.16.0's tag. Then max_allowed_packet; then the SQL
   surface. Step 2b comes first when Dagda 0.9.0 is tagged; check it against
