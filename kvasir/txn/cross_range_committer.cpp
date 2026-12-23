@@ -101,6 +101,27 @@ void CrossRangeCommitter::answer(const std::shared_ptr<Commit>& commit, Answer a
   boost::asio::post(_executor, [commit, answer] { commit->done(answer); });
 }
 
+void CrossRangeCommitter::finish(dannan::agree::Slot slot, const RangeState::Intent& met, std::function<void(Met)> done) {
+  auto range = _locate(slot);
+  if (!range) return boost::asio::post(_executor, [done = std::move(done)] { done(Met::unfinished); });
+  // No names: the intent is a row's, inside the range's register, and only the resolver can undo it.
+  dannan::agree::TxnPart part;
+  part.slot = slot;
+  part.replicas = std::move(range->replicas);
+  part.version = range->version;
+  const auto serving = [this](dannan::agree::Slot asked) {
+    const auto at = _locate(asked);
+    return at ? dannan::agree::ReplicaSet::of(at->replicas, at->version) : dannan::agree::ReplicaSet{};
+  };
+  _agreement.txn_finish(
+      _settings.space, dannan::agree::Intent{met.id, met.record_slot, std::nullopt}, std::move(part), serving, _now(), _settings.deadline, _executor,
+      [done = std::move(done)](std::optional<dannan::agree::TxnState> state, dannan::agree::TxnRecord, dannan::agree::Outcome outcome) {
+        if (!state || !outcome.committed) return done(Met::unfinished);
+        done(*state == dannan::agree::TxnState::pending ? Met::live : Met::finished);
+      },
+      resolver());
+}
+
 dannan::agree::Agreement::Resolver CrossRangeCommitter::resolver() {
   return [this](dannan::agree::Slot slot, const dannan::agree::TxnId& id, dannan::agree::TxnState state, uint64_t commit_stamp,
                 std::function<void(std::string)> done) {

@@ -74,6 +74,21 @@ class CrossRangeCommitter {
   // refused before anything is begun.
   void commit(std::map<dannan::agree::Slot, std::vector<RowWrite>> writes, Done done);
 
+  // What became of an intent that was met: finished (its transaction is decided,
+  // and the range no longer holds it: read the range again); live (its
+  // transaction is pending and within its lifetime, so nothing was done: whoever
+  // met it waits, under its own lock wait timeout, and meets it again); or
+  // unfinished (a replica or a range did not answer in time: try again).
+  enum class Met : uint8_t { finished, live, unfinished };
+
+  // Finishes the transaction whose intent was met in `slot`, for a current read
+  // or a writing statement, whichever node laid it and whether or not that node
+  // is alive. Committed, every range it wrote is resolved. Aborted, expired
+  // (which aborts it) or without a record, this range alone is put back: a
+  // record that never committed does not name its ranges, so each is put back
+  // as it is met. `done` is posted once, never called inline.
+  void finish(dannan::agree::Slot slot, const RangeState::Intent& met, std::function<void(Met)> done);
+
   // What finishes a range's intents of a transaction: the resolver this node's
   // sweeps and finishers give Dannan, as well as its own commits.
   dannan::agree::Agreement::Resolver resolver();
