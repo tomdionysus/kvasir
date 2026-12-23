@@ -32,8 +32,8 @@ it. What landed, and how, is in `TODO/COMPLETED.md`; this file is the plan.
 - **In hand: commits across ranges** (item 6 below; design and what is
   written: `TODO/2026-12-23-cross-range-notes.md`; record and counts:
   COMPLETED.md). Branch `feature/cross-range`, worktree `build/wt-cross`,
-  WIP, last 6995f44, built on Dannan develop 091f2b53 in a prefix with
-  `-DKVASIR_DANNAN_VERSION=0.16.0`. Done and proved by mutants: the range
+  WIP, last 582de54; the last build that finished was 5991150, on Dannan
+  develop 091f2b53 in a prefix with `-DKVASIR_DANNAN_VERSION=0.16.0`. Done and proved by mutants: the range
   value's format 2, the stepwise committer, the cross-range committer.
   Scripts (`J` is the cores claimed): `J=1 sh build/crossrange-build.txt
   <ip> [dannan-sha]` builds all, Dannan too, and runs the whole suite;
@@ -54,10 +54,14 @@ it. What landed, and how, is in `TODO/COMPLETED.md`; this file is the plan.
   3. The rest of the note's "What the simulator proves", each with its rule
      taken out once: isolation, the one rule, stamp order, unknown and
      lay-twice.
-  4. The stamped `RangeCommitter` adapter (design in the note, "The stamped
-     adapter"; no code yet) on `Agreement::change_stamped`,
-     (header and guide in `build/dannan-dev/9cfb925a/`), and the snapshot's raise through the
-     range's register name.
+  4. The stamped committer, `StampedCommitter` (1d8c0f6, 582de54; written,
+     never built; what it does is in the note, "The stamped adapter"). After
+     steps 1 and 2, which run on the node's copy of 6995f44: run
+     `build/crossrange-build.txt` again, which syncs it, then
+     `J=1 sh build/mutants-stamped/run.txt <ip>`: e1 to e5, each to fail a
+     test (no release; an unknown never settled; a settled commit told
+     refused; the batch's own stamp; the release ignored).
+     Then the snapshot's raise through the range's register name.
   5. The root's `txn_sweep` timer; `too_many_ranges` named to the client.
   6. After Dannan 0.16.0's tag: the CMake default, CI and packaging moved to
      it, the gate, and the merge to develop.

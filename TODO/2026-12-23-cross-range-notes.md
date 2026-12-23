@@ -188,7 +188,7 @@ committed is put back only in the range it was met in, because its record
 does not name its ranges; the others are put back as they are met. No
 statement calls it yet.
 
-## The stamped adapter (design, 2026-12-23; not yet written)
+## The stamped adapter (written 2026-12-23 on the branch, not yet built)
 
 `StampedCommitter`, the second `RangeCommitter`, in `range_committer.{h,cpp}`:
 
@@ -207,8 +207,13 @@ statement calls it yet.
   0.15 node ever holds a range) and each batch releases its issuer's ids below
   the lowest this committer still has open on the range. Ids are open until
   their commit is answered. One committer per range and node, so nobody else
-  issues that node's ids there. To be tested: more commits than the window
-  holds, in less than its horizon, all commit.
+  issues that node's ids there.
+- Its tests, in `txn_commit_sim_test.cpp`: a commit whose answers were lost is
+  settled by the read; more commits than the window holds, inside its horizon,
+  all commit; proposers on every node batch through it and stay safe. In
+  `txn_range_commit_test.cpp`: the stamp handed in is the one committed at, and
+  a release makes room and keeps what is open. The mutants e1 to e5 are in
+  `build/mutants-stamped/`.
 
 ## What the simulator proves
 
