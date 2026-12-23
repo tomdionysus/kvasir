@@ -26,7 +26,7 @@ not seen: what MySQL makes of a value below 1024 is not known from them.
   'max_allowed_packet' bytes". COM_STMT_RESET clears it.
   An execute whose other parameter had no value answered 1835 first, twice,
   and the 1105 came at the next execute that had both: the error is kept until
-  it is told.
+  it is told. The data sent ahead is not kept: each execute uses it up.
 - NULL with warning 1301 "Result of <name>() was larger than
   max_allowed_packet (<L>) - truncated", past L bytes: REPEAT, CONCAT,
   CONCAT_WS, REPLACE (and SPACE, INSERT, TO_BASE64, which Kvasir has not).

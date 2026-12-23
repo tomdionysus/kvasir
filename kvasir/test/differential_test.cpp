@@ -81,7 +81,7 @@ std::string trimmed(const std::string& s) {
 // Whether the mysql client prints the column's values in hexadecimal under
 // --binary-as-hex: the binary collation on a string, blob or bit type.
 bool in_hex(const exec::ResultType& t) {
-  return t.collation == 63 && (t.field_type == 15 || t.field_type == 16 || (t.field_type >= 249 && t.field_type <= 255));
+  return t.collation == 63 && (t.field_type == 15 || t.field_type == 16 || t.field_type >= 249);
 }
 
 std::string hex(const std::string& s) {

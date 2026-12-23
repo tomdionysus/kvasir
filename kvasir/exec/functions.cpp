@@ -610,10 +610,10 @@ Value Evaluator::string_function_value(const Expr& e) {
     for (int64_t i = from - 1; i < count; ++i) {
       const size_t begin = hay[static_cast<size_t>(i)];
       if (single_byte && static_cast<size_t>(i) + width >= hay.size()) break;
-      const size_t limit = single_byte ? hay[static_cast<size_t>(i) + width] : begin + width;
-      if (limit > haystack->size()) break;
-      const size_t end = *std::prev(std::upper_bound(hay.begin(), hay.end(), limit));
-      if (end != limit && !compare->overlooks_cut_character()) continue;
+      const size_t stop = single_byte ? hay[static_cast<size_t>(i) + width] : begin + width;
+      if (stop > haystack->size()) break;
+      const size_t end = *std::prev(std::upper_bound(hay.begin(), hay.end(), stop));
+      if (end != stop && !compare->overlooks_cut_character()) continue;
       if (compare->sort_key(std::string_view(*haystack).substr(begin, end - begin)) == wanted) return i + 1;
     }
     return int64_t{0};

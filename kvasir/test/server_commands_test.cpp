@@ -672,10 +672,13 @@ TEST(ServerCommands, LongDataIsBoundedForEachParameter) {
   ASSERT_EQ(sent.size(), 6u);
   EXPECT_EQ(sent[4].payload, hex("00 00 0100000000000000 0100000000000000"));
 
-  // A parameter with no value: 1835, and the error is kept.
+  // A parameter with no value: 1835, and the error is kept. What was sent
+  // ahead is not: an execute uses it up whatever its fate, so both are sent
+  // again (observed: 1105 came at the next execute that had both).
   send(command::stmt_reset, hex("01000000"));
   long_data("0000", 1025);
   EXPECT_EQ(err(send(command::stmt_execute, execute)[0]).code, 1835);
+  long_data("0000", 1);
   long_data("0100", 1);
   EXPECT_EQ(err(send(command::stmt_execute, execute)[0]).code, 1105);
 }
