@@ -59,11 +59,13 @@ it. What landed, and how, is in `TODO/COMPLETED.md`; this file is the plan.
   Dagda 0.9.0 is one-way (custody v2, unreadable by 0.8.x), 0.10.0 a second.
 - **Waits on others:** Dannan's 0.16.0 tag (all Kvasir asked of it is on its
   develop); Dagda's 0.9.0 tag.
-- **Asked of Dannan 2026-12-23, no answer yet:** whether 0.16.0's MemoryStore
-  answers `keeps_stamp_floor()` true; and a fault found: with a replica down,
+- **With Dannan since 2026-12-23:** a fault found: with a replica down,
   `txn_sweep` spends its whole deadline forgetting names at the first slot
   with a cleared record and never reaches the later slots. No wrong answer
-  (a met intent is still finished), and it does not hold the merge.
+  (a met intent is still finished), and it does not hold the merge. Dannan
+  reads it after its gates, then proposes a mend for 0.16.0 or 0.17.0.
+- **Answered by Dannan:** 0.16.0's MemoryStore answers `keeps_stamp_floor()`
+  true. 0.16.0 is still open: no pin on it yet.
 - **0.2.0 is published** (2026-12-23; the live index checked for amd64 and
   arm64, checksums as staged). Deploying it waits for the maintainer's word.
 - **Told the maintainer 2026-12-22:** the defects 0.1.0 and 0.1.1 carry (a
