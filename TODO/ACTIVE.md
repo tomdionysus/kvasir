@@ -44,8 +44,11 @@ it. What landed, and how, is in `TODO/COMPLETED.md`; this file is the plan.
   when it lands; its DurableStore v2 is merged to Dagda develop at
   991539310 (the coordinator, 2026-12-22), not yet tagged. Dagda 0.10.0
   (v20) is a second one-way move.
-- **Waiting on the maintainer:**
-  - the order for fixing the capability gaps.
+- **Next, now:** commits across ranges (item 6 below), at the maintainer's
+  order of 2026-12-23 (Decisions); then max_allowed_packet; then the SQL
+  surface. Step 2b comes first when Dagda 0.9.0 is tagged; check it against
+  Dagda's interim collector rule (item 5).
+- **Waiting on the maintainer:** signing and publishing 0.2.0's packages.
 - **Told the maintainer 2026-12-22:** the defects 0.1.0 and 0.1.1 carry (a
   literal or ROUND past 81 digits, DIV past 2^53, a quotient past 81
   digits, a computed DOUBLE's text, quotients grouped or sorted by digits
@@ -168,6 +171,15 @@ it. What landed, and how, is in `TODO/COMPLETED.md`; this file is the plan.
    or later, and only over stores made fresh: 0.8.1 to 0.8.4 can delete live
    data on a store 0.5.0 wrote (the coordinator, 2026-12-11; Kvasir has no
    Dagda store, so it is not exposed).
+   Dagda's interim rule until 0.10.0 (the coordinator, 2026-12-23): its
+   collector cannot see a reference held in a Dannan agreement register, so
+   every Dagda object a range's register names (a manifest above all) is
+   also named from a Dagda register or head space, or kept claimed while it
+   is named. "manifest/<range>" in the head space meets it; nothing else
+   may be named from a register only. From 0.9.0, releasing every claim on
+   an object only a register names frees it. In 0.10.0 agreement spaces
+   become claim spaces: claim before the commit, and a reader port that
+   answers Dagda's audit.
 6. **Commits across ranges** on Dannan 0.15.0's `transact()` (its item 26,
    design at `../dannan/TODO/2026-11-29-atomic-commit.md`, confirmed
    2026-12-10). Until then such a transaction is refused (1235).
@@ -229,6 +241,14 @@ Relaxations `mysql.groups` and `mysql.certificate`, refused by
 `--tls-relaxations-mysql-certificate-refuse`. RSA stays refused either way.
 Why: today's MySQL clients offer only classical groups and check only
 classical certificates; without this none could connect.
+
+### The capability gaps' order (2026-12-23, the maintainer, question tool)
+
+Kvasir's own gaps in this order: commits across ranges first (refused
+1235 today; Dannan 0.15.0's `transact()` makes them possible, and they are
+the heart of ACID), then max_allowed_packet as a setting up to 1 GiB, then
+the SQL surface, users and grants first, then BIT, ENUM, SET, JSON,
+GROUP_CONCAT and WITH ROLLUP. Step 2b goes first whenever Dagda 0.9.0 lands.
 
 ### Release 0.2.0 (2026-12-23, the maintainer, question tool)
 
