@@ -1,0 +1,101 @@
+//
+// Kvasir - The Distributed Relational Database
+//
+// Copyright (C) 2026 Tom Cully <mail@tomcully.com>
+// Licensed under the GNU GPLv3 - see <https://www.gnu.org/licenses/gpl-3.0.html>
+//
+
+#include "kvasir/txn/range_committer.h"
+
+#include <boost/asio/post.hpp>
+#include <utility>
+
+namespace kvasir::txn {
+
+struct StepwiseCommitter::Batch {
+  std::vector<std::vector<RowWrite>> commits;
+  Done done;
+  std::shared_ptr<dannan::agree::Agreement::Transaction> transaction;
+  // Per commit: whether its lay was taken.
+  std::vector<bool> laid;
+  std::vector<Answer> answers;
+};
+
+StepwiseCommitter::StepwiseCommitter(dannan::agree::Agreement& agreement, boost::asio::any_io_executor executor, Settings settings, Stamp now)
+    : _agreement(agreement), _executor(std::move(executor)), _settings(std::move(settings)), _now(std::move(now)) {}
+
+void StepwiseCommitter::commit(std::vector<std::vector<RowWrite>> commits, Done done) {
+  auto batch = std::make_shared<Batch>();
+  batch->answers.assign(commits.size(), Answer::refused);
+  batch->laid.assign(commits.size(), false);
+  batch->commits = std::move(commits);
+  batch->done = std::move(done);
+  if (batch->commits.empty()) return answer(batch);
+  dannan::agree::Agreement::TxnOptions options;
+  options.now = _now;
+  options.lifetime = _settings.lifetime;
+  _agreement.txn_begin(_settings.space, _settings.slot, _settings.replicas, _settings.version, std::move(options), _settings.deadline, _executor,
+                       [this, batch](std::shared_ptr<dannan::agree::Agreement::Transaction> transaction, dannan::agree::Outcome) {
+                         // No record: nothing was laid, so nothing took effect.
+                         if (!transaction) return answer(batch);
+                         batch->transaction = std::move(transaction);
+                         lay(batch);
+                       });
+}
+
+void StepwiseCommitter::lay(std::shared_ptr<Batch> batch) {
+  txn::Batch lays;
+  for (const auto& writes : batch->commits) lays.operations.push_back(Lay{batch->transaction->id(), batch->transaction->record_slot(), writes});
+  _agreement.change(
+      _settings.space, _settings.slot, {_settings.name}, _settings.replicas, _settings.version, commit_change(std::move(lays)), {}, _settings.deadline,
+      _executor,
+      [this, batch](dannan::agree::Outcome outcome) {
+        if (!outcome.committed) return abort(batch);
+        const auto verdicts = decode_verdicts(outcome.result);
+        bool any = false;
+        for (size_t i = 0; i < batch->commits.size() && i < verdicts.size(); ++i) {
+          batch->laid[i] = verdicts[i] == Verdict::laid;
+          any = any || batch->laid[i];
+        }
+        if (!any) return abort(batch);
+        decide(batch, outcome.stamp_floor.value_or(0));
+      },
+      0);
+}
+
+void StepwiseCommitter::decide(std::shared_ptr<Batch> batch, uint64_t after) {
+  batch->transaction->commit({_settings.slot}, after, resolver(), _settings.deadline, _executor, [this, batch](dannan::agree::TxnOutcome outcome) {
+    for (size_t i = 0; i < batch->commits.size(); ++i)
+      if (batch->laid[i]) batch->answers[i] = outcome.committed ? Answer::committed : outcome.unknown ? Answer::unknown : Answer::refused;
+    answer(batch);
+  });
+}
+
+void StepwiseCommitter::abort(std::shared_ptr<Batch> batch) {
+  batch->transaction->abort({_settings.slot}, resolver(), _executor);
+  answer(batch);
+}
+
+void StepwiseCommitter::answer(const std::shared_ptr<Batch>& batch) {
+  boost::asio::post(_executor, [batch] { batch->done(batch->answers); });
+}
+
+dannan::agree::Agreement::Resolver StepwiseCommitter::resolver() {
+  return
+      [this](dannan::agree::Slot, const dannan::agree::TxnId& id, dannan::agree::TxnState state, uint64_t commit_stamp, std::function<void(std::string)> done) {
+        const bool committed = state == dannan::agree::TxnState::committed;
+        txn::Batch resolve;
+        resolve.operations.push_back(Resolve{id, committed, committed ? commit_stamp : 0});
+        std::optional<uint64_t> raise;
+        if (committed) raise = commit_stamp;
+        _agreement.change(
+            _settings.space, _settings.slot, {_settings.name}, _settings.replicas, _settings.version, commit_change(std::move(resolve)), {}, _settings.deadline,
+            _executor,
+            [done = std::move(done)](dannan::agree::Outcome outcome) {
+              done(outcome.committed ? std::string() : outcome.why.empty() ? std::string("the range's resolve did not commit") : outcome.why);
+            },
+            raise);
+      };
+}
+
+}  // namespace kvasir::txn

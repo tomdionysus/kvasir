@@ -7,17 +7,20 @@
 
 #include "kvasir/txn/range_proposer.h"
 
+#include <algorithm>
 #include <boost/asio/post.hpp>
+#include <set>
+#include <string>
 #include <utility>
 
 namespace kvasir::txn {
 
-RangeProposer::RangeProposer(dannan::agree::Agreement& agreement, boost::asio::any_io_executor executor, Settings settings, Schedule schedule)
-    : _agreement(agreement), _executor(std::move(executor)), _settings(std::move(settings)), _schedule(std::move(schedule)) {}
+RangeProposer::RangeProposer(RangeCommitter& committer, boost::asio::any_io_executor executor, Settings settings, Schedule schedule)
+    : _committer(committer), _executor(std::move(executor)), _settings(std::move(settings)), _schedule(std::move(schedule)) {}
 
-void RangeProposer::submit(Commit commit, Done done) {
+void RangeProposer::submit(std::vector<RowWrite> writes, Done done) {
   if (_stopped) return boost::asio::post(_executor, [done = std::move(done)] { done(Answer::unknown); });
-  _pending.push_back({std::move(commit), std::move(done)});
+  _pending.push_back({std::move(writes), std::move(done)});
   if (_pending.size() >= _settings.most && !_in_flight) return send();
   arm();
 }
@@ -41,28 +44,37 @@ void RangeProposer::stop() {
 
 void RangeProposer::send() {
   if (_pending.empty() || _stopped) return;
-  auto batch = std::move(_pending);
-  _pending.clear();
-  std::vector<Commit> commits;
+  // In the order submitted, up to `most`, none sharing a row with one taken
+  // before it: those wait for the next batch, keeping their order.
+  std::vector<Pending> batch;
+  std::vector<Pending> held;
+  std::set<std::string> rows;
+  for (auto& pending : _pending) {
+    const bool shares = batch.size() >= _settings.most ||
+                        std::any_of(pending.writes.begin(), pending.writes.end(), [&](const RowWrite& write) { return rows.contains(write.key); });
+    if (shares) {
+      held.push_back(std::move(pending));
+      continue;
+    }
+    for (const auto& write : pending.writes) rows.insert(write.key);
+    batch.push_back(std::move(pending));
+  }
+  _pending = std::move(held);
+  std::vector<std::vector<RowWrite>> commits;
   commits.reserve(batch.size());
-  for (const auto& pending : batch) commits.push_back(pending.commit);
+  for (const auto& pending : batch) commits.push_back(pending.writes);
   _in_flight = true;
   ++_batches;
-  _agreement.change(_settings.space, _settings.slot, {_settings.name}, _settings.replicas, _settings.version, commit_change(std::move(commits)), {},
-                    _settings.deadline, _executor, [this, batch = std::move(batch)](dannan::agree::Outcome outcome) {
-                      _in_flight = false;
-                      std::vector<Verdict> verdicts;
-                      if (outcome.committed) verdicts = decode_verdicts(outcome.result);
-                      for (size_t i = 0; i < batch.size(); ++i) {
-                        const auto answer = !outcome.committed || i >= verdicts.size() ? Answer::unknown
-                                            : verdicts[i] == Verdict::committed        ? Answer::committed
-                                                                                       : Answer::refused;
-                        // Posted, never inline: a commit's caller may submit again from its answer.
-                        boost::asio::post(_executor, [done = batch[i].done, answer] { done(answer); });
-                      }
-                      // What arrived while this batch was in flight goes next (not after stop()).
-                      if (!_pending.empty()) arm();
-                    });
+  _committer.commit(std::move(commits), [this, batch = std::move(batch)](std::vector<Answer> answers) {
+    _in_flight = false;
+    for (size_t i = 0; i < batch.size(); ++i) {
+      const auto answer = i < answers.size() ? answers[i] : Answer::unknown;
+      // Posted, never inline: a commit's caller may submit again from its answer.
+      boost::asio::post(_executor, [done = batch[i].done, answer] { done(answer); });
+    }
+    // What arrived while this batch was in flight, or was held from it, goes next (not after stop()).
+    if (!_pending.empty()) arm();
+  });
 }
 
 }  // namespace kvasir::txn

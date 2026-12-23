@@ -12,55 +12,46 @@
 #include <cstddef>
 #include <cstdint>
 #include <functional>
-#include <string>
 #include <vector>
 
-#include "dannan/agree/agreement.h"
 #include "kvasir/txn/range_commit.h"
+#include "kvasir/txn/range_committer.h"
 
 // A range's proposer on one node (TODO/2026-11-20-commit-protocol.md, "A
 // commit on one range", step 2): the commits sent to it within a short window
-// go as one batch, one agreed change, so a burst of commits costs one round
-// and one sync per replica. One change is in flight at a time, so batches are
-// decided in the order they were made. Every node may run one for a range at
-// once: ballots and the version check inside the change keep that safe, and
-// only cost the losers a retry or a refusal.
+// go as one batch through the range's committer, so a burst of commits costs
+// the rounds and syncs of one. One batch is in flight at a time, so batches are
+// decided in the order they were made. No two commits of a batch share a row: a
+// commit that would is held for the next. Every node may run one for a range
+// at once: the version check inside the range's changes keeps that safe, and
+// only costs the losers a refusal.
 //
 // Thread safety: none of its own. Its calls, and the completions it is given,
-// run on the one executor it is built with (Dannan's agreement posts there).
-// It outlives the answer to its change in flight, which Dannan posts once.
+// run on the one executor it is built with, the committer's. It outlives the
+// answer to its batch in flight, which the committer posts once.
 namespace kvasir::txn {
 
 class RangeProposer {
  public:
-  // How a commit ended: committed or refused by the range, or unknown (the
-  // change may or may not have taken effect: read the commit id back).
-  enum class Answer : uint8_t { committed, refused, unknown };
+  using Answer = RangeCommitter::Answer;
   using Done = std::function<void(Answer)>;
   // A wait the caller's clock runs: the simulator's schedule, or a timer.
   using Schedule = std::function<void(std::chrono::milliseconds, std::function<void()>)>;
 
   struct Settings {
-    std::string space;
-    dannan::agree::Slot slot = 0;
-    dannan::agree::Name name;
-    std::vector<dannan::identity::NodeId> replicas;
-    uint64_t version = 0;
     // A batch waits this long for more commits, then goes.
     std::chrono::milliseconds window{10};
     // A batch goes at once when it holds this many.
     size_t most = 64;
-    // Each change's deadline.
-    std::chrono::milliseconds deadline{2000};
   };
 
-  RangeProposer(dannan::agree::Agreement& agreement, boost::asio::any_io_executor executor, Settings settings, Schedule schedule);
+  RangeProposer(RangeCommitter& committer, boost::asio::any_io_executor executor, Settings settings, Schedule schedule);
 
   // Adds the commit to the next batch; `done` is called once, never inline.
   // After stop(), it is answered unknown at once (posted).
-  void submit(Commit commit, Done done);
+  void submit(std::vector<RowWrite> writes, Done done);
 
-  // Before the agreement it proposes on goes: no batch is sent after it, and
+  // Before the committer it sends to goes: no batch is sent after it, and
   // each commit not yet sent is answered unknown (it took no effect, but its
   // caller cannot tell that from a lost answer). The batch in flight is
   // answered as the agreement answers it, if it does.
@@ -71,13 +62,13 @@ class RangeProposer {
 
  private:
   struct Pending {
-    Commit commit;
+    std::vector<RowWrite> writes;
     Done done;
   };
   void arm();
   void send();
 
-  dannan::agree::Agreement& _agreement;
+  RangeCommitter& _committer;
   boost::asio::any_io_executor _executor;
   const Settings _settings;
   const Schedule _schedule;

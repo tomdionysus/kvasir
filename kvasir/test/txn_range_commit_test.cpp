@@ -74,8 +74,7 @@ TEST(TxnRangeCommit, AWriteFromTheCurrentVersionCommits) {
 TEST(TxnRangeCommit, AStaleWriteIsRefusedWhole) {
   RangeState state;
   apply_batch(state, at(10, {txn(1, {{"a", 0, "x"}})}));
-  EXPECT_EQ(apply_batch(state, at(20, {txn(2, {{"a", 1, "first"}}), txn(3, {{"b", 0, "y"}, {"a", 1, "second"}})})),
-            v({Verdict::committed, Verdict::refused}));
+  EXPECT_EQ(apply_batch(state, at(20, {txn(2, {{"a", 1, "first"}}), txn(3, {{"b", 0, "y"}, {"a", 1, "second"}})})), v({Verdict::committed, Verdict::refused}));
   EXPECT_EQ(read_at(state, "a", 20).value, "first");
   EXPECT_FALSE(state.rows.contains("b"));
   EXPECT_EQ(state.position, 2u);
@@ -112,8 +111,7 @@ TEST(TxnRangeCommit, StateAndVerdictsRoundTrip) {
   apply_batch(state, at(0, {Lay{tx(15), 7, {{"c", 0, "z"}}}, Resolve{tx(12), false, 0}}));
   EXPECT_EQ(decode_range(encode_range(state)), state);
   EXPECT_EQ(decode_range({}), RangeState{});
-  const std::vector<Verdict> verdicts{Verdict::committed, Verdict::refused, Verdict::laid, Verdict::resolved, Verdict::not_applied,
-                                      Verdict::unknown};
+  const std::vector<Verdict> verdicts{Verdict::committed, Verdict::refused, Verdict::laid, Verdict::resolved, Verdict::not_applied, Verdict::unknown};
   EXPECT_EQ(decode_verdicts(encode_verdicts(verdicts)), verdicts);
   // Bytes cut short, a verdict that is not one, or another format are
   // refused, never guessed.

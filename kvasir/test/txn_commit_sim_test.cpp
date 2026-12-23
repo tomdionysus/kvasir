@@ -39,6 +39,7 @@
 #include "dannan/test/fixtures/sim/history.h"
 #include "dannan/test/fixtures/sim/serializable.h"
 #include "kvasir/txn/range_commit.h"
+#include "kvasir/txn/range_committer.h"
 #include "kvasir/txn/range_proposer.h"
 
 namespace kvasir::txn {
@@ -66,6 +67,19 @@ std::vector<uint64_t> list_of(const std::string& value) {
 
 std::string with(const std::string& value, uint64_t element) { return value.empty() ? std::to_string(element) : value + "," + std::to_string(element); }
 
+// A row as it stands: the version a writer expects and its committed value
+// (empty: absent).
+struct Current {
+  uint64_t version = 0;
+  std::string value;
+};
+
+Current current(const RangeState& state, const std::string& key) {
+  const auto row = state.rows.find(key);
+  if (row == state.rows.end() || row->second.versions.empty() || !row->second.versions.front().value) return {};
+  return {row->second.version, *row->second.versions.front().value};
+}
+
 // The rule a schedule runs without.
 enum class Broken : uint8_t {
   nothing,
@@ -76,19 +90,17 @@ enum class Broken : uint8_t {
   sharing,        // a proposer's batch holds one commit
 };
 
-dannan::agree::Change change_of(std::vector<Commit> batch, Broken broken) {
+dannan::agree::Change change_of(Batch batch, Broken broken) {
   if (broken != Broken::version_check && broken != Broken::commit_ids) return commit_change(std::move(batch));
-  return [batch = std::move(batch), broken](std::span<const std::optional<dannan::agree::Bytes>> current) {
-    auto state = current.empty() || !current[0] ? RangeState{} : decode_range(*current[0]);
+  return [batch = std::move(batch), broken](std::span<const std::optional<dannan::agree::Bytes>> values) {
+    auto state = values.empty() || !values[0] ? RangeState{} : decode_range(*values[0]);
     auto judged = batch;
     if (broken == Broken::commit_ids) state.applied.clear();
     if (broken == Broken::version_check)
-      for (auto& transaction : judged)
-        for (auto& write : transaction.writes) write.expected = state.rows.contains(write.key) ? state.rows.at(write.key).version : 0;
+      for (auto& operation : judged.operations)
+        for (auto& write : std::get<Commit>(operation).writes) write.expected = current(state, write.key).version;
     const auto verdicts = apply_batch(state, judged);
-    dannan::agree::Changed changed{{encode_range(state)}, encode_verdicts(verdicts)};
-    changed.repeatable = true;
-    return changed;
+    return dannan::agree::Changed{{encode_range(state)}, encode_verdicts(verdicts)};
   };
 }
 
@@ -155,10 +167,9 @@ class Schedule {
     size_t j = 0;
     for (auto& statement : transaction.statements) {
       if (statement.kind != sim::Statement::Kind::read) continue;
-      const auto row = state->rows.find(statement.key);
-      const auto value = row == state->rows.end() ? std::string() : row->second.value;
-      statement.list = list_of(value);
-      transaction.commit.writes.push_back({statement.key, row == state->rows.end() ? 0 : row->second.version, with(value, transaction.elements[j++])});
+      const auto row = current(*state, statement.key);
+      statement.list = list_of(row.value);
+      transaction.commit.writes.push_back({statement.key, row.version, with(row.value, transaction.elements[j++])});
     }
     return transaction;
   }
@@ -170,28 +181,33 @@ class Schedule {
     if (!state) return false;
     bool seen = false;
     for (auto& statement : transaction.statements) {
-      const auto row = state->rows.find(statement.key);
-      if (row != state->rows.end()) statement.list = list_of(row->second.value);
+      statement.list = list_of(current(*state, statement.key).value);
       seen = seen || std::find(statement.list.begin(), statement.list.end(), element) != statement.list.end();
     }
     _history.answer(transaction.index, sim::encode_reads(transaction.statements), _world.now_ms());
     return seen;
   }
 
-  // Sends a transaction's commit from a node; sent again, it is the same commit retried.
+  // Sends a transaction's commit from a node as one stamped change; sent again,
+  // it is the same commit retried. The stamp is the schedule's own until
+  // Dannan's stamped change (0.16.0) chooses it: nothing here reads by stamp.
   void send(Transaction& transaction, size_t from) {
     transaction.answer.reset();
+    Batch batch;
+    batch.operations.push_back(transaction.commit);
+    batch.stamp = stamp_now();
+    batch.now_unix_ms = _world.now_ms();
     _cluster.agreement(from).change(sim::Cluster::space, range_slot, {range_name}, _cluster.ids(), sim::Cluster::genesis_version,
-                                    change_of({transaction.commit}, _broken), {}, 2000ms, _world.io.get_executor(),
+                                    change_of(std::move(batch), _broken), {}, 2000ms, _world.io.get_executor(),
                                     [this, &transaction](dannan::agree::Outcome outcome) {
                                       if (!outcome.committed) return answered(transaction, Answer::unknown);
                                       const auto verdict = decode_verdicts(outcome.result).at(0);
                                       answered(transaction, verdict == Verdict::committed ? Answer::committed : Answer::refused);
                                     });
   }
-  // The same through the node's proposer, in a batch.
+  // The same through the node's proposer, in a batch, laid and resolved stepwise.
   void submit(Transaction& transaction, size_t from) {
-    proposer(from).submit(transaction.commit, [this, &transaction](Answer answer) { answered(transaction, answer); });
+    proposer(from).submit(transaction.commit.writes, [this, &transaction](Answer answer) { answered(transaction, answer); });
   }
   Answer end_of(const Transaction& transaction) {
     until([&] { return transaction.answer.has_value(); }, "a commit's answer");
@@ -213,15 +229,17 @@ class Schedule {
 
   RangeProposer& proposer(size_t i) {
     if (!_proposers[i]) {
+      StepwiseCommitter::Settings range;
+      range.space = sim::Cluster::space;
+      range.slot = range_slot;
+      range.name = range_name;
+      range.replicas = _cluster.ids();
+      range.version = sim::Cluster::genesis_version;
+      _committers[i] = std::make_unique<StepwiseCommitter>(_cluster.agreement(i), _world.io.get_executor(), range, [this] { return stamp_now(); });
       RangeProposer::Settings settings;
-      settings.space = sim::Cluster::space;
-      settings.slot = range_slot;
-      settings.name = range_name;
-      settings.replicas = _cluster.ids();
-      settings.version = sim::Cluster::genesis_version;
       if (_broken == Broken::sharing) settings.most = 1;
       _proposers[i] = std::make_unique<RangeProposer>(
-          _cluster.agreement(i), _world.io.get_executor(), settings,
+          *_committers[i], _world.io.get_executor(), settings,
           [this](std::chrono::milliseconds after, std::function<void()> task) { _world.after(static_cast<uint64_t>(after.count()), std::move(task)); });
     }
     return *_proposers[i];
@@ -231,10 +249,7 @@ class Schedule {
   bool holds(size_t i, const Transaction& transaction) {
     const auto state = _cluster.store(i).state(range_slot, range_name);
     if (!state || !state->value || transaction.commit.writes.empty()) return false;
-    const auto range = decode_range(*state->value);
-    const auto row = range.rows.find(transaction.commit.writes.at(0).key);
-    if (row == range.rows.end()) return false;
-    const auto list = list_of(row->second.value);
+    const auto list = list_of(current(decode_range(*state->value), transaction.commit.writes.at(0).key).value);
     return std::find(list.begin(), list.end(), transaction.elements.at(0)) != list.end();
   }
   // The ballot the node's acceptor has promised.
@@ -275,8 +290,8 @@ class Schedule {
     expect(final.has_value(), "the range did not settle");
     if (!final) return;
     std::map<uint64_t, size_t> present;
-    for (const auto& [key, row] : final->rows)
-      for (const auto element : list_of(row.value)) ++present[element];
+    for (const auto& entry : final->rows)
+      for (const auto element : list_of(current(*final, entry.first).value)) ++present[element];
     for (const auto& transaction : _transactions) {
       const auto& operation = _history.operations().at(transaction.index);
       const auto name = "commit " + std::to_string(transaction.index);
@@ -301,7 +316,8 @@ class Schedule {
   Transaction& open(size_t at, const std::vector<std::string>& rows, bool writing) {
     const uint64_t n = _transactions.size();
     auto& transaction = _transactions.emplace_back();
-    transaction.commit.id = CommitId{at + 1, 1, n + 1};
+    transaction.commit.id = _cluster.agreement(at).operation_id();
+    transaction.commit.issued_unix_ms = _world.now_ms();
     for (const auto& row : rows) transaction.statements.push_back({sim::Statement::Kind::read, row, 0, {}});
     if (writing)
       for (size_t j = 0; j < rows.size(); ++j) {
@@ -311,6 +327,8 @@ class Schedule {
     transaction.index = _history.invoke(n, rows, sim::encode_statements(transaction.statements), _world.now_ms(), at);
     return transaction;
   }
+  // A hybrid stamp: the world's milliseconds, never zero.
+  uint64_t stamp_now() { return 1'000'000 + _world.now_ms(); }
   // An unknown commit may or may not have taken effect: the history leaves it open.
   void answered(Transaction& transaction, Answer answer) {
     transaction.answer = answer;
@@ -326,6 +344,7 @@ class Schedule {
   sim::History _history;
   sim::World _world;
   sim::Cluster _cluster;
+  std::array<std::unique_ptr<StepwiseCommitter>, 3> _committers;
   std::array<std::unique_ptr<RangeProposer>, 3> _proposers;
 };
 
