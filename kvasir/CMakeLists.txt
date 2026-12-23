@@ -108,6 +108,7 @@ add_library(kvasir STATIC
   txn/range_committer.cpp
   txn/cross_range_committer.cpp
   txn/range_proposer.cpp
+  txn/snapshot_reader.cpp
   txn/store.cpp
   version.cpp
 )

@@ -45,7 +45,10 @@ class CrossRangeCommitter {
   // Dannan transaction holds (`dannan::agree::max_txn_parts` until Dannan 0.17.0
   // lifts it: a temporary difference from MySQL, which has no such bound).
   enum class Answer : uint8_t { committed, refused, unknown, too_many_ranges };
-  using Done = std::function<void(Answer)>;
+  // `stamp` is a committed one's commit stamp, zero otherwise: a session's next
+  // snapshot is taken no lower, so that it sees its own commits whatever its
+  // node's clock says.
+  using Done = std::function<void(Answer, uint64_t stamp)>;
 
   // Where a range's register is.
   struct Range {
@@ -97,7 +100,7 @@ class CrossRangeCommitter {
   struct Commit;
   void lay(const std::shared_ptr<Commit>& commit);
   void laid(const std::shared_ptr<Commit>& commit);
-  void answer(const std::shared_ptr<Commit>& commit, Answer answer);
+  void answer(const std::shared_ptr<Commit>& commit, Answer answer, uint64_t stamp = 0);
 
   dannan::agree::Agreement& _agreement;
   boost::asio::any_io_executor _executor;

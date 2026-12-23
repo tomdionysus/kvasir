@@ -16,18 +16,24 @@
 #include <array>
 #include <chrono>
 #include <cstdint>
+#include <functional>
 #include <iterator>
 #include <map>
 #include <memory>
 #include <optional>
 #include <string>
+#include <utility>
 #include <vector>
 
 #include "dannan/agree/transaction.h"
 #include "dannan/test/fixtures/sim/agreement.h"
+#include "dannan/test/fixtures/sim/clients.h"
+#include "dannan/test/fixtures/sim/history.h"
+#include "dannan/test/fixtures/sim/serializable.h"
 #include "kvasir/txn/cross_range_committer.h"
 #include "kvasir/txn/range_commit.h"
 #include "kvasir/txn/range_committer.h"
+#include "kvasir/txn/snapshot_reader.h"
 
 namespace kvasir::txn {
 namespace {
@@ -40,7 +46,7 @@ const dannan::agree::Name range_name{'r'};
 
 class World {
  public:
-  World() : _world(1), _cluster(_world, 3, faults(), true) {}
+  explicit World(uint64_t seed = 1, sim::NetworkFaults misbehaving = faults()) : _world(seed), _cluster(_world, 3, misbehaving, true) {}
   // Every node started again, before any work, with a slot table of `count`:
   // the simulator's is small, so founding it is cheap.
   void with_slots(uint32_t count) {
@@ -87,29 +93,58 @@ class World {
   };
   Race race(const std::string& key, uint64_t ms) {
     Race race;
-    committer(0).commit({{1, {{key, 0, "across"}}}, {2, {{key, 0, "across"}}}}, [&](Answer a) { race.across = a; });
+    committer(0).commit({{1, {{key, 0, "across"}}}, {2, {{key, 0, "across"}}}}, [&](Answer a, uint64_t) { race.across = a; });
     _world.after(ms, [&] { range_one(1).commit({{{key, 0, "alone"}}}, [&](std::vector<RangeCommitter::Answer> a) { race.alone = a.at(0); }); });
     _world.run_until([&] { return race.across && race.alone; }, 1'000'000);
     return race;
   }
 
+  SnapshotReader& reader(size_t at) {
+    auto& slot = _readers[at];
+    if (!slot) {
+      SnapshotReader::Settings settings;
+      settings.space = sim::Cluster::space;
+      slot = std::make_unique<SnapshotReader>(_cluster.agreement(at), _world.io.get_executor(), settings, [this](dannan::agree::Slot) {
+        return std::optional<SnapshotReader::Range>({range_name, _cluster.ids(), sim::Cluster::genesis_version});
+      });
+    }
+    return *slot;
+  }
+  // A range's rows at a snapshot, read from node `at`; none if not answered.
+  std::optional<SnapshotReader::Rows> snapshot(size_t at, dannan::agree::Slot slot, uint64_t stamp) {
+    bool answered = false;
+    std::optional<SnapshotReader::Rows> rows;
+    reader(at).read(slot, {}, stamp, [&](std::optional<SnapshotReader::Rows> r) {
+      answered = true;
+      rows = std::move(r);
+    });
+    _world.run_until([&] { return answered; }, 1'000'000);
+    return rows;
+  }
+
   // The commit's answer, once the world has run to it.
   std::optional<Answer> commit(size_t at, std::map<dannan::agree::Slot, std::vector<RowWrite>> writes) {
     std::optional<Answer> answer;
-    committer(at).commit(std::move(writes), [&](Answer a) { answer = a; });
+    committer(at).commit(std::move(writes), [&](Answer a, uint64_t) { answer = a; });
     _world.run_until([&] { return answer.has_value(); }, 1'000'000);
     return answer;
   }
 
   // A range read strictly from a node; none if the read is not answered.
+  void fetch(size_t at, dannan::agree::Slot slot, std::function<void(std::optional<RangeState>)> done) {
+    _cluster.agreement(at).read(sim::Cluster::space, slot, {range_name}, _cluster.ids(), sim::Cluster::genesis_version, {}, 1000ms, _world.io.get_executor(),
+                                [done = std::move(done)](dannan::agree::Outcome outcome) {
+                                  if (!outcome.committed) return done(std::nullopt);
+                                  done(outcome.values.empty() || !outcome.values[0] ? RangeState{} : decode_range(*outcome.values[0]));
+                                });
+  }
   std::optional<RangeState> read(size_t at, dannan::agree::Slot slot) {
     bool answered = false;
     std::optional<RangeState> state;
-    _cluster.agreement(at).read(sim::Cluster::space, slot, {range_name}, _cluster.ids(), sim::Cluster::genesis_version, {}, 1000ms, _world.io.get_executor(),
-                                [&](dannan::agree::Outcome outcome) {
-                                  answered = true;
-                                  if (outcome.committed) state = outcome.values.empty() || !outcome.values[0] ? RangeState{} : decode_range(*outcome.values[0]);
-                                });
+    fetch(at, slot, [&](std::optional<RangeState> told) {
+      answered = true;
+      state = std::move(told);
+    });
     _world.run_until([&] { return answered; }, 100'000);
     return state;
   }
@@ -174,6 +209,7 @@ class World {
   bool coordinator_dies(Death death) {
     if (commit(1, {{1, {{"k", 0, "old"}}}, {2, {{"k", 0, "old"}}}}) != Answer::committed) return false;
     settle();
+    _between = stamp(0);
     auto& agreement = _cluster.agreement(0);
     const auto executor = _world.io.get_executor();
     dannan::agree::Agreement::TxnOptions options;
@@ -201,6 +237,9 @@ class World {
     return true;
   }
 
+  // A stamp above the commit of "old" and below the dead coordinator's.
+  uint64_t between() const { return _between; }
+
   void restart(size_t at) { _cluster.restart(at); }
 
   // The world run on until the dead coordinator's lifetime has passed.
@@ -225,6 +264,8 @@ class World {
     _world.run_until([] { return false; }, 10'000);
   }
 
+  sim::World& sim() { return _world; }
+
  private:
   static constexpr uint64_t lifetime = 10'000;
   static sim::NetworkFaults faults() {
@@ -238,7 +279,9 @@ class World {
   std::array<uint64_t, 3> _skew{};
   std::array<std::unique_ptr<CrossRangeCommitter>, 3> _committers;
   std::array<std::unique_ptr<StampedCommitter>, 3> _range_one;
+  std::array<std::unique_ptr<SnapshotReader>, 3> _readers;
   std::shared_ptr<dannan::agree::Agreement::Transaction> _dead;
+  uint64_t _between = 0;
 };
 
 std::optional<std::string> value_of(const std::optional<RangeState>& state, const std::string& key) {
@@ -431,6 +474,213 @@ TEST(TxnCrossRangeSim, ACommitOverAnothersRowIsStampedAboveItWhateverTheClocks) 
     EXPECT_EQ(read_at(*two, "a", versions[1].stamp).value, "one") << ahead;
   }
 }
+
+// A snapshot reader waits for nobody. A dead coordinator's rows, every range laid
+// and nothing decided: read as they were, at once, though its lifetime runs; and
+// again once one range was put back and the record cleared, with the intent of
+// the other still there.
+TEST(TxnCrossRangeSim, ASnapshotReadsUnderAPendingTransactionWithoutWaiting) {
+  const SnapshotReader::Rows old{{"k", "old"}};
+  World world;
+  ASSERT_TRUE(world.coordinator_dies(World::Death::after_every_lay));
+  EXPECT_EQ(world.snapshot(1, 1, world.stamp(1)), old);
+  EXPECT_EQ(world.snapshot(1, 2, world.stamp(1)), old);
+  world.outlive();
+  ASSERT_EQ(world.current(1, 1, "k"), (World::Current{false, "old"}));
+  const auto other = world.read(1, 2);
+  ASSERT_TRUE(other);
+  ASSERT_TRUE(other->rows.at("k").intent);
+  EXPECT_EQ(world.snapshot(1, 2, world.stamp(1)), old);
+}
+
+// A transaction committed and not yet resolved is in every snapshot at or above
+// its commit stamp and in none below it.
+TEST(TxnCrossRangeSim, ASnapshotHoldsAnUnresolvedCommitOnlyAboveItsStamp) {
+  World world;
+  ASSERT_TRUE(world.coordinator_dies(World::Death::after_the_commit));
+  for (const dannan::agree::Slot slot : {1u, 2u}) {
+    EXPECT_EQ(world.snapshot(1, slot, world.between()), (SnapshotReader::Rows{{"k", "old"}})) << slot;
+    EXPECT_EQ(world.snapshot(1, slot, world.stamp(1) + 1000), (SnapshotReader::Rows{{"k", "new"}})) << slot;
+    const auto state = world.read(1, slot);
+    ASSERT_TRUE(state);
+    EXPECT_TRUE(state->rows.at("k").intent) << "a snapshot read finished what it met in slot " << slot;
+  }
+}
+
+// Clients on every node running transactions of reads and appends over rows of
+// two ranges, each client one after another, the nodes' clocks apart and the
+// network slow and losing messages. At `snapshot` (REPEATABLE READ) a
+// transaction reads at one stamp, and may append only to a row no newer than it;
+// at `read_committed` each read is at a stamp of its own. An append is made on
+// the row as a current read finds it, that version being what the commit
+// expects. Lists are text, their elements separated by commas.
+class ListClients {
+ public:
+  ListClients(World& world, sim::Isolation level) : _world(world), _level(level) {}
+
+  void run(size_t clients, size_t each) {
+    for (size_t i = 0; i < clients; ++i) {
+      auto client = std::make_shared<Client>();
+      client->number = i;
+      client->at = i % 3;
+      client->left = each;
+      begin(client);
+    }
+    _running = clients;
+    _world.sim().run_until([&] { return _running == 0; }, 20'000'000);
+  }
+  bool finished() const { return _running == 0; }
+  const sim::History& history() const { return _history; }
+  size_t committed = 0;
+  size_t refused = 0;
+
+ private:
+  struct Written {
+    uint64_t expected = 0;
+    std::vector<uint64_t> list;
+  };
+  struct Client {
+    size_t number = 0;
+    size_t at = 0;
+    size_t left = 0;
+    // The session's last commit: no snapshot of its own is below it.
+    uint64_t last = 0;
+    uint64_t snapshot = 0;
+    size_t index = 0;
+    size_t next = 0;
+    std::vector<sim::Statement> statements;
+    std::map<std::string, Written> mine;
+  };
+  using Ref = std::shared_ptr<Client>;
+
+  static dannan::agree::Slot slot_of(const std::string& key) { return key == "y" ? 2 : 1; }
+  static std::vector<uint64_t> parse(const std::string& text) {
+    std::vector<uint64_t> out;
+    for (size_t from = 0; from < text.size();) {
+      const auto comma = text.find(',', from);
+      out.push_back(std::stoull(text.substr(from, comma - from)));
+      from = comma == std::string::npos ? text.size() : comma + 1;
+    }
+    return out;
+  }
+  static std::string print(const std::vector<uint64_t>& list) {
+    std::string out;
+    for (const auto element : list) out += (out.empty() ? "" : ",") + std::to_string(element);
+    return out;
+  }
+
+  uint64_t now(const Ref& me) { return std::max(_world.stamp(me->at), me->last); }
+  void later(std::function<void()> task) { _world.sim().after(1 + _world.sim().random.below(5), std::move(task)); }
+
+  void begin(const Ref& me) {
+    if (me->left == 0) {
+      --_running;
+      return;
+    }
+    --me->left;
+    me->statements = sim::random_transaction(_world.sim().random, {"x", "y", "z"}, _elements);
+    me->index = _history.invoke(me->number, {}, sim::encode_statements(me->statements), _world.sim().now_ms(), me->at);
+    me->next = 0;
+    me->mine.clear();
+    me->snapshot = now(me);
+    later([this, me] { step(me); });
+  }
+  void cancel(const Ref& me) {
+    ++refused;
+    _history.cancel(me->index, _world.sim().now_ms());
+    later([this, me] { begin(me); });
+  }
+  void step(const Ref& me) {
+    if (me->next == me->statements.size()) return commit(me);
+    auto& statement = me->statements[me->next];
+    if (const auto mine = me->mine.find(statement.key); mine != me->mine.end()) {
+      if (statement.kind == sim::Statement::Kind::read)
+        statement.list = mine->second.list;
+      else
+        mine->second.list.push_back(statement.element);
+      ++me->next;
+      return later([this, me] { step(me); });
+    }
+    if (statement.kind == sim::Statement::Kind::append) return lock(me, 0);
+    if (_level == sim::Isolation::read_committed) me->snapshot = now(me);
+    _world.reader(me->at).read(slot_of(statement.key), {statement.key, statement.key + '\0'}, me->snapshot,
+                               [this, me](std::optional<SnapshotReader::Rows> rows) {
+                                 if (!rows) return cancel(me);
+                                 auto& asked = me->statements[me->next++];
+                                 if (const auto row = rows->find(asked.key); row != rows->end()) asked.list = parse(row->second);
+                                 later([this, me] { step(me); });
+                               });
+  }
+  // An append's current read: an intent met is finished, or waited out.
+  void lock(const Ref& me, size_t tries) {
+    if (tries == 20) return cancel(me);
+    const auto slot = slot_of(me->statements[me->next].key);
+    _world.fetch(me->at, slot, [this, me, slot, tries](std::optional<RangeState> state) {
+      if (!state) return cancel(me);
+      const auto& statement = me->statements[me->next];
+      Written written;
+      if (const auto row = state->rows.find(statement.key); row != state->rows.end()) {
+        if (row->second.intent)
+          return _world.committer(me->at).finish(
+              slot, *row->second.intent, [this, me, tries](CrossRangeCommitter::Met) { later([this, me, tries] { lock(me, tries + 1); }); });
+        const auto& newest = row->second.versions.front();
+        if (_level == sim::Isolation::snapshot && newest.stamp > me->snapshot) return cancel(me);
+        written.expected = row->second.version;
+        written.list = parse(newest.value.value_or(""));
+      }
+      written.list.push_back(statement.element);
+      me->mine[statement.key] = std::move(written);
+      ++me->next;
+      later([this, me] { step(me); });
+    });
+  }
+  void commit(const Ref& me) {
+    if (_world.sim().random.one_in(10)) return cancel(me);
+    std::map<dannan::agree::Slot, std::vector<RowWrite>> writes;
+    for (const auto& [key, written] : me->mine) writes[slot_of(key)].push_back({key, written.expected, print(written.list)});
+    _world.committer(me->at).commit(std::move(writes), [this, me](Answer answer, uint64_t stamp) {
+      if (answer == Answer::refused) return cancel(me);
+      if (answer == Answer::committed) {
+        ++committed;
+        me->last = std::max(me->last, stamp);
+        _history.answer(me->index, sim::encode_reads(me->statements), _world.sim().now_ms());
+      }
+      // Unknown: never answered, so the checker takes it either way.
+      later([this, me] { begin(me); });
+    });
+  }
+
+  World& _world;
+  const sim::Isolation _level;
+  sim::History _history;
+  uint64_t _elements = 0;
+  size_t _running = 0;
+};
+
+// The level a session asked for is the level it had, its own earlier commits
+// seen by it (`Order::session`), over ranges and from every node.
+class TxnCrossRangeIsolation : public testing::TestWithParam<sim::Isolation> {};
+
+TEST_P(TxnCrossRangeIsolation, NoAnomalyOverTwoRangesFromEveryNode) {
+  sim::NetworkFaults faults;
+  faults.max_delay_ms = 5;
+  faults.drop_one_in = 100;
+  World world(7, faults);
+  world.skew(0, 40);
+  world.skew(1, -40);
+  ListClients clients(world, GetParam());
+  clients.run(6, 40);
+  ASSERT_TRUE(clients.finished());
+  const auto verdict = sim::check_isolation(clients.history(), GetParam(), sim::Order::session);
+  for (const auto& anomaly : verdict.anomalies) ADD_FAILURE() << anomaly.kind << ": " << anomaly.why;
+  EXPECT_TRUE(verdict.ok);
+  // Enough of both, or the run showed nothing.
+  EXPECT_GT(clients.committed, 60u);
+  EXPECT_GT(clients.refused, 20u);
+}
+
+INSTANTIATE_TEST_SUITE_P(Levels, TxnCrossRangeIsolation, testing::Values(sim::Isolation::snapshot, sim::Isolation::read_committed),
+                         [](const auto& level) { return level.param == sim::Isolation::snapshot ? "Snapshot" : "ReadCommitted"; });
 
 }  // namespace
 }  // namespace kvasir::txn

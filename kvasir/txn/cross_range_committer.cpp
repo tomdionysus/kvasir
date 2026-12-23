@@ -93,12 +93,13 @@ void CrossRangeCommitter::laid(const std::shared_ptr<Commit>& commit) {
     return answer(commit, Answer::refused);
   }
   commit->transaction->commit(commit->slots(), commit->after, resolver(), _settings.deadline, _executor, [this, commit](dannan::agree::TxnOutcome outcome) {
-    answer(commit, outcome.committed ? Answer::committed : outcome.unknown ? Answer::unknown : Answer::refused);
+    if (outcome.committed) return answer(commit, Answer::committed, outcome.commit_stamp);
+    answer(commit, outcome.unknown ? Answer::unknown : Answer::refused);
   });
 }
 
-void CrossRangeCommitter::answer(const std::shared_ptr<Commit>& commit, Answer answer) {
-  boost::asio::post(_executor, [commit, answer] { commit->done(answer); });
+void CrossRangeCommitter::answer(const std::shared_ptr<Commit>& commit, Answer answer, uint64_t stamp) {
+  boost::asio::post(_executor, [commit, answer, stamp] { commit->done(answer, stamp); });
 }
 
 void CrossRangeCommitter::finish(dannan::agree::Slot slot, const RangeState::Intent& met, std::function<void(Met)> done) {
