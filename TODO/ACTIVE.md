@@ -56,9 +56,10 @@ it. What landed, and how, is in `TODO/COMPLETED.md`; this file is the plan.
   recorder and replay now give binary strings in hexadecimal, and the list is
   5035 statements, re-recorded, with BINARY(n) and the 1301 edges added. The
   only older row that changes in fact is `CAST('abc' AS BINARY(5))`, so the
-  mended cast is needed for the gate. Next, in order: see the packet tests
-  fail (the red build), then green on the filter; the whole gate; the audit
-  entry below; merge. The compatibility page, the man page and the shipped
+  mended cast is needed for the gate. The red run is done (2026-12-23: 6
+  new tests failed, each for its intended reason, 93 passed). Next, in order:
+  the whole suite green with the code; clang-format; the audit entry below;
+  merge. The compatibility page, the man page and the shipped
   config are written on the branch.
 - **The Tir Admin plugin moves up** (the maintainer, relayed by the
   coordinator 2026-12-23: "Your Tir Admin plugin should be higher priority";
