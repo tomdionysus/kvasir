@@ -78,7 +78,7 @@ void CrossRangeCommitter::lay(const std::shared_ptr<Commit>& commit) {
         [this, commit, i](dannan::agree::Outcome outcome) {
           auto& told = commit->parts[i];
           told.ended = true;
-          told.laid = outcome.committed && decode_verdicts(outcome.result) == std::vector<Verdict>{Verdict::laid};
+          told.laid = outcome.committed && decode_applied(outcome.result) == std::vector<Applied>{{Verdict::laid}};
           if (told.laid) commit->after = std::max(commit->after, outcome.stamp_floor.value_or(0));
           if (++commit->ended == commit->parts.size()) laid(commit);
         },

@@ -24,11 +24,31 @@ constexpr uint8_t range_format = 2;
 // The largest row value a range state holds (MySQL's largest row, a LONGBLOB).
 constexpr size_t value_maximum = 4u * 1024 * 1024 * 1024 - 1;
 
-bool live(const RangeState::Row& row) { return !row.versions.empty() && row.versions.front().value.has_value(); }
-
 uint64_t current_version(const RangeState& state, const std::string& key) {
   const auto it = state.rows.find(key);
-  return it == state.rows.end() || !live(it->second) ? 0 : it->second.version;
+  return it == state.rows.end() ? 0 : it->second.version();
+}
+
+void write_applied(dannan::net::Writer& w, const Applied& applied) {
+  w.u8(static_cast<uint8_t>(applied.verdict));
+  w.u64(applied.stamp);
+}
+
+Applied read_applied(dannan::net::Reader& r) {
+  const auto byte = r.u8();
+  if (byte < static_cast<uint8_t>(Verdict::committed) || byte > static_cast<uint8_t>(Verdict::unknown))
+    throw dannan::net::DecodeError("a verdict is 1 to 6, not " + std::to_string(byte));
+  return Applied{static_cast<Verdict>(byte), r.u64()};
+}
+
+// A commit as the applied window remembers it.
+std::optional<Applied> remembered(const dannan::agree::AppliedWindow& window, const dannan::agree::OperationId& id) {
+  const auto reply = window.find(id);
+  if (!reply) return std::nullopt;
+  dannan::net::Reader r(*reply);
+  const auto applied = read_applied(r);
+  r.finish();
+  return applied;
 }
 
 bool holds_intent(const RangeState& state, const std::string& key) {
@@ -42,31 +62,31 @@ bool all_current(const RangeState& state, const std::vector<RowWrite>& writes) {
   return true;
 }
 
-void put_version(RangeState::Row& row, uint64_t position, uint64_t stamp, std::optional<std::string> value) {
-  row.version = position;
+void put_version(RangeState::Row& row, uint64_t stamp, std::optional<std::string> value) {
   row.versions.insert(row.versions.begin(), RangeState::Version{stamp, std::move(value)});
 }
 
-Verdict apply_commit(RangeState& state, dannan::agree::AppliedWindow& window, const Commit& commit, uint64_t stamp, uint64_t now) {
-  if (const auto first = window.find(commit.id); first && first->size() == 1) return static_cast<Verdict>((*first)[0]);
-  const Verdict verdict = all_current(state, commit.writes) ? Verdict::committed : Verdict::refused;
-  switch (window.note(commit.id, dannan::agree::Bytes{static_cast<uint8_t>(verdict)}, commit.issued_unix_ms, now)) {
+Applied apply_commit(RangeState& state, dannan::agree::AppliedWindow& window, const Commit& commit, uint64_t stamp, uint64_t now) {
+  if (const auto first = remembered(window, commit.id)) return *first;
+  const Applied applied = all_current(state, commit.writes) ? Applied{Verdict::committed, stamp} : Applied{Verdict::refused};
+  dannan::net::Writer reply;
+  write_applied(reply, applied);
+  switch (window.note(commit.id, reply.take(), commit.issued_unix_ms, now)) {
     case dannan::agree::Noted::noted:
       break;
     case dannan::agree::Noted::too_old:
-      return Verdict::unknown;
+      return {Verdict::unknown};
     case dannan::agree::Noted::full:
     case dannan::agree::Noted::ahead:
-      return Verdict::not_applied;
+      return {Verdict::not_applied};
     case dannan::agree::Noted::released:
       // Released by its issuer, so applied before: a retry that must not
       // apply again, and whose first answer is gone.
-      return Verdict::unknown;
+      return {Verdict::unknown};
   }
-  if (verdict == Verdict::refused) return verdict;
-  const uint64_t position = ++state.position;
-  for (const auto& write : commit.writes) put_version(state.rows[write.key], position, stamp, write.value);
-  return verdict;
+  if (applied.verdict == Verdict::committed)
+    for (const auto& write : commit.writes) put_version(state.rows[write.key], stamp, write.value);
+  return applied;
 }
 
 Verdict apply_lay(RangeState& state, const Lay& lay) {
@@ -83,19 +103,13 @@ Verdict apply_lay(RangeState& state, const Lay& lay) {
 
 Verdict apply_resolve(RangeState& state, const Resolve& resolve) {
   if (state.resolved.contains(resolve.id)) return Verdict::resolved;
-  bool wrote = false;
-  uint64_t position = state.position;
   for (auto it = state.rows.begin(); it != state.rows.end();) {
     auto& row = it->second;
     if (!row.intent || row.intent->id != resolve.id) {
       ++it;
       continue;
     }
-    if (resolve.committed) {
-      if (!wrote) position = ++state.position;
-      wrote = true;
-      put_version(row, position, resolve.commit_stamp, std::move(row.intent->value));
-    }
+    if (resolve.committed) put_version(row, resolve.commit_stamp, std::move(row.intent->value));
     row.intent.reset();
     it = row.versions.empty() ? state.rows.erase(it) : std::next(it);
   }
@@ -131,23 +145,23 @@ void forget(RangeState& state, uint64_t before) {
 
 }  // namespace
 
-std::vector<Verdict> apply_batch(RangeState& state, const Batch& batch, const RangeBounds& bounds) {
+std::vector<Applied> apply_batch(RangeState& state, const Batch& batch, const RangeBounds& bounds) {
   auto window = state.applied.empty() ? dannan::agree::AppliedWindow(bounds.window) : dannan::agree::AppliedWindow::decode(state.applied, bounds.window);
   bool noted = false;
   if (batch.release) {
     window.release(batch.release->issuer, batch.release->open);
     noted = true;
   }
-  std::vector<Verdict> out;
+  std::vector<Applied> out;
   out.reserve(batch.operations.size());
   for (const auto& operation : batch.operations) {
     if (const auto* commit = std::get_if<Commit>(&operation)) {
       out.push_back(apply_commit(state, window, *commit, batch.stamp, batch.now_unix_ms));
       noted = true;
     } else if (const auto* lay = std::get_if<Lay>(&operation)) {
-      out.push_back(apply_lay(state, *lay));
+      out.push_back({apply_lay(state, *lay)});
     } else {
-      out.push_back(apply_resolve(state, std::get<Resolve>(operation)));
+      out.push_back({apply_resolve(state, std::get<Resolve>(operation))});
     }
   }
   if (noted) state.applied = window.encode();
@@ -156,11 +170,9 @@ std::vector<Verdict> apply_batch(RangeState& state, const Batch& batch, const Ra
   return out;
 }
 
-std::optional<Verdict> applied_verdict(const RangeState& state, const dannan::agree::OperationId& id, const RangeBounds& bounds) {
+std::optional<Applied> find_applied(const RangeState& state, const dannan::agree::OperationId& id, const RangeBounds& bounds) {
   if (state.applied.empty()) return std::nullopt;
-  const auto reply = dannan::agree::AppliedWindow::decode(state.applied, bounds.window).find(id);
-  if (!reply || reply->size() != 1) return std::nullopt;
-  return static_cast<Verdict>(reply->front());
+  return remembered(dannan::agree::AppliedWindow::decode(state.applied, bounds.window), id);
 }
 
 Seen read_at(const RangeState& state, const std::string& key, uint64_t stamp) {
@@ -206,22 +218,14 @@ uint64_t read_count(dannan::net::Reader& r, const char* what) {
   return count;
 }
 
-Verdict verdict_of(uint8_t byte) {
-  if (byte < static_cast<uint8_t>(Verdict::committed) || byte > static_cast<uint8_t>(Verdict::unknown))
-    throw dannan::net::DecodeError("a verdict is 1 to 6, not " + std::to_string(byte));
-  return static_cast<Verdict>(byte);
-}
-
 }  // namespace
 
 dannan::net::Bytes encode_range(const RangeState& state) {
   dannan::net::Writer w;
   w.u8(range_format);
-  w.u64(state.position);
   w.u64(state.rows.size());
   for (const auto& [key, row] : state.rows) {
     w.string(key);
-    w.u64(row.version);
     w.u64(row.versions.size());
     for (const auto& version : row.versions) {
       w.u64(version.stamp);
@@ -246,12 +250,10 @@ RangeState decode_range(std::span<const uint8_t> bytes) {
   if (bytes.empty()) return state;
   dannan::net::Reader r(bytes);
   if (const auto format = r.u8(); format != range_format) throw dannan::net::DecodeError("a range's format is 2, not " + std::to_string(format));
-  state.position = r.u64();
   const auto rows = read_count(r, "rows");
   for (uint64_t i = 0; i < rows; ++i) {
     auto key = r.string(value_maximum);
     RangeState::Row row;
-    row.version = r.u64();
     const auto versions = read_count(r, "versions");
     for (uint64_t j = 0; j < versions; ++j) {
       RangeState::Version version;
@@ -278,19 +280,19 @@ RangeState decode_range(std::span<const uint8_t> bytes) {
   return state;
 }
 
-dannan::net::Bytes encode_verdicts(const std::vector<Verdict>& verdicts) {
+dannan::net::Bytes encode_applied(const std::vector<Applied>& applied) {
   dannan::net::Writer w;
-  w.u32(static_cast<uint32_t>(verdicts.size()));
-  for (const auto verdict : verdicts) w.u8(static_cast<uint8_t>(verdict));
+  w.u32(static_cast<uint32_t>(applied.size()));
+  for (const auto& each : applied) write_applied(w, each);
   return w.take();
 }
 
-std::vector<Verdict> decode_verdicts(std::span<const uint8_t> bytes) {
+std::vector<Applied> decode_applied(std::span<const uint8_t> bytes) {
   dannan::net::Reader r(bytes);
   const auto count = r.u32();
-  if (count > r.remaining()) throw dannan::net::DecodeError("a verdict list claims more verdicts than its bytes hold");
-  std::vector<Verdict> out;
-  for (uint32_t i = 0; i < count; ++i) out.push_back(verdict_of(r.u8()));
+  if (count > r.remaining()) throw dannan::net::DecodeError("a list of what became of a batch claims more than its bytes hold");
+  std::vector<Applied> out;
+  for (uint32_t i = 0; i < count; ++i) out.push_back(read_applied(r));
   r.finish();
   return out;
 }
@@ -299,8 +301,8 @@ namespace {
 
 dannan::agree::Changed changed_by(const Batch& batch, const RangeBounds& bounds, std::span<const std::optional<dannan::agree::Bytes>> current) {
   auto state = current.empty() || !current[0] ? RangeState{} : decode_range(*current[0]);
-  const auto verdicts = apply_batch(state, batch, bounds);
-  return dannan::agree::Changed{{encode_range(state)}, encode_verdicts(verdicts)};
+  const auto applied = apply_batch(state, batch, bounds);
+  return dannan::agree::Changed{{encode_range(state)}, encode_applied(applied)};
 }
 
 }  // namespace

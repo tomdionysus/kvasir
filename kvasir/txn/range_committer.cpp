@@ -18,7 +18,7 @@ struct StepwiseCommitter::Batch {
   std::shared_ptr<dannan::agree::Agreement::Transaction> transaction;
   // Per commit: whether its lay was taken.
   std::vector<bool> laid;
-  std::vector<Answer> answers;
+  std::vector<Told> told;
 };
 
 StepwiseCommitter::StepwiseCommitter(dannan::agree::Agreement& agreement, boost::asio::any_io_executor executor, Settings settings, Stamp now)
@@ -26,7 +26,7 @@ StepwiseCommitter::StepwiseCommitter(dannan::agree::Agreement& agreement, boost:
 
 void StepwiseCommitter::commit(std::vector<std::vector<RowWrite>> commits, Done done) {
   auto batch = std::make_shared<Batch>();
-  batch->answers.assign(commits.size(), Answer::refused);
+  batch->told.assign(commits.size(), Told{Answer::refused});
   batch->laid.assign(commits.size(), false);
   batch->commits = std::move(commits);
   batch->done = std::move(done);
@@ -51,10 +51,10 @@ void StepwiseCommitter::lay(std::shared_ptr<Batch> batch) {
       _executor,
       [this, batch](dannan::agree::Outcome outcome) {
         if (!outcome.committed) return abort(batch);
-        const auto verdicts = decode_verdicts(outcome.result);
+        const auto applied = decode_applied(outcome.result);
         bool any = false;
-        for (size_t i = 0; i < batch->commits.size() && i < verdicts.size(); ++i) {
-          batch->laid[i] = verdicts[i] == Verdict::laid;
+        for (size_t i = 0; i < batch->commits.size() && i < applied.size(); ++i) {
+          batch->laid[i] = applied[i].verdict == Verdict::laid;
           any = any || batch->laid[i];
         }
         if (!any) return abort(batch);
@@ -66,7 +66,7 @@ void StepwiseCommitter::lay(std::shared_ptr<Batch> batch) {
 void StepwiseCommitter::decide(std::shared_ptr<Batch> batch, uint64_t after) {
   batch->transaction->commit({_settings.slot}, after, resolver(), _settings.deadline, _executor, [this, batch](dannan::agree::TxnOutcome outcome) {
     for (size_t i = 0; i < batch->commits.size(); ++i)
-      if (batch->laid[i]) batch->answers[i] = outcome.committed ? Answer::committed : outcome.unknown ? Answer::unknown : Answer::refused;
+      if (batch->laid[i]) batch->told[i] = outcome.committed ? Told{Answer::committed, outcome.commit_stamp} : Told{outcome.unknown ? Answer::unknown : Answer::refused};
     answer(batch);
   });
 }
@@ -77,7 +77,7 @@ void StepwiseCommitter::abort(std::shared_ptr<Batch> batch) {
 }
 
 void StepwiseCommitter::answer(const std::shared_ptr<Batch>& batch) {
-  boost::asio::post(_executor, [batch] { batch->done(batch->answers); });
+  boost::asio::post(_executor, [batch] { batch->done(batch->told); });
 }
 
 void resolve_range(dannan::agree::Agreement& agreement, const boost::asio::any_io_executor& executor, const std::string& space, dannan::agree::Slot slot,
@@ -106,10 +106,10 @@ dannan::agree::Agreement::Resolver StepwiseCommitter::resolver() {
 
 namespace {
 
-RangeCommitter::Answer answer_of(Verdict verdict) {
-  if (verdict == Verdict::committed) return RangeCommitter::Answer::committed;
+RangeCommitter::Told told_of(const Applied& applied) {
+  if (applied.verdict == Verdict::committed) return {RangeCommitter::Answer::committed, applied.stamp};
   // Refused and not applied alike took no effect.
-  return verdict == Verdict::unknown ? RangeCommitter::Answer::unknown : RangeCommitter::Answer::refused;
+  return {applied.verdict == Verdict::unknown ? RangeCommitter::Answer::unknown : RangeCommitter::Answer::refused};
 }
 
 }  // namespace
@@ -131,32 +131,34 @@ void StampedCommitter::commit(std::vector<std::vector<RowWrite>> commits, Done d
   _agreement.change_stamped(_settings.space, _settings.slot, {_settings.name}, _settings.replicas, _settings.version, stamped_commit_change(std::move(batch)),
                             _now, _settings.deadline, _executor, [this, ids = std::move(ids), done = std::move(done)](dannan::agree::Outcome outcome) {
                               if (outcome.unknown) return settle(ids, done);
-                              std::vector<Answer> answers;
+                              // Each commit's own stamp, not the outcome's: an attempt
+                              // that met it already applied commits at a later one.
+                              std::vector<Told> told;
                               if (outcome.committed)
-                                for (const auto verdict : decode_verdicts(outcome.result)) answers.push_back(answer_of(verdict));
-                              answers.resize(ids.size(), Answer::refused);
-                              answer(ids, std::move(answers), done);
+                                for (const auto& applied : decode_applied(outcome.result)) told.push_back(told_of(applied));
+                              told.resize(ids.size(), Told{Answer::refused});
+                              answer(ids, std::move(told), done);
                             });
 }
 
 void StampedCommitter::settle(Ids ids, Done done) {
   _agreement.read(_settings.space, _settings.slot, {_settings.name}, _settings.replicas, _settings.version, {}, _settings.deadline, _executor,
                   [this, ids = std::move(ids), done = std::move(done)](dannan::agree::Outcome outcome) {
-                    std::vector<Answer> answers(ids.size(), Answer::unknown);
+                    std::vector<Told> told(ids.size());
                     if (outcome.committed) {
                       const auto state = outcome.values.empty() || !outcome.values[0] ? RangeState{} : decode_range(*outcome.values[0]);
                       for (size_t i = 0; i < ids.size(); ++i) {
-                        const auto verdict = applied_verdict(state, ids[i]);
-                        answers[i] = verdict ? answer_of(*verdict) : Answer::refused;
+                        const auto applied = find_applied(state, ids[i]);
+                        told[i] = applied ? told_of(*applied) : Told{Answer::refused};
                       }
                     }
-                    answer(ids, std::move(answers), done);
+                    answer(ids, std::move(told), done);
                   });
 }
 
-void StampedCommitter::answer(const Ids& ids, std::vector<Answer> answers, Done done) {
+void StampedCommitter::answer(const Ids& ids, std::vector<Told> told, Done done) {
   for (const auto& id : ids) _open.erase(id.counter());
-  boost::asio::post(_executor, [answers = std::move(answers), done = std::move(done)] { done(answers); });
+  boost::asio::post(_executor, [told = std::move(told), done = std::move(done)] { done(told); });
 }
 
 }  // namespace kvasir::txn

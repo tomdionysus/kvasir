@@ -35,8 +35,8 @@
 // snapshot, so a snapshot across ranges reads each range at one stamp.
 namespace kvasir::txn {
 
-// One row an operation writes: the version it read the row at (0 for a row
-// it found absent), and its new value (none: deleted).
+// One row an operation writes: the version it read the row at (the stamp its
+// newest version committed at, 0 for a row it found absent or deleted), and its new value (none: deleted).
 struct RowWrite {
   std::string key;
   uint64_t expected = 0;
@@ -90,6 +90,15 @@ enum class Verdict : uint8_t {
   unknown = 6,
 };
 
+// What became of an operation: its verdict, and for a committed commit the
+// stamp its rows were written at. A commit met again keeps the stamp it was
+// first applied at, whatever stamp the change that met it commits at.
+struct Applied {
+  Verdict verdict = Verdict::unknown;
+  uint64_t stamp = 0;
+  friend bool operator==(const Applied&, const Applied&) = default;
+};
+
 // One change's operations, applied in order, and what the change knows.
 struct Batch {
   std::vector<Operation> operations;
@@ -132,18 +141,17 @@ struct RangeState {
     friend bool operator==(const Intent&, const Intent&) = default;
   };
   struct Row {
-    // The position of the transaction that last wrote it: what an expected
-    // version is checked against.
-    uint64_t version = 0;
     // Newest first. Empty for a row that only an intent holds.
     std::vector<Version> versions;
     std::optional<Intent> intent;
+    // What an expected version is checked against: the stamp of the newest
+    // version, 0 for a row absent or deleted. A range's stamps only rise, and
+    // no two commits of one stamp share a row, so it names one write.
+    uint64_t version() const { return versions.empty() || !versions.front().value ? 0 : versions.front().stamp; }
     friend bool operator==(const Row&, const Row&) = default;
   };
-  // The number of transactions applied.
-  uint64_t position = 0;
   std::map<std::string, Row> rows;
-  // The commits applied, by id, with their verdicts: Dannan's AppliedWindow,
+  // The commits applied, by id, with what became of them: Dannan's AppliedWindow,
   // as it encodes itself (empty: none yet).
   dannan::agree::Bytes applied;
   // The transactions resolved here, and the floor at or below whose begin
@@ -159,12 +167,12 @@ struct RangeBounds {
   dannan::agree::AppliedWindowBounds window{.encoding = dannan::agree::WindowEncoding::v3};
 };
 
-// Applies the batch in order and gives each operation's verdict.
-std::vector<Verdict> apply_batch(RangeState& state, const Batch& batch, const RangeBounds& bounds = {});
+// Applies the batch in order and tells what became of each operation.
+std::vector<Applied> apply_batch(RangeState& state, const Batch& batch, const RangeBounds& bounds = {});
 
-// What the commit `id` was answered as it was applied; none if the range's
+// What became of the commit `id` as it was applied; none if the range's
 // applied window does not hold it.
-std::optional<Verdict> applied_verdict(const RangeState& state, const dannan::agree::OperationId& id, const RangeBounds& bounds = {});
+std::optional<Applied> find_applied(const RangeState& state, const dannan::agree::OperationId& id, const RangeBounds& bounds = {});
 
 // What a reader at `stamp` sees of a row: the newest committed version at or
 // below it (none: absent or deleted), and the intent the row holds, which the
@@ -181,11 +189,11 @@ Seen read_at(const RangeState& state, const std::string& key, uint64_t stamp);
 // dannan::net::DecodeError; empty bytes are a range never written.
 dannan::net::Bytes encode_range(const RangeState& state);
 RangeState decode_range(std::span<const uint8_t> bytes);
-dannan::net::Bytes encode_verdicts(const std::vector<Verdict>& verdicts);
-std::vector<Verdict> decode_verdicts(std::span<const uint8_t> bytes);
+dannan::net::Bytes encode_applied(const std::vector<Applied>& applied);
+std::vector<Applied> decode_applied(std::span<const uint8_t> bytes);
 
 // The agreed change for one range's name: the batch applied to its current
-// value, its result the batch's verdicts. Deterministic. Not repeatable: a
+// value, its result what became of each operation. Deterministic. Not repeatable: a
 // stamped change never is (Dannan), and an unknown outcome is settled by
 // reading the ids back. A batch holding a Commit without a stamp is refused
 // here (std::invalid_argument).

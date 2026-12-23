@@ -34,7 +34,8 @@ namespace kvasir::txn {
 class RangeProposer {
  public:
   using Answer = RangeCommitter::Answer;
-  using Done = std::function<void(Answer)>;
+  // `stamp` is a committed one's commit stamp, zero otherwise.
+  using Done = std::function<void(Answer, uint64_t stamp)>;
   // A wait the caller's clock runs: the simulator's schedule, or a timer.
   using Schedule = std::function<void(std::chrono::milliseconds, std::function<void()>)>;
 

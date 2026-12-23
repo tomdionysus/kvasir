@@ -19,7 +19,7 @@ RangeProposer::RangeProposer(RangeCommitter& committer, boost::asio::any_io_exec
     : _committer(committer), _executor(std::move(executor)), _settings(std::move(settings)), _schedule(std::move(schedule)) {}
 
 void RangeProposer::submit(std::vector<RowWrite> writes, Done done) {
-  if (_stopped) return boost::asio::post(_executor, [done = std::move(done)] { done(Answer::unknown); });
+  if (_stopped) return boost::asio::post(_executor, [done = std::move(done)] { done(Answer::unknown, 0); });
   _pending.push_back({std::move(writes), std::move(done)});
   if (_pending.size() >= _settings.most && !_in_flight) return send();
   arm();
@@ -38,7 +38,7 @@ void RangeProposer::arm() {
 
 void RangeProposer::stop() {
   _stopped = true;
-  for (auto& pending : _pending) boost::asio::post(_executor, [done = std::move(pending.done)] { done(Answer::unknown); });
+  for (auto& pending : _pending) boost::asio::post(_executor, [done = std::move(pending.done)] { done(Answer::unknown, 0); });
   _pending.clear();
 }
 
@@ -65,12 +65,12 @@ void RangeProposer::send() {
   for (const auto& pending : batch) commits.push_back(pending.writes);
   _in_flight = true;
   ++_batches;
-  _committer.commit(std::move(commits), [this, batch = std::move(batch)](std::vector<Answer> answers) {
+  _committer.commit(std::move(commits), [this, batch = std::move(batch)](std::vector<RangeCommitter::Told> told) {
     _in_flight = false;
     for (size_t i = 0; i < batch.size(); ++i) {
-      const auto answer = i < answers.size() ? answers[i] : Answer::unknown;
+      const auto one = i < told.size() ? told[i] : RangeCommitter::Told{};
       // Posted, never inline: a commit's caller may submit again from its answer.
-      boost::asio::post(_executor, [done = batch[i].done, answer] { done(answer); });
+      boost::asio::post(_executor, [done = batch[i].done, one] { done(one.answer, one.stamp); });
     }
     // What arrived while this batch was in flight, or was held from it, goes next (not after stop()).
     if (!_pending.empty()) arm();

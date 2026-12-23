@@ -94,7 +94,7 @@ class World {
   Race race(const std::string& key, uint64_t ms) {
     Race race;
     committer(0).commit({{1, {{key, 0, "across"}}}, {2, {{key, 0, "across"}}}}, [&](Answer a, uint64_t) { race.across = a; });
-    _world.after(ms, [&] { range_one(1).commit({{{key, 0, "alone"}}}, [&](std::vector<RangeCommitter::Answer> a) { race.alone = a.at(0); }); });
+    _world.after(ms, [&] { range_one(1).commit({{{key, 0, "alone"}}}, [&](std::vector<RangeCommitter::Told> told) { race.alone = told.at(0).answer; }); });
     _world.run_until([&] { return race.across && race.alone; }, 1'000'000);
     return race;
   }
@@ -187,7 +187,7 @@ class World {
     const auto state = read(at, slot);
     if (!state || !state->rows.contains("k")) return std::nullopt;
     Batch batch;
-    batch.operations.push_back(Lay{transaction.id(), transaction.record_slot(), {{"k", state->rows.at("k").version, "new"}}});
+    batch.operations.push_back(Lay{transaction.id(), transaction.record_slot(), {{"k", state->rows.at("k").version(), "new"}}});
     bool ended = false;
     std::optional<Verdict> verdict;
     _cluster.agreement(at).change(
@@ -195,7 +195,7 @@ class World {
         _world.io.get_executor(),
         [&](dannan::agree::Outcome outcome) {
           ended = true;
-          if (outcome.committed) verdict = decode_verdicts(outcome.result).at(0);
+          if (outcome.committed) verdict = decode_applied(outcome.result).at(0).verdict;
           if (after) *after = std::max(*after, outcome.stamp_floor.value_or(0));
         },
         0);
@@ -479,7 +479,7 @@ TEST(TxnCrossRangeSim, ACommitOverAnothersRowIsStampedAboveItWhateverTheClocks) 
     // The clocks are still that far apart: settling runs the world's on.
     const auto first = before->rows.at("a").versions.at(0).stamp;
     ASSERT_EQ(world.stamp(1) < first, ahead > 0);
-    ASSERT_EQ(world.commit(1, {{1, {{"b", 0, "two"}}}, {2, {{"a", before->rows.at("a").version, "two"}}}}), Answer::committed);
+    ASSERT_EQ(world.commit(1, {{1, {{"b", 0, "two"}}}, {2, {{"a", before->rows.at("a").version(), "two"}}}}), Answer::committed);
     const auto told = world.told();
     world.settle();
     const auto one = world.read(2, 1);
@@ -544,7 +544,7 @@ TEST(TxnCrossRangeSim, ACommitAfterASnapshotReadGoesAboveItWhateverTheClocks) {
   ASSERT_TRUE(before && other);
   const auto snapshot = world.stamp(0) + 500'000;
   ASSERT_EQ(world.snapshot(0, 1, snapshot), old);
-  ASSERT_EQ(world.commit(1, {{1, {{"k", before->rows.at("k").version, "new"}}}, {2, {{"k", other->rows.at("k").version, "new"}}}}), Answer::committed);
+  ASSERT_EQ(world.commit(1, {{1, {{"k", before->rows.at("k").version(), "new"}}}, {2, {{"k", other->rows.at("k").version(), "new"}}}}), Answer::committed);
   ASSERT_LT(world.stamp(1), snapshot);
   EXPECT_GT(world.told(), snapshot);
   EXPECT_EQ(world.snapshot(0, 1, snapshot), old);
@@ -686,7 +686,7 @@ class ListClients {
               slot, *row->second.intent, [this, me, tries](CrossRangeCommitter::Met) { later([this, me, tries] { lock(me, tries + 1); }); });
         const auto& newest = row->second.versions.front();
         if (_level == sim::Isolation::snapshot && newest.stamp > me->snapshot) return cancel(me);
-        written.expected = row->second.version;
+        written.expected = row->second.version();
         written.list = parse(newest.value.value_or(""));
       }
       written.list.push_back(statement.element);

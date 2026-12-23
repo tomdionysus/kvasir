@@ -77,7 +77,7 @@ struct Current {
 Current current(const RangeState& state, const std::string& key) {
   const auto row = state.rows.find(key);
   if (row == state.rows.end() || row->second.versions.empty() || !row->second.versions.front().value) return {};
-  return {row->second.version, *row->second.versions.front().value};
+  return {row->second.version(), *row->second.versions.front().value};
 }
 
 // The rule a schedule runs without.
@@ -103,8 +103,8 @@ dannan::agree::StampedChange change_of(Batch batch, Broken broken) {
     if (broken == Broken::version_check)
       for (auto& operation : judged.operations)
         for (auto& write : std::get<Commit>(operation).writes) write.expected = current(state, write.key).version;
-    const auto verdicts = apply_batch(state, judged);
-    return dannan::agree::Changed{{encode_range(state)}, encode_verdicts(verdicts)};
+    const auto applied = apply_batch(state, judged);
+    return dannan::agree::Changed{{encode_range(state)}, encode_applied(applied)};
   };
 }
 
@@ -130,6 +130,8 @@ class Schedule {
     // What it appends: one element per row, each unique across the history.
     std::vector<uint64_t> elements;
     std::optional<Answer> answer;
+    // The commit stamp it was told, when committed.
+    uint64_t stamp = 0;
   };
 
   // `replicated` syncs each keep before answering; `decided` answers from memory.
@@ -203,16 +205,16 @@ class Schedule {
         sim::Cluster::space, range_slot, {range_name}, _cluster.ids(), sim::Cluster::genesis_version, change_of(std::move(batch), _broken),
         [this] { return stamp_now(); }, 2000ms, _world.io.get_executor(),
         [this, &transaction](dannan::agree::Outcome outcome) {
-          if (!outcome.committed) return answered(transaction, Answer::unknown);
-          const auto verdict = decode_verdicts(outcome.result).at(0);
-          answered(transaction, verdict == Verdict::committed ? Answer::committed : Answer::refused);
+          if (!outcome.committed) return answered(transaction, Answer::unknown, 0);
+          const auto applied = decode_applied(outcome.result).at(0);
+          answered(transaction, applied.verdict == Verdict::committed ? Answer::committed : Answer::refused, applied.stamp);
         });
   }
   // Runs `task` once the world's clock has moved on by `ms`.
   void after(uint64_t ms, std::function<void()> task) { _world.after(ms, std::move(task)); }
   // The same through the node's proposer, in a batch, by the schedule's path.
   void submit(Transaction& transaction, size_t from) {
-    proposer(from).submit(transaction.commit.writes, [this, &transaction](Answer answer) { answered(transaction, answer); });
+    proposer(from).submit(transaction.commit.writes, [this, &transaction](Answer answer, uint64_t stamp) { answered(transaction, answer, stamp); });
   }
   Answer end_of(const Transaction& transaction) {
     until([&] { return transaction.answer.has_value(); }, "a commit's answer");
@@ -324,6 +326,13 @@ class Schedule {
       expect(seen == 0 || seen == transaction.elements.size(),
              name + " is in " + std::to_string(seen) + " of its " + std::to_string(transaction.elements.size()) + " rows");
       expect(operation.answer != sim::Answer::cancelled || !seen, "refused " + name + " was applied");
+      // Its rows' version is what it was told: what its node expects next.
+      if (transaction.answer == Answer::committed && seen)
+        for (const auto& write : transaction.commit.writes) {
+          const auto& versions = final->rows.at(write.key).versions;
+          expect(std::any_of(versions.begin(), versions.end(), [&](const auto& v) { return v.stamp == transaction.stamp && v.value == write.value; }),
+                 name + " was told a stamp its rows were not written at");
+        }
       if (operation.answer == sim::Answer::ok && !transaction.elements.empty() && !seen)
         expect(sim::loss_excused(_history.faults(), _level, operation.invoked_ms, *operation.answered_ms, operation.node, _cluster.size()),
                name + " was committed and lost, no fault excusing it");
@@ -350,8 +359,9 @@ class Schedule {
   // A hybrid stamp: the world's milliseconds, never zero.
   uint64_t stamp_now() { return 1'000'000 + _world.now_ms(); }
   // An unknown commit may or may not have taken effect: the history leaves it open.
-  void answered(Transaction& transaction, Answer answer) {
+  void answered(Transaction& transaction, Answer answer, uint64_t stamp) {
     transaction.answer = answer;
+    transaction.stamp = stamp;
     if (answer == Answer::committed) _history.answer(transaction.index, sim::encode_reads(transaction.statements), _world.now_ms());
     if (answer == Answer::refused) _history.cancel(transaction.index, _world.now_ms());
   }
@@ -575,13 +585,16 @@ TEST(TxnCommitSim, MoreStampedCommitsThanTheAppliedWindowHoldsAllCommit) {
   Schedule range(Broken::nothing, sim::AckLevel::replicated, false, Path::stamped);
   constexpr size_t each = 64;
   const size_t batches = dannan::agree::AppliedWindowBounds{}.count / each + 2;
+  std::vector<RangeCommitter::Told> last(each);
   for (size_t batch = 0; batch < batches; ++batch) {
     std::vector<std::vector<RowWrite>> commits;
-    for (size_t i = 0; i < each; ++i) commits.push_back({{"k" + std::to_string(i), batch == 0 ? 0 : (batch - 1) * each + i + 1, "v"}});
-    std::optional<std::vector<Answer>> answers;
-    range.committer(0).commit(std::move(commits), [&](std::vector<Answer> a) { answers = std::move(a); });
-    range.until([&] { return answers.has_value(); }, "a batch's answers");
-    ASSERT_EQ(answers, std::vector<Answer>(each, Answer::committed)) << "batch " << batch;
+    for (size_t i = 0; i < each; ++i) commits.push_back({{"k" + std::to_string(i), last[i].stamp, "v"}});
+    std::optional<std::vector<RangeCommitter::Told>> told;
+    range.committer(0).commit(std::move(commits), [&](std::vector<RangeCommitter::Told> t) { told = std::move(t); });
+    range.until([&] { return told.has_value(); }, "a batch's answers");
+    ASSERT_TRUE(told && told->size() == each) << "batch " << batch;
+    for (const auto& one : *told) ASSERT_EQ(one.answer, Answer::committed) << "batch " << batch;
+    last = *told;
   }
   EXPECT_EQ(range.failures(), Failures{});
 }

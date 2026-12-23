@@ -29,8 +29,10 @@ holds only if every commit, one range's included, carries a stamp that orders
 it after every commit it follows. Dannan stamps what it resolves; a plain
 change "has no stamp". So Kvasir's one-range commit becomes a stamped change:
 
-- The range value keeps, beside each row's position, the commit stamp of the
-  transaction that wrote it, and the versions a live snapshot may still read
+- The range value keeps, with each row's versions, the commit stamp of the
+  transaction that wrote it: the newest one's is the row's version, what a
+  writer expects (2026-12-24; it was a position of its own until storage
+  needed a committer's answer to tell it). It keeps the versions a live snapshot may still read
   (back to the oldest snapshot any node holds open, its horizon).
 - Kvasir never chooses a stamp itself (Dannan, 2026-12-23): `raise_stamp`
   only raises the floor, a value below it is silently ignored, and the change
@@ -94,7 +96,9 @@ schedules are the same under either adapter, and each schedule runs under
 both.
 
 As written (2026-12-23, `kvasir/txn/range_committer.h`): the port is
-`RangeCommitter::commit(commits, done)`, one answer per commit. The
+`RangeCommitter::commit(commits, done)`, one answer per commit, with a
+committed one's stamp. The applied window keeps that stamp beside the verdict:
+a commit met again by a later attempt was written at the first one's. The
 proposer batches onto it and keeps a batch's commits row-disjoint, holding a
 commit that shares a row for the next batch: so a lay retried after an
 unknown outcome is told laid by its first row alone, and two commits of one

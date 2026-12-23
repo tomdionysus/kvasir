@@ -32,7 +32,14 @@ class RangeCommitter {
   // rival's intent, or aborted before its record committed: it took no
   // effect), or unknown (it may or may not have taken effect).
   enum class Answer : uint8_t { committed, refused, unknown };
-  using Done = std::function<void(std::vector<Answer>)>;
+  // `stamp` is a committed one's commit stamp, zero otherwise: the version its
+  // rows now have.
+  struct Told {
+    Answer answer = Answer::unknown;
+    uint64_t stamp = 0;
+    friend bool operator==(const Told&, const Told&) = default;
+  };
+  using Done = std::function<void(std::vector<Told>)>;
 
   virtual ~RangeCommitter() = default;
 
@@ -138,7 +145,7 @@ class StampedCommitter final : public RangeCommitter {
  private:
   using Ids = std::vector<dannan::agree::OperationId>;
   void settle(Ids ids, Done done);
-  void answer(const Ids& ids, std::vector<Answer> answers, Done done);
+  void answer(const Ids& ids, std::vector<Told> told, Done done);
 
   dannan::agree::Agreement& _agreement;
   boost::asio::any_io_executor _executor;
