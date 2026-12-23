@@ -75,7 +75,8 @@ it. What landed, and how, is in `TODO/COMPLETED.md`; this file is the plan.
   develop); Dagda's 0.9.0 tag.
 - **Open question (Dannan):** whether 0.16.0's MemoryStore answers
   `keeps_stamp_floor()` true.
-- **Waiting on the maintainer:** signing and publishing 0.2.0's packages.
+- **0.2.0 is published** (2026-12-23; the live index checked for amd64 and
+  arm64, checksums as staged). Deploying it waits for the maintainer's word.
 - **Told the maintainer 2026-12-22:** the defects 0.1.0 and 0.1.1 carry (a
   literal or ROUND past 81 digits, DIV past 2^53, a quotient past 81
   digits, a computed DOUBLE's text, quotients grouped or sorted by digits
