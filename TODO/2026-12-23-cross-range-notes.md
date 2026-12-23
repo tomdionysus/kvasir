@@ -179,8 +179,11 @@ go out together, one change per range; its resolver and
   committed above S, the kept row; committed at or below S, the new row.
 - Each node calls `txn_sweep` with the resolver now and then, from a timer the
   composition root owns, and after a member is lost (Dannan has no timer).
+  With a replica down a sweep finishes what it meets but is not whole: names
+  are forgotten on every replica or not at all, and at 9cfb925a it stops at
+  the first slot with one to forget (reported to Dannan).
 
-As written (2026-12-23, not yet built): `CrossRangeCommitter::finish(slot,
+As built (6995f44): `CrossRangeCommitter::finish(slot,
 intent, done)` calls `txn_finish` and answers finished (read the range
 again), live (wait, and meet it again) or unfinished (no answer in time). A
 committed transaction is resolved in every range it wrote. One that never

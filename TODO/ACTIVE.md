@@ -32,38 +32,24 @@ it. What landed, and how, is in `TODO/COMPLETED.md`; this file is the plan.
 - **In hand: commits across ranges** (item 6 below; design and what is
   written: `TODO/2026-12-23-cross-range-notes.md`; record and counts:
   COMPLETED.md). Branch `feature/cross-range`, worktree `build/wt-cross`,
-  WIP, last 0c2abb2; the last build that finished was 5991150, on Dannan
-  develop 091f2b53 in a prefix with `-DKVASIR_DANNAN_VERSION=0.16.0`. Done and proved by mutants: the range
-  value's format 2, the stepwise committer, the cross-range committer.
+  WIP, last d1e5eff; the last build that finished was 6995f44, on Dannan
+  develop 9cfb925a in a prefix with `-DKVASIR_DANNAN_VERSION=0.16.0`.
   Scripts (`J` is the cores claimed): `J=1 sh build/crossrange-build.txt
   <ip> [dannan-sha]` builds all, Dannan too, and runs the whole suite;
   `J=1 sh build/crossrange-one.txt <ip> '<filter>'` needs that tree there
   already.
 - **Next, in order:**
-  1. Build 6995f44 on Dannan 9cfb925a (the coordinator's word) and run the
-     whole suite: `CrossRangeCommitter::finish`
-     (a met intent: finished, live or unfinished) and four schedules of a
-     coordinator dead after its first lay, after every lay, and after its
-     commit (met, and swept). Building on
-     node-b since 21:15Z on one claimed core, Dannan first (its log on the
-     node, then `build/crossrange-build.log` here); release the claim when it
-     ends, or keep it for step 2.
-  2. `J=1 sh build/mutants-finish/run.txt <ip>`: d1 to d4, each to fail a
-     schedule (expiry never passed; lifetime ignored; live told as finished;
-     a commit put back).
-  3. The note's "What the simulator proves": the one rule, stamp order and a
-     late lay are written (0c2abb2, never built), their mutants f1 to f3 in
-     `build/mutants-schedules/run.txt`, run as step 4's are and after them.
-     Isolation (`check_isolation` over list appends) is still to write; it
-     needs the snapshot's raise.
-  4. The stamped committer, `StampedCommitter` (1d8c0f6, 582de54; written,
-     never built; what it does is in the note, "The stamped adapter"). After
-     steps 1 and 2, which run on the node's copy of 6995f44: run
-     `build/crossrange-build.txt` again, which syncs it, then
-     `J=1 sh build/mutants-stamped/run.txt <ip>`: e1 to e5, each to fail a
-     test (no release; an unknown never settled; a settled commit told
-     refused; the batch's own stamp; the release ignored).
-     Then the snapshot's raise through the range's register name.
+  1. `J=1 sh build/mutants-finish/run.txt 10.44.1.170`, running on node-b
+     under one claimed core on the tree of 6995f44: d1 and d2 caught, d3 and
+     d4 to come. The sweep test fails there under every mutant (its own
+     wrong expectation, corrected in d1e5eff), so it proves none of them.
+  2. Then `J=1 sh build/crossrange-build.txt <ip>` for d1e5eff, whole suite.
+     First build of `StampedCommitter` (the note, "The stamped adapter") and
+     of the schedules of the one rule, stamp order and a late lay.
+  3. Then their mutants, `build/mutants-stamped/run.txt` (e1 to e5) and
+     `build/mutants-schedules/run.txt` (f1 to f3), each to fail a test.
+  4. The snapshot's raise through the range's register name, then the last
+     schedule, isolation (`check_isolation` over list appends).
   5. The root's `txn_sweep` timer; `too_many_ranges` named to the client.
   6. After Dannan 0.16.0's tag: the CMake default, CI and packaging moved to
      it, the gate, and the merge to develop.
@@ -73,8 +59,11 @@ it. What landed, and how, is in `TODO/COMPLETED.md`; this file is the plan.
   Dagda 0.9.0 is one-way (custody v2, unreadable by 0.8.x), 0.10.0 a second.
 - **Waits on others:** Dannan's 0.16.0 tag (all Kvasir asked of it is on its
   develop); Dagda's 0.9.0 tag.
-- **Open question (Dannan):** whether 0.16.0's MemoryStore answers
-  `keeps_stamp_floor()` true.
+- **Asked of Dannan 2026-12-23, no answer yet:** whether 0.16.0's MemoryStore
+  answers `keeps_stamp_floor()` true; and a fault found: with a replica down,
+  `txn_sweep` spends its whole deadline forgetting names at the first slot
+  with a cleared record and never reaches the later slots. No wrong answer
+  (a met intent is still finished), and it does not hold the merge.
 - **0.2.0 is published** (2026-12-23; the live index checked for amd64 and
   arm64, checksums as staged). Deploying it waits for the maintainer's word.
 - **Told the maintainer 2026-12-22:** the defects 0.1.0 and 0.1.1 carry (a

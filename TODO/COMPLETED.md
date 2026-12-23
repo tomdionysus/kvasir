@@ -4,20 +4,22 @@ The record, newest first. Each entry says what landed, with its gate counts.
 
 ## 2026-12-23: Commits across ranges, so far (branch, not merged)
 
-`feature/cross-range`, against Dannan develop 091f2b53, on node-a, release,
-no warnings.
+`feature/cross-range`, release, no warnings; against Dannan develop 091f2b53
+on node-a unless said.
 
 - 38ddd7c: 597 tests, 5018 of 5018. The range value's format 2, the
   `RangeCommitter` port and `StepwiseCommitter`, the proposer batching onto
   it. Seven new range tests, each failed alone by its own mutant.
 - `CrossRangeCommitter` (5991150): full run 599 of 600, 5018 of 5018; the one
   failure was the part-count test meeting the simulator's table of 4 slots.
-  With the table widened its three tests pass; the whole suite has not been
-  run since. Four mutants, each caught.
+  With the table widened its three tests pass. Four mutants, each caught.
 - Found: a coordinator dead before its commit leaves intents that no sweep
   clears, since a pending record names no parts. They go when met, by
-  `txn_finish`. `CrossRangeCommitter::finish` does it (6995f44, not yet
-  built).
+  `txn_finish`. `CrossRangeCommitter::finish` does it.
+- `finish` and four schedules of a dead coordinator (6995f44, on Dannan
+  9cfb925a, node-b): 603 of 604, 5018 of 5018. The one failure was the sweep
+  test expecting a sweep to be whole with a replica dead; the sweep had
+  finished the commit in both ranges. Corrected in d1e5eff, not yet built.
 
 ## 2026-12-23: Release 0.2.0, post-quantum TLS first, on Dannan 0.15
 
