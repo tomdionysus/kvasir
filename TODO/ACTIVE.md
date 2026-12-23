@@ -189,7 +189,10 @@ it. What landed, and how, is in `TODO/COMPLETED.md`; this file is the plan.
    resolver)`, `txn_state(at)` for a snapshot read that meets an intent,
    `txn_finish()` and `txn_sweep()` with Kvasir's resolver (design at
    `../dannan/TODO/2026-11-29-atomic-commit.md`, the guide's
-   `docs/guide/transactions.md`; shape confirmed 2026-12-10). Branch
+   `docs/guide/transactions.md`; shape confirmed 2026-12-10). The draft
+   design is `TODO/2026-12-23-cross-range-notes.md`; its two OPEN points
+   (how a one-range commit is stamped, a snapshot read's floor) are with
+   Dannan, and the 256-part cap with the coordinator. Branch
    `feature/cross-range`, Dannan develop (df8e2ae1 or later) built into a
    prefix on a build node; merged to develop only after 0.16.0's tag. The
    design note comes first: how every commit, one range's too, takes a
