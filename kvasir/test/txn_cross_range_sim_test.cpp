@@ -385,10 +385,14 @@ TEST(TxnCrossRangeSim, OneRowTakesACommitAcrossRangesOrOneOnItsOwnRange) {
     EXPECT_FALSE(first && second) << key;
     const auto one = value_of(world.read(2, 1), key);
     const auto two = value_of(world.read(2, 2), key);
-    if (first) EXPECT_EQ(one, "across") << key;
-    if (first) EXPECT_EQ(two, "across") << key;
-    if (second) EXPECT_EQ(one, "alone") << key;
-    if (second) EXPECT_EQ(two, std::nullopt) << key;
+    if (first) {
+      EXPECT_EQ(one, "across") << key;
+      EXPECT_EQ(two, "across") << key;
+    }
+    if (second) {
+      EXPECT_EQ(one, "alone") << key;
+      EXPECT_EQ(two, std::nullopt) << key;
+    }
     across += first;
     alone += second;
   }
