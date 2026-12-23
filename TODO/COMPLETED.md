@@ -2,6 +2,29 @@
 
 The record, newest first. Each entry says what landed, with its gate counts.
 
+## 2026-12-23: Release 0.2.0, post-quantum TLS first, on Dannan 0.15
+
+The maintainer's yes through the question tool. Version 03ae7ff
+(`project(kvasir VERSION 0.2.0)`) on develop, main fast-forwarded to it;
+main's CI 51244861293 8 of 8 and CodeQL 51244861369 green. Tag `0.2.0`,
+annotated (notes in `build/tag-0.2.0.txt`), on GitHub and the forge.
+
+- Gate (the port's, same tree): release, clang, ASan with UBSan and TSan
+  on node-e, each 590 tests and 5018 of 5018 differential statements.
+- Packages: deb.yml run 51245955422 built both architectures from the tag
+  in a clean trixie, tests and lintian passing; deb.yml builds arm64 too
+  from 5d76afa, as the build nodes keep Dannan 0.14.2 for other projects.
+  Depends libdannan0.15 (>= 0.15.0) and libssl3t64 (>= 3.5).
+- Staged in `../tomcully-apt/incoming/kvasir/0.2.0/` for the maintainer to
+  sign and publish (sha256):
+  - kvasir_0.2.0_amd64.deb 401c6044b48225c9fbc4d1d97238eb4b721001d1a8eff904dd8cd2f6a03a00f9
+  - kvasir_0.2.0_arm64.deb f40f0dd2b093fe80e18adcf7044a2ebe03c06a765df4f35595ef08ee5148c31b
+  - kvasir-dbgsym_0.2.0_amd64.deb 7e1d32ba131988aa493fb57d5980c913056a9f8ddeb5d309cb6af2e30b90df99
+  - kvasir-dbgsym_0.2.0_arm64.deb fa7ee3deb7bd73858dd5beb189e6cd3de427554d8e4dd09c9f472b23c1bdd80f
+- Handoff: develop is ahead of main by the plan and the workflow only. Next
+  is step 2b, on Dagda 0.9.0's tag; the capability gaps' order waits on
+  the maintainer.
+
 ## 2026-12-22: the Dannan 0.15.0 port, merged to develop
 
 Gate: release and clang on node-e against Dannan 0.15.0 built from its tag

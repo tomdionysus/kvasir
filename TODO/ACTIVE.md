@@ -34,18 +34,11 @@ it. What landed, and how, is in `TODO/COMPLETED.md`; this file is the plan.
   COMPLETED.md): release, clang, ASan+UBSan and TSan, each 590 tests and
   5018 of 5018. `sh build/repin-build.txt <ip>` from the main checkout
   builds Dannan 0.15.0 from its tag into a prefix, never system-wide.
-- **In progress: releasing 0.2.0** (the maintainer's yes, 2026-12-23).
-  Done: version 03ae7ff on develop and main, main's CI 51244861293 8 of 8
-  and CodeQL green, tag `0.2.0` (annotated, notes from
-  `build/tag-0.2.0.txt`) on both servers. deb.yml now builds arm64 as well
-  as x86-64 (5d76afa; the build nodes keep Dannan 0.14.2 for other
-  projects). Left, in order:
-  1. Read deb.yml's run 51245955422 (both architectures, from the tag).
-  2. Stage its packages, kvasir and kvasir-dbgsym for amd64 and arm64, in
-     `../tomcully-apt/incoming/kvasir/0.2.0/`; the maintainer signs and
-     publishes (`release.sh`). Never published by Kvasir.
-  3. Tell the coordinator the tag and the counts; a release entry in
-     COMPLETED.md.
+- **Done: release 0.2.0** (2026-12-23; COMPLETED.md). Tag on main at
+  03ae7ff; all four packages staged in
+  `../tomcully-apt/incoming/kvasir/0.2.0/`, waiting for the maintainer to
+  sign and publish. Release packages are built by deb.yml for both
+  architectures now (docs/packaging.md).
 - **Next after 0.2.0:** step 2b waits on Dagda 0.9.0 (DurableStore on Dannan
   0.15.0; custody v2, one-way, 0.8.x cannot read it). The coordinator says
   when it lands; its DurableStore v2 is merged to Dagda develop at
