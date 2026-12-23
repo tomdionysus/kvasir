@@ -59,15 +59,11 @@ it. What landed, and how, is in `TODO/COMPLETED.md`; this file is the plan.
   0.16.0's tag. Then max_allowed_packet; then the SQL
   surface. Step 2b comes first when Dagda 0.9.0 is tagged; check it against
   Dagda's interim collector rule (item 5).
-- **Low priority: dependency updates** (the maintainer's order of
-  2026-12-23, relayed; Decisions). GitHub Actions moved to their latest
-  majors on develop (b2884e0; CI's run on it was in progress at the last
-  look). Kvasir has no lockfile, FetchContent or vendored copy; its
-  libraries are Debian 13's packages (the Pis' are the coordinator's, CI's
-  come from the floating `debian:trixie` image). Left: confirm CI green,
-  check the MySQL 8.4 reference image for a newer 8.4 patch, report to the
-  coordinator with the audit (no ecosystem audit tool applies; no CVE
-  fixed by the Actions move is known).
+- **Done: dependency updates** (the maintainer's order of 2026-12-23,
+  relayed; Decisions). GitHub Actions moved to their latest majors on
+  develop (b2884e0, CI green, all eight jobs); reported to the coordinator.
+  Kvasir has no lockfile, FetchContent or vendored copy; its libraries are
+  Debian 13's packages. The MySQL 8.4.13 reference image is the latest 8.4.
 - **Waiting on the maintainer:** signing and publishing 0.2.0's packages.
 - **Told the maintainer 2026-12-22:** the defects 0.1.0 and 0.1.1 carry (a
   literal or ROUND past 81 digits, DIV past 2^53, a quotient past 81
