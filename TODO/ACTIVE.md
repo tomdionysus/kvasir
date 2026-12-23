@@ -34,16 +34,27 @@ it. What landed, and how, is in `TODO/COMPLETED.md`; this file is the plan.
   COMPLETED.md): release, clang, ASan+UBSan and TSan, each 590 tests and
   5018 of 5018. `sh build/repin-build.txt <ip>` from the main checkout
   builds Dannan 0.15.0 from its tag into a prefix, never system-wide.
-- **Next: 0.2.0**, which waits on the maintainer's yes (the version, the
-  tag, the release, the merge to main, the packages). What 0.15.0 breaks
-  for a host is the 0.15.0 section of Dannan's CHANGELOG.md: a 0.1 node's
-  settings carry over, and the two new options are refusals, off by
-  default.
+- **In progress: releasing 0.2.0** (the maintainer's yes, 2026-12-23).
+  Develop's CI 51181519295 is 8 of 8 at 05ad03f. In order:
+  1. Bump `project(kvasir VERSION 0.2.0)` on develop; plan and COMPLETED.
+  2. Fast-forward main to develop; push main to GitHub and the forge; read
+     main's CI.
+  3. Tag `0.2.0` on main, annotated, with notes in 0.1.1's form (what is
+     mended since 0.1.1, what 0.15.0 changes for a host, what is not
+     mended); push the tag to both servers.
+  4. The arm64 package on a build machine from the tag
+     (`tools/build-deb.sh`, needs libdannan-dev 0.15 installed: the Pis
+     have 0.14.2, so a board note first, or a trixie container where
+     there is one); the x86-64 package by `gh workflow run deb.yml -f
+     version=0.2.0`.
+  5. Stage both, with their dbgsym, in
+     `../tomcully-apt/incoming/kvasir/0.2.0/`; the maintainer signs and
+     publishes (`release.sh`). Never published by Kvasir.
+  6. Tell the coordinator the tag and the counts.
 - **Next after 0.2.0:** step 2b waits on Dagda 0.9.0 (DurableStore on Dannan
   0.15.0; custody v2, one-way, 0.8.x cannot read it). The coordinator says
   when it lands. Dagda 0.10.0 (v20) is a second one-way move.
 - **Waiting on the maintainer:**
-  - his yes to 0.2.0;
   - the order for fixing the capability gaps.
 - **Told the maintainer 2026-12-22:** the defects 0.1.0 and 0.1.1 carry (a
   literal or ROUND past 81 digits, DIV past 2^53, a quotient past 81
@@ -228,6 +239,13 @@ Relaxations `mysql.groups` and `mysql.certificate`, refused by
 `--tls-relaxations-mysql-certificate-refuse`. RSA stays refused either way.
 Why: today's MySQL clients offer only classical groups and check only
 classical certificates; without this none could connect.
+
+### Release 0.2.0 (2026-12-23, the maintainer, question tool)
+
+"Cut 0.2.0": bump the version, merge develop to main, tag 0.2.0 once
+main's CI is green, build and stage the arm64 and amd64 packages. Why:
+develop carries the Dannan 0.15.0 port (post-quantum TLS first) and the
+DECIMAL, collation and ROUND mends 0.1.1 lacks, gated green everywhere.
 
 ### Kvasir's own, 2026-12-22
 
