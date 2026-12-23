@@ -4,13 +4,14 @@
 # Copyright (C) 2026 Tom Cully <mail@tomcully.com>
 # Licensed under the GNU GPLv3 - see <https://www.gnu.org/licenses/gpl-3.0.html>
 #
-# One release's x86-64 Debian packages, started by hand for a version and by
+# One release's Debian packages, x86-64 and arm64, started by hand for a version and by
 # nothing else. Built from the release's tag, or from deb/<version> where an
 # old release needs a packaging fix, with Dannan's packages from the
 # tomcully.com apt repository. The tests run inside the build, and lintian
 # fails it on any error or warning. The packages are the run's artifact:
-# nothing here signs or publishes them. The arm64 packages are built on the
-# build nodes (docs/packaging.md).
+# nothing here signs or publishes them (docs/packaging.md). arm64 is built here
+# too since 0.2.0: the build nodes keep an older Dannan installed for other
+# projects.
 name: deb
 
 on:
@@ -26,8 +27,14 @@ permissions:
 
 jobs:
   deb:
-    name: deb (x86-64)
-    runs-on: ubuntu-24.04
+    name: deb (${{ matrix.arch }})
+    runs-on: ${{ matrix.runner }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { arch: amd64, runner: ubuntu-24.04 }
+          - { arch: arm64, runner: ubuntu-24.04-arm }
     timeout-minutes: 90
     container:
       image: debian:trixie
@@ -74,14 +81,14 @@ jobs:
 
       - name: Check the version and lint
         run: |
-          test -e "build-deb/kvasir_${VERSION}_amd64.deb"
+          test -e "build-deb/kvasir_${VERSION}_${{ matrix.arch }}.deb"
           lintian --fail-on error,warning build-deb/*.changes
 
       - name: Checksums
-        run: cd build-deb && sha256sum ./*_amd64.deb
+        run: cd build-deb && sha256sum ./*_${{ matrix.arch }}.deb
 
       - uses: actions/upload-artifact@v4
         with:
-          name: deb-amd64-${{ inputs.version }}
-          path: build-deb/*_amd64.deb
+          name: deb-${{ matrix.arch }}-${{ inputs.version }}
+          path: build-deb/*_${{ matrix.arch }}.deb
           if-no-files-found: error
