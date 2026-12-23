@@ -8,8 +8,10 @@ worktree `build/wt-packet`, cut from develop; no code written yet.
 From a throwaway container started with `--max-allowed-packet`, one limit at a
 time (scripts and client: `build/packet-probe/`; the container is removed; the
 reference server was not touched). L is the limit in force. Runs at 1,000,000,
-32 MiB and 64 MiB are whole. The run at 1 GiB is not evidence past its first
-two lines: the client timed out and its later answers are out of step.
+1 MiB (2026-12-24), 32 MiB and 64 MiB are whole. The run at 1 GiB is not evidence past its first
+two lines: the client timed out and its later answers are out of step. Two
+containers asked for 5 and 1500 never took a connection, and their logs were
+not seen: what MySQL makes of a value below 1024 is not known from them.
 
 - The value is rounded down to a multiple of 1024 (1,000,000 is 999,424).
   Above 1 GiB it is 1 GiB, with a warning in the server's log. The minimum,
@@ -28,15 +30,25 @@ two lines: the client timed out and its later answers are out of step.
 - NULL with warning 1301 "Result of <name>() was larger than
   max_allowed_packet (<L>) - truncated", past L bytes: REPEAT, CONCAT,
   CONCAT_WS, REPLACE (and SPACE, INSERT, TO_BASE64, which Kvasir has not).
-  Exactly L is kept. HEX, UPPER and REVERSE have no such check (HEX gave
-  999,426 bytes at 999,424).
+  Exactly L is kept, counted in the result's own bytes (a two-byte character
+  stops at L/2 in utf8mb3 and utf8mb4, at L in latin1). HEX, UPPER, REVERSE
+  and CONVERT ... USING have no such check (HEX gave 2 L at 1 MiB).
+- CAST has the check: "Result of cast_as_char() ..." for CAST(<L characters>
+  AS CHAR(9999999)), "Result of cast_as_binary() ..." for CAST('a' AS
+  BINARY(L + 1)). Whether CHAR counts the length asked for or the bytes is not
+  probed, nor is its edge.
 - CONCAT stops at the first NULL: a NULL before the overflow gives no warning
-  from it, one after does.
+  from it, one after does. An argument that is itself NULL by 1301 gives its
+  own warning only. CONCAT_WS skips such an argument, keeping its warning, and
+  counts its separators (L/2 + 1 + L/2 is past L).
 - LPAD and RPAD: the length asked for times the widest character of the
   result's set, past L: 4 for utf8mb4 (L/4 kept, L/4 + 1 not), 1 for binary.
-  A string already that long is cut and never refused. For latin1 and utf8mb3
-  literals L/2 and L/3 + 1 characters were kept, which fits their own widths
-  or none: the edge at L is not probed.
+  A string already that long is cut and never refused. Probed at 1 MiB: latin1,
+  ascii and binary keep L; a utf8mb3 column keeps L/3 (349,525); a number's text
+  L/4. A utf8mb3 literal, or CONVERT('a' USING utf8mb3), kept one more, 349,526,
+  which is 2 bytes past L at three a character: not explained. An empty pad
+  does not escape the check (1301 before the empty result); a NULL pad is NULL
+  with no warning.
 - A result's column type and length do not follow the setting: at 32 MiB and
   at 64 MiB they are the same (64 MiB, 268435456 for a length not known).
 - One row may be longer than L (two columns of L each).
@@ -49,8 +61,8 @@ two lines: the client timed out and its later answers are out of step.
 - `PacketReader` takes a payload of exactly L. Its restricted limit, before
   sign-in, is Kvasir's own.
 - Long data is bounded for the whole statement, and answers 1153.
-- CONCAT, CONCAT_WS and REPLACE are not checked; LPAD and RPAD compare
-  characters, then the result's bytes.
+- CONCAT, CONCAT_WS and REPLACE are not checked, and CAST is to be looked at;
+  LPAD and RPAD compare characters, then the result's bytes.
 
 ## The shape
 
@@ -61,7 +73,11 @@ two lines: the client timed out and its later answers are out of step.
   command phase's long data and the string functions read the variable, so no
   second copy exists. The constant left in `functions.cpp` is only the reported
   length, which does not follow the setting.
-- To settle: out of range at start is refused by name (discipline 3) or
-  clamped with a warning as MySQL does.
+- At start: rounded down to a multiple of 1024 as MySQL does; below 1024 or
+  above 1 GiB refused, naming the setting (discipline 3, and as `listen.port`
+  does). MySQL lowers a value above 1 GiB with a warning instead: a start-up
+  difference only, no client sees it.
+- `NodeSettings` holds it, `Node` hands it to the registry; `EvalSettings`
+  carries it to the functions as it does `div_precision_increment`.
 - Tests first, from the list above, seen to fail; then
   `docs/mysql-compatibility.md`, the man page and the shipped config.

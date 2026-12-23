@@ -45,8 +45,11 @@ it. What landed, and how, is in `TODO/COMPLETED.md`; this file is the plan.
 - **In hand: max_allowed_packet as a setting up to 1 GiB** (Decisions), branch
   `feature/max-allowed-packet` off develop, worktree `build/wt-packet`. No
   code yet: MySQL's behaviour is observed, with what differs here and the
-  shape, in `TODO/2026-12-23-max-allowed-packet-notes.md`. Next: the tests,
-  red, then the code.
+  shape, in `TODO/2026-12-23-max-allowed-packet-notes.md` (the edges for each
+  character set and CAST's own check added 2026-12-24). Settled: a start value
+  out of range is refused by name, not lowered as MySQL does (discipline 3).
+  Next: the tests, red, then the code, then the compatibility page, the man
+  page and the shipped config.
 - **The Tir Admin plugin moves up** (the maintainer, relayed by the
   coordinator 2026-12-23: "Your Tir Admin plugin should be higher priority";
   how much higher was not said). The coordinator's reading: ahead of work not
