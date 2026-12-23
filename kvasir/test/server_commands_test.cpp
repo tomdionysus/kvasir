@@ -621,6 +621,65 @@ TEST(ServerCommands, LongDataAndWhatIsRefused) {
   EXPECT_EQ(err(b.prepare("SELECT 1; SELECT 2")[0]).code, 1064);
 }
 
+// max_allowed_packet as the node was given it, observed on MySQL 8.4.13
+// (2026-12-23): long data is bounded for each parameter and not the statement,
+// exactly the limit taken; past it the execute answers 1105 and the connection
+// goes on, until COM_STMT_RESET or the telling clears it; an execute that
+// cannot be read answers 1835 first and keeps the error.
+TEST(ServerCommands, LongDataIsBoundedForEachParameter) {
+  const exec::VariableRegistry small("ephemeral", "8.4.13-kvasir", "Kvasir", 1024);
+  TestNode n;
+  exec::Session session{small, n.node, n.rows, n.clock, exec::SessionInfo{"root", "10.0.0.1", 7}};
+  CommandPhase phase(session, capability::protocol_41, n.stats);
+  const auto send = [&](uint8_t code, const Bytes& body) {
+    return packets(phase.received(command(code, std::string_view(reinterpret_cast<const char*>(body.data()), body.size()))).out);
+  };
+  const auto long_data = [&](const char* parameter, size_t bytes) {
+    Bytes body = hex(std::string("01000000 ") + parameter);
+    body.resize(body.size() + bytes, 'a');
+    EXPECT_TRUE(send(command::stmt_send_long_data, body).empty());
+  };
+  const Bytes execute = hex("01000000 00 01000000 00 01 fe00 fe00");
+  const std::string told =
+      "Parameter of prepared statement which is set through mysql_send_long_data() is longer than 'max_allowed_packet' bytes";
+  packets(phase.received(command(command::stmt_prepare, "SELECT LENGTH(?), LENGTH(?)")).out);
+
+  // Each at the limit, in two pieces: more than the limit together.
+  long_data("0000", 1000);
+  long_data("0000", 24);
+  long_data("0100", 1024);
+  auto sent = send(command::stmt_execute, execute);
+  ASSERT_EQ(sent.size(), 6u);
+  EXPECT_EQ(sent[4].payload, hex("00 00 0004000000000000 0004000000000000"));
+
+  // One byte past it.
+  send(command::stmt_reset, hex("01000000"));
+  long_data("0000", 1024);
+  long_data("0000", 1);
+  long_data("0100", 1);
+  sent = send(command::stmt_execute, execute);
+  ASSERT_EQ(sent.size(), 1u);
+  auto e = err(sent[0]);
+  EXPECT_EQ(e.code, 1105);
+  EXPECT_EQ(e.message, told);
+
+  // Reset clears it.
+  long_data("0000", 1025);
+  send(command::stmt_reset, hex("01000000"));
+  long_data("0000", 1);
+  long_data("0100", 1);
+  sent = send(command::stmt_execute, execute);
+  ASSERT_EQ(sent.size(), 6u);
+  EXPECT_EQ(sent[4].payload, hex("00 00 0100000000000000 0100000000000000"));
+
+  // A parameter with no value: 1835, and the error is kept.
+  send(command::stmt_reset, hex("01000000"));
+  long_data("0000", 1025);
+  EXPECT_EQ(err(send(command::stmt_execute, execute)[0]).code, 1835);
+  long_data("0100", 1);
+  EXPECT_EQ(err(send(command::stmt_execute, execute)[0]).code, 1105);
+}
+
 // COM_STATISTICS (the manual, "COM_STATISTICS"): the reply is one
 // human-readable string, with no header byte. Observed on MySQL 8.4.13
 // (2026-11-19), the `mysql` client's `status` command sends it, and MySQL

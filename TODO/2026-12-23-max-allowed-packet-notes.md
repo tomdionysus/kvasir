@@ -33,10 +33,11 @@ not seen: what MySQL makes of a value below 1024 is not known from them.
   Exactly L is kept, counted in the result's own bytes (a two-byte character
   stops at L/2 in utf8mb3 and utf8mb4, at L in latin1). HEX, UPPER, REVERSE
   and CONVERT ... USING have no such check (HEX gave 2 L at 1 MiB).
-- CAST has the check: "Result of cast_as_char() ..." for CAST(<L characters>
-  AS CHAR(9999999)), "Result of cast_as_binary() ..." for CAST('a' AS
-  BINARY(L + 1)). Whether CHAR counts the length asked for or the bytes is not
-  probed, nor is its edge.
+- CAST and CONVERT have the check, on the length asked for and not on the
+  result: CHAR(n) with n characters past L, whatever the set, is NULL with
+  "Result of cast_as_char() ...", BINARY(n) with n bytes past L "Result of
+  cast_as_binary() ...", even of 'a' and even of NULL. n of exactly L is kept,
+  and CHAR or BINARY with no length has no check.
 - CONCAT stops at the first NULL: a NULL before the overflow gives no warning
   from it, one after does. An argument that is itself NULL by 1301 gives its
   own warning only. CONCAT_WS skips such an argument, keeping its warning, and
@@ -61,7 +62,7 @@ not seen: what MySQL makes of a value below 1024 is not known from them.
 - `PacketReader` takes a payload of exactly L. Its restricted limit, before
   sign-in, is Kvasir's own.
 - Long data is bounded for the whole statement, and answers 1153.
-- CONCAT, CONCAT_WS and REPLACE are not checked, and CAST is to be looked at;
+- CONCAT, CONCAT_WS and REPLACE are not checked, nor is CAST;
   LPAD and RPAD compare characters, then the result's bytes.
 
 ## The shape

@@ -878,6 +878,83 @@ TEST(ExecExpression, MoreStringFunctions) {
   expect_error("LTRIM('a','b')", 1582, "42000", "Incorrect parameter count in the call to native function 'LTRIM'");
 }
 
+// A string result past max_allowed_packet is NULL with warning 1301, naming
+// the function and the limit in force; one of exactly the limit is kept
+// (observed on MySQL 8.4.13 at several limits, 2026-12-23 and 24). REPEAT,
+// CONCAT, CONCAT_WS and REPLACE count the result's bytes; LPAD and RPAD the
+// length asked for at the set's widest character; CAST the length asked for,
+// whatever its argument. The reported type and length do not follow it.
+TEST(ExecExpression, AStringResultPastMaxAllowedPacket) {
+  EvalSettings settings;
+  settings.max_allowed_packet = 1024;
+  const auto length_of = [&](const std::string& sql, std::vector<std::string>& warned) -> std::optional<size_t> {
+    Evaluator evaluator(settings);
+    const auto statement = select(sql);
+    const auto v = evaluator.value(*statement.select.items[0].expr);
+    for (const auto& w : evaluator.warnings()) {
+      EXPECT_EQ(w.code, 1301) << sql;
+      warned.push_back(w.message);
+    }
+    if (is_null(v)) return std::nullopt;
+    return std::get<std::string>(v).size();
+  };
+  for (const auto& [sql, bytes] : std::vector<std::pair<std::string, size_t>>{
+           {"REPEAT('a',1024)", 1024},
+           {"REPEAT('\xC3\xA9',512)", 1024},
+           {"CONCAT(REPEAT('a',1000),REPEAT('b',24))", 1024},
+           {"CONCAT_WS(',',REPEAT('a',1000),REPEAT('b',23))", 1024},
+           {"REPLACE(REPEAT('a',512),'a','bb')", 1024},
+           {"REPLACE(CONCAT('x',REPEAT('a',1022)),'x','yy')", 1024},
+           {"LPAD('a',256,'b')", 256},
+           {"RPAD('a',256,'b')", 256},
+           {"LPAD(_binary'a',1024,_binary'b')", 1024},
+           {"LPAD(REPEAT('a',1024),1000,'b')", 1000},
+           {"LPAD(REPEAT('a',1024),1024,'')", 1024},
+           {"CAST('a' AS CHAR(1024))", 1},
+           {"CAST('a' AS BINARY(1024))", 1024},
+           {"CAST(HEX(REPEAT('a',1024)) AS CHAR)", 2048},
+           {"HEX(REPEAT('a',1024))", 2048}}) {
+    SCOPED_TRACE(sql);
+    std::vector<std::string> warned;
+    EXPECT_EQ(length_of(sql, warned), std::optional<size_t>(bytes));
+    EXPECT_TRUE(warned.empty());
+  }
+  for (const auto& [sql, name] : std::vector<std::pair<std::string, std::string>>{
+           {"REPEAT('a',1025)", "repeat"},
+           {"REPEAT('\xC3\xA9',513)", "repeat"},
+           {"CONCAT(REPEAT('a',1000),REPEAT('b',25))", "concat"},
+           {"CONCAT(REPEAT('a',1000),REPEAT('b',25),NULL)", "concat"},
+           {"CONCAT(REPEAT('a',1025),'b')", "repeat"},
+           {"CONCAT_WS(',',REPEAT('a',1000),REPEAT('b',24))", "concat_ws"},
+           {"REPLACE(REPEAT('a',513),'a','bb')", "replace"},
+           {"LPAD('a',257,'b')", "lpad"},
+           {"RPAD('a',257,'b')", "rpad"},
+           {"LPAD('a',257,'')", "lpad"},
+           {"LPAD(_binary'a',1025,_binary'b')", "lpad"},
+           {"CAST('a' AS CHAR(1025))", "cast_as_char"},
+           {"CONVERT('a', CHAR(1025))", "cast_as_char"},
+           {"CAST('a' AS BINARY(1025))", "cast_as_binary"},
+           {"CAST(NULL AS BINARY(1025))", "cast_as_binary"}}) {
+    SCOPED_TRACE(sql);
+    std::vector<std::string> warned;
+    EXPECT_EQ(length_of(sql, warned), std::nullopt);
+    EXPECT_EQ(warned, (std::vector<std::string>{"Result of " + name + "() was larger than max_allowed_packet (1024) - truncated"}));
+  }
+  // A NULL before the overflow ends CONCAT with nothing to warn of; so does a
+  // NULL pad. CONCAT_WS skips the argument that overflowed.
+  for (const char* sql : {"CONCAT(NULL,REPEAT('a',1000),REPEAT('b',25))", "LPAD('a',1024,NULL)"}) {
+    std::vector<std::string> warned;
+    EXPECT_EQ(length_of(sql, warned), std::nullopt) << sql;
+    EXPECT_TRUE(warned.empty()) << sql;
+  }
+  std::vector<std::string> warned;
+  EXPECT_EQ(length_of("CONCAT_WS(',',REPEAT('a',1025),'bcd')", warned), std::optional<size_t>(3));
+  EXPECT_EQ(warned, (std::vector<std::string>{"Result of repeat() was larger than max_allowed_packet (1024) - truncated"}));
+
+  const auto statement = select("REPEAT('ab', 40000000)");
+  EXPECT_EQ(Evaluator(settings).type(*statement.select.items[0].expr).length, Evaluator().type(*statement.select.items[0].expr).length);
+}
+
 // The manual's "Mathematical Functions": ABS, SIGN, FLOOR, CEILING (CEIL),
 // ROUND, TRUNCATE and MOD, observed on MySQL 8.4.13, 2026-11-17. An exact
 // argument gives an exact result: an integer's, or a DECIMAL rounded half

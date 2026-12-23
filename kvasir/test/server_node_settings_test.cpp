@@ -170,6 +170,25 @@ TEST(ServerNodeSettings, APortOutOfRangeIsRefused) {
   EXPECT_NE(refusal(args).find("listen.port"), std::string::npos);
 }
 
+// max_allowed_packet (the manual, "Server System Variables"): 64 MiB by
+// default, 1024 to 1 GiB, and rounded down to a multiple of 1024 (observed on
+// MySQL 8.4.13, 2026-12-23: 1000000 is 999424). Out of range the node does not
+// start (discipline 3).
+TEST(ServerNodeSettings, MaxAllowedPacket) {
+  EXPECT_EQ(read_node_settings(settings_of(complete())).max_allowed_packet, 67108864u);
+  for (const auto& [given, kept] :
+       std::vector<std::pair<std::string, uint64_t>>{{"1024", 1024}, {"2047", 1024}, {"1000000", 999424}, {"1073741824", 1073741824}}) {
+    auto args = complete();
+    args.insert(args.end(), {"--max-allowed-packet", given});
+    EXPECT_EQ(read_node_settings(settings_of(args)).max_allowed_packet, kept) << given;
+  }
+  for (const char* given : {"0", "1023", "1073741825", "64M"}) {
+    auto args = complete();
+    args.insert(args.end(), {"--max-allowed-packet", given});
+    EXPECT_NE(refusal(args).find("max_allowed_packet"), std::string::npos) << given;
+  }
+}
+
 // MySQL's clients agree classical groups and check classical certificates, so
 // the MySQL listener admits both, each under a named Relaxation WARNed at every
 // handshake that uses it, and each refused by its setting (Dannan 0.15.0;

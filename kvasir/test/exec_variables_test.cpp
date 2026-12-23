@@ -271,5 +271,13 @@ TEST(ExecVariables, DefaultIsTheGlobalValue) {
   EXPECT_EQ(text_of(v.get("", "wait_timeout")), "28800");
 }
 
+// The node's setting is what both scopes show.
+TEST(ExecVariables, MaxAllowedPacketIsTheNodes) {
+  const VariableRegistry given("ephemeral", "8.4.13-kvasir", "Kvasir", 1073741824);
+  const SessionVariables v(given);
+  EXPECT_EQ(v.number("max_allowed_packet"), 1073741824u);
+  EXPECT_EQ(std::get<uint64_t>(v.get("GLOBAL", "max_allowed_packet")), 1073741824u);
+}
+
 }  // namespace
 }  // namespace kvasir::exec
