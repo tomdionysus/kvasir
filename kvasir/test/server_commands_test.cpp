@@ -640,8 +640,7 @@ TEST(ServerCommands, LongDataIsBoundedForEachParameter) {
     EXPECT_TRUE(send(command::stmt_send_long_data, body).empty());
   };
   const Bytes execute = hex("01000000 00 01000000 00 01 fe00 fe00");
-  const std::string told =
-      "Parameter of prepared statement which is set through mysql_send_long_data() is longer than 'max_allowed_packet' bytes";
+  const std::string told = "Parameter of prepared statement which is set through mysql_send_long_data() is longer than 'max_allowed_packet' bytes";
   packets(phase.received(command(command::stmt_prepare, "SELECT LENGTH(?), LENGTH(?)")).out);
 
   // Each at the limit, in two pieces: more than the limit together.
