@@ -38,10 +38,9 @@ it. What landed, and how, is in `TODO/COMPLETED.md`; this file is the plan.
   in CMakeLists.txt: 8583f91 does not configure). `main` and the tag go on f6aa06b. Running: the gate, in two
   lanes (`sh build/release-lane.txt f6aa06b <steps>`: asan tsan; release clang
   fuzz), logs `build/rel021-<step>.log`. Passed: ASan with UBSan,
-  release and clang, each 598 tests and 5035 of 5035 statements. To go: TSan,
-  which has yielded three times unfinished, and fuzz; both wait for cores and
-  rejoin the line by themselves (a lane gives up after four yields: start it
-  again). node-e has been down since 15:01Z.
+  release, clang and TSan, each 598 tests and 5035 of 5035 statements. To go:
+  fuzz, which waits for cores and rejoins the line by itself (a lane gives up
+  after four yields: start it again). node-e has been down since 15:01Z.
 - **Standing:** tags, version bumps, releases, package staging and deploys
   each wait for the maintainer's fresh yes. Push every commit to the forge,
   and to GitHub after a passed gate, never forced; feature WIP to the forge
@@ -93,14 +92,10 @@ it. What landed, and how, is in `TODO/COMPLETED.md`; this file is the plan.
   (below).
   Branch `feature/storage` (off feature/cross-range), worktree
   `build/wt-storage`, WIP on the forge, all pushed. Last built and run
-  whole 2026-12-24, release, node-e, with definitions judged under their locks
-  and `catalog::Opening`: 716 of 717 and 5035 of 5035 statements. The mend of
-  `ExecSessionCommit.ADefinitionWaitsForAnothersCommit` is proved. The one
-  failure was the test bed's, mended (32 slots), and on 2026-12-24 its suite,
-  Opening's and `server::Storage`'s passed on node-c: 15 of 15, a node started
-  again over the same acceptors having its tables. Of the 84
-  mutants one has run, and was caught; the rest are paused for the release's
-  gate: start `build/storage-mutants-queue.txt` in the background after it. Written (the design says how each
+  whole 2026-12-24, release, node-b, with `Node` on `server::Storage`: 722 of
+  722 and 5035 of 5035 statements. Of the 84
+  mutants one has run, and was caught; the rest run in the background behind the
+  release's fuzz step (`build/storage-mutants-queue.txt`). Written (the design says how each
   works):
   - `Store`'s commit split into `prepare` and `finish` (fa35615, 5 tests); a
     row's version is its commit's stamp (c58b3b5, 1 test added);
@@ -147,13 +142,11 @@ it. What landed, and how, is in `TODO/COMPLETED.md`; this file is the plan.
      ranges adapter");
      opening: `catalog::Opening` (the catalog, then its tables; 7 tests, green) is
      in, and `server::Storage`, the one-node composition, over the simulator
-     and MemoryStore (3 tests, green). Written and in its
-     first build (`build/storage-queue.txt`, the whole suite once, log
-     `build/storage-build.log`): `LedgerCommits`
+     and MemoryStore (3 tests, green). Built and green on 2026-12-24: `LedgerCommits`
      lets go of a client's executor once it has answered (below), `Node` over
      `server::Storage`, `StoreCommits` gone with its three tests moved, and
-     `stored_fuzz` for step 4. Its mutants are written, and an AUTO_INCREMENT
-     test over a restart (722 tests expected). Next:
+     `stored_fuzz` for step 4, and an AUTO_INCREMENT test over a restart. Its
+     mutants are in the list. Next:
      Dagda's DurableStore, with the vote (the design's "Opening" says what its headers
      give), first in a test bed over Dannan's simulated disk, the kill schedules
      cutting the power at each disk operation of a commit in turn;
