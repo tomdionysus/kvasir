@@ -50,7 +50,8 @@ it. What landed, and how, is in `TODO/COMPLETED.md`; this file is the plan.
   597, and 5035 of 5035 SQL statements. The one failure was the test's
   (LongDataIsBoundedForEachParameter): an execute uses up the data sent ahead
   whatever its fate, so its last step must send both parameters again. Mended,
-  with two compiler warnings; not run since. Script: `J=<cores> sh
+  with two compiler warnings, and formatted; not run since, and waiting in the
+  build queue for one core. Script: `J=<cores> sh
   build/packet-build.txt <ip> [filter]`. Settled: a start value out of range is
   refused by name, not lowered as MySQL does (discipline 3).
   Found on the way and mended there: CAST AS BINARY(n) was not padded with
@@ -61,7 +62,7 @@ it. What landed, and how, is in `TODO/COMPLETED.md`; this file is the plan.
   only older row that changes in fact is `CAST('abc' AS BINARY(5))`, so the
   mended cast is needed for the gate. The red run is done (2026-12-23: 6
   new tests failed, each for its intended reason, 93 passed). Next, in order:
-  clang-format; the whole suite again (code changed since the last run);
+  the whole suite again (code changed since the last run);
   the audit entry below; the handoff in COMPLETED.md; merge; then storage.
   The compatibility page, the man page and the shipped
   config are written on the branch.
@@ -93,8 +94,18 @@ it. What landed, and how, is in `TODO/COMPLETED.md`; this file is the plan.
   is built on Dagda's `feature/dannan-0160`, pinned, once Dagda says it passes
   and installs its shared prefix (its answer, 2026-12-24, is in the design).
   Branch `feature/storage` (off feature/cross-range), worktree
-  `build/wt-storage`: `Store`'s commit split into prepare and finish, which
-  needs no Dagda.
+  `build/wt-storage`, WIP at c58b3b5, **nothing on it built or run yet** beyond
+  what came from cross-range. Written, neither needing Dagda:
+  - fa35615: `Store`'s commit split into `prepare` and `finish`, with 5 tests;
+  - c58b3b5: a row's version in a range is its commit's stamp (`Row::version()`,
+    no position kept), the applied window keeps each commit's stamp with its
+    verdict (`Applied`, `find_applied`), and `RangeCommitter` and
+    `RangeProposer` tell it with their answers. Tests moved from positions to
+    stamps, one added (ACommitMetAgainIsToldTheStampItWasAppliedAt).
+  Next on it: clang-format; build and the suite, against the Dannan prefix
+  cross-range used; mutants for the new tests, which were written with their
+  code; then the session's prepare, decide, finish. The DurableStore part
+  waits for Dagda's word that its shared prefix is in.
   The server still commits to its own memory: it must move onto the range
   classes in `kvasir/txn` with `dagda::agree::DurableStore` beneath them. In
   order: (1) the design, then one node that commits to disk and recovers its
@@ -107,7 +118,9 @@ it. What landed, and how, is in `TODO/COMPLETED.md`; this file is the plan.
 - **Then:** the Tir Admin plugin, then the SQL surface (Decisions).
   Dagda 0.9.0 is one-way (custody v2, unreadable by 0.8.x), 0.10.0 a second.
 - **Waits on others:** Dannan's 0.16.0 tag (all Kvasir asked of it is on its
-  develop); Dagda's 0.9.0 tag.
+  develop); Dagda's 0.9.0 tag, held by the maintainer until its keep-both is in
+  and gated, no date (Decisions, "Dagda 0.9.0 is held"). Work on the branch
+  does not wait for it; the merge does.
 - **Dannan's mend of `txn_sweep` is in 0.16.0** (the maintainer's yes,
   2026-12-23, relayed by Dannan; the commit is to come): with a replica down
   every slot's records are finished first, and the forgetting is a second
@@ -198,33 +211,16 @@ it. What landed, and how, is in `TODO/COMPLETED.md`; this file is the plan.
 
 ## Next, in order
 
-1. **Dannan 0.15.0** when it is on apt: step 3 below (P0 crypto). Dagda:
-   Kvasir does not link it yet; step 5 says which version, and when.
-2. (IoC: done 2026-12-10, COMPLETED.md.)
-3. **P0 crypto**: a test that an RSA certificate on the MySQL listener is
-   refused at start (Dannan's `Certificates` does it from 0.12.3, so step 1
-   closes the gap). At Dannan 0.15.0: the Suite from the root
-   (`crypto::openssl::StandardSuite`) into Node and run_node_program;
-   custody v2 (`dannan-custody upgrade`); node-local keys HKDF-SHA384, any
-   kept one re-derived with `derive_local_v1` (gone in 0.16.0) and
-   re-sealed; TLS groups from the Suite, a classical certificate only under
-   a named `crypto::Relaxation`; `steady_time_source()`,
-   `system_wall_clock()` and the defaults that used them removed (Dannan
-   b4f9240), and a clock left null in an options struct throws. Kvasir's IoC
-   step has stopped using both. Dannan's `Entropy` port replaces Kvasir's,
-   which has its shape. The MySQL listener names no TLS groups today, so
-   OpenSSL's defaults apply (Debian 13's offer X25519MLKEM768); with the
-   repin they are named and a test reads what a handshake agreed, and
-   `docs/mysql-compatibility.md` and LLMS.yaml say so. 0.15.0 needs OpenSSL 3.5 or later (Dannan,
-   2026-12-07): Kvasir's `find_package(OpenSSL 3.5)` and debian/control's
-   `libssl-dev (>= 3.5)` move with it; Debian 13 has 3.5.10.
+Items 1 to 3 (Dannan 0.15.0, IoC, P0 crypto) are done: COMPLETED.md, 2026-12-10
+and 2026-12-22. The order now is "Resume here"; the numbers are kept because
+other text cites them.
+
 4. **SQL, while the store and cluster wait**: the list under "Resume here",
    other character sets by demand; then the recorded differences (a character past
    U+FFFF in a name; index hints); coverage's
    last lines.
-5. **Step 2b: each node's state in Dagda.** Waits on Dagda's durable
-   AcceptorStore, `dagda::agree::DurableStore`, next after Dagda 0.8.3 (the
-   maintainer, 2026-12-10, relayed; it was planned for 0.11.0).
+5. **Step 2b: each node's state in Dagda** (in hand: "Resume here"; built on
+   `dagda::agree::DurableStore`, merged after Dagda 0.9.0's tag).
    The shape: `dagda::Context` from a `dagda::Node` over Kvasir's Dannan
    node; each range one register in Dannan's agreement with acceptors on the
    durable store; a commit one agreed change (`kvasir/txn/range_commit.h`,
@@ -255,13 +251,13 @@ it. What landed, and how, is in `TODO/COMPLETED.md`; this file is the plan.
    an object only a register names frees it. In 0.10.0 agreement spaces
    become claim spaces: claim before the commit, and a reader port that
    answers Dagda's audit.
-   Splits (Dagda, 2026-12-24): when a split outlasts dead_after, both sides'
-   register commits are acknowledged and the heal discards one, unflagged.
-   Dagda is designing siblings the owner settles. "manifest/<range>" is
-   exposed: whichever node folds writes it. Asked of Dagda: every sibling's
-   references count as held. When 2b is built, settle siblings by the
-   manifest the range's agreement register names, and decide whether the
-   head space asks for a majority.
+   Splits: a Dagda register key written from more than one node can come out of
+   a split conflicted, and "manifest/<range>" is one, as whichever node folds
+   writes it. The rules are under Decisions, "Dagda 0.9.0 is held". Folding
+   (stage 2) reads the siblings and settles them by the manifest the range's
+   agreement register names; Dagda's keep-both draft 2 says how. Asked of
+   Dagda, and a requirement in its design: every sibling's references count as
+   held. Still to decide: whether the head space asks for a majority.
 6. **Commits across ranges**, built on Dannan develop and shipped on Dannan
    0.16.0 (Decisions, 2026-12-23): `txn_begin()`, each range's proposer
    laying and resolving its own intents, `Transaction::commit(slots, after,
@@ -349,7 +345,8 @@ Kvasir's own gaps in this order: commits across ranges first (refused
 1235 today; Dannan's transactions make them possible, and they are
 the heart of ACID), then max_allowed_packet as a setting up to 1 GiB, then
 the SQL surface, users and grants first, then BIT, ENUM, SET, JSON,
-GROUP_CONCAT and WITH ROLLUP. Step 2b goes first whenever Dagda 0.9.0 lands.
+GROUP_CONCAT and WITH ROLLUP. Step 2b has since gone ahead of the SQL surface
+(2026-12-24, below).
 
 ### Storage next, on Dagda's develop (2026-12-24, the maintainer, question tool)
 
@@ -361,6 +358,29 @@ has been on Dagda's develop since 2026-12-23 (merge 991539310), so waiting for
 the tag to start was a mistake. First proof: a node killed mid-commit loses
 nothing it acknowledged at `persisted`. This replaces "waits on 0.9.0"
 wherever this file says it of starting; only the merge waits.
+
+### Dagda 0.9.0 is held for keep-both (2026-12-24, the maintainer, relayed)
+
+"Hold 0.9.0 for it": no tag until keep-both is in and gated, about one P0 stage
+of Dagda's work, no date. Why: a forced test showed that when a split longer
+than dead_after heals, one of two acknowledged writes to one register key is
+dropped with no flag. The rulings: a cut-off node's write is "Kept, not yet
+safe" (persisted, and the answer says how many disks hold it); values kept aside
+go "Only when the owner settles"; a blind write to a conflicted key is "Refuse,
+showing both". For Kvasir: storage goes on against Dagda's branch in a prefix,
+its merge waits longer, and folding must read and settle a manifest's siblings.
+The coordinator says when it lands.
+
+### A row's version is its commit's stamp (2026-12-24, Kvasir's own)
+
+What a writer expects of a row is the stamp its newest version committed at, 0
+if absent or deleted; the range's position is no longer kept. Why: a node must
+know the version of the row it just wrote to write it again, and a committer's
+answer can tell a stamp but not a position. It is sound because a range's
+stamps only rise and no two commits of one stamp share a row. The applied window
+keeps the stamp with the verdict, so a commit met again by a later attempt, or
+settled by reading its id, tells the stamp it was written at, not the later one.
+On a node, what a snapshot sees goes by the order commits finished there.
 
 ### Cross-range commits ship on Dannan 0.16.0 (2026-12-23, relayed)
 

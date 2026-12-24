@@ -1,6 +1,7 @@
 # Step 2b: a node's data on disk (2026-12-24, proposed)
 
-The maintainer's order of 2026-12-24: storage comes next. Nothing is built yet.
+The maintainer's order of 2026-12-24: storage comes next. What is written so far
+is in `ACTIVE.md`, "Resume here".
 This says how the server moves off its own memory, in what order, and what
 must be seen to fail first. The design it serves is
 `2026-11-15-kvasir-design.md` ("Storage", "One truth").
@@ -31,13 +32,20 @@ must be seen to fail first. The design it serves is
    - *finish*: committed, the rows become visible and the locks go; refused,
      all of it is rolled back, 1213; unknown, the commit's id is looked up in
      the range, and the client is told unknown only if that cannot be settled.
-   A row's version is its commit's stamp, not the range's position as the
-   cross-range branch has it: a committer's answer tells the stamp and not the
+   A row's version is its commit's stamp, not the range's position as
+   `feature/cross-range` has it (changed on `feature/storage`): a committer's answer tells the stamp and not the
    position, and a node must know the version of the row it just wrote to
    write it again. No row is written twice at one stamp (a batch never holds
    two commits of one row, and a range's stamps only rise). What a snapshot on
    the node sees goes by the order commits finished there, not by stamp, so a
    commit that finishes late never appears in a snapshot already taken.
+   The range's applied window keeps each commit's stamp with its verdict, so
+   one settled by looking its id up tells its stamp too. A table dropped
+   between prepare and finish: finish leaves out that table's writes and the
+   commit stands.
+   Unique keys are rows in the range as well (the unique name mapped to the
+   row's key, expected 0), so the range checks them and not only this node's
+   copy. Proposed, not written.
 3. **The session waits as it waits for a lock**: the command phase already
    answers `waiting` and is resumed by a posted wake. A commit's wait differs in
    one way: the statement is not run again on resuming, its outcome is kept
@@ -81,7 +89,8 @@ must be seen to fail first. The design it serves is
    Read `durable_store.h` on that branch, not on develop. The interface is
    expected to hold; **the file format is not fixed before the tag**, so no
    data is kept across a pin, and a change to how a kept delta is checked may
-   come (Dannan's chained Codec call). Nothing merges before both tags.
+   come (Dannan's chained Codec call). Nothing merges before both tags, and
+   Dagda's is held until its keep-both is in (ACTIVE.md, Decisions).
 2. **Stage 1, one node**, tests first:
    - *the kill schedules*, on Dannan's simulated disk, which crashes at a named
      point: killed before the commit's sync, after the sync and before the
@@ -102,8 +111,11 @@ must be seen to fail first. The design it serves is
 
 ## Open
 
-- Siblings of a manifest after a split, and whether the head space asks for a
-  majority: settled before stage 2, with Dagda.
+- Siblings of a manifest after a split are kept by Dagda until their owner
+  settles them, and a blind write over them is refused (the maintainer,
+  2026-12-24). Folding settles them by the manifest the range's agreement
+  register names; how, by Dagda's keep-both draft 2, before stage 2. Whether
+  the head space asks for a majority is still open.
 - Whether reads can always be served from the copy in memory on one node:
   yes for stage 1. The data does not fit in memory in the end, so stage 2 also
   makes the copy a bounded cache.
