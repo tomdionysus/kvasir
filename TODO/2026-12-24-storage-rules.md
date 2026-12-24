@@ -12,7 +12,9 @@ Three have no test, and why:
 
 - 63: the line could never matter. `_redefined` is set after the last step that
   can fail, so a failed definition never leaves one. The line is removed and the
-  rule retired.
+  rule retired. To check it: in `exec/session.cpp` only `alter_database` and
+  `drop_database` set it, each as its last step, and `commit_answered` takes it.
+  The line was in the catch of `define()`; it went in 04f707f.
 - 75: no behaviour shows it. A commit already answered would be kept in memory
   until its deadline, ten seconds at most; nothing reads it.
 - 83: `~Node` running what commits are still queued. It needs a commit on its way
