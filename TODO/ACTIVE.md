@@ -905,7 +905,7 @@ typing a second time.
 - **Order of the SQL work** (2026-11-22, -23): the writes, then joins, then
   temporal types, then subqueries and UNION; then character sets.
 
-## Crypto inventory (2026-12-07; its fixes are step 3 of "Next")
+## Crypto inventory (2026-12-07; its fixes landed 2026-12-22)
 
 - Kvasir holds no cryptography of its own; all of it
   is Dannan's. caching_sha2_password (`kvasir/protocol/caching_sha2.*`):
@@ -914,8 +914,7 @@ typing a second time.
   and a client's request for it is refused (`server/sign_in.cpp`).
   Accounts: Argon2id PHC stored passwords (`dannan/identity/password.h`).
   Nonces: `dannan::identity::random_bytes`. TLS: `dannan::listen` with the
-  operator's `tls.cert` and `tls.key`; Kvasir does not check the key type,
-  so an RSA certificate would be served. Tests make their certificate with
+  operator's `tls.cert` and `tls.key`; an RSA one is refused at start. Tests make their certificate with
   `dannan/identity/certificate.h` and `signing.h`. The reference MySQL
   container and the test client libraries are external.
 
