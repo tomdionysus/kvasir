@@ -118,6 +118,26 @@ must be seen to fail first. The design it serves is
    The pinned DurableStore cannot carry a commit yet: it does not keep Dannan's
    stamp floor (`AcceptorStore::keeps_stamp_floor()`), without which Dannan
    refuses every stamped change. Asked of Dagda, 2026-12-24.
+   **The composition** (decided 2026-12-24, not written): one class at the
+   root, `server::Storage` (`kvasir/server/storage.h`), which `Node` and the
+   kill schedules' bed both construct, so what is tested is what runs. It is
+   given: the node's id and durability epoch, the `AcceptorStore` (a
+   `MemoryStore` without a data directory, Dagda's `DurableStore` with one: it
+   does not know which), the ranges' executor (a strand of the node's io
+   context, which many threads run), a time source, a wall clock (its
+   milliseconds are the stamp, as the simulator's), a schedule and a logger. It
+   owns, in this order: the `Agreement` (one node its genesis set, Dannan's
+   default slot count, adverts kept to itself, since `stamps_advert` must be
+   read back; its `Call` answers nobody), `SlotRanges`, `CrossRangeCommitter`,
+   the proposers, one a range, made when first asked for, `RangesLedger`,
+   `Store`, `Catalog`, `LedgerCommits` and `Opening`. `open(done)` refuses, by
+   what the store says, where it may not vote. `stop()` stops the commits, then
+   the proposers, and it is destroyed when its executor runs nothing more.
+   `Home`: table `t` is in slot `t % slots`, its range named "t" and the id as
+   a decimal; the catalog is table 0 by the same rule. Tests, first: DDL and
+   rows committed, the composition destroyed and made again over the same
+   acceptors, and everything there; a store that may not vote is refused; a
+   second table in a slot keeps apart from the first.
 7. **`fresh`** is given by an explicit first-start action by the operator, never
    guessed from an empty directory: a missing mount looks the same.
 
