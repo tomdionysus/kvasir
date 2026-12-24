@@ -4918,6 +4918,13 @@ TEST(ExecSessionCommit, ACommitThatDidNotHappenIsAnError) {
   EXPECT_EQ(r.sqlstate, "HY000");
   EXPECT_EQ(row(b.ask("SHOW WARNINGS")).at(1), "1180");
 
+  // Too wide is told apart from both: not to be run again, and not in doubt.
+  ASSERT_TRUE(b.waits("INSERT INTO t VALUES (1)"));
+  const std::string in_doubt = r.message;
+  r = b.lose(txn::Commits::Answer::too_many_ranges);
+  EXPECT_EQ(r.code, 1180);
+  EXPECT_NE(r.message, in_doubt);
+
   // One that was to run afterwards does not.
   b.ask("BEGIN");
   b.ask("INSERT INTO t VALUES (1)");

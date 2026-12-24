@@ -472,6 +472,19 @@ SqlError commit_unknown() {
   return SqlError(er_error_during_commit, "HY000", "Got error 1 - 'The outcome is unknown: the transaction may have been committed' during COMMIT");
 }
 
+// Not 1213: run again, it would be refused again.
+SqlError commit_too_wide() {
+  return SqlError(er_error_during_commit, "HY000", "Got error 1 - 'The transaction was rolled back: it writes too many tables at once' during COMMIT");
+}
+
+SqlError commit_error(txn::Commits::Answer answer) {
+  switch (answer) {
+    case txn::Commits::Answer::refused: return commit_refused();
+    case txn::Commits::Answer::too_many_ranges: return commit_too_wide();
+    default: return commit_unknown();
+  }
+}
+
 }  // namespace
 
 void Session::end_statement(bool failed) {
@@ -1013,7 +1026,7 @@ std::optional<Outcome> Session::commit_answered(txn::Commits::Answer answer) {
   auto kept = std::exchange(_kept, {});
   const bool ran = !std::holds_alternative<std::monostate>(kept);
   if (answer != txn::Commits::Answer::committed) {
-    const auto e = answer == txn::Commits::Answer::refused ? commit_refused() : commit_unknown();
+    const auto e = commit_error(answer);
     if (ran) {
       // It follows what the statement itself warned of.
       _warnings.push_back({"Error", e.code(), e.what()});
