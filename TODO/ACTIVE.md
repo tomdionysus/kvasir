@@ -34,8 +34,9 @@ it. What landed, and how, is in `TODO/COMPLETED.md`; this file is the plan.
   main to both remotes; `gh workflow run deb.yml -f version=0.2.1`, staged in
   `../tomcully-apt/incoming/kvasir/0.2.1/`, the sums in COMPLETED.md; then
   tell the coordinator and the maintainer. Nothing is published or deployed.
-  Done: the version commit 8583f91, on the forge. Running: the gate, in two
-  lanes (`sh build/release-lane.txt 8583f91 <steps>`: asan tsan; release clang
+  Done: the version commit 8583f91, and f6aa06b, which mends it (a lost space
+  in CMakeLists.txt: 8583f91 does not configure). `main` and the tag go on f6aa06b. Running: the gate, in two
+  lanes (`sh build/release-lane.txt f6aa06b <steps>`: asan tsan; release clang
   fuzz), logs `build/rel021-<step>.log`.
 - **Standing:** tags, version bumps, releases, package staging and deploys
   each wait for the maintainer's fresh yes. Push every commit to the forge,
