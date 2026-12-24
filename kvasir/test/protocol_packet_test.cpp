@@ -160,14 +160,52 @@ TEST(ProtocolPacket, APayloadOverTheLimitIsRefusedOnItsHeader) {
   EXPECT_EQ(reader.buffered(), 0u);
 }
 
-TEST(ProtocolPacket, APayloadAtTheLimitIsAccepted) {
+// Observed on MySQL 8.4.13 (2026-12-23): with max_allowed_packet L, a payload
+// of L - 1 bytes is taken and one of L is refused, 1153.
+TEST(ProtocolPacket, APayloadOneByteUnderTheLimitIsAccepted) {
   PacketLimits limits;
-  limits.max_payload = 4;
+  limits.max_payload = 5;
   PacketReader reader(limits);
   reader.feed(bytes({0x04, 0x00, 0x00, 0x00, 1, 2, 3, 4}));
   const auto packet = reader.next();
   ASSERT_TRUE(packet);
   EXPECT_EQ(packet->payload.size(), 4u);
+}
+
+TEST(ProtocolPacket, APayloadAtTheLimitIsRefusedOnItsHeader) {
+  PacketLimits limits;
+  limits.max_payload = 4;
+  PacketReader reader(limits);
+  reader.feed(bytes({0x04, 0x00, 0x00, 0x00}));
+  try {
+    reader.next();
+    FAIL() << "a payload of exactly the limit was accepted";
+  } catch (const ProtocolError& e) {
+    EXPECT_EQ(e.code(), er_net_packet_too_large);
+  }
+}
+
+// The same for a payload in fragments: their sum is what is limited.
+TEST(ProtocolPacket, FragmentsAtTheLimitTogetherAreRefusedAndOneByteUnderTaken) {
+  for (const uint8_t last : {uint8_t{3}, uint8_t{4}}) {
+    SCOPED_TRACE(int{last});
+    PacketLimits limits;
+    limits.max_payload = max_fragment + 4;
+    PacketReader reader(limits);
+    Bytes wire = bytes({0xff, 0xff, 0xff, 0x00});
+    wire.resize(wire.size() + max_fragment, 0x61);
+    const Bytes second = bytes({last, 0x00, 0x00, 0x01});
+    wire.insert(wire.end(), second.begin(), second.end());
+    wire.resize(wire.size() + last, 0x62);
+    reader.feed(wire);
+    if (last == 4) {
+      EXPECT_THROW(reader.next(), ProtocolError);
+      continue;
+    }
+    const auto packet = reader.next();
+    ASSERT_TRUE(packet);
+    EXPECT_EQ(packet->payload.size(), max_fragment + 3u);
+  }
 }
 
 TEST(ProtocolPacket, TheRestrictedLimitAppliesWhileRestricted) {

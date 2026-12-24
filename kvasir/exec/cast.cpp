@@ -416,6 +416,11 @@ Value Evaluator::cast_value(const Expr& e) {
   }
   const auto from = type(*e.args[0]);
   const auto& to = e.scope;
+  // By the length asked for, before the argument is looked at (observed: even
+  // NULL is refused, and what the argument would warn of is not said).
+  if (to == "CHAR" || to == "BINARY")
+    if (const auto n = written(e, 1); n && *n > _settings.max_allowed_packet)
+      return past_packet(t.collation == binary_collation ? "cast_as_binary" : "cast_as_char");
   const bool as_text = to == "CHAR" || to == "BINARY" || to == "DATE" || to == "TIME" || to == "DATETIME";
   const bool number = (to == "CHAR" || to == "BINARY") && is_number_type(from) && e.args[0]->kind != sql::ExprKind::placeholder;
   const auto v = [&]() -> Value {
@@ -540,6 +545,9 @@ Value Evaluator::cast_value(const Expr& e) {
            "Truncated incorrect " + std::string(binary && to == "BINARY" ? "BINARY" : "CHAR") + "(" + std::to_string(*n) + ") value: '" + out + "'"});
       out.resize(keep);
     }
+    // Bytes are padded with zeros to the length asked for (the manual, "Cast
+    // Functions and Operators").
+    if (binary) out.resize(*n, '\0');
   }
   return out;
 }

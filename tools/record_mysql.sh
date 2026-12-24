@@ -18,13 +18,16 @@
 #
 #   statement <the statement>
 #   column <name>|<type>|<collation id>|<length>|<decimals>|<flags>
-#   row <value>\t<value>...        as the text protocol has them; \N for NULL
+#   row <value>\t<value>...        as the text protocol has them; \N for NULL,
+#                                 and a binary string in hexadecimal, 0x6100
 #   more <text>                    each further line of the row's last value
 #
 # The mysql client gives column types only in table mode, so values are read
 # from its table: space at either end of a value, a "|" inside one, and the
 # string 'NULL' cannot be told apart, and statements recorded avoid them, as
 # they do a line break in any value but a row's last, or a "|" ending a line.
+# The table shows a zero byte as a space, so a binary string is recorded in
+# hexadecimal, and a character string that holds one is recorded through HEX().
 #   error <code>|<sqlstate>|<message>
 #   end
 #
@@ -43,7 +46,7 @@ grep -v -e '^[[:space:]]*$' -e '^#' "$input" > "$statements"
 # diagnostics between a statement and a SHOW WARNINGS after it.
 awk '{ print "\\! echo kvasir_case_start " NR; print $0 ";"; print "\\! echo kvasir_case_end" }' "$statements" |
   docker exec -i "$container" sh -c \
-    'mysql -uroot -p"$MYSQL_ROOT_PASSWORD" --default-character-set=utf8mb4 --column-type-info --force -t --raw -n 2>&1' |
+    'mysql -uroot -p"$MYSQL_ROOT_PASSWORD" --default-character-set=utf8mb4 --column-type-info --binary-as-hex --force -t --raw -n 2>&1' |
   grep -v 'Using a password' |
   awk '
     NR == FNR { statement[FNR] = $0; next }

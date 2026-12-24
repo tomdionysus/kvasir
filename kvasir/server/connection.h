@@ -79,7 +79,6 @@ class PasswordChecker {
 struct ConnectionSettings {
   std::string server_version;
   uint32_t connection_id = 0;
-  protocol::PacketLimits limits;
 };
 
 // What the node shares with every connection. Each is the node's, or what the

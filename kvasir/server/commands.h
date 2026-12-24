@@ -52,9 +52,6 @@ inline constexpr uint8_t reset_connection = 0x1f;
 }  // namespace command
 
 inline constexpr uint16_t er_unknown_com_error = 1047;
-// The most COM_STMT_SEND_LONG_DATA may send a statement between executes:
-// max_allowed_packet's default.
-inline constexpr size_t max_long_data_bytes = 67108864;
 
 struct CommandStep {
   protocol::Bytes out;
@@ -99,11 +96,12 @@ class CommandPhase {
   };
   // What the command phase keeps of a prepared statement: the types its
   // parameters were last bound with, and what COM_STMT_SEND_LONG_DATA sent
-  // for each since its last execute or reset.
+  // for each since its last execute or reset. One parameter's data past
+  // max_allowed_packet is told by the next execute that can be read.
   struct Statement {
     std::vector<std::optional<protocol::ValueType>> bound;
     std::vector<std::optional<std::string>> long_data;
-    size_t long_bytes = 0;
+    bool too_long = false;
   };
   CommandStep receive(const protocol::Packet& packet);
   CommandStep prepare(std::string_view text);
