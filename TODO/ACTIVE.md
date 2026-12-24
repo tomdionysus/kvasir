@@ -71,10 +71,9 @@ it. What landed, and how, is in `TODO/COMPLETED.md`; this file is the plan.
   (below).
   Branch `feature/storage` (off feature/cross-range), worktree
   `build/wt-storage`, WIP on the forge, last 15cf3f3 (formatted; develop with
-  max_allowed_packet merged in). First built and run whole on 2026-12-24,
-  release, node-a: 687 of 688 and 5035 of 5035 statements. The one that failed,
-  `AWholeTableIsRead`, used slot 4 of a simulated cluster of four slots; mended
-  in the test at 3411d5e, **not yet run again**. No mutant has been run. Written (the design says how each
+  max_allowed_packet merged in). Built and run whole on 2026-12-24 at
+  15cf3f3, release, node-e: 688 of 688 and 5035 of 5035 statements. No mutant
+  has been run. Written (the design says how each
   works):
   - `Store`'s commit split into `prepare` and `finish` (fa35615, 5 tests); a
     row's version is its commit's stamp (c58b3b5, 1 test added);
@@ -97,15 +96,14 @@ it. What landed, and how, is in `TODO/COMPLETED.md`; this file is the plan.
     taken in by `Store::open_table` (c84d1ea, 3 tests).
 
   Next, in order:
-  1. the mended test again: `J=<cores> sh build/storage-build.txt <ip>
-     [filter]`, on Dagda's shared Dannan prefix, on any machine but node-d;
-     queued for on the board (2 cores, any machine). Look at the board before
-     every run: a claim left idle between two runs is given away. GCC 14 warns
-     of an impossible memcmp length in `Range`'s defaulted `<=>` (its own
-     header, `-Wstringop-overread`); it is believed false and is not silenced;
-  2. mutants for the new tests, which were written with or after their code
-     (clang-format 19.1.7 is on node-b, node-c and node-e too: node-d is not
-     needed for it);
+  1. mutants for the new tests, which were written with or after their code:
+     37 faults in `build/mutants/storage-mutants.py`, run one at a time by
+     `J=2 sh build/storage-mutants.txt <ip> <claim name>`; it goes on where it
+     stopped. A survivor is a missing test. A whole build and run is
+     `J=<cores> sh build/storage-build.txt <ip> [filter] [claim name]`, on
+     Dagda's shared Dannan prefix, on any machine but node-d;
+  2. GCC 14 warns of an impossible memcmp length in `Range`'s defaulted `<=>`
+     (its own header, `-Wstringop-overread`): believed false, not silenced;
   3. the rest of the design's stage 1: DDL as commits on the catalog's range,
      opening itself (the catalog's range, then `read_table` of each table), the kill schedules, and
      `StoreCommits` gone;
@@ -129,6 +127,11 @@ it. What landed, and how, is in `TODO/COMPLETED.md`; this file is the plan.
   `docs/guide/agreement.md` (`git -C ../dagda show develop:<path>`; its code
   is checked out at develop in `../dagda/build/wt-retry`, read only), and
   item 5.
+- **Runs on the build machines watch their claim** (2026-12-24): the scheduler
+  asks a claim to yield to a priority session and clears it two minutes later,
+  and a session waiting on a background job never sees the request. Two runs
+  went on over cores given to others that way. `build/held.sh` runs a command
+  on a machine and, asked to yield or its claim gone, stops it and releases.
 - **Then:** the Tir Admin plugin, then the SQL surface (Decisions).
   Dagda 0.9.0 is one-way (custody v2, unreadable by 0.8.x), 0.10.0 a second.
 - **Waits on others:** Dannan's 0.16.0 tag (all Kvasir asked of it is on its
