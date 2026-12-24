@@ -66,9 +66,10 @@ must be seen to fail first. The design it serves is
 
 ## The session's wait for a commit
 
-Designed 2026-12-24, not written.
+Designed 2026-12-24. The code is on `feature/storage`, not built; the tests of
+the session's side are not written.
 
-- **A port in `kvasir/txn`** (working name `Commits`) takes the whole
+- **A port in `kvasir/txn`** (`Commits`, `txn/commits.h`) takes the whole
   `Transaction`, the caller's executor and a done, and answers committed,
   refused or unknown. It prepares, decides, and finishes or rolls back on the
   Store, then posts the done, never inline. The node owns it, not the session,
@@ -85,15 +86,21 @@ Designed 2026-12-24, not written.
 - **A statement that commits first** (BEGIN, and DDL's implicit commit) waits,
   then runs again and finds no transaction, as after a lock wait. BEGIN waits
   because WITH CONSISTENT SNAPSHOT must see the session's own last commit.
-- **The wait cannot be forgotten**: the session's public execute throws it, as
-  it throws a lock wait, and keeps the outcome; it is not a flag to be read.
-  Refused is 1213 (40001). A session destroyed before its commit started rolls
-  back.
+- **The wait cannot be forgotten**: the session's public execute throws
+  `CommitNeeded`, as it throws a lock wait, and keeps the outcome; it is not a
+  flag to be read, and a statement run before the answer is a logic error. The
+  session does not know the port: its driver takes the transaction
+  (`take_commit()`), commits it, and gives the session the answer
+  (`commit_answered()`), which returns the kept outcome, or nothing for a
+  statement to be run again. Refused is 1213 (40001). A statement that failed
+  after its commit was handed over (`SET autocommit=1`, then an assignment
+  refused) keeps its error, and the commit stands. A session destroyed with the
+  transaction untaken rolls it back.
 - **The command phase has two kinds of wait**, and its step says which. Giving
   up on a timeout is for lock waits only. The connection's done holds the
   connection until the commit's deadline at the latest; a finished connection
   ignores the answer.
-- **An interim adapter** decides on the node's own Store and posts the answer,
+- **An interim adapter** (`StoreCommits`) decides on the node's own Store and posts the answer,
   so the whole suite runs before the ranges adapter exists. It goes before the
   branch merges: it would be a second commit path.
 
@@ -153,5 +160,6 @@ Designed 2026-12-24, not written.
 - The device's syncs a second set the commit rate: measured in stage 1, on one
   node, not estimated here.
 - The error a client gets when a commit's outcome is unknown. The design says
-  it is told so, not that the commit failed, and can ask by id afterwards; no
-  code is chosen. To be looked up in MySQL's manual and proposed.
+  it is told so, not that the commit failed, and can ask by id afterwards.
+  Written as 1180 (HY000, ER_ERROR_DURING_COMMIT, "Got error %d - '%s' during
+  COMMIT"), from memory: to be checked against MySQL's manual and proposed.
