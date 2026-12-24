@@ -70,7 +70,8 @@ it. What landed, and how, is in `TODO/COMPLETED.md`; this file is the plan.
   is built on Dagda's `feature/dannan-0160`, pinned, from its shared prefix
   (below).
   Branch `feature/storage` (off feature/cross-range), worktree
-  `build/wt-storage`, WIP on the forge, last c84d1ea, **nothing on it built or
+  `build/wt-storage`, WIP on the forge, last f83e110 (develop with
+  max_allowed_packet merged in), **nothing on it built or
   run yet** beyond what came from cross-range. Written (the design says how each
   works):
   - `Store`'s commit split into `prepare` and `finish` (fa35615, 5 tests); a
