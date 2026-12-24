@@ -127,10 +127,6 @@ it. What landed, and how, is in `TODO/COMPLETED.md`; this file is the plan.
     `Store::settle()` (c29f646, 4 tests); `LedgerCommits` over a fake ledger
     (af5a214, 8 tests). Next: the row's encoding (`txn/row_codec`), then the
     real ledger, `RangesLedger`, in the simulator; both are laid out there.
-  - to answer: Dagda asked on 2026-12-24 for Kvasir's row of its keep-both table
-    (`TODO/2026-12-24-keep-both-design-2.md` on its feature/upgrade-check,
-    sections 3, 6, 7, 8 and 13): each register space Kvasir will hold, how it is
-    written, which rule, how it settles. No date asked.
 
   The DurableStore part
   waits for Dagda's word that its shared prefix is in.

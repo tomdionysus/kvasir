@@ -234,9 +234,16 @@ half (c29f646) and `LedgerCommits` over a fake ledger (`txn/ledger.h`,
 
 - Siblings of a manifest after a split are kept by Dagda until their owner
   settles them, and a blind write over them is refused (the maintainer,
-  2026-12-24). Folding settles them by the manifest the range's agreement
-  register names; how, by Dagda's keep-both draft 2, before stage 2. Whether
-  the head space asks for a majority is still open.
+  2026-12-24). As told to Dagda that day for its table (its keep-both draft 2,
+  sections 7, 8 and 13): the head space is the only register space Kvasir
+  holds, `keep_both`; a manifest is written conditionally, never blind, by
+  whichever node folds, so two sides' manifests may differ. The folding node
+  reads the range's agreement register strictly and writes the manifest it
+  names, with its references, settling every token shown
+  (`RegisterExpect::settling`). With no majority, or when the agreement names
+  none of them, nothing is settled and every reference stays held. Whether the
+  head space asks for a majority is still open; tell Dagda before stage 2 is
+  coded. Safety does not rest on it.
 - Whether reads can always be served from the copy in memory on one node:
   yes for stage 1. The data does not fit in memory in the end, so stage 2 also
   makes the copy a bounded cache.
