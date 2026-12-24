@@ -50,8 +50,8 @@ it. What landed, and how, is in `TODO/COMPLETED.md`; this file is the plan.
   597, and 5035 of 5035 SQL statements. The one failure was the test's
   (LongDataIsBoundedForEachParameter): an execute uses up the data sent ahead
   whatever its fate, so its last step must send both parameters again. Mended,
-  with two compiler warnings, and formatted; not run since, and waiting in the
-  build queue for one core. Script: `J=<cores> sh
+  with two compiler warnings, and formatted; the whole suite is running again
+  on node-b since 00:08Z on 2026-12-24, with one core. Script: `J=<cores> sh
   build/packet-build.txt <ip> [filter]`. Settled: a start value out of range is
   refused by name, not lowered as MySQL does (discipline 3).
   Found on the way and mended there: CAST AS BINARY(n) was not padded with
@@ -118,7 +118,11 @@ it. What landed, and how, is in `TODO/COMPLETED.md`; this file is the plan.
     `server_commands_test.cpp`, two in `server_connection_test.cpp`; every
     other suite runs through `kvasir/test/driven_session.h`, whose commits are
     decided at once;
-  - the first build, then the ranges adapter.
+  - the first build, once max_allowed_packet's run is over;
+  - the ranges adapter behind `txn::Commits`, tests first. It needs several
+    ranges in a slot, which `CrossRangeCommitter` and `SnapshotReader` do not
+    allow yet (the design, "Several ranges share a slot"). Nothing of it is
+    written.
 
   The DurableStore part
   waits for Dagda's word that its shared prefix is in.

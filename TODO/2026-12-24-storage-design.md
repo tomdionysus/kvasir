@@ -46,6 +46,24 @@ must be seen to fail first. The design it serves is
    Unique keys are rows in the range as well (the unique name mapped to the
    row's key, expected 0), so the range checks them and not only this node's
    copy. Proposed, not written.
+   **Several ranges share a slot** (found 2026-12-24, reading the code;
+   proposed, not written). Dannan's slot table is fixed for a cluster's life, so
+   one range a slot would cap the number of tables, which the capability
+   principle forbids. `CrossRangeCommitter` on `feature/cross-range` has that
+   cap: its writes are keyed by slot, `Locate(slot)` gives one range and its
+   resolver resolves one. The change: writes are keyed by slot and range name; a
+   transaction names a slot once and lays in each of its ranges there; the
+   coordinator resolves the ranges it wrote. A resolver on another node knows
+   only the slot, so it resolves every range in it (a range the transaction
+   never touched is unharmed).
+   That node must not work from an old list of ranges: one it missed would keep
+   its intent after the record is cleared, a cleared record reads as never
+   committed, and an acknowledged write would be lost. So it reads the
+   catalog's range strictly first, and where it cannot it answers "not
+   resolved", which leaves the record. To be tested: a table made just before
+   the commit, resolved by a node whose catalog copy is behind.
+   `max_txn_parts` counts slots, not ranges. The snapshot reader's `Locate`
+   gives one range a slot too, and changes with it.
 3. **The session waits for its commit** as it waits for a lock: the command
    phase already answers `waiting` and is resumed by a posted wake. How is in
    "The session's wait for a commit", below.
