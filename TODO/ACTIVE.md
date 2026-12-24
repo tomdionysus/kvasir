@@ -157,10 +157,13 @@ it. What landed, and how, is in `TODO/COMPLETED.md`; this file is the plan.
   coordinator): its `DurableStore` does not override Dannan 0.16.0's
   `AcceptorStore::keeps_stamp_floor()`, false by default, and Dannan refuses a
   stamped change unless every replica's store keeps the floor. Every commit
-  here is one, so none could be made over it as pinned. Asked for in 0.9.0, as
-  it changes the file format. Until then the one-node composition is written
-  over `MemoryStore`, which keeps the floors, taking its `AcceptorStore` as
-  given; the DurableStore and the kill schedules follow Dagda's answer.
+  here is one, so none could be made over it as pinned. Answered the same day:
+  it comes in Dagda 0.10.0, its first on Dannan 0.16.0 (Decisions, "The disk
+  waits for Dagda 0.10.0"). Until Dagda sends a commit that keeps the floors,
+  the one-node composition is written over `MemoryStore`, which keeps them,
+  taking its `AcceptorStore` as given (drafted in `build/next/storage`, not
+  compiled); the DurableStore and the kill schedules follow. Owed to Dagda: a
+  failing test of a stamped change through its DurableStore, which it asked for.
 
   Dagda's shared prefix is in (its word,
   2026-12-24) on node-a, node-b, node-c and node-e, read only, at
@@ -192,9 +195,10 @@ it. What landed, and how, is in `TODO/COMPLETED.md`; this file is the plan.
 - **Then:** the Tir Admin plugin, then the SQL surface (Decisions).
   Dagda 0.9.0 is one-way (custody v2, unreadable by 0.8.x), 0.10.0 a second.
 - **Waits on others:** Dannan's 0.16.0 tag (all Kvasir asked of it is on its
-  develop); Dagda's 0.9.0 tag, held by the maintainer until its keep-both is in
-  and gated, no date (Decisions, "Dagda 0.9.0 is held"). Work on the branch
-  does not wait for it; the merge does.
+  develop); Dagda 0.10.0, the first to keep the stamp floor, which follows its
+  0.9.0, itself held by the maintainer until keep-both is in and gated; no date
+  for either (Decisions). What can be built over `MemoryStore` does not wait;
+  commits to a disk and the merge do.
 - **Dannan's mend of `txn_sweep` is on its develop** (455e77b4, develop at
   b7c66b27; Dannan's word, 2026-12-24: 2832 of 2832 on a Pi, its hosted run
   still going, not tagged): with a replica down
@@ -288,7 +292,7 @@ other text cites them.
    U+FFFF in a name; index hints); coverage's
    last lines.
 5. **Step 2b: each node's state in Dagda** (in hand: "Resume here"; built on
-   `dagda::agree::DurableStore`, merged after Dagda 0.9.0's tag).
+   `dagda::agree::DurableStore`, merged after Dagda 0.10.0's tag).
    The shape: `dagda::Context` from a `dagda::Node` over Kvasir's Dannan
    node; each range one register in Dannan's agreement with acceptors on the
    durable store; a commit one agreed change (`kvasir/txn/range_commit.h`,
@@ -424,6 +428,15 @@ has been on Dagda's develop since 2026-12-23 (merge 991539310), so waiting for
 the tag to start was a mistake. First proof: a node killed mid-commit loses
 nothing it acknowledged at `persisted`. This replaces "waits on 0.9.0"
 wherever this file says it of starting; only the merge waits.
+
+### The disk waits for Dagda 0.10.0 (2026-12-24, relayed by the coordinator)
+
+Dagda 0.9.0 stays on Dannan 0.15.0 (the maintainer, 2026-12-22), which has no
+stamp floor, so its DurableStore cannot carry a stamped change. 0.9.0 reserves
+both floors in its format, zero and refused otherwise; 0.10.0, on Dannan
+0.16.0, keeps them, with no migration. Why it matters here: every commit is a
+stamped change. So wherever this file has the storage merge wait for Dagda's
+0.9.0 tag, it waits for 0.10.0's.
 
 ### Dagda 0.9.0 is held for keep-both (2026-12-24, the maintainer, relayed)
 
@@ -582,7 +595,7 @@ node's. The rest is in the storage design, "Opening".
 "Cut 0.2.1": LLMS.yaml, the version, the full gate, the tag, and the packages
 staged for signing; nothing deployed. Why: 0.2.0's MySQL listener can agree a
 classical group with a client able to do the post-quantum hybrid. Storage is
-not in it: its branch waits for the Dannan 0.16.0 and Dagda 0.9.0 tags.
+not in it: its branch waits for the Dannan 0.16.0 and Dagda 0.10.0 tags.
 
 ### Release 0.2.0 (2026-12-23, the maintainer, question tool)
 
