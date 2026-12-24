@@ -135,8 +135,10 @@ it. What landed, and how, is in `TODO/COMPLETED.md`; this file is the plan.
      catalog's 8 kept and 4 added, 3 of the session, 1 of the Store); and two
      nodes' DDL over the ranges in the simulator (7606077, not built:
      `catalog_ddl_sim_test.cpp`, 5; the ledger's test bed moved to
-     `test/ranges_ledger_world.h`). Next: build 7606077, format it (clang-format
-     19), faults for all of it in the mutants. The crash schedules on disk come
+     `test/ranges_ledger_world.h`), and the wait of a definition by
+     `lock_wait_timeout` (after 7606077, 1 test). Next: build the branch's tip, format it (clang-format
+     19), then its mutants
+     (30 more faults are in the list, 67 in all). The crash schedules on disk come
      with opening. Found, for several nodes and not stage 1: a refused DROP
      DATABASE run again can miss a table another node made (the design, "The
      ranges adapter");
@@ -546,9 +548,9 @@ could give one id to two tables.
 Each DDL change first locks the catalog rows it names, there or not, then reads
 the latest committed; DROP DATABASE locks the database's row before it lists
 its tables. Why: what it judged by cannot change before it commits. One that
-meets a lock rolls back and waits, as a row's writer does, for
-`innodb_lock_wait_timeout`; MySQL waits for DDL by `lock_wait_timeout`, a
-difference still to close. The current database changes when the commit is
+meets a lock rolls back and waits, as a row's writer does, but by
+`lock_wait_timeout` (MySQL's for a definition, a year unless set), not
+`innodb_lock_wait_timeout`. The current database changes when the commit is
 answered, so a refused DROP DATABASE leaves it selected.
 
 ### Release 0.2.1 (2026-12-24, the maintainer, question tool)
