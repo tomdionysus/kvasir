@@ -110,6 +110,42 @@ TEST(ServerStorage, WhatWasCommittedIsThereWhenItIsStartedAgain) {
   EXPECT_EQ(b.make("v"), Answer::committed);
 }
 
+// MySQL 8.4, 17.6.1.6: the counter is kept through a restart, so that a value
+// is not given again though the row that had it is deleted; TRUNCATE TABLE
+// starts it over.
+TEST(ServerStorage, NoAutoIncrementValueIsGivenAgainAfterARestart) {
+  Bed b;
+  ASSERT_EQ(b.start(), std::nullopt);
+  ASSERT_EQ(b.commit([&](txn::Transaction& t) {
+              uint64_t holder = 0;
+              ASSERT_EQ(b.storage->catalog().create_database(t, {"d", "utf8mb4", "utf8mb4_bin"}, holder), Changed::done);
+            }),
+            Answer::committed);
+  ASSERT_EQ(b.make("t"), Answer::committed);
+  const auto id = b.storage->catalog().table({"d", "t"})->id;
+  ASSERT_EQ(b.commit([&](txn::Transaction& t) {
+              auto& rows = b.storage->rows();
+              ASSERT_EQ(rows.reserve_auto(id, 1, 3), 1u);
+              ASSERT_EQ(rows.next_row_id(id), 1u);
+              ASSERT_EQ(rows.insert(t, id, "a", {}, txn::Row{"1"}, nullptr), txn::Store::Inserted::inserted);
+              ASSERT_EQ(rows.insert(t, id, "c", {}, txn::Row{"3"}, nullptr), txn::Store::Inserted::inserted);
+            }),
+            Answer::committed);
+  ASSERT_EQ(b.commit([&](txn::Transaction& t) { ASSERT_TRUE(b.storage->rows().remove(t, id, "c")); }), Answer::committed);
+  ASSERT_EQ(b.start(), std::nullopt);
+  EXPECT_EQ(b.storage->rows().next_auto(id, 1), 4u);
+  EXPECT_EQ(b.storage->rows().next_row_id(id), 2u);
+  ASSERT_EQ(b.commit([&](txn::Transaction& t) {
+              uint64_t holder = 0;
+              ASSERT_EQ(b.storage->catalog().truncate_table(t, {"d", "t"}, holder), Changed::done);
+            }),
+            Answer::committed);
+  ASSERT_EQ(b.start(), std::nullopt);
+  const auto after = b.storage->catalog().table({"d", "t"});
+  ASSERT_TRUE(after);
+  EXPECT_EQ(b.storage->rows().next_auto(after->id, after->auto_increment), 1u);
+}
+
 TEST(ServerStorage, AStoreThatMayNotVoteIsRefused) {
   Bed b(false);
   EXPECT_NE(b.start(), std::nullopt);
