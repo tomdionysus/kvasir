@@ -82,7 +82,8 @@ it. What landed, and how, is in `TODO/COMPLETED.md`; this file is the plan.
   `build/wt-storage`, WIP on the forge, all pushed. Last built and run
   whole 2026-12-24, release, node-b, with `Node` on `server::Storage`: 722 of
   722 and 5035 of 5035 statements. The
-  checks added since are not built yet (step 1). Written (the design says how each
+  checks added since pass in their own suites (94 of 94, release); the whole
+  suite has not run with them yet. Written (the design says how each
   works):
   - `Store`'s commit split into `prepare` and `finish` (fa35615, 5 tests); a
     row's version is its commit's stamp (c58b3b5, 1 test added);
@@ -107,16 +108,20 @@ it. What landed, and how, is in `TODO/COMPLETED.md`; this file is the plan.
   Next, in order:
   1. the storage rules never seen red. No mutant sweep (Decisions). The list of
      all 84, each with its test and whether it was seen red, is
-     `TODO/2026-12-24-storage-rules.md` on the branch: 6 seen red, 1 retired,
-     2 with no test (75, 83, the reasons there). Eleven rules had no test, or
-     one that could not fail for them; their forced tests are written, not yet
-     built. Next: build, see all green, then break each remaining rule once by
-     hand (the texts are in `build/mutants/storage-mutants.py`) and run its
-     named test alone. `ACommitOfTwoRangesCutOffIsWholeOrNotAtAll` cuts the
-     power at each write to the acceptors over `MemoryStore`; if it finds a
-     restart refused or half a commit, that is a fault to report first. A
-     build and run is `J=<cores> sh build/storage-build.txt <ip> [filter]
-     [claim name]`, on any machine but node-d;
+     `TODO/2026-12-24-storage-rules.md` on the branch: 46 seen red, each by its
+     own test alone; 1 retired (63), 1 with no test (75). The forced tests are
+     built, and the suites they are in pass (94 of 94). In hand: rules 47 to
+     62, 64 to 74, 76 to 82 and 84, by `sh build/red.txt b <rules>` (it waits
+     for a core; log `build/red-b.log`, to be read failure by failure, then
+     `python3 build/red-seen.py build/red-b.log` marks the list).
+     Then rule 83 (what `~Node` does with commits still queued). It can be
+     forced after all, by the injected clock: the test is in
+     `build/node-goes-test.py`, which writes it into the branch's
+     `server_mysql_client_test.cpp`; not applied or compiled yet. Apply it only
+     when no job is about to copy the tree. It is to pass, then be seen red
+     once under ASan with the rule broken, since the fault is a use of freed
+     memory (never on node-d). Correct the list's words on 83 with it, and tell
+     the coordinator, who was told that no test could force it;
   2. `Session`'s `commit_refused()` says a table's definition changed even when
      the ranges refused the commit for another's write: MySQL's deadlock text
      (1213) fits better; read its tests first;
