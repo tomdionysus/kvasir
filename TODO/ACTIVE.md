@@ -153,7 +153,16 @@ it. What landed, and how, is in `TODO/COMPLETED.md`; this file is the plan.
   4. a fuzz target for the decoders of ranges, rows and definitions, which
      read bytes that came from a disk or a peer.
 
-  The DurableStore part can start: Dagda's shared prefix is in (its word,
+  **Waits on Dagda** (found by reading, 2026-12-24; told to Dagda and the
+  coordinator): its `DurableStore` does not override Dannan 0.16.0's
+  `AcceptorStore::keeps_stamp_floor()`, false by default, and Dannan refuses a
+  stamped change unless every replica's store keeps the floor. Every commit
+  here is one, so none could be made over it as pinned. Asked for in 0.9.0, as
+  it changes the file format. Until then the one-node composition is written
+  over `MemoryStore`, which keeps the floors, taking its `AcceptorStore` as
+  given; the DurableStore and the kill schedules follow Dagda's answer.
+
+  Dagda's shared prefix is in (its word,
   2026-12-24) on node-a, node-b, node-c and node-e, read only, at
   `/root/dagda-0160/dagda-prefix/usr` (feature/dannan-0160 c32134309, on
   Dannan develop 5ad4c7ea in `/root/dagda-0160/prefix/usr`; the version still
