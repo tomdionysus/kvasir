@@ -162,4 +162,6 @@ are written and not run.
 - The error a client gets when a commit's outcome is unknown. The design says
   it is told so, not that the commit failed, and can ask by id afterwards.
   Written as 1180 (HY000, ER_ERROR_DURING_COMMIT, "Got error %d - '%s' during
-  COMMIT"), from memory: to be checked against MySQL's manual and proposed.
+  COMMIT"), checked against the 8.4 error reference 2026-12-24. No error saying
+  that an outcome is unknown was found there (about half the page read in full,
+  the rest in summary). Proposed to the maintainer in the next question round.
