@@ -144,10 +144,12 @@ it. What landed, and how, is in `TODO/COMPLETED.md`; this file is the plan.
      ranges adapter");
      opening: `catalog::Opening` (the catalog, then its tables; 7 tests, green) is
      in, and `server::Storage`, the one-node composition, over the simulator
-     and MemoryStore (3 tests, green). Next: `LedgerCommits` keeps no client's
-     executor and no transaction once the client is answered (found by reading,
-     below); `Node` over `server::Storage`, `StoreCommits` gone; then Dagda's
-     DurableStore, with the vote (the design's "Opening" says what its headers
+     and MemoryStore (3 tests, green). Written and waiting for a
+     build (`build/storage-queue.txt`, the whole suite once): `LedgerCommits`
+     lets go of a client's executor once it has answered (below), `Node` over
+     `server::Storage`, `StoreCommits` gone with its three tests moved, and
+     `stored_fuzz` for step 4. Next: mutants for `server::Storage`; then
+     Dagda's DurableStore, with the vote (the design's "Opening" says what its headers
      give), first in a test bed over Dannan's simulated disk, the kill schedules
      cutting the power at each disk operation of a commit in turn;
   4. a fuzz target for the decoders of ranges, rows and definitions, which
