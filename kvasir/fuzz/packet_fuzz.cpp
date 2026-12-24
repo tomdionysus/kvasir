@@ -43,7 +43,7 @@ void run(std::span<const uint8_t> data) {
       reader.feed(part);
       fed += part.size();
       while (auto packet = reader.next()) {
-        if (packet->payload.size() > limits.max_payload) throw std::logic_error("a payload past the limit");
+        if (packet->payload.size() >= limits.max_payload) throw std::logic_error("a payload past the limit");
         try {
           const auto response = kvasir::protocol::decode_handshake_response(packet->payload, capabilities);
           if (response.user.size() > kvasir::protocol::max_user_bytes) throw std::logic_error("a user past its bound");

@@ -38,6 +38,8 @@ void add_node_settings(dannan::config::Reader& reader) {
       Setting{"tls.certificate", Setting::Kind::value, "--tls-certificate", "KVASIR_TLS_CERTIFICATE", "a PEM certificate chain's path"},
       Setting{"tls.key", Setting::Kind::value, "--tls-key", "KVASIR_TLS_KEY", "a PEM private key's path"},
       Setting{"ack_level", Setting::Kind::value, "--ack-level", "KVASIR_ACK_LEVEL", "ephemeral, persisted, decided or replicated"},
+      Setting{"max_allowed_packet", Setting::Kind::value, "--max-allowed-packet", "KVASIR_MAX_ALLOWED_PACKET",
+              "the largest packet and string result, in bytes: 1024 to 1073741824 (67108864)"},
       // No variable: the reader splits a list variable on commas, and a
       // credential has them (m=..,t=..,p=..).
       Setting{"users", Setting::Kind::list, "--users", "", "accounts, each \"<name>:<credential>\" (kvasir-node hash-password makes one)"},
@@ -65,6 +67,10 @@ NodeSettings read_node_settings(const dannan::config::Settings& settings) {
   if (!exec::ack_level_kept(*dannan::contract::parse_ack_level(*level)))
     throw ConfigError("ack_level " + *level + " is not kept yet: this release is one node in memory, so only ephemeral");
   out.ack_level = *level;
+
+  // Down to a multiple of 1024, as MySQL does.
+  if (const auto packet = settings.number("max_allowed_packet", exec::least_max_allowed_packet, exec::most_max_allowed_packet))
+    out.max_allowed_packet = *packet / 1024 * 1024;
 
   out.users = settings.list("users");
   if (out.users.empty()) throw ConfigError("users is required: at least one \"<name>:<credential>\" (kvasir-node hash-password makes a credential)");

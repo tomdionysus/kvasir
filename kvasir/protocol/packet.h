@@ -26,10 +26,11 @@ namespace kvasir::protocol {
 inline constexpr size_t max_fragment = 0xffffff;
 
 struct PacketLimits {
-  // One payload: MySQL 8.4's default max_allowed_packet.
+  // One payload is less than max_allowed_packet, as MySQL's is (observed: of
+  // exactly the limit it is refused). MySQL 8.4's default.
   size_t max_payload = 64u * 1024 * 1024;
-  // For a connection not yet authenticated: nothing a client sends before it
-  // has signed in is large.
+  // For a connection not yet authenticated, the most one payload may be:
+  // nothing a client sends before it has signed in is large.
   size_t restricted_payload = 64 * 1024;
 };
 

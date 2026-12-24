@@ -65,16 +65,25 @@ bool ack_level_kept(dannan::contract::AckLevel level) noexcept;
 // The names of those it keeps.
 std::vector<std::string> kept_ack_level_names();
 
+// max_allowed_packet's default and bounds, in bytes (the manual, "Server
+// System Variables").
+inline constexpr uint64_t default_max_allowed_packet = 67108864;
+inline constexpr uint64_t least_max_allowed_packet = 1024;
+inline constexpr uint64_t most_max_allowed_packet = 1073741824;
+
 // The variables a node has, and their global values. Built once at start;
 // read-only after, so shared between sessions without a lock.
 class VariableRegistry {
  public:
   // The MySQL 8.4 variables Kvasir serves, with `ack_level`'s default from
-  // configuration and the version strings given.
-  VariableRegistry(std::string ack_level, std::string version, std::string version_comment);
+  // configuration, the version strings given, and max_allowed_packet as the
+  // node was given it: the one place the limit is held, which the
+  // connections, long data and the string functions read.
+  VariableRegistry(std::string ack_level, std::string version, std::string version_comment, uint64_t max_allowed_packet = default_max_allowed_packet);
 
   const VariableSpec* find(std::string_view name) const;
   const std::vector<VariableSpec>& all() const noexcept { return _specs; }
+  uint64_t max_allowed_packet() const { return std::get<uint64_t>(find("max_allowed_packet")->initial); }
 
  private:
   std::vector<VariableSpec> _specs;

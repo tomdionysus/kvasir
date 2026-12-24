@@ -217,12 +217,12 @@ std::vector<std::string> kept_ack_level_names() {
   return out;
 }
 
-VariableRegistry::VariableRegistry(std::string ack_level, std::string version, std::string version_comment) {
+VariableRegistry::VariableRegistry(std::string ack_level, std::string version, std::string version_comment, uint64_t max_allowed_packet) {
   constexpr uint64_t year = 31536000;
   _specs.push_back(boolean("autocommit", true));
   _specs.push_back(text("sql_mode", "ONLY_FULL_GROUP_BY,STRICT_TRANS_TABLES,NO_ZERO_IN_DATE,NO_ZERO_DATE,ERROR_FOR_DIVISION_BY_ZERO,NO_ENGINE_SUBSTITUTION",
                         VariableType::sql_mode));
-  auto packet = number("max_allowed_packet", 67108864, 1024, 1073741824);
+  auto packet = number("max_allowed_packet", max_allowed_packet, least_max_allowed_packet, most_max_allowed_packet);
   packet.session_read_only = true;
   _specs.push_back(packet);
   auto buffer = number("net_buffer_length", 16384, 1024, 1048576);

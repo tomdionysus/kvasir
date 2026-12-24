@@ -27,6 +27,12 @@ SignInSettings sign_in_settings(const ConnectionSettings& settings, const Transp
   return s;
 }
 
+protocol::PacketLimits packet_limits(const exec::VariableRegistry& registry) {
+  protocol::PacketLimits limits;
+  limits.max_payload = registry.max_allowed_packet();
+  return limits;
+}
+
 std::string as_string(const protocol::Bytes& bytes) { return std::string(bytes.begin(), bytes.end()); }
 
 }  // namespace
@@ -37,7 +43,7 @@ Connection::Connection(std::shared_ptr<Transport> transport, boost::asio::any_io
       _settings(std::move(settings)),
       _node(node),
       _sign_in(sign_in_settings(_settings, *_transport, _node.entropy), _node.verifiers, _node.backoff),
-      _reader(_settings.limits) {
+      _reader(packet_limits(_node.registry)) {
   _reader.restrict(true);
 }
 

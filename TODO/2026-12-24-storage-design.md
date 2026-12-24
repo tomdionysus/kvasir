@@ -1,6 +1,7 @@
 # Step 2b: a node's data on disk (2026-12-24, proposed)
 
-The maintainer's order of 2026-12-24: storage comes next. Nothing is built yet.
+The maintainer's order of 2026-12-24: storage comes next. What is written so far
+is in `ACTIVE.md`, "Resume here".
 This says how the server moves off its own memory, in what order, and what
 must be seen to fail first. The design it serves is
 `2026-11-15-kvasir-design.md` ("Storage", "One truth").
@@ -31,25 +32,184 @@ must be seen to fail first. The design it serves is
    - *finish*: committed, the rows become visible and the locks go; refused,
      all of it is rolled back, 1213; unknown, the commit's id is looked up in
      the range, and the client is told unknown only if that cannot be settled.
-3. **The session waits as it waits for a lock**: the command phase already
-   answers `waiting` and is resumed by a posted wake. A commit's wait differs in
-   one way: the statement is not run again on resuming, its outcome is kept
-   and answered. The same holds for an autocommitted statement and for DDL's
-   implicit commit.
+   A row's version is its commit's stamp, not the range's position as
+   `feature/cross-range` has it (changed on `feature/storage`): a committer's answer tells the stamp and not the
+   position, and a node must know the version of the row it just wrote to
+   write it again. No row is written twice at one stamp (a batch never holds
+   two commits of one row, and a range's stamps only rise). What a snapshot on
+   the node sees goes by the order commits finished there, not by stamp, so a
+   commit that finishes late never appears in a snapshot already taken.
+   The range's applied window keeps each commit's stamp with its verdict, so
+   one settled by looking its id up tells its stamp too. A table dropped
+   between prepare and finish: finish leaves out that table's writes and the
+   commit stands.
+   Unique keys are rows in the range as well (the unique name mapped to the
+   row's key, expected 0), so the range checks them and not only this node's
+   copy. Proposed, not written.
+   **Several ranges share a slot** (found 2026-12-24, reading the code;
+   written on `feature/storage` in 1a3f1a3, not built or run). Dannan's slot table is fixed for a cluster's life, so
+   one range a slot would cap the number of tables, which the capability
+   principle forbids. `CrossRangeCommitter` on `feature/cross-range` has that
+   cap: its writes are keyed by slot, `Locate(slot)` gives one range and its
+   resolver resolves one. Changed: writes are keyed by slot and range name
+   (`Range`), and `Locate(slot)` gives only who serves the slot; a
+   transaction names a slot once and lays in each of its ranges there; the
+   coordinator resolves the ranges it wrote. A resolver on another node knows
+   only the slot, so it resolves every range in it (a range the transaction
+   never touched is unharmed).
+   That node must not work from an old list of ranges: one it missed would keep
+   its intent after the record is cleared, a cleared record reads as never
+   committed, and an acknowledged write would be lost. So the committer asks
+   its `Ranges` port, whose adapter is `SlotRanges` (94fb7b0, not yet built): it
+   reads the catalog's range strictly, each time, and where it cannot it
+   answers "not resolved", which leaves the record. Tested in the simulator
+   with a table made just before the commit. A definition still held by an
+   intent counts as there: it may be of the transaction being finished.
+   `max_txn_parts` counts slots, not ranges. The snapshot reader is given the
+   range to read in the same way.
+3. **The session waits for its commit** as it waits for a lock: the command
+   phase already answers `waiting` and is resumed by a posted wake. How is in
+   "The session's wait for a commit", below.
 4. **The catalog is rows in a range of its own** (databases, table
    definitions, the next table id), so DDL is a commit like any other, atomic
    across a crash: DROP DATABASE of many tables is one change.
-   `catalog::Catalog` becomes its copy in memory.
+   `catalog::Catalog` becomes its copy in memory. The rows are laid by
+   `catalog/catalog_codec` (94fb7b0): a database under its name, a table under
+   its database's and its own. To write: the next table id's row; CREATE TABLE
+   writes its database's row again, as it was, so that a DROP DATABASE at the
+   same moment on another node refuses one of the two.
 5. **AUTO_INCREMENT and hidden row ids**: the counter's new value is written
    in the commit that used it, so a value a committed row holds is never given
    again after a restart. A value taken by a transaction that never committed
-   may be, as the manual allows for InnoDB after a crash.
+   may be, as the manual allows for InnoDB after a crash. How (decided
+   2026-12-24; written, 4f0dc3a and 532bab7, not built: a commit carries
+   the counters of each table it writes, and settling raises the Store's to
+   those read; reading them at opening is item 6): a counter written as a row, at the version it was
+   read at, would make concurrent inserts into one table refuse one another
+   with 1213, which MySQL's never do. So a range holds counters beside its rows
+   (`RangeState::counters`, by name, no versions and no intent), and a
+   `RowWrite` may say "at least n" in place of a value: the range raises the
+   counter to the greater of the two when the commit is applied or its intents
+   are laid, and that never refuses a commit. It is outside the transaction on
+   purpose: it only rises, so a raise whose commit is then aborted costs a gap
+   in the values, as InnoDB's rolled back inserts do. Values taken ahead in
+   blocks were the other way: every restart would skip the rest of a block,
+   which a MySQL server does not.
 6. **Opening**: open the DurableStore; if it may vote, read the catalog's range
    and then each table's, and fill the copies; then listen. A store that may
    not vote is never started as empty: with peers it recovers from them, alone
-   it refuses to start and names the directory.
+   it refuses to start and names the directory. Written, not built: a table
+   read whole and taken in (c84d1ea); the rest is not.
 7. **`fresh`** is given by an explicit first-start action by the operator, never
    guessed from an empty directory: a missing mount looks the same.
+
+## The session's wait for a commit
+
+Designed 2026-12-24. The code is on `feature/storage`, not built; its tests
+are written and not run.
+
+- **A port in `kvasir/txn`** (`Commits`, `txn/commits.h`) takes the whole
+  `Transaction`, the caller's executor and a done, and answers committed,
+  refused or unknown. It prepares, decides, and finishes or rolls back on the
+  Store, then posts the done, never inline. The node owns it, not the session,
+  so a client that leaves in the middle of a commit strands no locks. On
+  unknown it answers the client and goes on settling, the locks held until the
+  outcome is known. It has its own deadline; `innodb_lock_wait_timeout` is for
+  lock waits only.
+- **A transaction with no writes** commits on the Store at once, as today.
+  With writes, the session hands its transaction over where it commits now and
+  resets its own state there; the wait comes at the statement's end.
+- **A statement that commits last** (autocommitted DML, COMMIT, SET
+  autocommit=1) keeps its outcome and is answered when the commit is. It is
+  never run again: `SET @a=@a+1, autocommit=1` would count twice.
+- **A statement that commits first** (BEGIN, and DDL's implicit commit) waits,
+  then runs again and finds no transaction, as after a lock wait. BEGIN waits
+  because WITH CONSISTENT SNAPSHOT must see the session's own last commit.
+- **The wait cannot be forgotten**: the session's public execute throws
+  `CommitNeeded`, as it throws a lock wait, and keeps the outcome; it is not a
+  flag to be read, and a statement run before the answer is a logic error. The
+  session does not know the port: its driver takes the transaction
+  (`take_commit()`), commits it, and gives the session the answer
+  (`commit_answered()`), which returns the kept outcome, or nothing for a
+  statement to be run again. Refused is 1213 (40001). A statement that failed
+  after its commit was handed over (`SET autocommit=1`, then an assignment
+  refused) keeps its error, and the commit stands. A session destroyed with the
+  transaction untaken rolls it back.
+- **The command phase has two kinds of wait**, and its step says which. Giving
+  up on a timeout is for lock waits only. The connection's done holds the
+  connection until the commit's deadline at the latest; a finished connection
+  ignores the answer.
+- **An interim adapter** (`StoreCommits`) decides on the node's own Store and posts the answer,
+  so the whole suite runs before the ranges adapter exists. It goes before the
+  branch merges: it would be a second commit path.
+
+## The ranges adapter
+
+Designed 2026-12-24 from the code; proposed. Written, not built: the Store's
+half (c29f646) and `LedgerCommits` over a fake ledger (`txn/ledger.h`,
+`txn/ledger_commits.h`), and the real one, `RangesLedger` (74ecfd7).
+
+- **Two pieces.** `LedgerCommits` is the `Commits` port over the Store: it
+  prepares, asks, finishes, keeps the client's deadline and settles. It asks
+  through a port of its own (`Ledger`): commit these tables' row writes,
+  answered with the stamp; and read these rows strictly. The real ledger maps
+  tables to ranges and is made of `RangeProposer`, `StampedCommitter`,
+  `CrossRangeCommitter` and strict reads. The first is tested over a fake
+  ledger, the second in the simulator.
+- **Settling needs no verdict.** After an answer of unknown, or of refused,
+  the adapter reads the rows and names the transaction wrote, strictly (first
+  finishing any transaction whose intent they hold), puts what the range holds
+  into the Store as one commit, and only then lets the locks go. Dannan sends
+  nothing of a change after its done, so that read is ordered after it. It is
+  tried again until it succeeds. Why not look the commit's id up: the applied
+  window drops ids after 120 s, so in a long outage an id that is absent no
+  longer means the commit took no effect. A refusal is settled in the same way
+  because the copy was behind, and would be refused again.
+- The client is told refused or unknown at once, without waiting for the
+  settling; a ledger that does not answer is answered unknown at the adapter's
+  own deadline.
+- **A unique name is a row of the table's range** ("u" and the name, its value
+  the row's key; a row is "r" and its key). It is written only when it is
+  taken, moved or given up, so it has a stamp of its own, and the Store keeps
+  that beside the name: `Rows::unique` becomes name to key and stamp, and
+  `prepare()` gives the names written as well as the rows.
+- `Store::settle(t, rows, names)` is new: `t`'s writes dropped, the given rows
+  and names made the committed ones at their own stamps, visible as one
+  commit, then the locks go.
+- `CrossRangeCommitter`'s too_many_ranges has an answer of its own in
+  `Commits::Answer`, told to the client as 1180 and not 1213, which would have
+  it run again for nothing.
+- Settling reads every row written, and every name those rows were to hold, gave
+  up, or hold as read: a name a row kept is not written, yet another node's
+  commit may have freed it. A row read with a name not asked for is read again
+  with it.
+- **The real ledger, `RangesLedger`** (written, not yet built). It is given a
+  function from a table to its `Range` (one range a table: the rows' keys do
+  not name the table), one from a range to this node's one `RangeProposer` for
+  it (the composition root makes and keeps them, since a node runs one
+  `StampedCommitter` a range), the `CrossRangeCommitter`, the agreement and
+  `Locate`. A commit in one range goes to its proposer, a wider one to the
+  cross-range committer. A read asks every range at once, strictly; an intent
+  on a row asked for is finished and all of it read again, up to 8 times; one
+  still live, or a range that does not answer, is "not to be had now". Absent
+  rows and names are told as absent, at stamp 0. Bytes that do not decode are
+  told as not to be had, and the ledger tells a function it is given, at every
+  read that meets them, for the composition root to log.
+- **A row's value** is a format byte, the columns (each present or NULL), then
+  its unique names; every count is bounded by the bytes left. A name's value is
+  the row's key.
+- Its simulator tests reuse `World` of `txn_cross_range_sim_test.cpp`: a commit
+  in one table and over two; a refused one settled to the other node's row; an
+  unknown one settled to what the ranges hold; an intent of a dead node met
+  while settling; a live one not to be had, then had.
+- Damaged range bytes (2e20359, 2 simulator tests, not yet built): a change
+  that meets them fails and writes nothing (Dannan's). `SnapshotReader`
+  answers none and tells the function it is given. `StampedCommitter`'s
+  settling read answers unknown and tells nobody: `LedgerCommits` then reads
+  the rows through `RangesLedger`, which does.
+- Found, to settle with several nodes: a settling read of two ranges is not one
+  snapshot of them, so another node's commit may show in one before the other.
+  With one node nobody else writes, and the rows are locked.
 
 ## What it must not bring
 
@@ -66,10 +226,17 @@ must be seen to fail first. The design it serves is
 1. **Versions.** Commits that touch two tables need `CrossRangeCommitter`, so
    Dannan 0.16.0 (develop until tagged), while Dagda's develop is built on
    0.15.0. Dagda's branch `feature/dannan-0160` (c32134309, 2026-12-23) holds
-   its develop on Dannan 0.16.0; its last two mended cases wait for a machine.
-   Stage 1 builds on that branch at a pinned commit, once Dagda says it passes,
-   with Dannan at the commit it names, both in prefixes. Nothing merges before
-   both tags.
+   its develop on Dannan 0.16.0; its two mended cases pass, and its whole
+   suite has not run on that commit. Link its shared prefix read-only (in
+   since 2026-12-24),
+   `/root/dagda-0160/dagda-prefix/usr` on the build machines (a COMMIT file
+   beside it), on Dannan 5ad4c7ea in `/root/dagda-0160/prefix/usr`; it tells us
+   before either is rebuilt.
+   Read `durable_store.h` on that branch, not on develop. The interface is
+   expected to hold; **the file format is not fixed before the tag**, so no
+   data is kept across a pin, and a change to how a kept delta is checked may
+   come (Dannan's chained Codec call). Nothing merges before both tags, and
+   Dagda's is held until its keep-both is in (ACTIVE.md, Decisions).
 2. **Stage 1, one node**, tests first:
    - *the kill schedules*, on Dannan's simulated disk, which crashes at a named
      point: killed before the commit's sync, after the sync and before the
@@ -90,10 +257,26 @@ must be seen to fail first. The design it serves is
 
 ## Open
 
-- Siblings of a manifest after a split, and whether the head space asks for a
-  majority: settled before stage 2, with Dagda.
+- Siblings of a manifest after a split are kept by Dagda until their owner
+  settles them, and a blind write over them is refused (the maintainer,
+  2026-12-24). As told to Dagda that day for its table (its keep-both draft 2,
+  sections 7, 8 and 13): the head space is the only register space Kvasir
+  holds, `keep_both`; a manifest is written conditionally, never blind, by
+  whichever node folds, so two sides' manifests may differ. The folding node
+  reads the range's agreement register strictly and writes the manifest it
+  names, with its references, settling every token shown
+  (`RegisterExpect::settling`). With no majority, or when the agreement names
+  none of them, nothing is settled and every reference stays held. Whether the
+  head space asks for a majority is still open; tell Dagda before stage 2 is
+  coded. Safety does not rest on it.
 - Whether reads can always be served from the copy in memory on one node:
   yes for stage 1. The data does not fit in memory in the end, so stage 2 also
   makes the copy a bounded cache.
 - The device's syncs a second set the commit rate: measured in stage 1, on one
   node, not estimated here.
+- The error a client gets when a commit's outcome is unknown. The design says
+  it is told so, not that the commit failed, and can ask by id afterwards.
+  Written as 1180 (HY000, ER_ERROR_DURING_COMMIT, "Got error %d - '%s' during
+  COMMIT"), checked against the 8.4 error reference 2026-12-24. No error saying
+  that an outcome is unknown was found there (about half the page read in full,
+  the rest in summary). Proposed to the maintainer in the next question round.

@@ -1,7 +1,7 @@
 # max_allowed_packet as a setting (2026-12-23)
 
 Item 2 of the maintainer's order. Branch `feature/max-allowed-packet`,
-worktree `build/wt-packet`, cut from develop; no code written yet.
+worktree `build/wt-packet`, cut from develop.
 
 ## Observed on MySQL 8.4.13
 
@@ -26,29 +26,34 @@ not seen: what MySQL makes of a value below 1024 is not known from them.
   'max_allowed_packet' bytes". COM_STMT_RESET clears it.
   An execute whose other parameter had no value answered 1835 first, twice,
   and the 1105 came at the next execute that had both: the error is kept until
-  it is told.
+  it is told. The data sent ahead is not kept: each execute uses it up.
 - NULL with warning 1301 "Result of <name>() was larger than
   max_allowed_packet (<L>) - truncated", past L bytes: REPEAT, CONCAT,
   CONCAT_WS, REPLACE (and SPACE, INSERT, TO_BASE64, which Kvasir has not).
   Exactly L is kept, counted in the result's own bytes (a two-byte character
   stops at L/2 in utf8mb3 and utf8mb4, at L in latin1). HEX, UPPER, REVERSE
   and CONVERT ... USING have no such check (HEX gave 2 L at 1 MiB).
-- CAST has the check: "Result of cast_as_char() ..." for CAST(<L characters>
-  AS CHAR(9999999)), "Result of cast_as_binary() ..." for CAST('a' AS
-  BINARY(L + 1)). Whether CHAR counts the length asked for or the bytes is not
-  probed, nor is its edge.
+- CAST and CONVERT have the check, on the length asked for and not on the
+  result: CHAR(n) with n characters past L, whatever the set, is NULL with
+  "Result of cast_as_char() ...", BINARY(n) with n bytes past L "Result of
+  cast_as_binary() ...", even of 'a' and even of NULL. n of exactly L is kept,
+  and CHAR or BINARY with no length has no check.
 - CONCAT stops at the first NULL: a NULL before the overflow gives no warning
   from it, one after does. An argument that is itself NULL by 1301 gives its
   own warning only. CONCAT_WS skips such an argument, keeping its warning, and
   counts its separators (L/2 + 1 + L/2 is past L).
-- LPAD and RPAD: the length asked for times the widest character of the
-  result's set, past L: 4 for utf8mb4 (L/4 kept, L/4 + 1 not), 1 for binary.
-  A string already that long is cut and never refused. Probed at 1 MiB: latin1,
-  ascii and binary keep L; a utf8mb3 column keeps L/3 (349,525); a number's text
-  L/4. A utf8mb3 literal, or CONVERT('a' USING utf8mb3), kept one more, 349,526,
-  which is 2 bytes past L at three a character: not explained. An empty pad
-  does not escape the check (1301 before the empty result); a NULL pad is NULL
-  with no warning.
+- LPAD and RPAD, when the length asked for, n, is more than the string's c
+  characters: the string's bytes in the result's set, and (n - c) times that
+  set's widest character, past L (settled 2026-12-24 by the edges at 64 MiB;
+  it explains every earlier probe, the utf8mb3 literal's one more included).
+  It comes before an empty pad's empty result. A string already that long is
+  cut and never refused. A NULL pad is NULL with no warning.
+- REPLACE is checked only where it lengthens: a string already past L (HEX's)
+  is kept by a replacement no longer than what it replaces, and when nothing is
+  found. REPEAT once is the string itself, unchecked. CONCAT of one argument,
+  or with '', is checked.
+- CAST past L does not evaluate its argument: what that would warn of is not
+  said.
 - A result's column type and length do not follow the setting: at 32 MiB and
   at 64 MiB they are the same (64 MiB, 268435456 for a length not known).
 - One row may be longer than L (two columns of L each).
@@ -61,7 +66,7 @@ not seen: what MySQL makes of a value below 1024 is not known from them.
 - `PacketReader` takes a payload of exactly L. Its restricted limit, before
   sign-in, is Kvasir's own.
 - Long data is bounded for the whole statement, and answers 1153.
-- CONCAT, CONCAT_WS and REPLACE are not checked, and CAST is to be looked at;
+- CONCAT, CONCAT_WS and REPLACE are not checked, nor is CAST;
   LPAD and RPAD compare characters, then the result's bytes.
 
 ## The shape

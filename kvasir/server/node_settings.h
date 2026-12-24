@@ -14,6 +14,7 @@
 #include "dannan/config/config.h"
 #include "dannan/crypto/relaxation.h"
 #include "dannan/status/log.h"
+#include "kvasir/exec/variables.h"
 
 // What a Kvasir node reads at start, through Dannan's settings reader (a YAML
 // file, secrets.yaml beside it, KVASIR_* variables, then flags). A setting it
@@ -31,6 +32,8 @@ struct NodeSettings {
   std::string ack_level;
   // "<name>:<credential>" items (server/accounts.h); at least one.
   std::vector<std::string> users;
+  // max_allowed_packet, in bytes: 1024 to 1 GiB, a multiple of 1024.
+  uint64_t max_allowed_packet = exec::default_max_allowed_packet;
   // The log's filter and form (the stack's log.level and log.format).
   dannan::status::LogLevel log_level = dannan::status::LogLevel::info;
   dannan::status::LogFormat log_format = dannan::status::LogFormat::text;
