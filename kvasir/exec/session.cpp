@@ -467,7 +467,10 @@ namespace {
 
 // A table the transaction wrote, or locked rows of, was dropped since. All of
 // it is rolled back, and 1213 is what tells a client to run it again.
-SqlError commit_refused() { return SqlError(er_lock_deadlock, "40001", "Table definition has changed; try restarting transaction"); }
+SqlError definition_changed() { return SqlError(er_lock_deadlock, "40001", "Table definition has changed; try restarting transaction"); }
+
+// Another node's transaction came first to what this one wrote.
+SqlError commit_refused() { return SqlError(er_lock_deadlock, "40001", "Deadlock found when trying to get lock; try restarting transaction"); }
 
 // Not that it failed: the client is to look before it runs it again.
 SqlError commit_unknown() {
@@ -504,7 +507,7 @@ void Session::end_statement(bool failed) {
   }
   _transaction.reset();
   _current = {};
-  if (refused) throw commit_refused();
+  if (refused) throw definition_changed();
 }
 
 void Session::open_characteristics() {
@@ -1077,7 +1080,7 @@ void Session::commit() {
   _in_transaction = false;
   _current = {};
   _next = {};
-  if (refused) throw commit_refused();
+  if (refused) throw definition_changed();
 }
 
 void Session::record_error(uint16_t code, const std::string& message) {

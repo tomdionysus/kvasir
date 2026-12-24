@@ -4917,6 +4917,7 @@ TEST(ExecSessionCommit, ACommitThatDidNotHappenIsAnError) {
   auto r = b.lose(txn::Commits::Answer::refused);
   EXPECT_EQ(r.code, 1213);
   EXPECT_EQ(r.sqlstate, "40001");
+  EXPECT_EQ(r.message, "Deadlock found when trying to get lock; try restarting transaction");
   EXPECT_EQ(row(b.ask("SHOW WARNINGS")).at(1), "1213");
   EXPECT_EQ(b.seen(), "0");
 
