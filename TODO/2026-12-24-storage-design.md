@@ -47,7 +47,7 @@ must be seen to fail first. The design it serves is
    row's key, expected 0), so the range checks them and not only this node's
    copy. Proposed, not written.
    **Several ranges share a slot** (found 2026-12-24, reading the code;
-   written on `feature/storage` in 1a3f1a3, not built or run). Dannan's slot table is fixed for a cluster's life, so
+   written on `feature/storage` in 1a3f1a3, built and tested). Dannan's slot table is fixed for a cluster's life, so
    one range a slot would cap the number of tables, which the capability
    principle forbids. `CrossRangeCommitter` on `feature/cross-range` has that
    cap: its writes are keyed by slot, `Locate(slot)` gives one range and its
@@ -82,7 +82,7 @@ must be seen to fail first. The design it serves is
    in the commit that used it, so a value a committed row holds is never given
    again after a restart. A value taken by a transaction that never committed
    may be, as the manual allows for InnoDB after a crash. How (decided
-   2026-12-24; written, 4f0dc3a and 532bab7, not built: a commit carries
+   2026-12-24; built, 4f0dc3a and 532bab7: a commit carries
    the counters of each table it writes, and settling raises the Store's to
    those read; reading them at opening is item 6): a counter written as a row, at the version it was
    read at, would make concurrent inserts into one table refuse one another
@@ -99,7 +99,7 @@ must be seen to fail first. The design it serves is
    and then each table's, and fill the copies; then listen. A store that may
    not vote is never started as empty: with peers it recovers from them, alone
    it refuses to start and names the directory. Written: a table
-   read whole and taken in (c84d1ea), and `catalog::Opening`, not yet built,
+   read whole and taken in (c84d1ea), and `catalog::Opening`, built and tested,
    which reads the catalog and then its tables, 16 at once, asks again for one
    not to be had yet (30 times, a second apart), and refuses by name rather
    than open without it. Not written: the DurableStore under it, the vote, and
@@ -172,8 +172,8 @@ catalog's keys and rows as `row_codec` lays them. Not written: `Home` for table
 
 ## The session's wait for a commit
 
-Designed 2026-12-24. The code is on `feature/storage`, not built; its tests
-are written and not run.
+Designed 2026-12-24. The code is on `feature/storage`, built, its tests
+green.
 
 - **A port in `kvasir/txn`** (`Commits`, `txn/commits.h`) takes the whole
   `Transaction`, the caller's executor and a done, and answers committed,
@@ -212,7 +212,7 @@ are written and not run.
 
 ## The ranges adapter
 
-Designed 2026-12-24 from the code; proposed. Written, not built: the Store's
+Designed 2026-12-24 from the code; proposed. Built and tested: the Store's
 half (c29f646) and `LedgerCommits` over a fake ledger (`txn/ledger.h`,
 `txn/ledger_commits.h`), and the real one, `RangesLedger` (74ecfd7).
 
@@ -250,7 +250,7 @@ half (c29f646) and `LedgerCommits` over a fake ledger (`txn/ledger.h`,
   up, or hold as read: a name a row kept is not written, yet another node's
   commit may have freed it. A row read with a name not asked for is read again
   with it.
-- **The real ledger, `RangesLedger`** (written, not yet built). It is given a
+- **The real ledger, `RangesLedger`** (built and tested). It is given a
   function from a table to its `Range` (one range a table: the rows' keys do
   not name the table), one from a range to this node's one `RangeProposer` for
   it (the composition root makes and keeps them, since a node runs one

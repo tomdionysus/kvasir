@@ -176,6 +176,8 @@ TEST(CatalogDdlSim, ATableIsNotMadeInADatabaseDroppedAtThatMoment) {
 // the range does.
 TEST(CatalogDdlSim, AnUnknownCreateIsSettledToWhatTheRangeHolds) {
   Bed b;
+  // A slot for each table made: a table's home is the slot of its id.
+  b.ranges.world.with_slots(32);
   ASSERT_EQ(b.commit(0, Bed::create_database("d")), Answer::committed);
   size_t unknown = 0;
   for (uint64_t ms = 0; ms < 16; ++ms) {

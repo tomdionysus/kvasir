@@ -5,8 +5,6 @@
 // Licensed under the GNU GPLv3 - see <https://www.gnu.org/licenses/gpl-3.0.html>
 //
 
-#include "kvasir/catalog/opening.h"
-
 #include <gtest/gtest.h>
 
 #include <algorithm>
@@ -19,6 +17,7 @@
 #include <vector>
 
 #include "kvasir/catalog/catalog_codec.h"
+#include "kvasir/catalog/opening.h"
 
 // Opening over a ledger that holds what each test gives it.
 namespace kvasir::catalog {
