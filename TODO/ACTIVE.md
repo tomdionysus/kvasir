@@ -82,8 +82,7 @@ it. What landed, and how, is in `TODO/COMPLETED.md`; this file is the plan.
   `build/wt-storage`, WIP on the forge, all pushed. Last built and run
   whole 2026-12-24, release, node-b, with `Node` on `server::Storage`: 722 of
   722 and 5035 of 5035 statements. The
-  check added since, that settling raises the hidden row id
-  (`ACommitCarriesItsTablesCounters`), is not built yet. Written (the design says how each
+  checks added since are not built yet (step 1). Written (the design says how each
   works):
   - `Store`'s commit split into `prepare` and `finish` (fa35615, 5 tests); a
     row's version is its commit's stamp (c58b3b5, 1 test added);
@@ -106,13 +105,18 @@ it. What landed, and how, is in `TODO/COMPLETED.md`; this file is the plan.
     taken in by `Store::open_table` (c84d1ea, 3 tests).
 
   Next, in order:
-  1. the storage rules whose tests were written with or after the code and
-     never seen red. No mutant sweep (Decisions): go through the rules, listed
-     in `build/mutants/storage-mutants.py`; write the forced test where a rule
-     has none, and break a rule once by hand to see its own test red. Six are
-     done (`storage-mutants.done`). A whole build and run is `J=<cores> sh
-     build/storage-build.txt <ip> [filter] [claim name]`, on Dagda's shared
-     Dannan prefix, on any machine but node-d;
+  1. the storage rules never seen red. No mutant sweep (Decisions). The list of
+     all 84, each with its test and whether it was seen red, is
+     `TODO/2026-12-24-storage-rules.md` on the branch: 6 seen red, 1 retired,
+     2 with no test (75, 83, the reasons there). Eleven rules had no test, or
+     one that could not fail for them; their forced tests are written, not yet
+     built. Next: build, see all green, then break each remaining rule once by
+     hand (the texts are in `build/mutants/storage-mutants.py`) and run its
+     named test alone. `ACommitOfTwoRangesCutOffIsWholeOrNotAtAll` cuts the
+     power at each write to the acceptors over `MemoryStore`; if it finds a
+     restart refused or half a commit, that is a fault to report first. A
+     build and run is `J=<cores> sh build/storage-build.txt <ip> [filter]
+     [claim name]`, on any machine but node-d;
   2. `Session`'s `commit_refused()` says a table's definition changed even when
      the ranges refused the commit for another's write: MySQL's deadlock text
      (1213) fits better; read its tests first;
