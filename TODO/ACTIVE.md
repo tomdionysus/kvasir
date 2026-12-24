@@ -129,9 +129,9 @@ it. What landed, and how, is in `TODO/COMPLETED.md`; this file is the plan.
        the one it is given: `LedgerCommits`, `RangeProposer` (its window) and
        `catalog::Opening` (its pause) too, each letting go of its wait at its
        end or at stop(); the last two need their red tests first;
-     - `storage_parts()` in `node.cpp` builds it on `TimeWait`, whose `cancel()`
-       does not stop a task already posted when its time came: the booking must
-       see to that itself, with a test;
+     - `storage_parts()` in `node.cpp` builds it on `TimeWait`, returning its
+       `cancel()`. Today that does not stop a task already posted when its time
+       came; Dannan closes it in 0.16.0 with its own test, so no cover here;
      - then the step in `going()` comes out, and the test shows it is not needed;
   3. on Dagda 0.10.0's floors: `DurableStore` under `server::Storage`, with the
      vote (the design's "Opening"), first over Dannan's simulated disk; the kill
