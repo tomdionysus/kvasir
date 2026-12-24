@@ -125,6 +125,43 @@ are written and not run.
   so the whole suite runs before the ranges adapter exists. It goes before the
   branch merges: it would be a second commit path.
 
+## The ranges adapter
+
+Designed 2026-12-24 from the code; proposed, nothing of it written.
+
+- **Two pieces.** `RangeCommits` is the `Commits` port over the Store: it
+  prepares, asks, finishes, keeps the client's deadline and settles. It asks
+  through a port of its own (`Ledger`): commit these tables' row writes,
+  answered with the stamp; and read these rows strictly. The real ledger maps
+  tables to ranges and is made of `RangeProposer`, `StampedCommitter`,
+  `CrossRangeCommitter` and strict reads. The first is tested over a fake
+  ledger, the second in the simulator.
+- **Settling needs no verdict.** After an answer of unknown, or of refused,
+  the adapter reads the rows and names the transaction wrote, strictly (first
+  finishing any transaction whose intent they hold), puts what the range holds
+  into the Store as one commit, and only then lets the locks go. Dannan sends
+  nothing of a change after its done, so that read is ordered after it. It is
+  tried again until it succeeds. Why not look the commit's id up: the applied
+  window drops ids after 120 s, so in a long outage an id that is absent no
+  longer means the commit took no effect. A refusal is settled in the same way
+  because the copy was behind, and would be refused again.
+- The client is told refused or unknown at once, without waiting for the
+  settling; a ledger that does not answer is answered unknown at the adapter's
+  own deadline.
+- **A unique name is a row of the table's range** ("u" and the name, its value
+  the row's key; a row is "r" and its key). It is written only when it is
+  taken, moved or given up, so it has a stamp of its own, and the Store keeps
+  that beside the name: `Rows::unique` becomes name to key and stamp, and
+  `prepare()` gives the names written as well as the rows.
+- `Store::settle(t, rows, names)` is new: `t`'s writes dropped, the given rows
+  and names made the committed ones at their own stamps, visible as one
+  commit, then the locks go.
+- `CrossRangeCommitter`'s too_many_ranges needs an answer of its own in
+  `Commits::Answer`; it has none yet.
+- Found, to settle with several nodes: a settling read of two ranges is not one
+  snapshot of them, so another node's commit may show in one before the other.
+  With one node nobody else writes, and the rows are locked.
+
 ## What it must not bring
 
 - **A smaller table than today.** One range is one register value, 16 MiB at
