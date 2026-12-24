@@ -2,6 +2,25 @@
 
 The record, newest first. Each entry says what landed, with its gate counts.
 
+## 2026-12-24: max_allowed_packet, a setting up to 1 GiB, merged to develop
+
+Gate on c79c2a4, node-b, release, Dannan 0.15.0 from its tag: 597 of 597, and
+5035 of 5035 statements answer as MySQL 8.4 does. develop had gained only plan
+files since, so the merge's code is the code gated.
+
+- `max_allowed_packet` is the node's setting, up to 1 GiB, in place of fixed
+  limits, COM_STMT_SEND_LONG_DATA's 64 MiB among them. MySQL's behaviour and
+  every edge: `TODO/2026-12-23-max-allowed-packet-notes.md`.
+- A start value out of range is refused by name, not lowered as MySQL does
+  (discipline 3). SET GLOBAL stays refused (1235) until the cluster shares
+  settings through Dagda.
+- Found on the way: CAST AS BINARY(n) was not padded with zeros to n. The
+  differential recording hid zero bytes; it now gives binary strings in
+  hexadecimal, re-recorded.
+- The red run (2026-12-23): six new tests failed, each for its intended reason.
+  The first whole run was 596 of 597: the long data test's own mistake (an
+  execute uses up the data sent ahead, whatever its fate), mended.
+
 ## 2026-12-23: Commits across ranges, so far (branch, not merged)
 
 `feature/cross-range`, release, no warnings; against Dannan develop 091f2b53

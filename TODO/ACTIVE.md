@@ -42,30 +42,6 @@ it. What landed, and how, is in `TODO/COMPLETED.md`; this file is the plan.
   and the merge to develop. No server code uses `kvasir/txn`'s range classes
   yet, so the root's `txn_sweep` timer and naming `too_many_ranges` to the
   client are part of the cluster (item 7), not of this branch.
-- **In hand: max_allowed_packet as a setting up to 1 GiB** (Decisions), branch
-  `feature/max-allowed-packet` off develop, worktree `build/wt-packet`. MySQL's
-  behaviour, every edge settled, and the shape:
-  `TODO/2026-12-23-max-allowed-packet-notes.md` (the branch's copy is the newer).
-  First whole run with the code (2026-12-23, node-c, Dannan 0.15.0): 596 of
-  597, and 5035 of 5035 SQL statements. The one failure was the test's
-  (LongDataIsBoundedForEachParameter): an execute uses up the data sent ahead
-  whatever its fate, so its last step must send both parameters again. Mended,
-  with two compiler warnings, and formatted; the whole suite is running again
-  on node-b since 00:08Z on 2026-12-24, with one core. Script: `J=<cores> sh
-  build/packet-build.txt <ip> [filter]`. Settled: a start value out of range is
-  refused by name, not lowered as MySQL does (discipline 3).
-  Found on the way and mended there: CAST AS BINARY(n) was not padded with
-  zeros to n (MySQL pads: probed with HEX). The differential recording
-  hid zero bytes (the client's table shows one as a space); the branch's
-  recorder and replay now give binary strings in hexadecimal, and the list is
-  5035 statements, re-recorded, with BINARY(n) and the 1301 edges added. The
-  only older row that changes in fact is `CAST('abc' AS BINARY(5))`, so the
-  mended cast is needed for the gate. The red run is done (2026-12-23: 6
-  new tests failed, each for its intended reason, 93 passed). Next, in order:
-  the whole suite again (code changed since the last run);
-  the audit entry below; the handoff in COMPLETED.md; merge; then storage.
-  The compatibility page, the man page and the shipped
-  config are written on the branch.
 - **The Tir Admin plugin moves up** (the maintainer, relayed by the
   coordinator 2026-12-23: "Your Tir Admin plugin should be higher priority";
   how much higher was not said). The coordinator's reading: ahead of work not
@@ -340,8 +316,6 @@ to the coordinator with its cause and layer before any fix.
 - Memory only, `ephemeral` only (Dagda's DurableStore).
 - Transactions across ranges refused, 1235 (Kvasir, on Dannan 0.16.0's
   stamped transactions; item 6, in hand).
-- COM_STMT_SEND_LONG_DATA fixed at 64 MiB; MySQL's max_allowed_packet is a
-  setting up to 1 GiB (Kvasir).
 - SET GLOBAL and SET PERSIST refused (Kvasir: settings the cluster shares,
   kept in Dagda).
 - Kvasir's own, until now "by demand": grants and users; BIT, ENUM, SET,
