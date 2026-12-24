@@ -37,8 +37,10 @@ it. What landed, and how, is in `TODO/COMPLETED.md`; this file is the plan.
   Done: the version commit 8583f91, and f6aa06b, which mends it (a lost space
   in CMakeLists.txt: 8583f91 does not configure). `main` and the tag go on f6aa06b. Running: the gate, in two
   lanes (`sh build/release-lane.txt f6aa06b <steps>`: asan tsan; release clang
-  fuzz), logs `build/rel021-<step>.log`. Passed: ASan with UBSan, 598 tests
-  and 5035 of 5035 statements.
+  fuzz), logs `build/rel021-<step>.log`. Passed: ASan with UBSan,
+  and release, each 598 tests and 5035 of 5035 statements. TSan and clang
+  have each yielded to a priority session and wait for cores again, fuzz after
+  clang; the lanes rejoin the line by themselves.
 - **Standing:** tags, version bumps, releases, package staging and deploys
   each wait for the maintainer's fresh yes. Push every commit to the forge,
   and to GitHub after a passed gate, never forced; feature WIP to the forge
