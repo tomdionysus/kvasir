@@ -93,11 +93,9 @@ it. What landed, and how, is in `TODO/COMPLETED.md`; this file is the plan.
   whole 2026-12-24, release, node-e, with definitions judged under their locks
   and `catalog::Opening`: 716 of 717 and 5035 of 5035 statements. The mend of
   `ExecSessionCommit.ADefinitionWaitsForAnothersCommit` is proved. The one
-  failure is the test bed's, not the code's:
-  `CatalogDdlSim.AnUnknownCreateIsSettledToWhatTheRangeHolds` makes more
-  tables than the simulated cluster has slots, and opening now reads each from
-  its slot. It has 32 slots now; in line for one core
-  (`build/storage-queue.txt`), its suite and Opening's alone. Of the 74
+  failure was the test bed's, mended (32 slots), and on 2026-12-24 its suite,
+  Opening's and `server::Storage`'s passed on node-c: 15 of 15, a node started
+  again over the same acceptors having its tables. Of the 74
   mutants one has run, and was caught; the rest are paused for the release's
   gate: start `build/storage-mutants-queue.txt` in the background after it. Written (the design says how each
   works):
@@ -132,7 +130,7 @@ it. What landed, and how, is in `TODO/COMPLETED.md`; this file is the plan.
      (its own header, `-Wstringop-overread`): believed false, not silenced;
   3. the rest of the design's stage 1: DDL as commits on the catalog's range
      (the branch's copy of the storage design, "DDL as commits"). Written and built,
-     on the branch, and green but for the test bed (above): the Store's half; `catalog::Catalog` over the
+     on the branch, and green: the Store's half; `catalog::Catalog` over the
      Store's table 0; the session's six statements through `Session::define`;
      `SlotRanges` over `row_codec`'s layout; their tests (713f7b9: the
      catalog's 8 kept and 4 added, 3 of the session, 1 of the Store); and two
@@ -145,11 +143,13 @@ it. What landed, and how, is in `TODO/COMPLETED.md`; this file is the plan.
      DATABASE run again can miss a table another node made (the design, "The
      ranges adapter");
      opening: `catalog::Opening` (the catalog, then its tables; 7 tests, green) is
-     in; next `server::Storage`, the one-node composition, over Dagda's
+     in, and `server::Storage`, the one-node composition, over the simulator
+     and MemoryStore (3 tests, green). Next: `LedgerCommits` keeps no client's
+     executor and no transaction once the client is answered (found by reading,
+     below); `Node` over `server::Storage`, `StoreCommits` gone; then Dagda's
      DurableStore, with the vote (the design's "Opening" says what its headers
      give), first in a test bed over Dannan's simulated disk, the kill schedules
-     cutting the power at each disk operation of a commit in turn, and
-     `StoreCommits` gone;
+     cutting the power at each disk operation of a commit in turn;
   4. a fuzz target for the decoders of ranges, rows and definitions, which
      read bytes that came from a disk or a peer.
 
@@ -161,11 +161,11 @@ it. What landed, and how, is in `TODO/COMPLETED.md`; this file is the plan.
   it comes in Dagda 0.10.0, its first on Dannan 0.16.0 (Decisions, "The disk
   waits for Dagda 0.10.0"). Until Dagda sends a commit that keeps the floors,
   the one-node composition is written over `MemoryStore`, which keeps them,
-  taking its `AcceptorStore` as given (`server/storage.h`, written on the
-  branch with `server_storage_test.cpp`, not built yet); the DurableStore and the kill schedules follow. Owed to Dagda: a
+  taking its `AcceptorStore` as given (`server/storage.h`, on the branch
+  with `server_storage_test.cpp`, its 3 tests passed 2026-12-24); the DurableStore and the kill schedules follow. Owed to Dagda: a
   failing test of a stamped change through its DurableStore, which it asked for
-  (`build/next/dagda/stamped_change_test.cpp`, not compiled: it needs Dagda's
-  build tree on node-e and one core).
+  (`build/next/dagda/stamped_change_test.cpp`, waiting for one
+  core on node-e: `sh build/dagda-red.txt`).
 
   Dagda's shared prefix is in (its word,
   2026-12-24) on node-a, node-b, node-c and node-e, read only, at
@@ -438,6 +438,20 @@ has been on Dagda's develop since 2026-12-23 (merge 991539310), so waiting for
 the tag to start was a mistake. First proof: a node killed mid-commit loses
 nothing it acknowledged at `persisted`. This replaces "waits on 0.9.0"
 wherever this file says it of starting; only the merge waits.
+
+### The ranges have an io context of their own (2026-12-24, Kvasir's own)
+
+`Node` gives `server::Storage` an io context apart from the connections', run
+by one thread of a worker pool, not a strand of the connections' as first
+written. Why: the connections' context must be destroyed before what
+connections refer to, and a strand's destructor locks a mutex of its context,
+so a strand kept by Storage would be used after its context is gone. The node
+runs it itself until the store is open, before it accepts anybody, so a store
+that may not vote refuses the start. In order at the end: listener and
+connections' context stopped, pool joined, `Storage::stop()`, what is posted
+run, then the members. The same reason forbids `LedgerCommits` to keep a
+client's executor after its answer, which its 10 s deadline wait does today,
+with the whole transaction, for every commit.
 
 ### The disk waits for Dagda 0.10.0 (2026-12-24, relayed by the coordinator)
 
