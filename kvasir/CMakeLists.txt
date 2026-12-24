@@ -61,6 +61,7 @@ add_library(kvasir STATIC
   ${kvasir_casing9_table}
   ${kvasir_casing3_table}
   catalog/catalog.cpp
+  catalog/catalog_codec.cpp
   catalog/table.cpp
   exec/aggregate.cpp
   exec/cast.cpp
@@ -112,6 +113,7 @@ add_library(kvasir STATIC
   txn/range_proposer.cpp
   txn/ranges_ledger.cpp
   txn/row_codec.cpp
+  txn/slot_ranges.cpp
   txn/snapshot_reader.cpp
   txn/store.cpp
   version.cpp

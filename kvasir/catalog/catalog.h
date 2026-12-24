@@ -35,6 +35,7 @@ struct Database {
   // The defaults its tables take.
   std::string charset;
   std::string collation;
+  friend bool operator==(const Database&, const Database&) = default;
 };
 
 struct TableName {

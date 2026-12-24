@@ -19,6 +19,8 @@
 // 8.4.13), since both CREATE TABLE's limits and the rows to come rest on it.
 namespace kvasir::catalog {
 
+// Stored by number (catalog_codec.h), as Column::Default and Key::Kind are: a new
+// one goes at the end.
 enum class TypeKind : uint8_t {
   tinyint,
   smallint,
@@ -65,6 +67,7 @@ struct ColumnType {
   // CREATE TABLE then states though they are the table's. BINARY alone names
   // neither (observed).
   bool states_charset = false;
+  friend bool operator==(const ColumnType&, const ColumnType&) = default;
 };
 
 bool is_integer(TypeKind kind) noexcept;
@@ -105,6 +108,7 @@ struct Column {
   // set the column sets it to the statement's time.
   bool on_update = false;
   std::string comment;
+  friend bool operator==(const Column&, const Column&) = default;
 };
 
 struct KeyPart {
@@ -112,6 +116,7 @@ struct KeyPart {
   // Characters (bytes for a binary type) indexed; 0 for the whole value.
   uint32_t prefix = 0;
   bool descending = false;
+  friend bool operator==(const KeyPart&, const KeyPart&) = default;
 };
 
 struct Key {
@@ -120,6 +125,7 @@ struct Key {
   std::string name;
   std::vector<KeyPart> parts;
   std::string comment;
+  friend bool operator==(const Key&, const Key&) = default;
 };
 
 struct Table {
@@ -144,6 +150,7 @@ struct Table {
   // UNIQUE key whose columns are all NOT NULL and whole (MySQL's promotion,
   // observed in the PRI_KEY flag). Nothing when there is none.
   std::optional<size_t> primary_key() const;
+  friend bool operator==(const Table&, const Table&) = default;
 };
 
 }  // namespace kvasir::catalog

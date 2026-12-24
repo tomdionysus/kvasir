@@ -7,6 +7,7 @@
 
 add_executable(kvasir_tests
   catalog_catalog_test.cpp
+  catalog_codec_test.cpp
   catalog_table_test.cpp
   differential_test.cpp
   exec_casing_test.cpp
@@ -42,6 +43,7 @@ add_executable(kvasir_tests
   txn_range_commit_test.cpp
   txn_ranges_ledger_sim_test.cpp
   txn_row_codec_test.cpp
+  txn_slot_ranges_sim_test.cpp
   txn_store_test.cpp
   version_test.cpp
   # The fuzz targets, registered with Dannan's harness, for fuzz_smoke_test.
