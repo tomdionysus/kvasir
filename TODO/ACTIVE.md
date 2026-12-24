@@ -96,7 +96,7 @@ it. What landed, and how, is in `TODO/COMPLETED.md`; this file is the plan.
   before the definition's lock is taken, while another session's DROP TABLE is
   still being decided; MySQL waits. `Session::alter_database` checks for its
   database the same way. The mend is written: `Catalog::lock_database` and `lock_table`,
-  called first inside `Session::define`, and every check after them. Of the 69
+  called first inside `Session::define`, and every check after them. Of the 74
   mutants one has run, and was caught; the rest are paused for the release's
   gate: start `build/storage-mutants-queue.txt` in the background after it. Written (the design says how each
   works):
@@ -122,7 +122,7 @@ it. What landed, and how, is in `TODO/COMPLETED.md`; this file is the plan.
 
   Next, in order:
   1. mutants for the new tests, which were written with or after their code:
-     69 faults in `build/mutants/storage-mutants.py`, run one at a time by
+     74 faults in `build/mutants/storage-mutants.py`, run one at a time by
      `J=2 sh build/storage-mutants.txt <ip> <claim name>`; it goes on where it
      stopped. A survivor is a missing test. A whole build and run is
      `J=<cores> sh build/storage-build.txt <ip> [filter] [claim name]`, on
@@ -140,11 +140,12 @@ it. What landed, and how, is in `TODO/COMPLETED.md`; this file is the plan.
      `test/ranges_ledger_world.h`), and the wait of a definition by
      `lock_wait_timeout` (after 7606077, 1 test). All formatted. Next: build and run the
      mend above, then its mutants
-     (32 more faults are in the list, 69 in all). The crash schedules on disk come
+     (37 more faults are in the list, 74 in all). The crash schedules on disk come
      with opening. Found, for several nodes and not stage 1: a refused DROP
      DATABASE run again can miss a table another node made (the design, "The
      ranges adapter");
-     opening itself (the catalog's range, then `read_table` of each table), the kill schedules, and
+     opening: `catalog::Opening` (the catalog, then its tables; 7 tests) is
+     written, not built; then the DurableStore and the vote at the root, the kill schedules, and
      `StoreCommits` gone;
   4. a fuzz target for the decoders of ranges, rows and definitions, which
      read bytes that came from a disk or a peer.
