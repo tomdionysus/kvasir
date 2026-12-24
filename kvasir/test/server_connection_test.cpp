@@ -83,6 +83,8 @@ class FakeTransport : public Transport {
     hung_up = true;
     deliver();
   }
+  // As when the io context goes: the read pending is let go of, never answered.
+  void drop() { _pending.reset(); }
 
   std::deque<uint8_t> inbound;
   Bytes sent;
@@ -413,6 +415,20 @@ TEST(ServerConnection, TheResponsesDatabase) {
   EXPECT_EQ(r.rest_string(256), "Unknown database 'nope'");
   EXPECT_TRUE(bed.transport->closed);
   EXPECT_FALSE(bed.connection->signed_in());
+}
+
+// A connection waiting for its client is held by its read alone: a node that
+// goes with clients still there leaves none behind (found by LeakSanitizer).
+TEST(ServerConnection, AnIdleConnectionGoesWithItsRead) {
+  Bed bed;
+  bed.verifiers.remember("root", sha2::fast_verifier({reinterpret_cast<const uint8_t*>("secret"), 6}));
+  bed.through_tls("secret");
+  ASSERT_TRUE(bed.connection->signed_in());
+  std::weak_ptr<Connection> weak = bed.connection;
+  bed.connection.reset();
+  ASSERT_FALSE(weak.expired());
+  bed.transport->drop();
+  EXPECT_TRUE(weak.expired());
 }
 
 // A statement waiting for another transaction's lock keeps its connection,

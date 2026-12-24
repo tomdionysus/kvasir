@@ -79,48 +79,51 @@ void Connection::continue_read() {
   });
 }
 
+// What read_exactly() is given names the connection without holding it: the
+// read pending holds it, and a continuation kept in the connection would keep
+// it for ever.
 void Connection::read_header() {
-  read_exactly(4, [self = shared_from_this()] {
-    const auto* header = reinterpret_cast<const uint8_t*>(self->_buffer.data());
+  read_exactly(4, [this] {
+    const auto* header = reinterpret_cast<const uint8_t*>(_buffer.data());
     const size_t length = static_cast<size_t>(header[0]) | (static_cast<size_t>(header[1]) << 8) | (static_cast<size_t>(header[2]) << 16);
     const uint8_t sequence = header[3];
     try {
-      self->_reader.feed({header, 4});
+      _reader.feed({header, 4});
       // The reader judges the header before any payload is read.
-      if (auto packet = self->_reader.next()) {
-        self->_packet = std::move(*packet);
-        self->packet_arrived();
+      if (auto packet = _reader.next()) {
+        _packet = std::move(*packet);
+        packet_arrived();
         return;
       }
     } catch (const protocol::ProtocolError& e) {
       protocol::Bytes out;
       uint8_t reply = static_cast<uint8_t>(sequence + 1);
       protocol::frame(protocol::encode(protocol::Err{e.code(), e.code() == protocol::er_malformed_packet ? "HY000" : "08S01", e.what()}), reply, out);
-      self->_transport->send(as_string(out));
-      self->_transport->close();
-      self->finish(false);
+      _transport->send(as_string(out));
+      _transport->close();
+      finish(false);
       return;
     }
-    self->read_payload(length);
+    read_payload(length);
   });
 }
 
 void Connection::read_payload(size_t length) {
-  read_exactly(length, [self = shared_from_this()] {
+  read_exactly(length, [this] {
     try {
-      self->_reader.feed({reinterpret_cast<const uint8_t*>(self->_buffer.data()), self->_buffer.size()});
-      if (auto packet = self->_reader.next()) {
-        self->_packet = std::move(*packet);
-        self->packet_arrived();
+      _reader.feed({reinterpret_cast<const uint8_t*>(_buffer.data()), _buffer.size()});
+      if (auto packet = _reader.next()) {
+        _packet = std::move(*packet);
+        packet_arrived();
         return;
       }
     } catch (const protocol::ProtocolError&) {
-      self->_transport->abort();
-      self->finish(false);
+      _transport->abort();
+      finish(false);
       return;
     }
     // A fragment of a payload of 16 MiB or more: the next header follows.
-    self->read_header();
+    read_header();
   });
 }
 
@@ -264,12 +267,8 @@ void Connection::sign_in_step(SignInStep step) {
   read_header();
 }
 
-// A continuation still waiting holds the connection itself: dropped here, or a
-// connection whose client went mid-read would keep itself for ever (found by
-// LeakSanitizer).
 void Connection::finish(bool) {
   _finished = true;
-  _then = nullptr;
   cancel_lock_timeout();
 }
 
