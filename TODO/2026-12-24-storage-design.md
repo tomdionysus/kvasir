@@ -165,6 +165,24 @@ half (c29f646) and `LedgerCommits` over a fake ledger (`txn/ledger.h`,
   up, or hold as read: a name a row kept is not written, yet another node's
   commit may have freed it. A row read with a name not asked for is read again
   with it.
+- **The real ledger, `RangesLedger`** (next, not written). It is given a
+  function from a table to its `Range` (one range a table: the rows' keys do
+  not name the table), one from a range to this node's one `RangeProposer` for
+  it (the composition root makes and keeps them, since a node runs one
+  `StampedCommitter` a range), the `CrossRangeCommitter`, the agreement and
+  `Locate`. A commit in one range goes to its proposer, a wider one to the
+  cross-range committer. A read asks every range at once, strictly; an intent
+  on a row asked for is finished and all of it read again, up to 8 times; one
+  still live, or a range that does not answer, is "not to be had now". Absent
+  rows and names are told as absent, at stamp 0. Bytes that do not decode are
+  told as not to be had, and must be logged, not retried in silence.
+- **A row's value** is a format byte, the columns (each present or NULL), then
+  its unique names; every count is bounded by the bytes left. A name's value is
+  the row's key.
+- Its simulator tests reuse `World` of `txn_cross_range_sim_test.cpp`: a commit
+  in one table and over two; a refused one settled to the other node's row; an
+  unknown one settled to what the ranges hold; an intent of a dead node met
+  while settling; a live one not to be had, then had.
 - Found, to settle with several nodes: a settling read of two ranges is not one
   snapshot of them, so another node's commit may show in one before the other.
   With one node nobody else writes, and the rows are locked.
