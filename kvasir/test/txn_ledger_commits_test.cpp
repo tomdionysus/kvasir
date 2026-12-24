@@ -110,6 +110,51 @@ TEST(LedgerCommits, ACommitIsAnsweredOnceItsRowsAreSeen) {
   EXPECT_EQ(next->rows.at(0).expected, 700u);
 }
 
+// The executor rule: the answer is posted, never given inside a call.
+TEST(LedgerCommits, TheAnswerIsPostedOnceAndNeverInline) {
+  Bed b;
+  auto t = std::make_unique<Transaction>(b.store.begin());
+  ASSERT_EQ(b.store.insert(*t, 1, "a", {}, Row{"v"}, nullptr), Store::Inserted::inserted);
+  b.commits.commit(std::move(t), b.client_io.get_executor(), [&](Commits::Answer a) { b.told.push_back(a); });
+  EXPECT_TRUE(b.told.empty());
+  b.ledger_io.run();
+  b.ledger.committed.at(0)(Ledger::Answer::committed, 700);
+  EXPECT_TRUE(b.told.empty());
+  b.run();
+  EXPECT_EQ(b.told, Answers{Commits::Answer::committed});
+  b.run();
+  EXPECT_EQ(b.told.size(), 1u);
+}
+
+// Answered committed: another transaction meets the row, and no lock is left.
+TEST(LedgerCommits, ACommittedRowIsThereAndItsLockIsGone) {
+  Bed b;
+  b.insert("a", "v");
+  b.decide(0, Ledger::Answer::committed, 700);
+  auto next = b.store.begin();
+  std::string duplicate = "unset";
+  EXPECT_EQ(b.store.insert(next, 1, "a", {}, Row{"w"}, &duplicate), Store::Inserted::duplicate);
+  EXPECT_EQ(duplicate, "");
+  EXPECT_TRUE(b.store.remove(next, 1, "a"));
+  b.store.rollback(next);
+}
+
+// A table it wrote was dropped before it committed: refused, and none of its
+// other writes are kept.
+TEST(LedgerCommits, ACommitThatLostATableIsRefusedWhole) {
+  Bed b;
+  auto t = std::make_unique<Transaction>(b.store.begin());
+  ASSERT_EQ(b.store.insert(*t, 1, "a", {}, Row{"v"}, nullptr), Store::Inserted::inserted);
+  ASSERT_EQ(b.store.insert(*t, 2, "b", {}, Row{"v"}, nullptr), Store::Inserted::inserted);
+  b.store.drop_table(1);
+  b.commits.commit(std::move(t), b.client_io.get_executor(), [&](Commits::Answer a) { b.told.push_back(a); });
+  b.run();
+  EXPECT_EQ(b.told, Answers{Commits::Answer::refused});
+  auto next = b.store.begin();
+  EXPECT_EQ(b.store.insert(next, 2, "b", {}, Row{"w"}, nullptr), Store::Inserted::inserted);
+  b.store.rollback(next);
+}
+
 TEST(LedgerCommits, ATableDroppedBeforeItRefusesItAndNothingIsSent) {
   Bed b;
   auto t = std::make_unique<Transaction>(b.store.begin());

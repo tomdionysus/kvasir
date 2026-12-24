@@ -16,7 +16,7 @@ endif()
 # Each target registers with Dannan's fuzz harness (dannan::testing); a binary
 # is its one target and libFuzzer's driver. The same targets run in
 # kvasir_tests through the harness's smoke run (kvasir/test/CMakeLists.txt).
-set(kvasir_fuzz_targets packet lexer parser execute)
+set(kvasir_fuzz_targets packet lexer parser execute stored)
 foreach(target IN LISTS kvasir_fuzz_targets)
   add_executable(${target}_fuzz ${target}_fuzz.cpp driver.cpp)
   target_link_options(${target}_fuzz PRIVATE -fsanitize=fuzzer)

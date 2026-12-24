@@ -40,7 +40,6 @@ add_executable(kvasir_tests
   sql_lexer_test.cpp
   sql_parser_test.cpp
   txn_commit_sim_test.cpp
-  txn_commits_test.cpp
   txn_cross_range_sim_test.cpp
   txn_ledger_commits_test.cpp
   txn_range_commit_test.cpp
@@ -54,6 +53,7 @@ add_executable(kvasir_tests
   ../fuzz/lexer_fuzz.cpp
   ../fuzz/packet_fuzz.cpp
   ../fuzz/parser_fuzz.cpp
+  ../fuzz/stored_fuzz.cpp
 )
 # Dannan's test package: the fuzz harness and the simulation checkers, with
 # its installed simulator fixtures (dannan/test/fixtures/sim/).

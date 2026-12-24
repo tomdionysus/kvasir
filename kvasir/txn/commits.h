@@ -39,16 +39,4 @@ class Commits {
   virtual void commit(std::unique_ptr<Transaction> transaction, boost::asio::any_io_executor executor, Done done) = 0;
 };
 
-// Decides on the node's own Store, in memory. It stands until the adapter over
-// the ranges does and goes with it: there is one commit path, not two.
-class StoreCommits final : public Commits {
- public:
-  explicit StoreCommits(Store& store) : _store(store) {}
-
-  void commit(std::unique_ptr<Transaction> transaction, boost::asio::any_io_executor executor, Done done) override;
-
- private:
-  Store& _store;
-};
-
 }  // namespace kvasir::txn

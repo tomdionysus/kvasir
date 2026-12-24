@@ -28,7 +28,7 @@ TEST(FuzzSmoke, EveryTargetRunsClean) {
     EXPECT_GT(ran, 3000u) << target.name;
   }
   // Every parser of untrusted bytes has its target here.
-  EXPECT_EQ(names, (std::set<std::string>{"execute", "lexer", "packet", "parser"}));
+  EXPECT_EQ(names, (std::set<std::string>{"execute", "lexer", "packet", "parser", "stored"}));
 }
 
 }  // namespace

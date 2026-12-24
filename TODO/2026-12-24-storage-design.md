@@ -233,9 +233,9 @@ green.
   up on a timeout is for lock waits only. The connection's done holds the
   connection until the commit's deadline at the latest; a finished connection
   ignores the answer.
-- **An interim adapter** (`StoreCommits`) decides on the node's own Store and posts the answer,
-  so the whole suite runs before the ranges adapter exists. It goes before the
-  branch merges: it would be a second commit path.
+- **One commit path.** `StoreCommits`, which decided on the node's own Store
+  while the ranges adapter was written, went on 2026-12-24, when `Node` moved to
+  `server::Storage`; its three tests are `LedgerCommits`' now.
 
 ## The ranges adapter
 

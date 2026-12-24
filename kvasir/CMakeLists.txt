@@ -109,7 +109,6 @@ add_library(kvasir STATIC
   sql/parser.cpp
   txn/range_commit.cpp
   txn/range_committer.cpp
-  txn/commits.cpp
   txn/cross_range_committer.cpp
   txn/ledger_commits.cpp
   txn/range_proposer.cpp
