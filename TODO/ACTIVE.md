@@ -432,6 +432,30 @@ the SQL surface, users and grants first, then BIT, ENUM, SET, JSON,
 GROUP_CONCAT and WITH ROLLUP. Step 2b has since gone ahead of the SQL surface
 (2026-12-24, below).
 
+### Any number of nodes (2026-12-24, the maintainer, relayed by the coordinator)
+
+"All projects that store data need to be: any number of nodes. nodes can come
+and go. nodes add redundancy and capacity. No node special, no (permanent)
+role special." The coordinator asked for an audit only, sent the same day; no
+code changes for it until the fixes are sequenced with the maintainer. What it
+found, on `feature/storage`:
+
+- `server/storage.cpp` fixes the replica set to the node itself and has no
+  transport to others; no setting names a peer. Joining and leaving need
+  Dannan's Admission (0.15.0) and its placement with transfer (0.17.0).
+- A table is one range at a computed home, so one table cannot outgrow one
+  replica set. Needs a range map, splits and merges.
+- `Storage::open()` copies every range into the node's memory and statements
+  read that copy: built so with several nodes, each would hold every row.
+  Needs ranges read on demand, a bounded cache and a check of freshness. The
+  largest item.
+- Accounts and settings come from each node's own file.
+
+Recommended to the coordinator: settle the range map's format before the first
+release on a disk, since adding it later means a migration. The maintainer's
+to answer, through the coordinator: does that release go out as one node with
+the map in its format, or wait for several nodes?
+
 ### Storage next, on Dagda's develop (2026-12-24, the maintainer, question tool)
 
 Step 2b starts as soon as max_allowed_packet's run in hand is finished, ahead
