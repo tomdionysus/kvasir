@@ -102,8 +102,11 @@ it. What landed, and how, is in `TODO/COMPLETED.md`; this file is the plan.
     verdict (`Applied`, `find_applied`), and `RangeCommitter` and
     `RangeProposer` tell it with their answers. Tests moved from positions to
     stamps, one added (ACommitMetAgainIsToldTheStampItWasAppliedAt).
-  Next on it: clang-format; build and the suite, against the Dannan prefix
-  cross-range used; mutants for the new tests, which were written with their
+  Next on it: build and the suite, on Dannan 9cfb925a's prefix as cross-range
+  used (`J=<cores> sh build/storage-build.txt <ip> [filter]`; the build waits
+  in the queue for two cores under the claim name "storage"); clang-format of
+  the files in `build/storage-fmt.list` (only node-d has it, and it was down
+  2026-12-24); mutants for the new tests, which were written with their
   code; then the session's prepare, decide, finish. The DurableStore part
   waits for Dagda's word that its shared prefix is in.
   The server still commits to its own memory: it must move onto the range
