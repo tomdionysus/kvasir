@@ -128,9 +128,16 @@ it. What landed, and how, is in `TODO/COMPLETED.md`; this file is the plan.
   2. GCC 14 warns of an impossible memcmp length in `Range`'s defaulted `<=>`
      (its own header, `-Wstringop-overread`): believed false, not silenced;
   3. the rest of the design's stage 1: DDL as commits on the catalog's range
-     (designed: the branch's copy of the storage design, "DDL as commits"; first
-     code: the Store making and dropping a table's rows where it finishes or
-     settles a transaction),
+     (the branch's copy of the storage design, "DDL as commits"). Written, not
+     built, in the last WIP commit: the Store's half; `catalog::Catalog` over
+     the Store's table 0; the session's six statements through
+     `Session::define`; `SlotRanges` over `row_codec`'s layout. To do before it
+     compiles: `catalog_catalog_test.cpp` rewritten for the new interface (its
+     8 tests kept, each change in a transaction of its own; add: a change seen
+     by nobody before its commit; the holder told on a lock; an id already
+     held passed over; a definition decoded again when its stamp changes).
+     Then session tests: a refused CREATE and DROP change nothing, the current
+     database among it; two sessions creating one name; the design's list;
      opening itself (the catalog's range, then `read_table` of each table), the kill schedules, and
      `StoreCommits` gone;
   4. a fuzz target for the decoders of ranges, rows and definitions, which
