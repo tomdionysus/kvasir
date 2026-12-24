@@ -94,7 +94,7 @@ it. What landed, and how, is in `TODO/COMPLETED.md`; this file is the plan.
   is built on Dagda's `feature/dannan-0160`, pinned, once Dagda says it passes
   and installs its shared prefix (its answer, 2026-12-24, is in the design).
   Branch `feature/storage` (off feature/cross-range), worktree
-  `build/wt-storage`, WIP at 43abfe1, **nothing on it built or run yet** beyond
+  `build/wt-storage`, WIP on the forge, **nothing on it built or run yet** beyond
   what came from cross-range. Written, neither needing Dagda:
   - fa35615: `Store`'s commit split into `prepare` and `finish`, with 5 tests;
   - c58b3b5: a row's version in a range is its commit's stamp (`Row::version()`,
@@ -111,21 +111,13 @@ it. What landed, and how, is in `TODO/COMPLETED.md`; this file is the plan.
   code. **In hand: the session's wait for its commit** (the
   design, "The session's wait for a commit"). Written, not built: the port and
   its adapter over the Store with 3 tests (`txn/commits.h`,
-  `txn_commits_test.cpp`), then the session, `server/commands`,
+  `txn_commits_test.cpp`), the session, `server/commands`,
   `server/connection` and `server/node`. The code came before its tests, so
   they are proved by mutants. Next, in order:
-  - the test helpers drive commits to their end: `run()` in
-    `exec_session_test.cpp` and every direct `execute` or `execute_prepared`
-    there, `differential_test.cpp` line 106, `Fixture::query` and
-    `TwoClients::send` in `server_commands_test.cpp`,
-    `NodeServices` in `server_connection_test.cpp` (line 218, a `commits` member
-    after `rows`) and its three `run_other`;
-  - new tests: DML, COMMIT and SET autocommit=1 wait and are not run twice
-    (`SET @a=@a+1, autocommit=1`); BEGIN and DDL run after the commit; refused
-    is 1213 and unknown 1180, both in SHOW WARNINGS; a transaction that wrote
-    nothing does not wait; another session sees nothing until the answer; a
-    session that ends with its commit untaken frees its locks; a client that
-    leaves in the middle strands none; a lock wait after a commit wait;
+  - its tests are written and not run: `ExecSessionCommit` (8), two in
+    `server_commands_test.cpp`, two in `server_connection_test.cpp`; every
+    other suite runs through `kvasir/test/driven_session.h`, whose commits are
+    decided at once;
   - the first build, then the ranges adapter.
 
   The DurableStore part

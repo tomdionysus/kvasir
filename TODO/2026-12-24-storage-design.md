@@ -66,8 +66,8 @@ must be seen to fail first. The design it serves is
 
 ## The session's wait for a commit
 
-Designed 2026-12-24. The code is on `feature/storage`, not built; the tests of
-the session's side are not written.
+Designed 2026-12-24. The code is on `feature/storage`, not built; its tests
+are written and not run.
 
 - **A port in `kvasir/txn`** (`Commits`, `txn/commits.h`) takes the whole
   `Transaction`, the caller's executor and a done, and answers committed,
