@@ -39,8 +39,9 @@ it. What landed, and how, is in `TODO/COMPLETED.md`; this file is the plan.
   lanes (`sh build/release-lane.txt f6aa06b <steps>`: asan tsan; release clang
   fuzz), logs `build/rel021-<step>.log`. Passed: ASan with UBSan,
   release, clang and TSan, each 598 tests and 5035 of 5035 statements. To go:
-  fuzz, which waits for cores and rejoins the line by itself (a lane gives up
-  after four yields: start it again). node-e has been down since 15:01Z.
+  fuzz, which yielded at 15:43Z while still compiling and is in line again (a
+  lane gives up after four yields: start it again). Nothing else of ours may
+  wait for cores meanwhile: the session has one place in line. node-e has been down since 15:01Z.
 - **Standing:** tags, version bumps, releases, package staging and deploys
   each wait for the maintainer's fresh yes. Push every commit to the forge,
   and to GitHub after a passed gate, never forced; feature WIP to the forge
@@ -94,8 +95,9 @@ it. What landed, and how, is in `TODO/COMPLETED.md`; this file is the plan.
   `build/wt-storage`, WIP on the forge, all pushed. Last built and run
   whole 2026-12-24, release, node-b, with `Node` on `server::Storage`: 722 of
   722 and 5035 of 5035 statements. Of the 84
-  mutants one has run, and was caught; the rest run in the background behind the
-  release's fuzz step (`build/storage-mutants-queue.txt`). Written (the design says how each
+  mutants seven have run: six caught, one survived ("settling leaves the row
+  id"), which needs a test. The rest start by themselves when the release's
+  lane ends (`build/storage-mutants-queue.txt`). Written (the design says how each
   works):
   - `Store`'s commit split into `prepare` and `finish` (fa35615, 5 tests); a
     row's version is its commit's stamp (c58b3b5, 1 test added);
