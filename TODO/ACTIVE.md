@@ -38,9 +38,10 @@ it. What landed, and how, is in `TODO/COMPLETED.md`; this file is the plan.
   in CMakeLists.txt: 8583f91 does not configure). `main` and the tag go on f6aa06b. Running: the gate, in two
   lanes (`sh build/release-lane.txt f6aa06b <steps>`: asan tsan; release clang
   fuzz), logs `build/rel021-<step>.log`. Passed: ASan with UBSan,
-  and release, each 598 tests and 5035 of 5035 statements. TSan runs on
-  node-c since 13:18Z; clang yielded to a priority session and waits for cores
-  again, fuzz after it; the lanes rejoin the line by themselves.
+  release and clang, each 598 tests and 5035 of 5035 statements. To go: TSan,
+  which has yielded three times unfinished, and fuzz; both wait for cores and
+  rejoin the line by themselves (a lane gives up after four yields: start it
+  again). node-e has been down since 15:01Z.
 - **Standing:** tags, version bumps, releases, package staging and deploys
   each wait for the maintainer's fresh yes. Push every commit to the forge,
   and to GitHub after a passed gate, never forced; feature WIP to the forge
@@ -97,7 +98,7 @@ it. What landed, and how, is in `TODO/COMPLETED.md`; this file is the plan.
   `ExecSessionCommit.ADefinitionWaitsForAnothersCommit` is proved. The one
   failure was the test bed's, mended (32 slots), and on 2026-12-24 its suite,
   Opening's and `server::Storage`'s passed on node-c: 15 of 15, a node started
-  again over the same acceptors having its tables. Of the 74
+  again over the same acceptors having its tables. Of the 84
   mutants one has run, and was caught; the rest are paused for the release's
   gate: start `build/storage-mutants-queue.txt` in the background after it. Written (the design says how each
   works):
@@ -146,8 +147,9 @@ it. What landed, and how, is in `TODO/COMPLETED.md`; this file is the plan.
      ranges adapter");
      opening: `catalog::Opening` (the catalog, then its tables; 7 tests, green) is
      in, and `server::Storage`, the one-node composition, over the simulator
-     and MemoryStore (3 tests, green). Written and waiting for a
-     build (`build/storage-queue.txt`, the whole suite once): `LedgerCommits`
+     and MemoryStore (3 tests, green). Written and in its
+     first build (`build/storage-queue.txt`, the whole suite once, log
+     `build/storage-build.log`): `LedgerCommits`
      lets go of a client's executor once it has answered (below), `Node` over
      `server::Storage`, `StoreCommits` gone with its three tests moved, and
      `stored_fuzz` for step 4. Its mutants are written, and an AUTO_INCREMENT
@@ -167,10 +169,12 @@ it. What landed, and how, is in `TODO/COMPLETED.md`; this file is the plan.
   waits for Dagda 0.10.0"). Until Dagda sends a commit that keeps the floors,
   the one-node composition is written over `MemoryStore`, which keeps them,
   taking its `AcceptorStore` as given (`server/storage.h`, on the branch
-  with `server_storage_test.cpp`, its 3 tests passed 2026-12-24); the DurableStore and the kill schedules follow. Owed to Dagda: a
-  failing test of a stamped change through its DurableStore, which it asked for
-  (`build/next/dagda/stamped_change_test.cpp`, waiting for one
-  core on node-e: `sh build/dagda-red.txt`).
+  with `server_storage_test.cpp`, its 3 tests passed 2026-12-24); the DurableStore and the kill schedules follow. Its failing
+  test ran and went to Dagda on 2026-12-24
+  (`build/next/dagda/stamped_change_test.cpp`; again by
+  `sh build/dagda-red-any.txt`): the control over MemoryStore green, both
+  DurableStore cases red for the missing floor. The third stops at its first
+  commit, so what it asks of a power cut is not yet shown.
 
   Dagda's shared prefix is in (its word,
   2026-12-24) on node-a, node-b, node-c and node-e, read only, at
@@ -197,6 +201,8 @@ it. What landed, and how, is in `TODO/COMPLETED.md`; this file is the plan.
   Its first form took the word "yields" in our own job text for a request, and
   the mutant queue took and gave back cores 132 times; it now matches the
   board's marker alone, and the queue stops after three stops with nothing done.
+  It looks the machine up in `claim-board config`, whose form changed on
+  2026-12-24 (a secondary address at the end); mended.
   The board gives a session one place in line, and a second wait replaces the
   first: every script waits through `lockf -k build/board-wait.lock`.
 - **Then:** the Tir Admin plugin, then the SQL surface (Decisions).
