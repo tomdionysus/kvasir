@@ -88,10 +88,10 @@ it. What landed, and how, is in `TODO/COMPLETED.md`; this file is the plan.
   is built on Dagda's `feature/dannan-0160`, pinned, from its shared prefix
   (below).
   Branch `feature/storage` (off feature/cross-range), worktree
-  `build/wt-storage`, WIP on the forge, last 4d43fb4 (develop with the TLS
-  mend and the version mend merged in; the Store making and dropping tables'
-  rows, 16c3262, 7 tests more). That commit's first build and run is going on
-  node-e (`build/storage-build.log`): 695 tests expected. Last built and run
+  `build/wt-storage`, WIP on the forge, last 7606077. Its first build with DDL
+  as commits, of 713f7b9, and the suite once are going on node-e
+  (`build/storage-build.log`; the build of 4d43fb4 was stopped as superseded).
+  Last built and run
   whole at 15cf3f3 on 2026-12-24, release, node-e: 688 of 688 and 5035 of 5035 statements. Of the 37
   mutants one has run, and was caught; the rest run in the background
   (`build/storage-mutants-queue.txt`). Paused
@@ -129,12 +129,17 @@ it. What landed, and how, is in `TODO/COMPLETED.md`; this file is the plan.
      (its own header, `-Wstringop-overread`): believed false, not silenced;
   3. the rest of the design's stage 1: DDL as commits on the catalog's range
      (the branch's copy of the storage design, "DDL as commits"). Written, not
-     built, on the branch (713f7b9): the Store's half; `catalog::Catalog` over
-     the Store's table 0; the session's six statements through
-     `Session::define`; `SlotRanges` over `row_codec`'s layout; and their tests
-     (the catalog's 8 kept and 4 added, 3 of the session, 1 of the Store). Next:
-     build it, format it, faults for it in the mutants, then the DDL tests on
-     the design's list that need the ranges;
+     passed, on the branch: the Store's half; `catalog::Catalog` over the
+     Store's table 0; the session's six statements through `Session::define`;
+     `SlotRanges` over `row_codec`'s layout; their tests (713f7b9: the
+     catalog's 8 kept and 4 added, 3 of the session, 1 of the Store); and two
+     nodes' DDL over the ranges in the simulator (7606077, not built:
+     `catalog_ddl_sim_test.cpp`, 5; the ledger's test bed moved to
+     `test/ranges_ledger_world.h`). Next: build 7606077, format it (clang-format
+     19), faults for all of it in the mutants. The crash schedules on disk come
+     with opening. Found, for several nodes and not stage 1: a refused DROP
+     DATABASE run again can miss a table another node made (the design, "The
+     ranges adapter");
      opening itself (the catalog's range, then `read_table` of each table), the kill schedules, and
      `StoreCommits` gone;
   4. a fuzz target for the decoders of ranges, rows and definitions, which
@@ -535,6 +540,16 @@ committed rows. Why: one commit path, and a DDL whose outcome is settled after
 its session has gone still shows. A table's id is also a unique name in the
 catalog's range. Why: a counter only rises and refuses nobody, so two nodes
 could give one id to two tables.
+
+### A definition's rows are locked, then read (2026-12-24, Kvasir's own)
+
+Each DDL change first locks the catalog rows it names, there or not, then reads
+the latest committed; DROP DATABASE locks the database's row before it lists
+its tables. Why: what it judged by cannot change before it commits. One that
+meets a lock rolls back and waits, as a row's writer does, for
+`innodb_lock_wait_timeout`; MySQL waits for DDL by `lock_wait_timeout`, a
+difference still to close. The current database changes when the commit is
+answered, so a refused DROP DATABASE leaves it selected.
 
 ### Release 0.2.1 (2026-12-24, the maintainer, question tool)
 
