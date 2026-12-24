@@ -161,9 +161,11 @@ it. What landed, and how, is in `TODO/COMPLETED.md`; this file is the plan.
   it comes in Dagda 0.10.0, its first on Dannan 0.16.0 (Decisions, "The disk
   waits for Dagda 0.10.0"). Until Dagda sends a commit that keeps the floors,
   the one-node composition is written over `MemoryStore`, which keeps them,
-  taking its `AcceptorStore` as given (drafted in `build/next/storage`, not
-  compiled); the DurableStore and the kill schedules follow. Owed to Dagda: a
-  failing test of a stamped change through its DurableStore, which it asked for.
+  taking its `AcceptorStore` as given (`server/storage.h`, written on the
+  branch with `server_storage_test.cpp`, not built yet); the DurableStore and the kill schedules follow. Owed to Dagda: a
+  failing test of a stamped change through its DurableStore, which it asked for
+  (`build/next/dagda/stamped_change_test.cpp`, not compiled: it needs Dagda's
+  build tree on node-e and one core).
 
   Dagda's shared prefix is in (its word,
   2026-12-24) on node-a, node-b, node-c and node-e, read only, at
