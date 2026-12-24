@@ -117,7 +117,9 @@ must be seen to fail first. The design it serves is
    instead of at chosen names.
    The pinned DurableStore cannot carry a commit yet: it does not keep Dannan's
    stamp floor (`AcceptorStore::keeps_stamp_floor()`), without which Dannan
-   refuses every stamped change. Asked of Dagda, 2026-12-24.
+   refuses every stamped change. Dagda keeps it from 0.10.0 (its answer,
+   2026-12-24), so the disk waits for that; the rest is built over
+   `MemoryStore`.
    **The composition** (decided 2026-12-24, not written): one class at the
    root, `server::Storage` (`kvasir/server/storage.h`), which `Node` and the
    kill schedules' bed both construct, so what is tested is what runs. It is
