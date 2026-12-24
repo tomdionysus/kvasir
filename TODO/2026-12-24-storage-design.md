@@ -105,7 +105,9 @@ must be seen to fail first. The design it serves is
 
 ## DDL as commits
 
-Designed 2026-12-24 from the code as it stands; nothing of it is written.
+Designed 2026-12-24 from the code as it stands. Written: the Store's half,
+`make_table` and `unmake_table` (16c3262, 7 tests). Not written: the catalog as
+table 0, `Catalog` reading it, and the session's statements.
 
 - **The catalog is a table of the Store**, with a reserved id (0), whose rows
   are `catalog_codec`'s. So `Transaction`, locks, `Commits`, `LedgerCommits`,
