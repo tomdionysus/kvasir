@@ -74,6 +74,14 @@ class Transaction {
   std::map<uint64_t, std::map<std::string, Pending>> _writes;
   // Lock names it holds.
   std::set<std::string> _locks;
+  // A table it makes, or drops: which, and the unique name another table holds
+  // for as long as the table is there.
+  struct TableChange {
+    bool made = false;
+    uint64_t held_in = 0;
+    std::string name;
+  };
+  std::map<uint64_t, TableChange> _table_changes;
   // What it changed, oldest first, undone in reverse: the statement's under way
   // from `_statement_start` on, and what came before it while `_savepoints`.
   std::vector<Undo> _undo;
@@ -256,6 +264,13 @@ class Store {
   // The hidden row id of a table with no primary key.
   uint64_t next_row_id(uint64_t table);
 
+  // `t` makes the table `table`, or drops it, as part of its commit: nothing
+  // changes before, and the rows in memory come or go with the commit's other
+  // writes, whoever finishes it. `name`, a unique name in the table `held_in`
+  // that `t` also takes or gives up, is held for as long as the table is there:
+  // it tells settle() whether the table is. Undone by rollback() alone.
+  void make_table(Transaction& t, uint64_t table, uint64_t held_in, std::string name);
+  void unmake_table(Transaction& t, uint64_t table, uint64_t held_in, std::string name);
   // A table is made: snapshots taken before now cannot read it.
   void create_table(uint64_t table);
   // A table is made as the agreement was read to hold all of it, when the node
@@ -352,6 +367,10 @@ class Store {
   // Its writes made visible at `stamp` (none given: the commit's own
   // sequence), leaving out tables dropped since; then its locks go.
   void apply(Transaction& t, std::optional<uint64_t> stamp) DANNAN_REQUIRES(_mutex);
+  // The tables it makes and drops, made at the commit sequence `at` and dropped.
+  void change_tables(Transaction& t, uint64_t at) DANNAN_REQUIRES(_mutex);
+  // drop_table(), under the lock.
+  void drop(uint64_t table) DANNAN_REQUIRES(_mutex);
   // Leaves out what it wrote in tables dropped since it locked them.
   void forget_dropped(Transaction& t) DANNAN_REQUIRES(_mutex);
   // The wakes of those waiting for `holder`, taken out to be called once the

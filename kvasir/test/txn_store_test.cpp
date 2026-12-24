@@ -865,5 +865,129 @@ TEST(TxnStore, ASettledCommitDoesNotBringBackADroppedTable) {
   EXPECT_EQ(values(s, reader, 2), (std::vector<std::string>{"2"}));
 }
 
+// A statement that makes or drops a table is a transaction on the catalog's
+// table (here 9), whose row holds the table's id as a unique name. The table's
+// rows in memory come and go with that commit.
+void makes(Store& s, Transaction& t, uint64_t table, const std::string& key) {
+  const auto id = "i" + std::to_string(table);
+  EXPECT_EQ(s.insert(t, 9, key, {id}, row(key), nullptr), Store::Inserted::inserted);
+  s.make_table(t, table, 9, id);
+}
+
+void drops(Store& s, Transaction& t, uint64_t table, const std::string& key) {
+  EXPECT_TRUE(s.remove(t, 9, key));
+  s.unmake_table(t, table, 9, "i" + std::to_string(table));
+}
+
+// Table 1, made as "t", with one row in it.
+void one_table(Store& s) {
+  auto t = s.begin();
+  makes(s, t, 1, "t");
+  EXPECT_TRUE(s.commit(t));
+  auto u = s.begin();
+  EXPECT_EQ(s.insert(u, 1, "a", {}, row("a"), nullptr), Store::Inserted::inserted);
+  EXPECT_TRUE(s.commit(u));
+}
+
+TEST(TxnStore, ATableIsMadeWithTheCommitThatMakesIt) {
+  Store s;
+  auto before = s.begin();
+  s.take_snapshot(before, false);
+  auto t = s.begin();
+  makes(s, t, 1, "t");
+  ASSERT_TRUE(s.prepare(t));
+  s.finish(t, 700);
+  EXPECT_FALSE(s.readable(before, 1));
+  // One commit: whoever sees the catalog's row may read the table.
+  auto after = s.begin();
+  EXPECT_EQ(values(s, after, 9), (std::vector<std::string>{"t"}));
+  EXPECT_TRUE(s.readable(after, 1));
+}
+
+TEST(TxnStore, ATableIsDroppedOnlyWithTheCommitThatDropsIt) {
+  Store s;
+  one_table(s);
+  auto writer = s.begin();
+  EXPECT_EQ(s.insert(writer, 1, "b", {}, row("b"), nullptr), Store::Inserted::inserted);
+  auto t = s.begin();
+  drops(s, t, 1, "t");
+  ASSERT_TRUE(s.prepare(t));
+  EXPECT_EQ(s.keys(1), 1u);
+  s.finish(t, 700);
+  EXPECT_EQ(s.keys(1), 0u);
+  // As drop_table(): who held a lock in it cannot commit.
+  EXPECT_FALSE(s.commit(writer));
+}
+
+TEST(TxnStore, ADropRefusedKeepsTheTablesRows) {
+  Store s;
+  one_table(s);
+  auto t = s.begin();
+  drops(s, t, 1, "t");
+  ASSERT_TRUE(s.prepare(t));
+  s.rollback(t);
+  // Nothing of it is left to happen at the transaction's next commit either.
+  s.insert(t, 2, "x", {}, row("x"), nullptr);
+  EXPECT_TRUE(s.commit(t));
+  auto reader = s.begin();
+  EXPECT_EQ(values(s, reader, 1), (std::vector<std::string>{"a"}));
+}
+
+// Its commit refused because another table it wrote was dropped: the table it
+// was to drop stays.
+TEST(TxnStore, ACommitRefusedDropsNoTable) {
+  Store s;
+  one_table(s);
+  auto t = s.begin();
+  drops(s, t, 1, "t");
+  s.insert(t, 2, "x", {}, row("x"), nullptr);
+  s.drop_table(2);
+  EXPECT_FALSE(s.commit(t));
+  EXPECT_EQ(s.keys(1), 1u);
+}
+
+// The outcome not known, the catalog is read again: the table is there if its
+// id is held, whatever another node has made of its row since.
+TEST(TxnStore, ASettledCommitMakesATableTheCatalogHolds) {
+  Store s;
+  auto before = s.begin();
+  s.take_snapshot(before, false);
+  auto t = s.begin();
+  makes(s, t, 1, "t");
+  ASSERT_TRUE(s.prepare(t));
+  s.settle(t, {{9, "t", 800, row("altered since"), {"i1"}}}, {{9, "i1", 700, "t"}});
+  EXPECT_FALSE(s.readable(before, 1));
+  auto after = s.begin();
+  EXPECT_EQ(values(s, after, 9), (std::vector<std::string>{"altered since"}));
+  EXPECT_TRUE(s.readable(after, 1));
+}
+
+TEST(TxnStore, ASettledCommitMakesNoTableTheCatalogLacks) {
+  Store s;
+  auto before = s.begin();
+  s.take_snapshot(before, false);
+  auto t = s.begin();
+  makes(s, t, 1, "t");
+  ASSERT_TRUE(s.prepare(t));
+  s.settle(t, {{9, "t", 0, std::nullopt, {}}}, {{9, "i1", 0, std::nullopt}});
+  // Never made: no snapshot is too old for it.
+  EXPECT_TRUE(s.readable(before, 1));
+}
+
+TEST(TxnStore, ASettledCommitDropsATableOnlyIfTheCatalogDid) {
+  Store s;
+  one_table(s);
+  auto t = s.begin();
+  drops(s, t, 1, "t");
+  ASSERT_TRUE(s.prepare(t));
+  s.settle(t, {{9, "t", 700, row("t"), {"i1"}}}, {{9, "i1", 700, "t"}});
+  EXPECT_EQ(s.keys(1), 1u);
+  auto again = s.begin();
+  drops(s, again, 1, "t");
+  ASSERT_TRUE(s.prepare(again));
+  s.settle(again, {{9, "t", 0, std::nullopt, {}}}, {{9, "i1", 0, std::nullopt}});
+  EXPECT_EQ(s.keys(1), 0u);
+}
+
 }  // namespace
 }  // namespace kvasir::txn
