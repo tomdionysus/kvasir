@@ -27,7 +27,8 @@ it. What landed, and how, is in `TODO/COMPLETED.md`; this file is the plan.
 
 - **Release 0.2.1 is tagged and staged** (2026-12-24, COMPLETED.md). It waits
   on the maintainer to sign and publish; nothing is deployed without their
-  word. The storage mutants run now (below).
+  word. In hand now: storage stage 1 (below). Kvasir has one place in
+  line: only one script of ours waits for cores at a time.
 - **Standing:** tags, version bumps, releases, package staging and deploys
   each wait for the maintainer's fresh yes. Push every commit to the forge,
   and to GitHub after a passed gate, never forced; feature WIP to the forge
@@ -80,10 +81,9 @@ it. What landed, and how, is in `TODO/COMPLETED.md`; this file is the plan.
   Branch `feature/storage` (off feature/cross-range), worktree
   `build/wt-storage`, WIP on the forge, all pushed. Last built and run
   whole 2026-12-24, release, node-b, with `Node` on `server::Storage`: 722 of
-  722 and 5035 of 5035 statements. Of the 84
-  mutants seven have run: six caught, one survived ("settling leaves the row
-  id"); its check is written, not built yet, and that mutant runs again. The rest start by themselves when the release's
-  lane ends (`build/storage-mutants-queue.txt`). Written (the design says how each
+  722 and 5035 of 5035 statements. The
+  check added since, that settling raises the hidden row id
+  (`ACommitCarriesItsTablesCounters`), is not built yet. Written (the design says how each
   works):
   - `Store`'s commit split into `prepare` and `finish` (fa35615, 5 tests); a
     row's version is its commit's stamp (c58b3b5, 1 test added);
@@ -106,40 +106,24 @@ it. What landed, and how, is in `TODO/COMPLETED.md`; this file is the plan.
     taken in by `Store::open_table` (c84d1ea, 3 tests).
 
   Next, in order:
-  1. mutants for the new tests, which were written with or after their code:
-     84 faults in `build/mutants/storage-mutants.py`, run one at a time by
-     `J=2 sh build/storage-mutants.txt <ip> <claim name>`; it goes on where it
-     stopped. A survivor is a missing test. A whole build and run is
-     `J=<cores> sh build/storage-build.txt <ip> [filter] [claim name]`, on
-     Dagda's shared Dannan prefix, on any machine but node-d;
-  2. GCC 14 warns of an impossible memcmp length in `Range`'s defaulted `<=>`
-     (its own header, `-Wstringop-overread`): believed false, not silenced;
-  3. the rest of the design's stage 1: DDL as commits on the catalog's range
-     (the branch's copy of the storage design, "DDL as commits"). Written and built,
-     on the branch, and green: the Store's half; `catalog::Catalog` over the
-     Store's table 0; the session's six statements through `Session::define`;
-     `SlotRanges` over `row_codec`'s layout; their tests (713f7b9: the
-     catalog's 8 kept and 4 added, 3 of the session, 1 of the Store); and two
-     nodes' DDL over the ranges in the simulator (7606077:
-     `catalog_ddl_sim_test.cpp`, 5; the ledger's test bed moved to
-     `test/ranges_ledger_world.h`), and the wait of a definition by
-     `lock_wait_timeout` (after 7606077, 1 test). All formatted. Next: its mutants
-     (37 more faults are in the list, 84 in all with `server::Storage`'s). The crash schedules on disk come
-     with opening. Found, for several nodes and not stage 1: a refused DROP
-     DATABASE run again can miss a table another node made (the design, "The
-     ranges adapter");
-     opening: `catalog::Opening` (the catalog, then its tables; 7 tests, green) is
-     in, and `server::Storage`, the one-node composition, over the simulator
-     and MemoryStore (3 tests, green). Built and green on 2026-12-24: `LedgerCommits`
-     lets go of a client's executor once it has answered (below), `Node` over
-     `server::Storage`, `StoreCommits` gone with its three tests moved, and
-     `stored_fuzz` for step 4, and an AUTO_INCREMENT test over a restart. Its
-     mutants are in the list. Next:
-     Dagda's DurableStore, with the vote (the design's "Opening" says what its headers
-     give), first in a test bed over Dannan's simulated disk, the kill schedules
-     cutting the power at each disk operation of a commit in turn;
-  4. a fuzz target for the decoders of ranges, rows and definitions, which
-     read bytes that came from a disk or a peer.
+  1. the storage rules whose tests were written with or after the code and
+     never seen red. No mutant sweep (Decisions): go through the rules, listed
+     in `build/mutants/storage-mutants.py`; write the forced test where a rule
+     has none, and break a rule once by hand to see its own test red. Six are
+     done (`storage-mutants.done`). A whole build and run is `J=<cores> sh
+     build/storage-build.txt <ip> [filter] [claim name]`, on Dagda's shared
+     Dannan prefix, on any machine but node-d;
+  2. `Session`'s `commit_refused()` says a table's definition changed even when
+     the ranges refused the commit for another's write: MySQL's deadlock text
+     (1213) fits better; read its tests first;
+  3. on Dagda 0.10.0's floors: `DurableStore` under `server::Storage`, with the
+     vote (the design's "Opening"), first over Dannan's simulated disk; the kill
+     schedules cut the power at each disk operation of a commit, CREATE TABLE
+     and DROP DATABASE among them; then one real SIGKILL of `kvasir-node`.
+  Open, not stage 1: a refused DROP DATABASE run again can miss a table
+  another node made (the design, "The ranges adapter"). GCC 14 warns of an
+  impossible memcmp length in `Range`'s `<=>` (`-Wstringop-overread`):
+  believed false, not silenced.
 
   **Waits on Dagda** (found by reading, 2026-12-24; told to Dagda and the
   coordinator): its `DurableStore` does not override Dannan 0.16.0's
@@ -419,6 +403,13 @@ the heart of ACID), then max_allowed_packet as a setting up to 1 GiB, then
 the SQL surface, users and grants first, then BIT, ENUM, SET, JSON,
 GROUP_CONCAT and WITH ROLLUP. Step 2b has since gone ahead of the SQL surface
 (2026-12-24, below).
+
+### No mutant sweeps (2026-12-24, the maintainer's rule, relayed by the coordinator)
+
+Breaking a rule by hand once, so that its own test is seen red, is fine; a
+sweep over the code is not: write the forced test instead. The batch of 84
+hand-written storage faults was stopped after seven for it, and does not run
+again as a batch. The coordinator was told what it was.
 
 ### Any number of nodes (2026-12-24, the maintainer, relayed by the coordinator)
 
