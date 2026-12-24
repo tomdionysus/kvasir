@@ -70,9 +70,11 @@ it. What landed, and how, is in `TODO/COMPLETED.md`; this file is the plan.
   is built on Dagda's `feature/dannan-0160`, pinned, from its shared prefix
   (below).
   Branch `feature/storage` (off feature/cross-range), worktree
-  `build/wt-storage`, WIP on the forge, last f83e110 (develop with
-  max_allowed_packet merged in), **nothing on it built or
-  run yet** beyond what came from cross-range. Written (the design says how each
+  `build/wt-storage`, WIP on the forge, last 3411d5e (develop with
+  max_allowed_packet merged in). First built and run whole on 2026-12-24,
+  release, node-a: 687 of 688 and 5035 of 5035 statements. The one that failed,
+  `AWholeTableIsRead`, used slot 4 of a simulated cluster of four slots; mended
+  in the test at 3411d5e, **not yet run again**. No mutant has been run. Written (the design says how each
   works):
   - `Store`'s commit split into `prepare` and `finish` (fa35615, 5 tests); a
     row's version is its commit's stamp (c58b3b5, 1 test added);
@@ -95,10 +97,12 @@ it. What landed, and how, is in `TODO/COMPLETED.md`; this file is the plan.
     taken in by `Store::open_table` (c84d1ea, 3 tests).
 
   Next, in order:
-  1. the first build and the whole suite, on Dagda's shared Dannan prefix, so
-     only Kvasir is compiled, on any machine but node-d:
-     `J=<cores> sh build/storage-build.txt <ip> [filter]`; queued for on the
-     board since 00:40Z on 2026-12-24 (2 cores, any machine);
+  1. the mended test again: `J=<cores> sh build/storage-build.txt <ip>
+     [filter]`, on Dagda's shared Dannan prefix, on any machine but node-d;
+     queued for on the board (2 cores, any machine). Look at the board before
+     every run: a claim left idle between two runs is given away. GCC 14 warns
+     of an impossible memcmp length in `Range`'s defaulted `<=>` (its own
+     header, `-Wstringop-overread`); it is believed false and is not silenced;
   2. mutants for the new tests, which were written with or after their code;
      clang-format of the files in `build/storage-fmt.list` with the session,
      commands, connection, node and their tests (only node-d has it, and it was
