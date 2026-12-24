@@ -87,7 +87,8 @@ under an RSA key is refused, and so are certificates, key exchange and signature
 that use RSA. Stored credentials are Argon2id hashes, not MySQL's format.
 
 Key exchange is post-quantum first: a node offers Dannan's Suite, the hybrid
-X25519MLKEM768, before anything else, and a client that offers it agrees it.
+X25519MLKEM768, before anything else, and a client that offers it agrees it, asked
+for its share if it sent only a classical one (0.2.0 did not ask).
 Today's MySQL clients offer only classical groups (X25519, P-256, P-384) and check
 only classical certificates (ECDSA or Ed25519), so the node also takes these,
 each under a named Relaxation that is WARNed at every handshake using it:

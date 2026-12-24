@@ -68,7 +68,8 @@ project:
       - Clients sign in only over TLS, and only with caching_sha2_password.
       - Certificates and handshakes that use RSA are refused.
       - >-
-        Key exchange is post-quantum first (X25519MLKEM768). Classical groups
+        Key exchange is post-quantum first (X25519MLKEM768), and a client able
+        to do it is asked for it whatever key share it sends. Classical groups
         and an ECDSA or Ed25519 certificate are taken for today's MySQL
         clients, each WARNed per handshake and refused by
         tls.relaxations.mysql.groups.refuse or
@@ -200,8 +201,8 @@ interfaces:
     direction: provides
     description: >-
       The settings file, the secrets file beside it and the environment
-      variables: listener, certificate, accounts, acknowledgement level and
-      logging.
+      variables: listener, certificate, accounts, acknowledgement level,
+      max_allowed_packet and logging.
     specification:
       - path: docs/man/kvasir-node.1
         authority: normative
@@ -261,8 +262,10 @@ standards:
     url: https://www.rfc-editor.org/rfc/rfc8446
     relationship: uses
     conformance: >-
-      Key exchange is the post-quantum hybrid X25519MLKEM768 first, and the
-      tests check the group a client agrees. Classical groups are taken from
+      Key exchange is the post-quantum hybrid X25519MLKEM768 first. A client
+      that offers it but sends only a classical key share is asked for the
+      hybrid's with a HelloRetryRequest; 0.2.0 did not ask. The tests check
+      the group a client agrees. Classical groups are taken from
       MySQL clients only while tls.relaxations.mysql.groups is admitted, each
       handshake WARNed.
   - name: TLS 1.2

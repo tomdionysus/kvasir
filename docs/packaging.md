@@ -61,7 +61,7 @@ arm64 was built on a build node; the build nodes keep an older Dannan
 installed for other projects.) It is started by hand for a version and builds
 that tag, or the branch `deb/<version>` where an old release needs a packaging
 fix, against Dannan's published packages, with the tests and lintian as above:
-`gh workflow run deb.yml -f version=0.2.0`. The packages are the run's
+`gh workflow run deb.yml -f version=0.2.1`. The packages are the run's
 artifacts, one for each architecture.
 Both are staged for the tomcully.com apt repository, which the maintainer signs
 and publishes.
