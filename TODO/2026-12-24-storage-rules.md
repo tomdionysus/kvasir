@@ -7,7 +7,7 @@ the code does when the rule is broken; the file is under `kvasir/`.
 
 Seen red: 46 of 84.
 
-Three have no test, and why:
+Three stand apart, and why:
 
 - 63: the line could never matter. `_redefined` is set after the last step that
   can fail, so a failed definition never leaves one. The line is removed and the
@@ -16,9 +16,11 @@ Three have no test, and why:
   The line was in the catch of `define()`; it went in 04f707f.
 - 75: no behaviour shows it. A commit already answered would be kept in memory
   until its deadline, ten seconds at most; nothing reads it.
-- 83: `~Node` running what commits are still queued. It needs a commit on its way
-  at the moment the node goes, which a test outside `Node` cannot force. To settle:
-  a seam for it, or the maintainer's word that ASan before a release is enough.
+- 83: `~Node` running what commits are still queued, so that they let go of
+  their clients before the clients' io context goes. A test can force it, the
+  injected clock holding the ranges' thread while a second commit queues; it is
+  written, not yet in the tree. The fault is a use of freed memory, so it is to
+  be seen red once under ASan.
 
 | # | the rule broken | file | test | red seen |
 |---|---|---|---|---|
