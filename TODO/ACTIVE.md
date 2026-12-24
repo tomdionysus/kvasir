@@ -145,7 +145,7 @@ it. What landed, and how, is in `TODO/COMPLETED.md`; this file is the plan.
      DATABASE run again can miss a table another node made (the design, "The
      ranges adapter");
      opening: `catalog::Opening` (the catalog, then its tables; 7 tests, green) is
-     in; next the one-node composition over Dagda's
+     in; next `server::Storage`, the one-node composition, over Dagda's
      DurableStore, with the vote (the design's "Opening" says what its headers
      give), first in a test bed over Dannan's simulated disk, the kill schedules
      cutting the power at each disk operation of a commit in turn, and
@@ -569,6 +569,13 @@ meets a lock rolls back and waits, as a row's writer does, but by
 answered, so a refused DROP DATABASE leaves it selected.
 The session judges only under the lock too: what another session is making or
 dropping is waited for, as MySQL does, never answered from the state before.
+
+### One composition for the node and the kill schedules (2026-12-24)
+
+What opens a node's storage is one class, `server::Storage`, given its
+`AcceptorStore`, built by `Node` and by the simulated disk's test bed alike.
+Why: a bed that wired the parts itself would prove its own wiring and not the
+node's. The rest is in the storage design, "Opening".
 
 ### Release 0.2.1 (2026-12-24, the maintainer, question tool)
 
