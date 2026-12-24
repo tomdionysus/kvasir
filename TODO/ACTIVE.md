@@ -94,42 +94,35 @@ it. What landed, and how, is in `TODO/COMPLETED.md`; this file is the plan.
   is built on Dagda's `feature/dannan-0160`, pinned, once Dagda says it passes
   and installs its shared prefix (its answer, 2026-12-24, is in the design).
   Branch `feature/storage` (off feature/cross-range), worktree
-  `build/wt-storage`, WIP on the forge, **nothing on it built or run yet** beyond
-  what came from cross-range. Written, neither needing Dagda:
-  - fa35615: `Store`'s commit split into `prepare` and `finish`, with 5 tests;
-  - c58b3b5: a row's version in a range is its commit's stamp (`Row::version()`,
-    no position kept), the applied window keeps each commit's stamp with its
-    verdict (`Applied`, `find_applied`), and `RangeCommitter` and
-    `RangeProposer` tell it with their answers. Tests moved from positions to
-    stamps, one added (ACommitMetAgainIsToldTheStampItWasAppliedAt).
-  Next on it: build and the suite, on Dannan 9cfb925a's prefix as cross-range
-  used (`J=<cores> sh build/storage-build.txt <ip> [filter]`; queue
-  for its cores once max_allowed_packet's run is over: the board keeps one wait
-  a session, and a second replaces the first); clang-format of
-  the files in `build/storage-fmt.list` (only node-d has it, and it was down
-  2026-12-24); mutants for the new tests, which were written with their
-  code. **In hand: the session's wait for its commit** (the
-  design, "The session's wait for a commit"). Written, not built: the port and
-  its adapter over the Store with 3 tests (`txn/commits.h`,
-  `txn_commits_test.cpp`), the session, `server/commands`,
-  `server/connection` and `server/node`. The code came before its tests, so
-  they are proved by mutants. Next, in order:
-  - its tests are written and not run: `ExecSessionCommit` (8), two in
-    `server_commands_test.cpp`, two in `server_connection_test.cpp`; every
-    other suite runs through `kvasir/test/driven_session.h`, whose commits are
-    decided at once;
-  - the first build, once max_allowed_packet's run is over;
-  - several ranges in a slot (1a3f1a3; the design, "Several ranges share a slot"):
-    `CrossRangeCommitter` and `SnapshotReader` changed, 3 simulator tests added,
-    not built;
-  - the ranges adapter behind `txn::Commits` (the design, "The ranges adapter").
-    Written, not built: unique names' stamps, `prepare()`'s names and
-    `Store::settle()` (c29f646, 4 tests); `LedgerCommits` over a fake ledger
-    (af5a214, 8 tests). The row's encoding, `txn/row_codec`, is
-    written too (d3dd24b, 3 tests), and so is the real ledger,
-    `RangesLedger` (74ecfd7, 8 simulator tests). Next: the first build of the
-    branch and its suite, once the `max_allowed_packet` run is over; then the
-    ranges of a slot from a strict read of the catalog's range.
+  `build/wt-storage`, WIP on the forge, last 74ecfd7, **nothing on it built or
+  run yet** beyond what came from cross-range. Written (the design says how each
+  works):
+  - `Store`'s commit split into `prepare` and `finish` (fa35615, 5 tests); a
+    row's version is its commit's stamp (c58b3b5, 1 test added);
+  - the session's wait for its commit: the port `txn/commits.h` and its adapter
+    over the Store (3 tests), the session, `server/commands`,
+    `server/connection`, `server/node`; `ExecSessionCommit` (8), two tests each
+    in `server_commands_test.cpp` and `server_connection_test.cpp`; the other
+    suites run through `kvasir/test/driven_session.h`;
+  - several ranges in a slot (1a3f1a3, 3 simulator tests);
+  - the ranges adapter: names' stamps and `Store::settle()` (c29f646, 4 tests),
+    `LedgerCommits` (af5a214, 8), `txn/row_codec` (d3dd24b, 3), `RangesLedger`
+    (74ecfd7, 8 simulator tests; `test/cross_range_world.h` is shared with the
+    cross-range tests).
+
+  Next, in order:
+  1. damaged range bytes in `StampedCommitter::settle` and `SnapshotReader`
+     answered, not thrown (the design, "Found, to mend before the merge");
+  2. the first build and the whole suite, on Dannan 9cfb925a's prefix:
+     `J=<cores> sh build/storage-build.txt <ip> [filter]`; queue for its cores
+     once max_allowed_packet's run is over (the board keeps one wait a session,
+     and a second replaces the first);
+  3. mutants for the new tests, which were written with or after their code;
+     clang-format of the files in `build/storage-fmt.list` with the session,
+     commands, connection, node and their tests (only node-d has it, and it was
+     down 2026-12-24);
+  4. the ranges of a slot from a strict read of the catalog's range, then the
+     rest of the design's stage 1.
 
   The DurableStore part
   waits for Dagda's word that its shared prefix is in.
