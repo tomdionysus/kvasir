@@ -289,8 +289,8 @@ void Store::settle(Transaction& t, std::vector<AgreedRow> rows, std::vector<Agre
     // A table is made if its name was read as held, dropped if as free, and
     // otherwise stays as it was.
     std::erase_if(t._table_changes, [&](const auto& change) {
-      const auto read = std::find_if(names.begin(), names.end(),
-                                     [&](const AgreedName& n) { return n.table == change.second.held_in && n.name == change.second.name; });
+      const auto read =
+          std::find_if(names.begin(), names.end(), [&](const AgreedName& n) { return n.table == change.second.held_in && n.name == change.second.name; });
       return read == names.end() || read->key.has_value() != change.second.made;
     });
     change_tables(t, at);

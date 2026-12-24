@@ -4959,8 +4959,8 @@ TEST(ExecSessionCommit, ADefinitionComesWithItsCommit) {
   const auto was = b.node.table({"pt", "t"})->id;
   const auto database = [&] { return row(b.ask("SELECT DATABASE(), @@character_set_database")); };
   const auto before = database();
-  for (const std::string sql : {"CREATE DATABASE other", "CREATE TABLE u (a INT)", "ALTER DATABASE pt CHARACTER SET latin1", "TRUNCATE TABLE t", "DROP TABLE t",
-                                "DROP DATABASE pt"}) {
+  for (const std::string sql :
+       {"CREATE DATABASE other", "CREATE TABLE u (a INT)", "ALTER DATABASE pt CHARACTER SET latin1", "TRUNCATE TABLE t", "DROP TABLE t", "DROP DATABASE pt"}) {
     SCOPED_TRACE(sql);
     ASSERT_TRUE(b.waits(sql));
     EXPECT_EQ(b.lose(txn::Commits::Answer::refused).code, 1213);
@@ -4990,7 +4990,8 @@ TEST(ExecSessionCommit, ADefinitionComesWithItsCommit) {
 // lock behind.
 TEST(ExecSessionCommit, ADefinitionWithNothingToDoDoesNotWait) {
   CommitBed b;
-  for (const std::string sql : {"CREATE DATABASE IF NOT EXISTS pt", "CREATE TABLE IF NOT EXISTS t (a INT)", "DROP TABLE IF EXISTS u", "DROP DATABASE IF EXISTS other"}) {
+  for (const std::string sql :
+       {"CREATE DATABASE IF NOT EXISTS pt", "CREATE TABLE IF NOT EXISTS t (a INT)", "DROP TABLE IF EXISTS u", "DROP DATABASE IF EXISTS other"}) {
     SCOPED_TRACE(sql);
     EXPECT_FALSE(b.waits(sql));
     EXPECT_EQ(row(b.ask("SHOW COUNT(*) WARNINGS")), std::vector<std::string>{"1"});

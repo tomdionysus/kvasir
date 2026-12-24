@@ -77,7 +77,9 @@ TEST(TxnSlotRangesSim, ASlotsRangesAreWhatTheCatalogHoldsNow) {
   Bed b;
   EXPECT_EQ(b.in(1, 1), Names{catalog_name});
   EXPECT_EQ(b.in(1, 2), Names{});
-  ASSERT_EQ(b.world.commit_ranges(0, {{catalog_range, {{row_key(catalog::database_key("d")), 0, encode_row({{catalog::encode_database({"d", "", ""})}, {}})}}}}), Answer::committed);
+  ASSERT_EQ(
+      b.world.commit_ranges(0, {{catalog_range, {{row_key(catalog::database_key("d")), 0, encode_row({{catalog::encode_database({"d", "", ""})}, {}})}}}}),
+      Answer::committed);
   const auto one = b.define(0, "a", 1);
   b.define(0, "b", 2);
   b.define(0, "c", 3);

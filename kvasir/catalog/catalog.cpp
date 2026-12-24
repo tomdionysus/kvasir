@@ -147,7 +147,8 @@ std::optional<Table> Catalog::table(const TableName& name) const {
   }
   if (it != _decoded.end() && it->second.stamp == found->stamp) return it->second.table;
   // Those of tables dropped and never asked for since are let go here.
-  if (_decoded.size() > _store.keys(catalog_table)) std::erase_if(_decoded, [&](const auto& d) { return !_store.latest(catalog_table, d.first, d.second.stamp); });
+  if (_decoded.size() > _store.keys(catalog_table))
+    std::erase_if(_decoded, [&](const auto& d) { return !_store.latest(catalog_table, d.first, d.second.stamp); });
   auto& decoded = _decoded[key];
   decoded = {found->stamp, decode_table(found->row.at(0).value())};
   return decoded.table;
