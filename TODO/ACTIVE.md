@@ -125,8 +125,9 @@ it. What landed, and how, is in `TODO/COMPLETED.md`; this file is the plan.
   - the ranges adapter behind `txn::Commits` (the design, "The ranges adapter").
     Written, not built: unique names' stamps, `prepare()`'s names and
     `Store::settle()` (c29f646, 4 tests); `LedgerCommits` over a fake ledger
-    (af5a214, 8 tests). Next: the row's encoding (`txn/row_codec`), then the
-    real ledger, `RangesLedger`, in the simulator; both are laid out there.
+    (af5a214, 8 tests). The row's encoding, `txn/row_codec`, is
+    written too (d3dd24b, 3 tests). Next: the real ledger, `RangesLedger`, in
+    the simulator, laid out there.
 
   The DurableStore part
   waits for Dagda's word that its shared prefix is in.
