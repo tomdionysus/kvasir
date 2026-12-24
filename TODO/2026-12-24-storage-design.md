@@ -60,7 +60,7 @@ must be seen to fail first. The design it serves is
    That node must not work from an old list of ranges: one it missed would keep
    its intent after the record is cleared, a cleared record reads as never
    committed, and an acknowledged write would be lost. So the committer asks
-   its `Ranges` port, whose adapter is `SlotRanges` (94fb7b0, not yet built): it
+   its `Ranges` port, whose adapter is `SlotRanges` (94fb7b0): it
    reads the catalog's range strictly, each time, and where it cannot it
    answers "not resolved", which leaves the record. Tested in the simulator
    with a table made just before the commit. A definition still held by an
@@ -115,6 +115,9 @@ must be seen to fail first. The design it serves is
    what changes the disk, and `cut_after(n)` with `crash(tear)` cuts the power
    at the n-th, so one schedule cuts at each operation of a commit in turn
    instead of at chosen names.
+   The pinned DurableStore cannot carry a commit yet: it does not keep Dannan's
+   stamp floor (`AcceptorStore::keeps_stamp_floor()`), without which Dannan
+   refuses every stamped change. Asked of Dagda, 2026-12-24.
 7. **`fresh`** is given by an explicit first-start action by the operator, never
    guessed from an empty directory: a missing mount looks the same.
 
