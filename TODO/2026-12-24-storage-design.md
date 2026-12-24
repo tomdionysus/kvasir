@@ -127,9 +127,11 @@ are written and not run.
 
 ## The ranges adapter
 
-Designed 2026-12-24 from the code; proposed, nothing of it written.
+Designed 2026-12-24 from the code; proposed. Written, not built: the Store's
+half (c29f646) and `LedgerCommits` over a fake ledger (`txn/ledger.h`,
+`txn/ledger_commits.h`). The real ledger is not.
 
-- **Two pieces.** `RangeCommits` is the `Commits` port over the Store: it
+- **Two pieces.** `LedgerCommits` is the `Commits` port over the Store: it
   prepares, asks, finishes, keeps the client's deadline and settles. It asks
   through a port of its own (`Ledger`): commit these tables' row writes,
   answered with the stamp; and read these rows strictly. The real ledger maps
@@ -156,8 +158,13 @@ Designed 2026-12-24 from the code; proposed, nothing of it written.
 - `Store::settle(t, rows, names)` is new: `t`'s writes dropped, the given rows
   and names made the committed ones at their own stamps, visible as one
   commit, then the locks go.
-- `CrossRangeCommitter`'s too_many_ranges needs an answer of its own in
-  `Commits::Answer`; it has none yet.
+- `CrossRangeCommitter`'s too_many_ranges has an answer of its own in
+  `Commits::Answer`, told to the client as 1180 and not 1213, which would have
+  it run again for nothing.
+- Settling reads every row written, and every name those rows were to hold, gave
+  up, or hold as read: a name a row kept is not written, yet another node's
+  commit may have freed it. A row read with a name not asked for is read again
+  with it.
 - Found, to settle with several nodes: a settling read of two ranges is not one
   snapshot of them, so another node's commit may show in one before the other.
   With one node nobody else writes, and the rows are locked.

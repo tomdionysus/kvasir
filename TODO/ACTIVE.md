@@ -122,11 +122,11 @@ it. What landed, and how, is in `TODO/COMPLETED.md`; this file is the plan.
   - several ranges in a slot (1a3f1a3; the design, "Several ranges share a slot"):
     `CrossRangeCommitter` and `SnapshotReader` changed, 3 simulator tests added,
     not built;
-  - the ranges adapter behind `txn::Commits`, tests first. Nothing of it is
-    written; its design is "The ranges adapter" there. In order: unique names'
-    stamps, `prepare()`'s names and `Store::settle()` (10 uses of `prepare()`
-    in `txn_store_test.cpp`, from line 606); `RangeCommits` over a fake ledger;
-    the row's encoding; the real ledger in the simulator.
+  - the ranges adapter behind `txn::Commits` (the design, "The ranges adapter").
+    Written, not built: unique names' stamps, `prepare()`'s names and
+    `Store::settle()` (c29f646, 4 tests); `LedgerCommits` over a fake ledger
+    (8 tests). Next: the row's encoding, then the real ledger, in the
+    simulator.
 
   The DurableStore part
   waits for Dagda's word that its shared prefix is in.
