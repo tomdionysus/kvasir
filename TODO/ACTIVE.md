@@ -459,6 +459,13 @@ release on a disk, since adding it later means a migration. The maintainer's
 to answer, through the coordinator: does that release go out as one node with
 the map in its format, or wait for several nodes?
 
+### Dannan 0.16.0 waits for its placement design (2026-12-24, the maintainer, relayed)
+
+So its tag is later than planned, no date. Kvasir goes on building ahead on
+Dannan's develop at a pinned commit and merges after the tag. This moves the
+merges of `feature/cross-range` and `feature/storage`, and the Tir Admin
+plugin, which needs 0.16.0.
+
 ### Storage next, on Dagda's develop (2026-12-24, the maintainer, question tool)
 
 Step 2b starts as soon as max_allowed_packet's run in hand is finished, ahead
