@@ -184,6 +184,10 @@ half (c29f646) and `LedgerCommits` over a fake ledger (`txn/ledger.h`,
   in one table and over two; a refused one settled to the other node's row; an
   unknown one settled to what the ranges hold; an intent of a dead node met
   while settling; a live one not to be had, then had.
+- Found, to mend before the merge: `StampedCommitter::settle` and
+  `SnapshotReader` decode a range's bytes with nothing to catch a
+  `DecodeError`, so damaged bytes would throw through the executor. Each is to
+  answer as for a range not to be had, and tell of it as `RangesLedger` does.
 - Found, to settle with several nodes: a settling read of two ranges is not one
   snapshot of them, so another node's commit may show in one before the other.
   With one node nobody else writes, and the rows are locked.
