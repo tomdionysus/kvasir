@@ -61,7 +61,12 @@ it. What landed, and how, is in `TODO/COMPLETED.md`; this file is the plan.
   the Dannan screens. The username and password sign-on the maintainer asked
   for on 2026-11-20 is built once, in Dannan's admin kit, in 0.16.0 (the
   maintainer's ruling, 2026-12-23, relayed by the coordinator): never written
-  here; until then the page takes Lugh or a configured token. It
+  here. It is on Dannan's develop (c9ec9fd3, develop ae377fd7, its hosted
+  run green; its word, 2026-12-24): `admin::PasswordSignOn`
+  (`dannan/admin/sign_on.h`; POST and DELETE /session, a session token taken by
+  the Api's verifier), `admin::UserStore` and `users_from` over `admin.users`,
+  `admin::FirstOf` for several verifiers, `dannan-admin user`; the guide is its
+  `docs/guide/admin.md`. The plugin takes it from the start. It
   follows storage. To ask the maintainer after storage: does it go before the
   SQL surface (recommended: yes)?
 - **Next, before the admin plugin and the SQL surface: step 2b, storage**
