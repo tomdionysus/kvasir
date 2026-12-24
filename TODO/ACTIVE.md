@@ -37,7 +37,8 @@ it. What landed, and how, is in `TODO/COMPLETED.md`; this file is the plan.
   Done: the version commit 8583f91, and f6aa06b, which mends it (a lost space
   in CMakeLists.txt: 8583f91 does not configure). `main` and the tag go on f6aa06b. Running: the gate, in two
   lanes (`sh build/release-lane.txt f6aa06b <steps>`: asan tsan; release clang
-  fuzz), logs `build/rel021-<step>.log`.
+  fuzz), logs `build/rel021-<step>.log`. Passed: ASan with UBSan, 598 tests
+  and 5035 of 5035 statements.
 - **Standing:** tags, version bumps, releases, package staging and deploys
   each wait for the maintainer's fresh yes. Push every commit to the forge,
   and to GitHub after a passed gate, never forced; feature WIP to the forge
@@ -89,16 +90,14 @@ it. What landed, and how, is in `TODO/COMPLETED.md`; this file is the plan.
   (below).
   Branch `feature/storage` (off feature/cross-range), worktree
   `build/wt-storage`, WIP on the forge, all pushed. Last built and run
-  whole 2026-12-24, release, node-e, with DDL as commits, two nodes' DDL and
-  `lock_wait_timeout`: 709 of 710 and 5035 of 5035 statements.
-  Waiting in line for one core (`build/storage-queue.txt`): the build and one
-  run of the tip, which has the mend below and `catalog::Opening`.
-  In hand: the one failure, `ExecSessionCommit.ADefinitionWaitsForAnothersCommit`.
-  The test is right: `Session::create_table` answers 1050 from a read made
-  before the definition's lock is taken, while another session's DROP TABLE is
-  still being decided; MySQL waits. `Session::alter_database` checks for its
-  database the same way. The mend is written: `Catalog::lock_database` and `lock_table`,
-  called first inside `Session::define`, and every check after them. Of the 74
+  whole 2026-12-24, release, node-e, with definitions judged under their locks
+  and `catalog::Opening`: 716 of 717 and 5035 of 5035 statements. The mend of
+  `ExecSessionCommit.ADefinitionWaitsForAnothersCommit` is proved. The one
+  failure is the test bed's, not the code's:
+  `CatalogDdlSim.AnUnknownCreateIsSettledToWhatTheRangeHolds` makes more
+  tables than the simulated cluster has slots, and opening now reads each from
+  its slot. It has 32 slots now; in line for one core
+  (`build/storage-queue.txt`), its suite and Opening's alone. Of the 74
   mutants one has run, and was caught; the rest are paused for the release's
   gate: start `build/storage-mutants-queue.txt` in the background after it. Written (the design says how each
   works):
@@ -133,21 +132,20 @@ it. What landed, and how, is in `TODO/COMPLETED.md`; this file is the plan.
      (its own header, `-Wstringop-overread`): believed false, not silenced;
   3. the rest of the design's stage 1: DDL as commits on the catalog's range
      (the branch's copy of the storage design, "DDL as commits"). Written and built,
-     on the branch, one test failing (above): the Store's half; `catalog::Catalog` over the
+     on the branch, and green but for the test bed (above): the Store's half; `catalog::Catalog` over the
      Store's table 0; the session's six statements through `Session::define`;
      `SlotRanges` over `row_codec`'s layout; their tests (713f7b9: the
      catalog's 8 kept and 4 added, 3 of the session, 1 of the Store); and two
      nodes' DDL over the ranges in the simulator (7606077:
      `catalog_ddl_sim_test.cpp`, 5; the ledger's test bed moved to
      `test/ranges_ledger_world.h`), and the wait of a definition by
-     `lock_wait_timeout` (after 7606077, 1 test). All formatted. Next: build and run the
-     mend above, then its mutants
+     `lock_wait_timeout` (after 7606077, 1 test). All formatted. Next: its mutants
      (37 more faults are in the list, 74 in all). The crash schedules on disk come
      with opening. Found, for several nodes and not stage 1: a refused DROP
      DATABASE run again can miss a table another node made (the design, "The
      ranges adapter");
-     opening: `catalog::Opening` (the catalog, then its tables; 7 tests) is
-     written, not built; then the one-node composition over Dagda's
+     opening: `catalog::Opening` (the catalog, then its tables; 7 tests, green) is
+     in; next the one-node composition over Dagda's
      DurableStore, with the vote (the design's "Opening" says what its headers
      give), first in a test bed over Dannan's simulated disk, the kill schedules
      cutting the power at each disk operation of a commit in turn, and
