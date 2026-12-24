@@ -50,7 +50,7 @@ void LedgerCommits::send(const std::shared_ptr<Commit>& commit) {
   for (const auto& name : commit->writes.names) commit->keys.names.emplace(name.table, name.name);
   _open.insert(commit);
   _schedule(_settings.deadline, [waiting = std::weak_ptr<Commit>(commit)] {
-    if (const auto commit = waiting.lock()) tell(commit, Answer::unknown);
+    if (const auto open = waiting.lock()) tell(open, Answer::unknown);
   });
   _ledger.commit(std::move(commit->writes), [this, commit](Ledger::Answer answer, uint64_t stamp) { decided(commit, answer, stamp); });
 }
