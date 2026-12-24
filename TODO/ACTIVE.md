@@ -70,7 +70,7 @@ it. What landed, and how, is in `TODO/COMPLETED.md`; this file is the plan.
   is built on Dagda's `feature/dannan-0160`, pinned, from its shared prefix
   (below).
   Branch `feature/storage` (off feature/cross-range), worktree
-  `build/wt-storage`, WIP on the forge, last 3411d5e (develop with
+  `build/wt-storage`, WIP on the forge, last 15cf3f3 (formatted; develop with
   max_allowed_packet merged in). First built and run whole on 2026-12-24,
   release, node-a: 687 of 688 and 5035 of 5035 statements. The one that failed,
   `AWholeTableIsRead`, used slot 4 of a simulated cluster of four slots; mended
@@ -103,10 +103,9 @@ it. What landed, and how, is in `TODO/COMPLETED.md`; this file is the plan.
      every run: a claim left idle between two runs is given away. GCC 14 warns
      of an impossible memcmp length in `Range`'s defaulted `<=>` (its own
      header, `-Wstringop-overread`); it is believed false and is not silenced;
-  2. mutants for the new tests, which were written with or after their code;
-     clang-format of the files in `build/storage-fmt.list` with the session,
-     commands, connection, node and their tests (only node-d has it, and it was
-     down 2026-12-24);
+  2. mutants for the new tests, which were written with or after their code
+     (clang-format 19.1.7 is on node-b, node-c and node-e too: node-d is not
+     needed for it);
   3. the rest of the design's stage 1: DDL as commits on the catalog's range,
      opening itself (the catalog's range, then `read_table` of each table), the kill schedules, and
      `StoreCommits` gone;
