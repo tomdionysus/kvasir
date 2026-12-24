@@ -98,7 +98,8 @@ must be seen to fail first. The design it serves is
 6. **Opening**: open the DurableStore; if it may vote, read the catalog's range
    and then each table's, and fill the copies; then listen. A store that may
    not vote is never started as empty: with peers it recovers from them, alone
-   it refuses to start and names the directory.
+   it refuses to start and names the directory. Written, not built: a table
+   read whole and taken in (c84d1ea); the rest is not.
 7. **`fresh`** is given by an explicit first-start action by the operator, never
    guessed from an empty directory: a missing mount looks the same.
 

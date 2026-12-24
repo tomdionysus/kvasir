@@ -94,7 +94,7 @@ it. What landed, and how, is in `TODO/COMPLETED.md`; this file is the plan.
   is built on Dagda's `feature/dannan-0160`, pinned, from its shared prefix
   (below).
   Branch `feature/storage` (off feature/cross-range), worktree
-  `build/wt-storage`, WIP on the forge, last 532bab7, **nothing on it built or
+  `build/wt-storage`, WIP on the forge, last c84d1ea, **nothing on it built or
   run yet** beyond what came from cross-range. Written (the design says how each
   works):
   - `Store`'s commit split into `prepare` and `finish` (fa35615, 5 tests); a
@@ -113,7 +113,9 @@ it. What landed, and how, is in `TODO/COMPLETED.md`; this file is the plan.
   - the catalog's rows, `catalog/catalog_codec` (3 tests), and a slot's ranges
     read strictly from them, `txn/slot_ranges` (94fb7b0, 4 simulator tests);
   - a range's counters (4f0dc3a, 2 tests), carried by a commit from `Store`
-    through the ledger and read back on settling (532bab7, 2 tests).
+    through the ledger and read back on settling (532bab7, 2 tests);
+  - for opening: a whole table read from its range, `Ledger::read_table`, and
+    taken in by `Store::open_table` (c84d1ea, 3 tests).
 
   Next, in order:
   1. the first build and the whole suite, on Dagda's shared Dannan prefix, so
@@ -125,7 +127,7 @@ it. What landed, and how, is in `TODO/COMPLETED.md`; this file is the plan.
      commands, connection, node and their tests (only node-d has it, and it was
      down 2026-12-24);
   3. the rest of the design's stage 1: DDL as commits on the catalog's range,
-     opening (which also reads the counters back), the kill schedules, and
+     opening itself (the catalog's range, then `read_table` of each table), the kill schedules, and
      `StoreCommits` gone;
   4. a fuzz target for the decoders of ranges, rows and definitions, which
      read bytes that came from a disk or a peer.
