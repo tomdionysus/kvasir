@@ -246,8 +246,9 @@ TEST(TxnStore, ACommitCarriesItsTablesCounters) {
   EXPECT_EQ(writes->counters[1].table, 2u);
   EXPECT_EQ(writes->counters[1].next_auto, 0u);
   EXPECT_EQ(writes->counters[1].next_row_id, 2u);
-  s.settle(t, {}, {}, {{1, 10, 1}, {2, 0, 1}, {3, 50, 50}});
+  s.settle(t, {}, {}, {{1, 10, 8}, {2, 0, 1}, {3, 50, 50}});
   EXPECT_EQ(s.next_auto(1, 1), 10u);
+  EXPECT_EQ(s.next_row_id(1), 8u);
   EXPECT_EQ(s.next_row_id(2), 2u);
   EXPECT_EQ(s.next_auto(3, 1), 2u);
 }
