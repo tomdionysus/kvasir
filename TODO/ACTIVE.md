@@ -96,7 +96,7 @@ it. What landed, and how, is in `TODO/COMPLETED.md`; this file is the plan.
   whole 2026-12-24, release, node-b, with `Node` on `server::Storage`: 722 of
   722 and 5035 of 5035 statements. Of the 84
   mutants seven have run: six caught, one survived ("settling leaves the row
-  id"), which needs a test. The rest start by themselves when the release's
+  id"); its check is written, not built yet, and that mutant runs again. The rest start by themselves when the release's
   lane ends (`build/storage-mutants-queue.txt`). Written (the design says how each
   works):
   - `Store`'s commit split into `prepare` and `finish` (fa35615, 5 tests); a
