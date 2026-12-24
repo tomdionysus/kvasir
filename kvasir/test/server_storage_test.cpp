@@ -7,6 +7,14 @@
 
 #include <gtest/gtest.h>
 
+#include <functional>
+#include <memory>
+#include <optional>
+#include <span>
+#include <string>
+#include <utility>
+#include <vector>
+
 #include "dannan/agree/memory_store.h"
 #include "dannan/test/fixtures/recording_sink.h"
 #include "dannan/test/fixtures/sim/world.h"
@@ -17,6 +25,7 @@ namespace {
 
 using Answer = txn::Commits::Answer;
 using Changed = catalog::Catalog::Changed;
+using dannan::agree::Bytes, dannan::agree::Held, dannan::agree::Name, dannan::agree::Slot;
 namespace sim = dannan::test::sim;
 
 struct WorldWallClock final : dannan::contract::WallClock {
@@ -33,6 +42,46 @@ catalog::Table table(const std::string& name) {
   return t;
 }
 
+// A node's hold on its acceptors, which a power cut ends: once `cut_after`
+// keeps have landed the next does not, and nothing is answered again.
+class PoweredStore final : public dannan::agree::AcceptorStore {
+ public:
+  explicit PoweredStore(std::shared_ptr<dannan::agree::MemoryStore> of) : _of(std::move(of)) {}
+
+  void cut_after(uint64_t keeps) { _left = keeps; }
+  bool off() const { return _off; }
+
+  using AcceptorStore::keep;
+  void load(Slot slot, std::span<const Name> names, bool every, bool values, std::function<void(Held)> done) override {
+    if (!_off) _of->load(slot, names, every, values, std::move(done));
+  }
+  void load_prefix(Slot slot, std::span<const uint8_t> prefix, std::function<void(Held)> done) override {
+    if (!_off) _of->load_prefix(slot, prefix, std::move(done));
+  }
+  void load_page(Slot slot, std::span<const uint8_t> prefix, const std::optional<Name>& after, size_t limit, std::function<void(Held)> done) override {
+    if (!_off) _of->load_page(slot, prefix, after, limit, std::move(done));
+  }
+  void keep(Slot slot, const Held& held, std::function<void(Kept)> done) override {
+    if (_left && (*_left)-- == 0) _off = true;
+    if (!_off) _of->keep(slot, held, std::move(done));
+  }
+  void value(Slot slot, const Name& name, const dannan::agree::Ballot& ballot, const std::optional<Bytes>& since, uint64_t offset, uint64_t length,
+             std::function<void(std::optional<Fetched>)> done) override {
+    if (!_off) _of->value(slot, name, ballot, since, offset, length, std::move(done));
+  }
+  bool ready() const override { return _of->ready(); }
+  bool keeps_stamp_floor() const override { return _of->keeps_stamp_floor(); }
+  void records(std::function<void(std::vector<std::pair<Slot, dannan::agree::SlotState>>)> done) override {
+    if (!_off) _of->records(std::move(done));
+  }
+  void caught_up() override { _of->caught_up(); }
+
+ private:
+  const std::shared_ptr<dannan::agree::MemoryStore> _of;
+  std::optional<uint64_t> _left;
+  bool _off = false;
+};
+
 // One node on the simulator's clock, started any number of times over the
 // acceptors it has.
 struct Bed {
@@ -46,7 +95,8 @@ struct Bed {
     world.run_until([] { return false; }, 1000);
     storage.reset();
     ++epoch.bytes[0];
-    storage = std::make_unique<Storage>(Storage::Parts{self, epoch, acceptors, world.io.get_executor(), time, clock,
+    power = std::make_shared<PoweredStore>(acceptors);
+    storage = std::make_unique<Storage>(Storage::Parts{self, epoch, power, world.io.get_executor(), time, clock,
                                                        [this](std::chrono::milliseconds after, std::function<void()> then) {
                                                          world.after(static_cast<uint64_t>(after.count()), [this, mine = started, then = std::move(then)] {
                                                            if (mine == started) then();
@@ -71,6 +121,18 @@ struct Bed {
     world.run_until([&] { return told && storage->commits().unsettled() == 0; }, 1'000'000);
     return told;
   }
+  void make_database() {
+    ASSERT_EQ(commit([&](txn::Transaction& t) {
+      uint64_t holder = 0;
+      ASSERT_EQ(storage->catalog().create_database(t, {"d", "utf8mb4", "utf8mb4_bin"}, holder), Changed::done);
+    }),
+              Answer::committed);
+  }
+  // A row "k" for `t` in tables t and u, whose ranges are in two slots.
+  void write_both(txn::Transaction& t) {
+    for (const char* name : {"t", "u"})
+      ASSERT_EQ(storage->rows().insert(t, storage->catalog().table({"d", name})->id, "k", {}, txn::Row{"1"}, nullptr), txn::Store::Inserted::inserted);
+  }
   std::optional<Answer> make(const std::string& name) {
     return commit([&](txn::Transaction& t) {
       uint64_t holder = 0;
@@ -85,6 +147,8 @@ struct Bed {
   WorldWallClock clock{world};
   dannan::identity::NodeId self = dannan::identity::NodeId::random(), epoch = dannan::identity::NodeId::random();
   std::shared_ptr<dannan::agree::MemoryStore> acceptors;
+  // This start's hold on them.
+  std::shared_ptr<PoweredStore> power;
   std::unique_ptr<Storage> storage;
 };
 
@@ -143,6 +207,55 @@ TEST(ServerStorage, NoAutoIncrementValueIsGivenAgainAfterARestart) {
   const auto after = b.storage->catalog().table({"d", "t"});
   ASSERT_TRUE(after);
   EXPECT_EQ(b.storage->rows().next_auto(after->id, after->auto_increment), 1u);
+}
+
+// The power goes after each write a commit of two ranges makes to the
+// acceptors. Started again, the node opens with both rows or neither, and with
+// both when the client was told so.
+TEST(ServerStorage, ACommitOfTwoRangesCutOffIsWholeOrNotAtAll) {
+  constexpr uint64_t bound = 100;
+  bool cut = true;
+  for (uint64_t keeps = 0; cut; ++keeps) {
+    ASSERT_LT(keeps, bound);
+    Bed b;
+    ASSERT_EQ(b.start(), std::nullopt);
+    b.make_database();
+    ASSERT_EQ(b.make("t"), Answer::committed);
+    ASSERT_EQ(b.make("u"), Answer::committed);
+    const auto t = b.storage->catalog().table({"d", "t"})->id, u = b.storage->catalog().table({"d", "u"})->id;
+    ASSERT_NE(Storage::home(t).slot, Storage::home(u).slot);
+    auto writing = std::make_unique<txn::Transaction>(b.storage->rows().begin());
+    b.write_both(*writing);
+    std::optional<Answer> told;
+    const auto power = b.power;
+    power->cut_after(keeps);
+    b.storage->commits().commit(std::move(writing), b.world.io.get_executor(), [&](Answer answer) { told = answer; });
+    b.world.run_until([&] { return power->off() || told; }, 1'000'000);
+    const bool committed = told == Answer::committed;
+    ASSERT_EQ(b.start(), std::nullopt) << keeps;
+    cut = power->off();
+    EXPECT_EQ(b.storage->rows().keys(t), b.storage->rows().keys(u)) << keeps;
+    if (committed) EXPECT_EQ(b.storage->rows().keys(t), 1u) << keeps;
+    if (!cut) EXPECT_TRUE(committed);
+  }
+}
+
+// A commit on its way when the node stops is told that it may have been made.
+TEST(ServerStorage, AStoppedStorageTellsItsCommits) {
+  Bed b;
+  ASSERT_EQ(b.start(), std::nullopt);
+  b.make_database();
+  ASSERT_EQ(b.make("t"), Answer::committed);
+  ASSERT_EQ(b.make("u"), Answer::committed);
+  auto writing = std::make_unique<txn::Transaction>(b.storage->rows().begin());
+  b.write_both(*writing);
+  std::optional<Answer> told;
+  b.storage->commits().commit(std::move(writing), b.world.io.get_executor(), [&](Answer answer) { told = answer; });
+  ASSERT_TRUE(b.world.run_until([&] { return b.storage->commits().unsettled() == 1; }, 1000));
+  ASSERT_FALSE(told);
+  b.storage->stop();
+  b.world.run_until([&] { return told.has_value(); }, 1'000'000);
+  EXPECT_EQ(told, Answer::unknown);
 }
 
 TEST(ServerStorage, AStoreThatMayNotVoteIsRefused) {

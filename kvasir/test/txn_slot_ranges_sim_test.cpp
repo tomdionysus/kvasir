@@ -54,15 +54,28 @@ struct Bed {
     EXPECT_TRUE(answered);
     return names;
   }
+  static std::string stored(const std::string& name, uint64_t id) {
+    catalog::Table table;
+    table.name = name;
+    table.id = id;
+    return encode_row({{catalog::encode_table(table)}, {catalog::id_name(id)}});
+  }
+  // A transaction of node 0's, its record in slot 1.
+  std::shared_ptr<dannan::agree::Agreement::Transaction> begin() {
+    dannan::agree::Agreement::TxnOptions options;
+    options.now = [this] { return world.stamp(0); };
+    options.lifetime = 10'000;
+    std::shared_ptr<dannan::agree::Agreement::Transaction> transaction;
+    world.cluster().agreement(0).txn_begin(
+        sim::Cluster::space, 1, world.cluster().ids(), sim::Cluster::genesis_version, options, 2000ms, world.sim().io.get_executor(),
+        [&](std::shared_ptr<dannan::agree::Agreement::Transaction> begun, dannan::agree::Outcome) { transaction = std::move(begun); });
+    world.sim().run_until([&] { return transaction != nullptr; }, 100'000);
+    return transaction;
+  }
   // Makes table `id`, or with no `id` drops it, over the definition at `expected`.
   uint64_t define(size_t at, const std::string& name, std::optional<uint64_t> id, uint64_t expected = 0) {
     std::optional<std::string> value;
-    if (id) {
-      catalog::Table table;
-      table.name = name;
-      table.id = *id;
-      value = encode_row({{catalog::encode_table(table)}, {catalog::id_name(*id)}});
-    }
+    if (id) value = stored(name, *id);
     EXPECT_EQ(world.commit_ranges(at, {{catalog_range, {{row_key(catalog::table_key({"d", name})), expected, value}}}}), Answer::committed);
     return world.told();
   }
@@ -87,6 +100,23 @@ TEST(TxnSlotRangesSim, ASlotsRangesAreWhatTheCatalogHoldsNow) {
   EXPECT_EQ(b.in(1, 2), Names{home(2).name});
   b.define(0, "a", std::nullopt, one);
   EXPECT_EQ(b.in(1, 1), (Names{catalog_name, home(3).name}));
+}
+
+// A table's definition laid and not yet decided: its range may hold what the
+// same transaction laid there, so it is listed.
+TEST(TxnSlotRangesSim, ATableOnlyLaidHasItsRangeListed) {
+  Bed b;
+  const auto transaction = b.begin();
+  ASSERT_TRUE(transaction);
+  Batch batch;
+  batch.operations.push_back(Lay{transaction->id(), transaction->record_slot(), {{row_key(catalog::table_key({"d", "a"})), 0, Bed::stored("a", 1)}}});
+  bool laid = false;
+  b.world.cluster().agreement(0).change(
+      sim::Cluster::space, catalog_range.slot, {catalog_range.name}, b.world.cluster().ids(), sim::Cluster::genesis_version, commit_change(std::move(batch)),
+      {}, 2000ms, b.world.sim().io.get_executor(), [&](dannan::agree::Outcome outcome) { laid = outcome.committed; }, 0);
+  b.world.sim().run_until([&] { return laid; }, 100'000);
+  ASSERT_TRUE(laid);
+  EXPECT_EQ(b.in(1, 1), (Names{catalog_name, home(1).name}));
 }
 
 // Cut off, it is told of nothing, and never of a short list.
@@ -123,14 +153,8 @@ TEST(TxnSlotRangesSim, ATableMadeJustBeforeTheCommitIsResolved) {
       [&](dannan::agree::Slot slot, SlotRanges::Done done) { ranges->in(slot, std::move(done)); }, [&] { return world.stamp(1); });
 
   const auto executor = world.sim().io.get_executor();
-  dannan::agree::Agreement::TxnOptions options;
-  options.now = [&] { return world.stamp(0); };
-  options.lifetime = 10'000;
   auto& agreement = world.cluster().agreement(0);
-  std::shared_ptr<dannan::agree::Agreement::Transaction> transaction;
-  agreement.txn_begin(sim::Cluster::space, 1, world.cluster().ids(), sim::Cluster::genesis_version, options, 2000ms, executor,
-                      [&](std::shared_ptr<dannan::agree::Agreement::Transaction> begun, dannan::agree::Outcome) { transaction = std::move(begun); });
-  world.sim().run_until([&] { return transaction != nullptr; }, 100'000);
+  const auto transaction = b.begin();
   ASSERT_TRUE(transaction);
   uint64_t after = 0;
   size_t laid = 0;

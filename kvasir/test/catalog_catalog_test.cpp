@@ -247,6 +247,51 @@ TEST(CatalogCatalog, AChangeWaitsForOneItMeets) {
   EXPECT_EQ(b.create_table("d", table("v")), Changed::no_database);
 }
 
+// A database another transaction is making is not yet missing.
+TEST(CatalogCatalog, DroppingADatabaseBeingMadeWaits) {
+  Bed b;
+  auto making = b.store.begin();
+  ASSERT_EQ(b.c.create_database(making, d, b.holder), Changed::done);
+  EXPECT_EQ(b.drop_database("d"), Changed::locked);
+  EXPECT_EQ(b.holder, making.id());
+}
+
+// The rows go with their table, dropped or truncated.
+TEST(CatalogCatalog, ATableGoneKeepsNoRows) {
+  Bed b;
+  ASSERT_EQ(b.create_database(d), Changed::done);
+  ASSERT_EQ(b.create_table("d", table("t")), Changed::done);
+  const auto fill = [&] {
+    const auto id = b.c.table({"d", "t"})->id;
+    auto t = b.store.begin();
+    EXPECT_EQ(b.store.insert(t, id, "a", {}, txn::Row{"1"}, nullptr), txn::Store::Inserted::inserted);
+    EXPECT_TRUE(b.store.commit(t));
+    EXPECT_EQ(b.store.keys(id), 1u);
+    return id;
+  };
+  const auto first = fill();
+  ASSERT_EQ(b.truncate_table({"d", "t"}), Changed::done);
+  EXPECT_EQ(b.store.keys(first), 0u);
+  const auto second = fill();
+  ASSERT_EQ(b.drop_tables({{"d", "t"}}, false), Changed::done);
+  EXPECT_EQ(b.store.keys(second), 0u);
+}
+
+// MySQL 8.4, 15.1.20 and 17.7.2.3: a consistent read does not see a table made
+// after its snapshot.
+TEST(CatalogCatalog, ATableIsNotReadableToASnapshotOlderThanIt) {
+  Bed b;
+  ASSERT_EQ(b.create_database(d), Changed::done);
+  auto before = b.store.begin();
+  b.store.take_snapshot(before, true);
+  ASSERT_EQ(b.create_table("d", table("t")), Changed::done);
+  const auto id = b.c.table({"d", "t"})->id;
+  EXPECT_FALSE(b.store.readable(before, id));
+  auto after = b.store.begin();
+  b.store.take_snapshot(after, true);
+  EXPECT_TRUE(b.store.readable(after, id));
+}
+
 // Another node's table may hold the next id before the counter says so.
 TEST(CatalogCatalog, AnIdAlreadyHeldIsPassedOver) {
   Bed b;

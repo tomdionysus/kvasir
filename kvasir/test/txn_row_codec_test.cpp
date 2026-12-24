@@ -39,6 +39,10 @@ TEST(TxnRowCodec, DamagedBytesAreRefused) {
   auto presence = bytes;
   presence[5] = 2;
   EXPECT_THROW(decode_row(presence), dannan::net::DecodeError);
+  // The same of the second column, whose string still reads well after it.
+  presence = bytes;
+  presence[6] = 2;
+  EXPECT_THROW(decode_row(presence), dannan::net::DecodeError);
 }
 
 // A row and a unique name of the same bytes are two rows of the range.

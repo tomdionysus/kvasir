@@ -563,7 +563,6 @@ Outcome Session::define(const std::function<Outcome(txn::Transaction&)>& change)
     return outcome;
   } catch (...) {
     _rows.rollback(*t);
-    _redefined.reset();
     throw;
   }
 }

@@ -256,6 +256,9 @@ TEST(TxnRangeCommit, ACounterRisesAndRefusesNobody) {
   // A commit refused for a row of its raises nothing.
   EXPECT_EQ(apply(state, at(30, {txn(4, {raise("n", 9), {"a", 5, "stale"}})})), v({Verdict::refused}));
   EXPECT_EQ(state.counters.at("n"), 4u);
+  // The row of its name has a version, which a counter is not judged by.
+  EXPECT_EQ(apply(state, at(40, {txn(5, {raise("n", 5)})})), v({Verdict::committed}));
+  EXPECT_EQ(state.counters.at("n"), 5u);
 }
 
 // A part of a transaction raises as it is laid: while it is undecided another

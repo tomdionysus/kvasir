@@ -256,6 +256,8 @@ TEST(TxnStore, ACommitCarriesItsTablesCounters) {
 TEST(TxnStore, AnOpenedTableIsAsTheAgreementHeldIt) {
   Store s;
   s.open_table(1, {{1, "a", 700, row("a"), {"n"}}, {1, "gone", 0, std::nullopt, {}}}, {{1, "n", 600, "a"}, {1, "free", 0, std::nullopt}}, {{1, 9, 4}});
+  // Of a deleted row nothing is kept.
+  EXPECT_EQ(s.keys(1), 1u);
   auto t = s.begin();
   EXPECT_EQ(values(s, t, 1), std::vector<std::string>{"a"});
   EXPECT_EQ(s.insert(t, 1, "b", {"n"}, row("b"), nullptr), Store::Inserted::duplicate);
