@@ -2,6 +2,28 @@
 
 The record, newest first. Each entry says what landed, with its gate counts.
 
+## 2026-12-24: Release 0.2.1, the post-quantum group is asked for
+
+The maintainer's yes through the question tool. Version 8583f91, mended by
+f6aa06b (a lost space in CMakeLists.txt), on develop; main fast-forwarded to
+f6aa06b; main's CI 51657388807 8 of 8 and CodeQL 51657388794 green. Tag
+`0.2.1`, annotated (notes in `build/tag-0.2.1.txt`), on GitHub and the forge.
+
+- Gate at f6aa06b: release, clang, ASan with UBSan and TSan, each 598 tests
+  and 5035 of 5035 differential statements. The timed fuzz run, 61 seconds a
+  target, nothing found: packet 139860 runs, lexer 300260, parser 161059,
+  execute 159098.
+- Packages: deb.yml run 51658220257 built both architectures from the tag,
+  tests and lintian passing, on Dannan 0.15.0.
+- Staged in `../tomcully-apt/incoming/kvasir/0.2.1/` for the maintainer to
+  sign and publish (sha256, the same as the run printed):
+  - kvasir_0.2.1_amd64.deb a777335ef2d8868a51109558d0d6c731471f5c8a146743b52e569b9b9ca85d65
+  - kvasir_0.2.1_arm64.deb 4c876dff65edea4f9b6e954f6e44fa50f3341f21eb3909227fe8aa04b870cb07
+  - kvasir-dbgsym_0.2.1_amd64.deb 5552927154d7becb08ca63439b48c00c5baded3fc7f2900aceef730580bdae40
+  - kvasir-dbgsym_0.2.1_arm64.deb b3e7168000afdeeb0d5077fe857d6a96aaf9076b318fe2d13b53d6a8d6ff1bd5
+- Handoff: develop is ahead of main by the plan only. Next is storage stage 1
+  on `feature/storage`; its commits to a disk wait for Dagda 0.10.0.
+
 ## 2026-12-24: the post-quantum group is asked for, merged to develop
 
 Gate on 9efe97d, node-b, release, Dannan 0.15.0: 598 of 598 and 5035 of 5035;

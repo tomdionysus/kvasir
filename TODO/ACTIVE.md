@@ -25,23 +25,9 @@ it. What landed, and how, is in `TODO/COMPLETED.md`; this file is the plan.
 
 ## Resume here (2026-12-24)
 
-- **In hand: release 0.2.1** (the maintainer's yes, 2026-12-24; Decisions).
-  The steps, as 0.2.0's (COMPLETED.md): the version commit (CMakeLists.txt,
-  LLMS.yaml, README.md; notes in `build/tag-0.2.1.txt`); the gate at that
-  commit through `build/held.sh` (release, clang, ASan with UBSan, TSan, and
-  the release's one timed fuzz run), each once; develop pushed, `main`
-  fast-forwarded and pushed, its CI and CodeQL green; the annotated tag from
-  main to both remotes; `gh workflow run deb.yml -f version=0.2.1`, staged in
-  `../tomcully-apt/incoming/kvasir/0.2.1/`, the sums in COMPLETED.md; then
-  tell the coordinator and the maintainer. Nothing is published or deployed.
-  Done: the version commit 8583f91, and f6aa06b, which mends it (a lost space
-  in CMakeLists.txt: 8583f91 does not configure). `main` and the tag go on f6aa06b. Running: the gate, in two
-  lanes (`sh build/release-lane.txt f6aa06b <steps>`: asan tsan; release clang
-  fuzz), logs `build/rel021-<step>.log`. Passed: ASan with UBSan,
-  release, clang and TSan, each 598 tests and 5035 of 5035 statements. To go:
-  fuzz, which yielded at 15:43Z while still compiling and is in line again (a
-  lane gives up after four yields: start it again). Nothing else of ours may
-  wait for cores meanwhile: the session has one place in line. node-e has been down since 15:01Z.
+- **Release 0.2.1 is tagged and staged** (2026-12-24, COMPLETED.md). It waits
+  on the maintainer to sign and publish; nothing is deployed without their
+  word. The storage mutants run now (below).
 - **Standing:** tags, version bumps, releases, package staging and deploys
   each wait for the maintainer's fresh yes. Push every commit to the forge,
   and to GitHub after a passed gate, never forced; feature WIP to the forge
