@@ -9,65 +9,59 @@
 
 #include <gtest/gtest.h>
 
+#include <atomic>
 #include <string>
 #include <thread>
 #include <vector>
 
+#include "kvasir/catalog/catalog_codec.h"
+
 namespace kvasir::catalog {
 namespace {
 
-TEST(CatalogCatalog, DatabasesAreCreatedOnceAndDropped) {
-  Catalog c;
-  EXPECT_TRUE(c.database_names().empty());
-  EXPECT_FALSE(c.database("d"));
-  EXPECT_TRUE(c.create_database({"d", "utf8mb4", "utf8mb4_bin"}));
-  EXPECT_FALSE(c.create_database({"d", "utf8mb4", "utf8mb4_0900_ai_ci"}));
-  ASSERT_TRUE(c.database("d"));
-  // The second create changed nothing.
-  EXPECT_EQ(c.database("d")->collation, "utf8mb4_bin");
-  EXPECT_TRUE(c.drop_database("d"));
-  EXPECT_FALSE(c.drop_database("d"));
-  EXPECT_FALSE(c.database("d"));
-}
+using Changed = Catalog::Changed;
 
-// ALTER DATABASE gives a database other defaults; its tables keep theirs.
-TEST(CatalogCatalog, AlteringADatabaseChangesItsDefaultsOnly) {
-  Catalog c;
-  EXPECT_FALSE(c.alter_database({"d", "latin1", "latin1_bin"}));
-  EXPECT_FALSE(c.database("d"));
-  ASSERT_TRUE(c.create_database({"d", "utf8mb4", "utf8mb4_bin"}));
-  Table t;
-  t.name = "t";
-  t.collation = "utf8mb4_bin";
-  ASSERT_EQ(c.create_table("d", t), Catalog::Created::created);
-  EXPECT_TRUE(c.alter_database({"d", "latin1", "latin1_bin"}));
-  EXPECT_EQ(c.database("d")->charset, "latin1");
-  EXPECT_EQ(c.database("d")->collation, "latin1_bin");
-  ASSERT_TRUE(c.table({"d", "t"}));
-  EXPECT_EQ(c.table({"d", "t"})->collation, "utf8mb4_bin");
-}
+// A catalog whose every change is committed as it is made.
+struct Bed {
+  template <class Change>
+  Changed commit(const Change& change) {
+    auto t = store.begin();
+    const auto changed = change(t);
+    if (changed != Changed::done) {
+      store.rollback(t);
+      return changed;
+    }
+    EXPECT_TRUE(store.commit(t));
+    return changed;
+  }
+  Changed create_database(const Database& database) {
+    return commit([&](auto& t) { return c.create_database(t, database, holder); });
+  }
+  Changed alter_database(const Database& database) {
+    return commit([&](auto& t) { return c.alter_database(t, database, holder); });
+  }
+  Changed drop_database(const std::string& name) {
+    return commit([&](auto& t) { return c.drop_database(t, name, dropped, holder); });
+  }
+  Changed create_table(const std::string& database, const Table& table) {
+    return commit([&](auto& t) { return c.create_table(t, database, table, holder); });
+  }
+  Changed drop_tables(const std::vector<TableName>& names, bool if_exists) {
+    return commit([&](auto& t) { return c.drop_tables(t, names, if_exists, missing, holder); });
+  }
+  Changed truncate_table(const TableName& name) {
+    return commit([&](auto& t) { return c.truncate_table(t, name, holder); });
+  }
 
-// lower_case_table_names = 0: names are bytes, case and all (observed).
-TEST(CatalogCatalog, NamesAreComparedAsBytesInByteOrder) {
-  Catalog c;
-  EXPECT_TRUE(c.create_database({"kv_probe", "utf8mb4", "utf8mb4_0900_ai_ci"}));
-  EXPECT_TRUE(c.create_database({"kv_Probe", "utf8mb4", "utf8mb4_0900_ai_ci"}));
-  EXPECT_TRUE(c.create_database({"kv.probe", "utf8mb4", "utf8mb4_0900_ai_ci"}));
-  EXPECT_FALSE(c.database("KV_PROBE"));
-  EXPECT_EQ(c.database_names(), (std::vector<std::string>{"kv.probe", "kv_Probe", "kv_probe"}));
-}
+  txn::Store store;
+  Catalog c{store};
+  uint64_t holder = 0;
+  size_t dropped = 0;
+  std::vector<TableName> missing;
+};
 
-TEST(CatalogCatalog, ConcurrentCreatesOfOneNameMakeOne) {
-  Catalog c;
-  std::vector<std::thread> threads;
-  std::vector<int> made(8, 0);
-  for (size_t i = 0; i < made.size(); ++i) threads.emplace_back([&, i] { made[i] = c.create_database({"d", "utf8mb4", "utf8mb4_0900_ai_ci"}) ? 1 : 0; });
-  for (auto& t : threads) t.join();
-  int total = 0;
-  for (const int m : made) total += m;
-  EXPECT_EQ(total, 1);
-  EXPECT_EQ(c.database_names().size(), 1u);
-}
+const Database d{"d", "utf8mb4", "utf8mb4_0900_ai_ci"};
+const Database e{"e", "utf8mb4", "utf8mb4_0900_ai_ci"};
 
 Table table(const std::string& name) {
   Table t;
@@ -77,76 +71,214 @@ Table table(const std::string& name) {
   return t;
 }
 
+TEST(CatalogCatalog, DatabasesAreCreatedOnceAndDropped) {
+  Bed b;
+  EXPECT_TRUE(b.c.database_names().empty());
+  EXPECT_FALSE(b.c.database("d"));
+  EXPECT_EQ(b.create_database({"d", "utf8mb4", "utf8mb4_bin"}), Changed::done);
+  EXPECT_EQ(b.create_database(d), Changed::exists);
+  ASSERT_TRUE(b.c.database("d"));
+  // The second create changed nothing.
+  EXPECT_EQ(b.c.database("d")->collation, "utf8mb4_bin");
+  EXPECT_EQ(b.drop_database("d"), Changed::done);
+  EXPECT_EQ(b.drop_database("d"), Changed::missing);
+  EXPECT_FALSE(b.c.database("d"));
+}
+
+// ALTER DATABASE gives a database other defaults; its tables keep theirs.
+TEST(CatalogCatalog, AlteringADatabaseChangesItsDefaultsOnly) {
+  Bed b;
+  EXPECT_EQ(b.alter_database({"d", "latin1", "latin1_bin"}), Changed::missing);
+  EXPECT_FALSE(b.c.database("d"));
+  ASSERT_EQ(b.create_database({"d", "utf8mb4", "utf8mb4_bin"}), Changed::done);
+  Table t;
+  t.name = "t";
+  t.collation = "utf8mb4_bin";
+  ASSERT_EQ(b.create_table("d", t), Changed::done);
+  EXPECT_EQ(b.alter_database({"d", "latin1", "latin1_bin"}), Changed::done);
+  EXPECT_EQ(b.c.database("d")->charset, "latin1");
+  EXPECT_EQ(b.c.database("d")->collation, "latin1_bin");
+  ASSERT_TRUE(b.c.table({"d", "t"}));
+  EXPECT_EQ(b.c.table({"d", "t"})->collation, "utf8mb4_bin");
+}
+
+// lower_case_table_names = 0: names are bytes, case and all (observed).
+TEST(CatalogCatalog, NamesAreComparedAsBytesInByteOrder) {
+  Bed b;
+  for (const char* name : {"kv_probe", "kv_Probe", "kv.probe"}) EXPECT_EQ(b.create_database({name, "utf8mb4", "utf8mb4_0900_ai_ci"}), Changed::done);
+  EXPECT_FALSE(b.c.database("KV_PROBE"));
+  EXPECT_EQ(b.c.database_names(), (std::vector<std::string>{"kv.probe", "kv_Probe", "kv_probe"}));
+}
+
+TEST(CatalogCatalog, ConcurrentCreatesOfOneNameMakeOne) {
+  Bed b;
+  std::atomic<int> made = 0;
+  std::vector<std::thread> threads;
+  for (int i = 0; i < 8; ++i)
+    threads.emplace_back([&] {
+      auto t = b.store.begin();
+      uint64_t holder = 0;
+      if (b.c.create_database(t, d, holder) != Changed::done)
+        b.store.rollback(t);
+      else if (b.store.commit(t))
+        ++made;
+    });
+  for (auto& t : threads) t.join();
+  EXPECT_EQ(made, 1);
+  EXPECT_EQ(b.c.database_names().size(), 1u);
+}
+
 TEST(CatalogCatalog, TablesLiveInTheirDatabase) {
-  Catalog c;
-  EXPECT_EQ(c.create_table("d", table("t")), Catalog::Created::no_database);
-  EXPECT_FALSE(c.table_names("d"));
-  ASSERT_TRUE(c.create_database({"d", "utf8mb4", "utf8mb4_0900_ai_ci"}));
-  EXPECT_EQ(c.table_names("d"), std::vector<std::string>{});
-  EXPECT_EQ(c.create_table("d", table("t")), Catalog::Created::created);
+  Bed b;
+  EXPECT_EQ(b.create_table("d", table("t")), Changed::no_database);
+  EXPECT_FALSE(b.c.table_names("d"));
+  ASSERT_EQ(b.create_database(d), Changed::done);
+  EXPECT_EQ(b.c.table_names("d"), std::vector<std::string>{});
+  EXPECT_EQ(b.create_table("d", table("t")), Changed::done);
   auto again = table("t");
   again.comment = "second";
-  EXPECT_EQ(c.create_table("d", again), Catalog::Created::exists);
-  EXPECT_EQ(c.table({"d", "t"})->comment, "");
+  EXPECT_EQ(b.create_table("d", again), Changed::exists);
+  EXPECT_EQ(b.c.table({"d", "t"})->comment, "");
   // Bytes, case and all, in byte order.
-  EXPECT_EQ(c.create_table("d", table("T")), Catalog::Created::created);
-  EXPECT_EQ(c.create_table("d", table("t1")), Catalog::Created::created);
-  EXPECT_EQ(c.table_names("d"), (std::vector<std::string>{"T", "t", "t1"}));
-  EXPECT_FALSE(c.table({"d", "T1"}));
+  EXPECT_EQ(b.create_table("d", table("T")), Changed::done);
+  EXPECT_EQ(b.create_table("d", table("t1")), Changed::done);
+  EXPECT_EQ(b.c.table_names("d"), (std::vector<std::string>{"T", "t", "t1"}));
+  EXPECT_FALSE(b.c.table({"d", "T1"}));
   // Every table has its own id.
-  EXPECT_NE(c.table({"d", "t"})->id, 0u);
-  EXPECT_NE(c.table({"d", "t"})->id, c.table({"d", "T"})->id);
+  EXPECT_NE(b.c.table({"d", "t"})->id, catalog_table);
+  EXPECT_NE(b.c.table({"d", "t"})->id, b.c.table({"d", "T"})->id);
 }
 
 // DROP TABLE drops all or none (observed: DROP TABLE t2, nothere, t3 leaves
 // t2 and t3); with IF EXISTS the ones there go.
 TEST(CatalogCatalog, DropTablesIsAllOrNone) {
-  Catalog c;
-  ASSERT_TRUE(c.create_database({"d", "utf8mb4", "utf8mb4_0900_ai_ci"}));
-  for (const char* name : {"t2", "t3", "t4"}) ASSERT_EQ(c.create_table("d", table(name)), Catalog::Created::created);
-  const auto first = c.table({"d", "t2"})->id;
-  EXPECT_EQ(c.drop_tables({{"d", "t2"}, {"d", "nothere"}, {"d", "t3"}}, false), (std::vector<TableName>{{"d", "nothere"}}));
-  EXPECT_EQ(c.table_names("d"), (std::vector<std::string>{"t2", "t3", "t4"}));
-  EXPECT_EQ(c.drop_tables({{"d", "t4"}, {"d", "nothere2"}}, true), (std::vector<TableName>{{"d", "nothere2"}}));
-  EXPECT_EQ(c.table_names("d"), (std::vector<std::string>{"t2", "t3"}));
-  EXPECT_TRUE(c.drop_tables({{"d", "t2"}}, false).empty());
-  EXPECT_EQ(c.create_table("d", table("t2")), Catalog::Created::created);
-  EXPECT_NE(c.table({"d", "t2"})->id, first);
-  EXPECT_EQ(c.drop_tables({{"nodb", "t"}}, false), (std::vector<TableName>{{"nodb", "t"}}));
+  Bed b;
+  ASSERT_EQ(b.create_database(d), Changed::done);
+  for (const char* name : {"t2", "t3", "t4"}) ASSERT_EQ(b.create_table("d", table(name)), Changed::done);
+  const auto first = b.c.table({"d", "t2"})->id;
+  EXPECT_EQ(b.drop_tables({{"d", "t2"}, {"d", "nothere"}, {"d", "t3"}}, false), Changed::missing);
+  EXPECT_EQ(b.missing, (std::vector<TableName>{{"d", "nothere"}}));
+  EXPECT_EQ(b.c.table_names("d"), (std::vector<std::string>{"t2", "t3", "t4"}));
+  EXPECT_EQ(b.drop_tables({{"d", "t4"}, {"d", "nothere2"}}, true), Changed::done);
+  EXPECT_EQ(b.missing, (std::vector<TableName>{{"d", "nothere2"}}));
+  EXPECT_EQ(b.c.table_names("d"), (std::vector<std::string>{"t2", "t3"}));
+  EXPECT_EQ(b.drop_tables({{"d", "t2"}}, false), Changed::done);
+  EXPECT_TRUE(b.missing.empty());
+  EXPECT_EQ(b.create_table("d", table("t2")), Changed::done);
+  EXPECT_NE(b.c.table({"d", "t2"})->id, first);
+  EXPECT_EQ(b.drop_tables({{"nodb", "t"}}, false), Changed::missing);
+  EXPECT_EQ(b.missing, (std::vector<TableName>{{"nodb", "t"}}));
 }
 
 TEST(CatalogCatalog, TruncateMakesTheTableAnew) {
-  Catalog c;
-  ASSERT_TRUE(c.create_database({"d", "utf8mb4", "utf8mb4_0900_ai_ci"}));
+  Bed b;
+  ASSERT_EQ(b.create_database(d), Changed::done);
   auto made = table("t");
   made.comment = "kept";
   made.auto_increment = 50;
-  ASSERT_EQ(c.create_table("d", made), Catalog::Created::created);
-  const auto first = c.table({"d", "t"})->id;
-  EXPECT_EQ(c.truncate_table({"d", "t"}), first);
-  const auto now = c.table({"d", "t"});
+  ASSERT_EQ(b.create_table("d", made), Changed::done);
+  const auto first = b.c.table({"d", "t"})->id;
+  EXPECT_EQ(b.truncate_table({"d", "t"}), Changed::done);
+  const auto now = b.c.table({"d", "t"});
   ASSERT_TRUE(now);
   EXPECT_NE(now->id, first);
   EXPECT_EQ(now->auto_increment, 1u);
   EXPECT_EQ(now->comment, "kept");
-  EXPECT_FALSE(c.truncate_table({"d", "u"}));
-  EXPECT_FALSE(c.truncate_table({"nodb", "t"}));
+  EXPECT_EQ(b.truncate_table({"d", "u"}), Changed::missing);
+  EXPECT_EQ(b.truncate_table({"nodb", "t"}), Changed::missing);
 }
 
 TEST(CatalogCatalog, ADatabaseTakesItsTablesWithIt) {
-  Catalog c;
-  ASSERT_TRUE(c.create_database({"d", "utf8mb4", "utf8mb4_0900_ai_ci"}));
-  ASSERT_TRUE(c.create_database({"e", "utf8mb4", "utf8mb4_0900_ai_ci"}));
-  ASSERT_EQ(c.create_table("d", table("t")), Catalog::Created::created);
-  ASSERT_EQ(c.create_table("d", table("u")), Catalog::Created::created);
-  ASSERT_EQ(c.create_table("e", table("t")), Catalog::Created::created);
-  size_t dropped = 0;
-  EXPECT_TRUE(c.drop_database("d", &dropped));
-  EXPECT_EQ(dropped, 2u);
-  EXPECT_FALSE(c.table({"d", "t"}));
-  EXPECT_TRUE(c.table({"e", "t"}));
-  ASSERT_TRUE(c.create_database({"d", "utf8mb4", "utf8mb4_0900_ai_ci"}));
-  EXPECT_EQ(c.table_names("d"), std::vector<std::string>{});
+  Bed b;
+  ASSERT_EQ(b.create_database(d), Changed::done);
+  ASSERT_EQ(b.create_database(e), Changed::done);
+  ASSERT_EQ(b.create_table("d", table("t")), Changed::done);
+  ASSERT_EQ(b.create_table("d", table("u")), Changed::done);
+  ASSERT_EQ(b.create_table("e", table("t")), Changed::done);
+  EXPECT_EQ(b.drop_database("d"), Changed::done);
+  EXPECT_EQ(b.dropped, 2u);
+  EXPECT_FALSE(b.c.table({"d", "t"}));
+  EXPECT_TRUE(b.c.table({"e", "t"}));
+  ASSERT_EQ(b.create_database(d), Changed::done);
+  EXPECT_EQ(b.c.table_names("d"), std::vector<std::string>{});
+}
+
+// A definition is a row: seen by nobody until its commit, and by nobody at all
+// when that is not made.
+TEST(CatalogCatalog, AChangeIsSeenOnlyOnceCommitted) {
+  Bed b;
+  ASSERT_EQ(b.create_database(d), Changed::done);
+  ASSERT_EQ(b.create_table("d", table("old")), Changed::done);
+  const auto old = b.c.table({"d", "old"})->id;
+  auto t = b.store.begin();
+  ASSERT_EQ(b.c.create_table(t, "d", table("t"), b.holder), Changed::done);
+  ASSERT_EQ(b.c.drop_tables(t, {{"d", "old"}}, false, b.missing, b.holder), Changed::done);
+  EXPECT_EQ(b.c.table_names("d"), std::vector<std::string>{"old"});
+  EXPECT_FALSE(b.c.table({"d", "t"}));
+  b.store.rollback(t);
+  EXPECT_EQ(b.c.table_names("d"), std::vector<std::string>{"old"});
+  EXPECT_EQ(b.c.table({"d", "old"})->id, old);
+}
+
+// Two changes at once that touch one another: the second is told whom to wait
+// for, whichever comes first.
+TEST(CatalogCatalog, AChangeWaitsForOneItMeets) {
+  Bed b;
+  ASSERT_EQ(b.create_database(d), Changed::done);
+  ASSERT_EQ(b.create_table("d", table("t")), Changed::done);
+  auto creating = b.store.begin();
+  ASSERT_EQ(b.c.create_table(creating, "d", table("u"), b.holder), Changed::done);
+  EXPECT_EQ(b.drop_database("d"), Changed::locked);
+  EXPECT_EQ(b.holder, creating.id());
+  b.holder = 0;
+  // A name being made is not yet missing, nor free.
+  EXPECT_EQ(b.drop_tables({{"d", "u"}}, false), Changed::locked);
+  EXPECT_EQ(b.holder, creating.id());
+  EXPECT_EQ(b.create_table("d", table("u")), Changed::locked);
+  // One it does not touch goes on.
+  EXPECT_EQ(b.truncate_table({"d", "t"}), Changed::done);
+  ASSERT_TRUE(b.store.commit(creating));
+  auto dropping = b.store.begin();
+  ASSERT_EQ(b.c.drop_database(dropping, "d", b.dropped, b.holder), Changed::done);
+  EXPECT_EQ(b.dropped, 2u);
+  EXPECT_EQ(b.create_table("d", table("v")), Changed::locked);
+  EXPECT_EQ(b.holder, dropping.id());
+  ASSERT_TRUE(b.store.commit(dropping));
+  EXPECT_EQ(b.create_table("d", table("v")), Changed::no_database);
+}
+
+// Another node's table may hold the next id before the counter says so.
+TEST(CatalogCatalog, AnIdAlreadyHeldIsPassedOver) {
+  Bed b;
+  ASSERT_EQ(b.create_database(d), Changed::done);
+  ASSERT_EQ(b.create_table("d", table("t")), Changed::done);
+  const auto next = b.c.table({"d", "t"})->id + 1;
+  auto theirs = table("theirs");
+  theirs.id = next;
+  auto t = b.store.begin();
+  std::string duplicate;
+  ASSERT_EQ(b.store.insert(t, catalog_table, table_key({"d", "theirs"}), {id_name(next)}, {encode_table(theirs)}, &duplicate), txn::Store::Inserted::inserted);
+  ASSERT_TRUE(b.store.commit(t));
+  ASSERT_EQ(b.create_table("d", table("ours")), Changed::done);
+  EXPECT_EQ(b.c.table({"d", "theirs"})->id, next);
+  EXPECT_GT(b.c.table({"d", "ours"})->id, next);
+}
+
+// The kept definition goes by its row: one changed behind the catalog's back,
+// as a settled commit does, is read anew.
+TEST(CatalogCatalog, ADefinitionChangedByAnotherCommitIsReadAnew) {
+  Bed b;
+  ASSERT_EQ(b.create_database(d), Changed::done);
+  ASSERT_EQ(b.create_table("d", table("t")), Changed::done);
+  auto changed = *b.c.table({"d", "t"});
+  changed.comment = "changed";
+  auto t = b.store.begin();
+  const auto key = table_key({"d", "t"});
+  std::string duplicate;
+  ASSERT_EQ(b.store.update(t, catalog_table, key, key, {id_name(changed.id)}, {encode_table(changed)}, &duplicate), txn::Store::Inserted::inserted);
+  EXPECT_EQ(b.c.table({"d", "t"})->comment, "");
+  ASSERT_TRUE(b.store.commit(t));
+  EXPECT_EQ(b.c.table({"d", "t"})->comment, "changed");
 }
 
 }  // namespace
