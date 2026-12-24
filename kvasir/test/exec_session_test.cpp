@@ -12,7 +12,9 @@
 
 #include <gtest/gtest.h>
 
+#include <optional>
 #include <ostream>
+#include <stdexcept>
 #include <string>
 #include <vector>
 
@@ -20,6 +22,7 @@
 #include "kvasir/catalog/catalog.h"
 #include "kvasir/exec/session.h"
 #include "kvasir/protocol/types.h"
+#include "kvasir/test/driven_session.h"
 #include "kvasir/txn/store.h"
 
 namespace kvasir::exec {
@@ -51,12 +54,12 @@ const dannan::contract::WallClock& wall() {
   return c;
 }
 
-Session make(catalog::Catalog& c = node_catalog(), txn::Store& rows = node_store()) {
-  return Session(registry(), c, rows, wall(), SessionInfo{"root", "10.0.0.1", 7});
+DrivenSession make(catalog::Catalog& c = node_catalog(), txn::Store& rows = node_store()) {
+  return DrivenSession(registry(), c, rows, wall(), SessionInfo{"root", "10.0.0.1", 7});
 }
 
 // Runs every statement in `sql`; the last one's outcome.
-Outcome run(Session& s, const std::string& sql) {
+Outcome run(DrivenSession& s, const std::string& sql) {
   Outcome last;
   for (const auto& statement : sql::parse(sql, s.parser_options())) last = s.execute(statement);
   return last;
@@ -74,7 +77,7 @@ struct Refusal {
   std::string message;
 };
 
-Refusal refusal(Session& s, const std::string& sql) {
+Refusal refusal(DrivenSession& s, const std::string& sql) {
   try {
     run(s, sql);
   } catch (const SqlError& e) {
@@ -462,7 +465,7 @@ TEST(ExecSession, TheDatabaseCharacterSet) {
 // the server's.
 TEST(ExecSession, TheHandshakesCollation) {
   using V = std::vector<std::string>;
-  const auto with = [](uint16_t collation) { return Session(registry(), node_catalog(), node_store(), wall(), SessionInfo{"root", "10.0.0.1", 7, collation}); };
+  const auto with = [](uint16_t collation) { return DrivenSession(registry(), node_catalog(), node_store(), wall(), SessionInfo{"root", "10.0.0.1", 7, collation}); };
   const std::string sql = "SELECT @@character_set_client, @@character_set_connection, @@character_set_results, @@collation_connection, 'a'";
   auto s = with(45);
   auto o = run(s, sql);
@@ -520,7 +523,7 @@ std::vector<Typed> typed(const std::vector<Column>& columns) {
   return out;
 }
 
-Prepared prepare(Session& s, const std::string& sql) {
+Prepared prepare(DrivenSession& s, const std::string& sql) {
   auto options = s.parser_options();
   options.placeholders = true;
   return s.prepare(std::move(sql::parse(sql, options).at(0)));
@@ -548,7 +551,7 @@ const Typed longlong_param{f::longlong, binary_set, 21, 0, bin_flag};
 struct PreparedBed {
   catalog::Catalog node;
   txn::Store rows;
-  Session s;
+  DrivenSession s;
   explicit PreparedBed(uint16_t collation = 255) : s(registry(), node, rows, wall(), SessionInfo{"root", "10.0.0.1", 7, collation}) {
     for (const char* sql :
          {"CREATE DATABASE kv_prep", "USE kv_prep", "CREATE TABLE t (a INT PRIMARY KEY, b VARCHAR(10))", "INSERT INTO t VALUES (1, 'x'), (2, 'y')"})
@@ -758,7 +761,7 @@ const Typed date_param{f::date, ai_ci, 40, 0, 0};
 const Typed datetime_param{f::datetime, ai_ci, 104, 6, 0};
 const Typed time_param{f::time, ai_ci, 68, 6, 0};
 
-void expect_parameters(Session& s, const std::vector<std::pair<std::string, std::vector<Typed>>>& cases) {
+void expect_parameters(DrivenSession& s, const std::vector<std::pair<std::string, std::vector<Typed>>>& cases) {
   for (const auto& [sql, want] : cases) {
     SCOPED_TRACE(sql);
     try {
@@ -1577,7 +1580,7 @@ TEST(ExecSession, TheClock) {
   } clock;
   clock.ms = 1709210096789;  // 2024-02-29 12:34:56.789 UTC
   clock.micro = 123;         // and 123 microseconds (Dannan 0.12.0's unix_us)
-  Session s(registry(), node_catalog(), node_store(), clock, SessionInfo{"root", "localhost", 1});
+  DrivenSession s(registry(), node_catalog(), node_store(), clock, SessionInfo{"root", "localhost", 1});
   EXPECT_EQ(row(run(s, "SELECT NOW(), NOW(3), CURDATE(), CURTIME(), UTC_TIMESTAMP(6), CURRENT_TIMESTAMP, SYSDATE(1), CURTIME(2)")),
             (std::vector<std::string>{"2024-02-29 12:34:56", "2024-02-29 12:34:56.789", "2024-02-29", "12:34:56", "2024-02-29 12:34:56.789123",
                                       "2024-02-29 12:34:56", "2024-02-29 12:34:56.7", "12:34:56.78"}));
@@ -1606,7 +1609,7 @@ TEST(ExecSession, Intervals) {
     uint64_t unix_ms() const noexcept override { return ms; }
   } clock;
   clock.ms = 1709210096789;  // 2024-02-29 12:34:56.789 UTC
-  Session s(registry(), node_catalog(), node_store(), clock, SessionInfo{"root", "localhost", 1});
+  DrivenSession s(registry(), node_catalog(), node_store(), clock, SessionInfo{"root", "localhost", 1});
   EXPECT_EQ(row(run(s,
                     "SELECT TIME '10:00:00' + INTERVAL 1 DAY, ADDDATE(TIME '10:00:00', 1), TIMESTAMPDIFF(HOUR, TIME '10:00:00', '2024-02-29 12:00'), "
                     "EXTRACT(DAY FROM TIME '30:00:00'), EXTRACT(DAY_HOUR FROM TIME '30:00:00')")),
@@ -1657,7 +1660,7 @@ TEST(ExecSession, ClockDefaults) {
   clock.ms = 1709210096789;  // 2024-02-29 12:34:56.789 UTC
   catalog::Catalog node;
   txn::Store rows;
-  Session s(registry(), node, rows, clock, SessionInfo{"root", "localhost", 1});
+  DrivenSession s(registry(), node, rows, clock, SessionInfo{"root", "localhost", 1});
   run(s, "CREATE DATABASE c; USE c");
   run(s,
       "CREATE TABLE t (id INT PRIMARY KEY, a DATETIME DEFAULT CURRENT_TIMESTAMP, b TIMESTAMP(3) NOT NULL DEFAULT NOW(3) ON UPDATE "
@@ -1925,10 +1928,10 @@ std::vector<Shape> shapes(const Outcome& o) {
 struct TableBed {
   catalog::Catalog node;
   txn::Store rows;
-  Session s = make(node, rows);
+  DrivenSession s = make(node, rows);
   TableBed() { run(s, "CREATE DATABASE pt; USE pt"); }
   // Another client of the same node.
-  Session other() {
+  DrivenSession other() {
     auto o = make(node, rows);
     run(o, "USE pt");
     return o;
@@ -4793,6 +4796,155 @@ TEST(ExecSession, SubqueriesNestDeeply) {
     auto s = make();
     EXPECT_EQ(row(run(s, sql)), std::vector<std::string>{value}) << shape.before;
   }
+}
+
+// A session whose commits the test decides, beside one of the same node that
+// runs its own to their end (TODO/2026-12-24-storage-design.md, "The session's
+// wait for a commit").
+struct CommitBed : TableBed {
+  Session raw{registry(), node, rows, wall(), SessionInfo{"root", "10.0.0.3", 9}};
+  CommitBed() {
+    run(s, "CREATE TABLE t (a INT PRIMARY KEY)");
+    ask("USE pt");
+  }
+  Outcome ask(const std::string& sql) { return raw.execute(raw.parse(sql)); }
+  bool waits(const std::string& sql) {
+    try {
+      ask(sql);
+    } catch (const CommitNeeded&) {
+      return true;
+    }
+    return false;
+  }
+  std::optional<Outcome> decide() {
+    const auto t = raw.take_commit();
+    EXPECT_TRUE(rows.commit(*t));
+    return raw.commit_answered(txn::Commits::Answer::committed);
+  }
+  // Not committed after all: rolled back, the session told `answer`.
+  Refusal lose(txn::Commits::Answer answer) {
+    const auto t = raw.take_commit();
+    rows.rollback(*t);
+    try {
+      raw.commit_answered(answer);
+    } catch (const SqlError& e) {
+      return {e.code(), e.sqlstate(), e.what()};
+    }
+    return {};
+  }
+  // The rows of t as the other session sees them.
+  std::string seen() { return row(run(s, "SELECT COUNT(*) FROM t")).at(0); }
+};
+
+TEST(ExecSessionCommit, AWriteIsAnsweredAndSeenOnlyOnceItIsDecided) {
+  CommitBed b;
+  ASSERT_TRUE(b.waits("INSERT INTO t VALUES (1), (2)"));
+  EXPECT_EQ(b.seen(), "0");
+  const auto o = b.decide();
+  ASSERT_TRUE(o);
+  EXPECT_EQ(o->affected_rows, 2u);
+  EXPECT_EQ(o->info, "Records: 2  Duplicates: 0  Warnings: 0");
+  EXPECT_EQ(b.seen(), "2");
+  EXPECT_EQ(row(b.ask("SELECT ROW_COUNT()")), (std::vector<std::string>{"2"}));
+}
+
+TEST(ExecSessionCommit, WhatWroteNothingDoesNotWait) {
+  CommitBed b;
+  EXPECT_FALSE(b.waits("SELECT a FROM t"));
+  EXPECT_FALSE(b.waits("UPDATE t SET a = 5 WHERE a = 4"));
+  EXPECT_FALSE(b.waits("BEGIN"));
+  EXPECT_FALSE(b.waits("SELECT a FROM t"));
+  EXPECT_FALSE(b.waits("COMMIT"));
+  EXPECT_FALSE(b.waits("BEGIN"));
+  EXPECT_FALSE(b.waits("INSERT INTO t VALUES (1)"));
+  EXPECT_FALSE(b.waits("ROLLBACK"));
+  EXPECT_EQ(b.seen(), "0");
+}
+
+TEST(ExecSessionCommit, CommitWaitsAndTheTransactionIsOver) {
+  CommitBed b;
+  b.ask("BEGIN");
+  b.ask("INSERT INTO t VALUES (1)");
+  EXPECT_TRUE(b.raw.in_transaction());
+  ASSERT_TRUE(b.waits("COMMIT"));
+  EXPECT_EQ(b.seen(), "0");
+  EXPECT_TRUE(b.decide());
+  EXPECT_FALSE(b.raw.in_transaction());
+  EXPECT_EQ(b.seen(), "1");
+}
+
+// The statement ran before its commit was handed over: it is not run again.
+TEST(ExecSessionCommit, SetAutocommitRunsOnce) {
+  CommitBed b;
+  b.ask("SET autocommit = 0, @a = 1");
+  b.ask("INSERT INTO t VALUES (1)");
+  ASSERT_TRUE(b.waits("SET @a = @a + 1, autocommit = 1"));
+  EXPECT_TRUE(b.decide());
+  EXPECT_EQ(row(b.ask("SELECT @a, @@autocommit")), (std::vector<std::string>{"2", "1"}));
+  EXPECT_EQ(b.seen(), "1");
+}
+
+// BEGIN and DDL commit what came before them, and begin only then.
+TEST(ExecSessionCommit, WhatCommitsFirstRunsAfterwards) {
+  for (const std::string sql : {"BEGIN", "CREATE TABLE u (a INT)"}) {
+    SCOPED_TRACE(sql);
+    CommitBed b;
+    b.ask("BEGIN");
+    b.ask("INSERT INTO t VALUES (1)");
+    ASSERT_TRUE(b.waits(sql));
+    EXPECT_FALSE(b.node.table({"pt", "u"}));
+    EXPECT_FALSE(b.decide());
+    EXPECT_EQ(b.seen(), "1");
+    EXPECT_FALSE(b.waits(sql));
+    EXPECT_EQ(b.raw.in_transaction(), sql == "BEGIN");
+    EXPECT_EQ(b.node.table({"pt", "u"}).has_value(), sql != "BEGIN");
+  }
+}
+
+// Refused is MySQL's deadlock error, all of it rolled back; one that cannot be
+// told is its own error, never a success or a plain failure.
+TEST(ExecSessionCommit, ACommitThatDidNotHappenIsAnError) {
+  CommitBed b;
+  ASSERT_TRUE(b.waits("INSERT INTO t VALUES (1)"));
+  auto r = b.lose(txn::Commits::Answer::refused);
+  EXPECT_EQ(r.code, 1213);
+  EXPECT_EQ(r.sqlstate, "40001");
+  EXPECT_EQ(row(b.ask("SHOW WARNINGS")).at(1), "1213");
+  EXPECT_EQ(b.seen(), "0");
+
+  ASSERT_TRUE(b.waits("INSERT INTO t VALUES (1)"));
+  r = b.lose(txn::Commits::Answer::unknown);
+  EXPECT_EQ(r.code, 1180);
+  EXPECT_EQ(r.sqlstate, "HY000");
+  EXPECT_EQ(row(b.ask("SHOW WARNINGS")).at(1), "1180");
+
+  // One that was to run afterwards does not.
+  b.ask("BEGIN");
+  b.ask("INSERT INTO t VALUES (1)");
+  ASSERT_TRUE(b.waits("CREATE TABLE u (a INT)"));
+  EXPECT_EQ(b.lose(txn::Commits::Answer::refused).code, 1213);
+  EXPECT_EQ(row(b.ask("SHOW WARNINGS")).at(1), "1213");
+  EXPECT_FALSE(b.node.table({"pt", "u"}));
+  EXPECT_FALSE(b.raw.in_transaction());
+}
+
+TEST(ExecSessionCommit, NothingRunsBeforeTheAnswer) {
+  CommitBed b;
+  ASSERT_TRUE(b.waits("INSERT INTO t VALUES (1)"));
+  EXPECT_THROW(b.ask("SELECT 1"), std::logic_error);
+  EXPECT_TRUE(b.decide());
+  EXPECT_FALSE(b.waits("SELECT 1"));
+}
+
+TEST(ExecSessionCommit, ASessionThatEndsWithItsCommitUntakenFreesItsLocks) {
+  TableBed b;
+  run(b.s, "CREATE TABLE t (a INT PRIMARY KEY)");
+  {
+    Session gone(registry(), b.node, b.rows, wall(), SessionInfo{"root", "10.0.0.3", 9});
+    EXPECT_THROW(gone.execute(gone.parse("INSERT INTO pt.t VALUES (1)")), CommitNeeded);
+    EXPECT_THROW(run(b.s, "INSERT INTO t VALUES (1)"), LockWaitNeeded);
+  }
+  EXPECT_EQ(run(b.s, "INSERT INTO t VALUES (1)").affected_rows, 1u);
 }
 
 }  // namespace

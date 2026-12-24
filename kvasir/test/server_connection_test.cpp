@@ -19,7 +19,9 @@
 #include <boost/asio/post.hpp>
 #include <chrono>
 #include <deque>
+#include <memory>
 #include <string>
+#include <utility>
 #include <vector>
 
 #include "dannan/crypto/openssl/adapters.h"
@@ -28,6 +30,7 @@
 #include "kvasir/protocol/caching_sha2.h"
 #include "kvasir/protocol/messages.h"
 #include "kvasir/server/connection.h"
+#include "kvasir/test/driven_session.h"
 
 namespace kvasir::server {
 namespace {
@@ -132,6 +135,34 @@ class FakeChecker : public PasswordChecker {
   std::function<void(bool)> _done;
 };
 
+// Commits at once on the store, or, on `hold`, when the test says how it ended.
+class FakeCommits : public txn::Commits {
+ public:
+  explicit FakeCommits(txn::Store& rows) : _rows(rows) {}
+  void commit(std::unique_ptr<txn::Transaction> transaction, boost::asio::any_io_executor executor, Done done) override {
+    EXPECT_FALSE(_done);
+    _transaction = std::move(transaction);
+    _executor = executor;
+    _done = std::move(done);
+    if (!hold) decide(Answer::committed);
+  }
+  void decide(Answer answer) {
+    ASSERT_TRUE(_done);
+    if (answer == Answer::committed)
+      EXPECT_TRUE(_rows.commit(*_transaction));
+    else
+      _rows.rollback(*_transaction);
+    boost::asio::post(_executor, [done = std::exchange(_done, nullptr), answer] { done(answer); });
+  }
+  bool hold = false;
+
+ private:
+  txn::Store& _rows;
+  std::unique_ptr<txn::Transaction> _transaction;
+  boost::asio::any_io_executor _executor;
+  Done _done;
+};
+
 Bytes framed(const Bytes& payload, uint8_t sequence) {
   Bytes out;
   protocol::frame(payload, sequence, out);
@@ -199,6 +230,7 @@ struct Bed {
   std::shared_ptr<FakeTransport> transport = std::make_shared<FakeTransport>(io);
   catalog::Catalog node;
   txn::Store rows;
+  FakeCommits commits{rows};
   dannan::test::SteppedTime time;
   dannan::test::SteppedWall clock;
   dannan::crypto::openssl::SystemEntropy entropy;
@@ -215,7 +247,7 @@ struct Bed {
     settings.server_version = "8.4.13-kvasir";
     settings.connection_id = 7;
     connection = std::make_shared<Connection>(transport, io.get_executor(), settings,
-                                              NodeServices{registry(), node, rows, verifiers, checker, backoff, statistics, time, clock, entropy});
+                                              NodeServices{registry(), node, rows, commits, verifiers, checker, backoff, statistics, time, clock, entropy});
     connection->start();
     run();
   }
@@ -355,7 +387,7 @@ TEST(ServerConnection, TheResponsesDatabase) {
   };
   {
     Bed bed;
-    exec::Session admin(registry(), bed.node, bed.rows, bed.clock, exec::SessionInfo{"root", "10.0.0.2", 8});
+    exec::DrivenSession admin(registry(), bed.node, bed.rows, bed.clock, exec::SessionInfo{"root", "10.0.0.2", 8});
     admin.execute(sql::parse("CREATE DATABASE kv_db").at(0));
     sign_in(bed, "kv_db");
     ASSERT_TRUE(bed.connection->signed_in());
@@ -392,7 +424,7 @@ TEST(ServerConnection, AStatementWaitsForALockAndKeepsItsConnection) {
   bed.verifiers.remember("root", sha2::fast_verifier({reinterpret_cast<const uint8_t*>("secret"), 6}));
   bed.through_tls("secret");
   ASSERT_TRUE(bed.connection->signed_in());
-  exec::Session other(registry(), bed.node, bed.rows, bed.clock, exec::SessionInfo{"root", "10.0.0.2", 8});
+  exec::DrivenSession other(registry(), bed.node, bed.rows, bed.clock, exec::SessionInfo{"root", "10.0.0.2", 8});
   const auto run_other = [&](const std::string& sql) {
     for (const auto& s : sql::parse(sql, other.parser_options())) other.execute(s);
   };
@@ -425,7 +457,7 @@ TEST(ServerConnection, ALockWaitIsGivenUpAtItsTimeout) {
   bed.verifiers.remember("root", sha2::fast_verifier({reinterpret_cast<const uint8_t*>("secret"), 6}));
   bed.through_tls("secret");
   ASSERT_TRUE(bed.connection->signed_in());
-  exec::Session other(registry(), bed.node, bed.rows, bed.clock, exec::SessionInfo{"root", "10.0.0.2", 8});
+  exec::DrivenSession other(registry(), bed.node, bed.rows, bed.clock, exec::SessionInfo{"root", "10.0.0.2", 8});
   const auto run_other = [&](const std::string& sql) {
     for (const auto& s : sql::parse(sql, other.parser_options())) other.execute(s);
   };
@@ -459,7 +491,7 @@ TEST(ServerConnection, AnEndedWaitsTimeoutIsNotTheNextOnes) {
   bed.verifiers.remember("root", sha2::fast_verifier({reinterpret_cast<const uint8_t*>("secret"), 6}));
   bed.through_tls("secret");
   ASSERT_TRUE(bed.connection->signed_in());
-  exec::Session other(registry(), bed.node, bed.rows, bed.clock, exec::SessionInfo{"root", "10.0.0.2", 8});
+  exec::DrivenSession other(registry(), bed.node, bed.rows, bed.clock, exec::SessionInfo{"root", "10.0.0.2", 8});
   const auto run_other = [&](const std::string& sql) {
     for (const auto& s : sql::parse(sql, other.parser_options())) other.execute(s);
   };
@@ -582,6 +614,64 @@ TEST(ServerConnection, PacketsSplitAcrossReadsAreJoined) {
     bed.run();
   }
   EXPECT_TRUE(bed.connection->signed_in());
+}
+
+// A write is answered when its commit is decided. The commit keeps the
+// connection meanwhile, and reads nothing more from it.
+TEST(ServerConnection, AStatementIsAnsweredWhenItsCommitIsDecided) {
+  Bed bed;
+  bed.verifiers.remember("root", sha2::fast_verifier({reinterpret_cast<const uint8_t*>("secret"), 6}));
+  bed.through_tls("secret");
+  ASSERT_TRUE(bed.connection->signed_in());
+  exec::DrivenSession other(registry(), bed.node, bed.rows, bed.clock, exec::SessionInfo{"root", "10.0.0.2", 8});
+  for (const auto& s : sql::parse("CREATE DATABASE d; CREATE TABLE d.t (a INT PRIMARY KEY)", other.parser_options())) other.execute(s);
+  bed.commits.hold = true;
+  std::weak_ptr<Connection> weak = bed.connection;
+  bed.connection.reset();
+  const size_t before = packets(bed.transport->sent).size();
+  bed.transport->push(framed(query("INSERT INTO d.t VALUES (1)"), 0));
+  bed.run();
+  bed.transport->push(framed(query("SELECT a FROM d.t"), 0));
+  bed.run();
+  EXPECT_FALSE(weak.expired());
+  EXPECT_EQ(packets(bed.transport->sent).size(), before);
+  bed.commits.decide(txn::Commits::Answer::committed);
+  bed.run();
+  const auto sent = bed.sent_after(before);
+  // The INSERT's OK, then the SELECT's one row.
+  ASSERT_EQ(sent.size(), 5u);
+  EXPECT_EQ(sent[0].payload[0], 0x00);
+  EXPECT_EQ(sent[0].payload[1], 1u);
+  bed.connection = weak.lock();
+  EXPECT_TRUE(bed.connection);
+}
+
+// A client that leaves in the middle of its commit does not stop it, and
+// strands no lock.
+TEST(ServerConnection, AClientThatLeavesInItsCommitStrandsNoLock) {
+  Bed bed;
+  bed.verifiers.remember("root", sha2::fast_verifier({reinterpret_cast<const uint8_t*>("secret"), 6}));
+  bed.through_tls("secret");
+  ASSERT_TRUE(bed.connection->signed_in());
+  exec::DrivenSession other(registry(), bed.node, bed.rows, bed.clock, exec::SessionInfo{"root", "10.0.0.2", 8});
+  const auto run_other = [&](const std::string& sql) {
+    uint64_t affected = 0;
+    for (const auto& s : sql::parse(sql, other.parser_options())) affected = other.execute(s).affected_rows;
+    return affected;
+  };
+  run_other("CREATE DATABASE d; USE d; CREATE TABLE t (a INT PRIMARY KEY)");
+  bed.commits.hold = true;
+  std::weak_ptr<Connection> weak = bed.connection;
+  bed.connection.reset();
+  bed.transport->push(framed(query("INSERT INTO d.t VALUES (1)"), 0));
+  bed.run();
+  bed.transport->hang_up();
+  bed.run();
+  EXPECT_FALSE(weak.expired());
+  bed.commits.decide(txn::Commits::Answer::committed);
+  bed.run();
+  EXPECT_TRUE(weak.expired());
+  EXPECT_EQ(run_other("DELETE FROM t WHERE a = 1"), 1u);
 }
 
 }  // namespace

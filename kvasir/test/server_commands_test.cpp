@@ -18,6 +18,7 @@
 
 #include <chrono>
 #include <string>
+#include <utility>
 #include <vector>
 
 #include "dannan/test/fixtures/stepped_time.h"
@@ -64,10 +65,30 @@ struct TestNode {
   NodeStatistics stats{time};
 };
 
+// A command phase whose commits are decided at once on the node's rows, for the
+// tests that are not about the wait for them.
+class DrivenPhase : public CommandPhase {
+ public:
+  DrivenPhase(txn::Store& rows, exec::Session& session, uint32_t capabilities, NodeStatistics& statistics)
+      : CommandPhase(session, capabilities, statistics), _rows(rows) {}
+  CommandStep received(const Packet& packet) { return drive(CommandPhase::received(packet)); }
+  CommandStep resume() { return drive(CommandPhase::resume()); }
+
+ private:
+  CommandStep drive(CommandStep step) {
+    while (step.committing) {
+      const auto t = take_commit();
+      step = commit_answered(_rows.commit(*t) ? txn::Commits::Answer::committed : txn::Commits::Answer::refused);
+    }
+    return step;
+  }
+  txn::Store& _rows;
+};
+
 struct Fixture : TestNode {
   exec::Session session{registry(), node, rows, clock, exec::SessionInfo{"root", "10.0.0.1", 7}};
-  CommandPhase phase;
-  explicit Fixture(uint32_t capabilities = capability::protocol_41 | capability::deprecate_eof) : phase(session, capabilities, stats) {}
+  DrivenPhase phase;
+  explicit Fixture(uint32_t capabilities = capability::protocol_41 | capability::deprecate_eof) : phase(rows, session, capabilities, stats) {}
   std::vector<Packet> query(std::string_view sql) { return packets(phase.received(command(command::query, sql)).out); }
 };
 
@@ -177,10 +198,10 @@ TEST(ServerCommands, ADroppedDatabaseIsFlagged) {
 struct TwoClients : TestNode {
   exec::Session a{registry(), node, rows, clock, exec::SessionInfo{"root", "10.0.0.1", 7}};
   exec::Session b{registry(), node, rows, clock, exec::SessionInfo{"root", "10.0.0.2", 8}};
-  CommandPhase pa{a, capability::protocol_41 | capability::deprecate_eof, stats};
-  CommandPhase pb{b, capability::protocol_41 | capability::deprecate_eof, stats};
-  static CommandStep send(CommandPhase& p, std::string_view sql) { return p.received(command(command::query, sql)); }
-  static void ran(CommandPhase& p, std::string_view sql) {
+  DrivenPhase pa{rows, a, capability::protocol_41 | capability::deprecate_eof, stats};
+  DrivenPhase pb{rows, b, capability::protocol_41 | capability::deprecate_eof, stats};
+  static CommandStep send(DrivenPhase& p, std::string_view sql) { return p.received(command(command::query, sql)); }
+  static void ran(DrivenPhase& p, std::string_view sql) {
     const auto sent = packets(send(p, sql).out);
     ASSERT_EQ(sent.size(), 1u) << sql;
     EXPECT_EQ(sent[0].payload.at(0), 0x00) << sql;
@@ -487,8 +508,8 @@ Bytes hex(std::string_view text) {
 
 struct PreparedBed : TestNode {
   exec::Session session{registry(), node, rows, clock, exec::SessionInfo{"root", "10.0.0.1", 7}};
-  CommandPhase phase;
-  explicit PreparedBed(uint32_t capabilities = capability::protocol_41) : phase(session, capabilities, stats) {
+  DrivenPhase phase;
+  explicit PreparedBed(uint32_t capabilities = capability::protocol_41) : phase(rows, session, capabilities, stats) {
     for (const char* sql :
          {"CREATE DATABASE kv_prep", "USE kv_prep", "CREATE TABLE t (a INT PRIMARY KEY, b VARCHAR(10))", "INSERT INTO t VALUES (1, 'x'), (2, 'y')"})
       phase.received(command(command::query, sql));
@@ -688,9 +709,9 @@ TEST(ServerCommands, AWaitingStatementIsRunning) {
   auto& stats = n.stats;
   exec::Session a{registry(), n.node, n.rows, n.clock, exec::SessionInfo{"root", "10.0.0.1", 7}};
   exec::Session b{registry(), n.node, n.rows, n.clock, exec::SessionInfo{"root", "10.0.0.2", 8}};
-  CommandPhase pa{a, capability::protocol_41 | capability::deprecate_eof, stats};
+  DrivenPhase pa{n.rows, a, capability::protocol_41 | capability::deprecate_eof, stats};
   {
-    CommandPhase pb{b, capability::protocol_41 | capability::deprecate_eof, stats};
+    DrivenPhase pb{n.rows, b, capability::protocol_41 | capability::deprecate_eof, stats};
     for (const char* sql : {"CREATE DATABASE d", "USE d", "CREATE TABLE t (a INT PRIMARY KEY)", "BEGIN", "INSERT INTO t VALUES (7)"}) TwoClients::ran(pa, sql);
     TwoClients::ran(pb, "USE d");
     EXPECT_EQ(stats.text(), line(0, 0, 8, "0.000"));
@@ -801,6 +822,89 @@ TEST(ServerCommands, APreparedWriterWaitsForAnothersLock) {
   const auto sent = packets(c.pb.resume().out);
   ASSERT_EQ(sent.size(), 1u);
   EXPECT_EQ(err(sent[0]).code, 1062);
+}
+
+// A write is not answered until its commit is decided: nothing is sent, the
+// command still runs, and neither a wake nor a lock's timeout is its answer.
+TEST(ServerCommands, AStatementWaitsForItsCommit) {
+  TwoClients c;
+  for (const char* sql : {"CREATE DATABASE d", "USE d", "CREATE TABLE t (a INT PRIMARY KEY)"}) TwoClients::ran(c.pa, sql);
+  exec::Session session{registry(), c.node, c.rows, c.clock, exec::SessionInfo{"root", "10.0.0.3", 9}};
+  CommandPhase phase(session, capability::protocol_41 | capability::deprecate_eof, c.stats);
+  const auto send = [&](std::string_view sql) { return phase.received(command(command::query, sql)); };
+  const auto committed = [&] {
+    const auto t = phase.take_commit();
+    EXPECT_TRUE(c.rows.commit(*t));
+    return phase.commit_answered(txn::Commits::Answer::committed);
+  };
+  send("USE d");
+
+  auto step = send("INSERT INTO t VALUES (1), (2)");
+  EXPECT_TRUE(step.waiting);
+  EXPECT_TRUE(step.committing);
+  EXPECT_TRUE(step.out.empty());
+  EXPECT_NE(c.stats.text().find("Threads: 1"), std::string::npos) << c.stats.text();
+  EXPECT_TRUE(phase.wait([] {}).out.empty());
+  EXPECT_TRUE(phase.give_up().out.empty());
+  step = committed();
+  EXPECT_FALSE(step.waiting);
+  auto sent = packets(step.out);
+  ASSERT_EQ(sent.size(), 1u);
+  EXPECT_EQ(sent[0].first_sequence, 1u);
+  EXPECT_EQ(ok(sent[0]).affected, 2u);
+  // Answered once.
+  EXPECT_TRUE(phase.commit_answered(txn::Commits::Answer::committed).out.empty());
+
+  // BEGIN runs once what it commits is decided, and is answered then.
+  send("BEGIN");
+  send("INSERT INTO t VALUES (3)");
+  EXPECT_TRUE(send("BEGIN").committing);
+  sent = packets(committed().out);
+  ASSERT_EQ(sent.size(), 1u);
+  EXPECT_EQ(ok(sent[0]).status, 0x0003);
+  send("ROLLBACK");
+
+  // Prepared, the same.
+  phase.received(command(command::stmt_prepare, "INSERT INTO t VALUES (?)"));
+  const Bytes execute = hex("01000000 00 01000000 00 01 0800 0700000000000000");
+  step = phase.received(command(command::stmt_execute, std::string_view(reinterpret_cast<const char*>(execute.data()), execute.size())));
+  EXPECT_TRUE(step.committing);
+  sent = packets(committed().out);
+  ASSERT_EQ(sent.size(), 1u);
+  EXPECT_EQ(ok(sent[0]).affected, 1u);
+
+  // A lock waited for first, then the commit.
+  TwoClients::ran(c.pa, "BEGIN");
+  TwoClients::ran(c.pa, "INSERT INTO t VALUES (8)");
+  step = send("INSERT INTO t VALUES (8)");
+  EXPECT_TRUE(step.waiting);
+  EXPECT_FALSE(step.committing);
+  EXPECT_TRUE(phase.wait([] {}).waiting);
+  TwoClients::ran(c.pa, "ROLLBACK");
+  EXPECT_TRUE(phase.resume().committing);
+  sent = packets(committed().out);
+  ASSERT_EQ(sent.size(), 1u);
+  EXPECT_EQ(ok(sent[0]).affected, 1u);
+}
+
+// Refused is 1213, and one that cannot be told is 1180.
+TEST(ServerCommands, ACommitThatDidNotHappenIsAnError) {
+  TwoClients c;
+  for (const char* sql : {"CREATE DATABASE d", "USE d", "CREATE TABLE t (a INT PRIMARY KEY)"}) TwoClients::ran(c.pa, sql);
+  exec::Session session{registry(), c.node, c.rows, c.clock, exec::SessionInfo{"root", "10.0.0.3", 9}};
+  CommandPhase phase(session, capability::protocol_41 | capability::deprecate_eof, c.stats);
+  for (const auto& [answer, code] : {std::pair{txn::Commits::Answer::refused, 1213}, std::pair{txn::Commits::Answer::unknown, 1180}}) {
+    EXPECT_TRUE(phase.received(command(command::query, "INSERT INTO d.t VALUES (1)")).committing);
+    const auto t = phase.take_commit();
+    c.rows.rollback(*t);
+    const auto step = phase.commit_answered(answer);
+    EXPECT_FALSE(step.waiting);
+    EXPECT_FALSE(step.close);
+    const auto sent = packets(step.out);
+    ASSERT_EQ(sent.size(), 1u);
+    EXPECT_EQ(sent[0].first_sequence, 1u);
+    EXPECT_EQ(err(sent[0]).code, code);
+  }
 }
 
 }  // namespace

@@ -25,6 +25,7 @@
 #include "kvasir/exec/session.h"
 #include "kvasir/protocol/types.h"
 #include "kvasir/sql/parser.h"
+#include "kvasir/test/driven_session.h"
 
 #ifndef KVASIR_DIFFERENTIAL_DIR
 #error "KVASIR_DIFFERENTIAL_DIR names kvasir/test/differential"
@@ -100,7 +101,7 @@ std::vector<Case> load(const std::string& name) {
 
 // Kvasir's answer, in the recorder's lines: each further line of a value is
 // a "more" line.
-std::vector<std::string> answer(exec::Session& session, const std::string& statement) {
+std::vector<std::string> answer(exec::DrivenSession& session, const std::string& statement) {
   std::vector<std::string> out;
   try {
     const auto outcome = session.execute(session.parse(statement));
@@ -129,7 +130,7 @@ void run(const std::string& name) {
   catalog::Catalog node;
   txn::Store rows;
   const dannan::contract::SystemWallClock clock;
-  exec::Session session(registry, node, rows, clock, exec::SessionInfo{"root", "localhost", 1});
+  exec::DrivenSession session(registry, node, rows, clock, exec::SessionInfo{"root", "localhost", 1});
   const auto cases = load(name);
   ASSERT_FALSE(cases.empty());
   size_t matched = 0;
