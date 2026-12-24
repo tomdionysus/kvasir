@@ -207,19 +207,30 @@ bool Store::commit(Transaction& t) {
   return committed;
 }
 
-std::optional<std::vector<Store::Write>> Store::prepare(Transaction& t) {
+std::optional<Store::Prepared> Store::prepare(Transaction& t) {
   {
     dannan::contract::Lock lock(_mutex);
     if (!_refused.contains(t._id)) {
-      std::vector<Write> out;
+      Prepared out;
       for (const auto& [table, writes] : t._writes) {
-        const auto rows = _tables.find(table);
+        const auto& rows = _tables[table];
+        // Each name whose holder changes, to its new one.
+        std::map<std::string, std::optional<std::string>> moved;
         for (const auto& [key, pending] : writes) {
           Write write{table, key, 0, pending.row, pending.unique};
-          if (rows != _tables.end())
-            if (const auto held = rows->second.by_key.find(key); held != rows->second.by_key.end() && !held->second.empty() && held->second.back().row)
-              write.expected = held->second.back().stamp;
-          out.push_back(std::move(write));
+          if (const auto held = rows.by_key.find(key); held != rows.by_key.end() && held->second.back().row) {
+            write.expected = held->second.back().stamp;
+            // Given up, unless another row it writes takes it.
+            for (const auto& name : held->second.back().unique)
+              if (std::find(pending.unique.begin(), pending.unique.end(), name) == pending.unique.end()) moved.try_emplace(name);
+          }
+          for (const auto& name : pending.unique)
+            if (const auto held = rows.unique.find(name); held == rows.unique.end() || held->second.key != key) moved[name] = key;
+          out.rows.push_back(std::move(write));
+        }
+        for (auto& [name, key] : moved) {
+          const auto held = rows.unique.find(name);
+          out.names.push_back({table, name, held == rows.unique.end() ? 0 : held->second.stamp, std::move(key)});
         }
       }
       return out;
@@ -240,9 +251,45 @@ void Store::finish(Transaction& t, uint64_t stamp) {
   for (auto& wake : wakes) wake();
 }
 
-void Store::apply(Transaction& t, std::optional<uint64_t> stamp) {
+void Store::settle(Transaction& t, std::vector<AgreedRow> rows, std::vector<AgreedName> names) {
+  std::vector<std::function<void()>> wakes;
+  {
+    dannan::contract::Lock lock(_mutex);
+    forget_dropped(t);
+    std::vector<std::pair<uint64_t, std::string>> written;
+    const uint64_t at = ++_last_commit;
+    for (auto& agreed : rows) {
+      // It wrote there, so a table left out is one dropped.
+      if (!t._writes.contains(agreed.table)) continue;
+      auto& versions = _tables[agreed.table].by_key[agreed.key];
+      if (!versions.empty() && versions.back().row.has_value() == agreed.row.has_value() && (!agreed.row || versions.back().stamp == agreed.stamp)) continue;
+      written.emplace_back(agreed.table, agreed.key);
+      versions.push_back({at, agreed.stamp, std::move(agreed.row), std::move(agreed.unique)});
+    }
+    for (auto& agreed : names) {
+      if (!t._writes.contains(agreed.table)) continue;
+      auto& held = _tables[agreed.table].unique;
+      if (agreed.key) {
+        held[agreed.name] = {std::move(*agreed.key), agreed.stamp};
+      } else {
+        held.erase(agreed.name);
+      }
+    }
+    release(t);
+    fold_written(written);
+    wakes = waking(t._id);
+    _waits.erase(t._id);
+  }
+  for (auto& wake : wakes) wake();
+}
+
+void Store::forget_dropped(Transaction& t) {
   if (const auto dropped = _refused.find(t._id); dropped != _refused.end())
     for (const auto table : dropped->second) t._writes.erase(table);
+}
+
+void Store::apply(Transaction& t, std::optional<uint64_t> stamp) {
+  forget_dropped(t);
   std::vector<std::pair<uint64_t, std::string>> written;
   if (!t._writes.empty()) {
     const uint64_t at = ++_last_commit;
@@ -251,13 +298,16 @@ void Store::apply(Transaction& t, std::optional<uint64_t> stamp) {
       for (auto& [key, pending] : writes) {
         written.emplace_back(table, key);
         auto& versions = rows.by_key[key];
-        // The unique values the row held go; those it holds now come.
+        // The unique values the row no longer holds go, those it takes come,
+        // and one it keeps stays as it was written.
         if (!versions.empty())
           for (const auto& name : versions.back().unique) {
+            if (std::find(pending.unique.begin(), pending.unique.end(), name) != pending.unique.end()) continue;
             const auto held = rows.unique.find(name);
-            if (held != rows.unique.end() && held->second == key) rows.unique.erase(held);
+            if (held != rows.unique.end() && held->second.key == key) rows.unique.erase(held);
           }
-        for (const auto& name : pending.unique) rows.unique[name] = key;
+        for (const auto& name : pending.unique)
+          if (const auto held = rows.unique.find(name); held == rows.unique.end() || held->second.key != key) rows.unique[name] = {key, stamp.value_or(at)};
         versions.push_back({at, stamp.value_or(at), std::move(pending.row), std::move(pending.unique)});
       }
     }
@@ -376,10 +426,10 @@ std::optional<std::string> Store::unique_holder(const Transaction& t, uint64_t t
       if (key != except && key != except_too && pending.row && std::find(pending.unique.begin(), pending.unique.end(), name) != pending.unique.end())
         return key;
   const auto held = rows.unique.find(name);
-  if (held == rows.unique.end() || held->second == except || held->second == except_too) return std::nullopt;
+  if (held == rows.unique.end() || held->second.key == except || held->second.key == except_too) return std::nullopt;
   // A row the transaction has itself changed holds what its change says.
-  if (own != t._writes.end() && own->second.contains(held->second)) return std::nullopt;
-  return held->second;
+  if (own != t._writes.end() && own->second.contains(held->second.key)) return std::nullopt;
+  return held->second.key;
 }
 
 std::optional<uint64_t> Store::locked_by_other(const Transaction& t, const std::vector<std::string>& names) const {

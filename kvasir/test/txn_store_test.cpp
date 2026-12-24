@@ -605,12 +605,12 @@ TEST(TxnStore, APreparedCommitIsSeenOnlyWhenFinished) {
   s.insert(t, 1, "a", {"u:1"}, row("1"), nullptr);
   const auto writes = s.prepare(t);
   ASSERT_TRUE(writes);
-  ASSERT_EQ(writes->size(), 1u);
-  EXPECT_EQ(writes->front().table, 1u);
-  EXPECT_EQ(writes->front().key, "a");
-  EXPECT_EQ(writes->front().expected, 0u);
-  EXPECT_EQ(writes->front().row, row("1"));
-  EXPECT_EQ(writes->front().unique, (std::vector<std::string>{"u:1"}));
+  ASSERT_EQ(writes->rows.size(), 1u);
+  EXPECT_EQ(writes->rows.front().table, 1u);
+  EXPECT_EQ(writes->rows.front().key, "a");
+  EXPECT_EQ(writes->rows.front().expected, 0u);
+  EXPECT_EQ(writes->rows.front().row, row("1"));
+  EXPECT_EQ(writes->rows.front().unique, (std::vector<std::string>{"u:1"}));
   auto other = s.begin();
   uint64_t holder = 0;
   EXPECT_TRUE(values(s, other, 1).empty());
@@ -636,7 +636,7 @@ TEST(TxnStore, ARowIsPreparedAgainstTheStampItWasCommittedAt) {
   s.update(b, 1, "k", "k", {}, row("2"), nullptr);
   const auto update = s.prepare(b);
   ASSERT_TRUE(update);
-  EXPECT_EQ(update->at(0).expected, 700u);
+  EXPECT_EQ(update->rows.at(0).expected, 700u);
   s.finish(b, 900);
   // A snapshot keeps the deleted row's versions in the store.
   auto reader = s.begin();
@@ -645,14 +645,14 @@ TEST(TxnStore, ARowIsPreparedAgainstTheStampItWasCommittedAt) {
   EXPECT_TRUE(s.remove(c, 1, "k"));
   const auto removal = s.prepare(c);
   ASSERT_TRUE(removal);
-  EXPECT_EQ(removal->at(0).expected, 900u);
-  EXPECT_FALSE(removal->at(0).row);
+  EXPECT_EQ(removal->rows.at(0).expected, 900u);
+  EXPECT_FALSE(removal->rows.at(0).row);
   s.finish(c, 950);
   auto d = s.begin();
   EXPECT_EQ(s.insert(d, 1, "k", {}, row("3"), nullptr), Store::Inserted::inserted);
   const auto again = s.prepare(d);
   ASSERT_TRUE(again);
-  EXPECT_EQ(again->at(0).expected, 0u);
+  EXPECT_EQ(again->rows.at(0).expected, 0u);
 }
 
 // Commits of different rows may finish out of their stamps' order. A snapshot
@@ -706,6 +706,114 @@ TEST(TxnStore, ATableDroppedAroundAPreparedCommit) {
   s.take_snapshot(reader, true);
   EXPECT_EQ(values(s, reader, 2), (std::vector<std::string>{"kept"}));
   EXPECT_EQ(s.keys(3), 0u);
+}
+
+// A unique name written, as "name expected>key", none for nobody.
+std::vector<std::string> names(const std::optional<Store::Prepared>& prepared) {
+  std::vector<std::string> out;
+  if (prepared)
+    for (const auto& n : prepared->names) out.push_back(n.name + " " + std::to_string(n.expected) + ">" + n.key.value_or("-"));
+  return out;
+}
+
+// The range checks a unique name as it checks a row, so a commit says which it
+// takes, moves and gives up, each against the stamp it was last written at. A
+// name that stays with its row was not written by that row's later commits.
+TEST(TxnStore, APreparedCommitTellsTheUniqueNamesItChanges) {
+  Store s;
+  auto a = s.begin();
+  s.insert(a, 1, "k1", {"u"}, row("1"), nullptr);
+  EXPECT_EQ(names(s.prepare(a)), (std::vector<std::string>{"u 0>k1"}));
+  s.finish(a, 700);
+  auto b = s.begin();
+  s.update(b, 1, "k1", "k1", {"u", "v"}, row("2"), nullptr);
+  EXPECT_EQ(names(s.prepare(b)), (std::vector<std::string>{"v 0>k1"}));
+  s.finish(b, 800);
+  // Moved to a row that sorts before the one that had it, and to one after.
+  auto c = s.begin();
+  EXPECT_TRUE(s.remove(c, 1, "k1"));
+  s.insert(c, 1, "k0", {"u"}, row("3"), nullptr);
+  s.insert(c, 1, "k2", {"v"}, row("4"), nullptr);
+  EXPECT_EQ(names(s.prepare(c)), (std::vector<std::string>{"u 700>k0", "v 800>k2"}));
+  s.finish(c, 900);
+  auto d = s.begin();
+  EXPECT_TRUE(s.remove(d, 1, "k0"));
+  EXPECT_EQ(names(s.prepare(d)), (std::vector<std::string>{"u 900>-"}));
+  s.finish(d, 950);
+  auto e = s.begin();
+  EXPECT_EQ(s.insert(e, 1, "k3", {"u"}, row("5"), nullptr), Store::Inserted::inserted);
+  EXPECT_EQ(names(s.prepare(e)), (std::vector<std::string>{"u 0>k3"}));
+}
+
+// Settled: the store holds what the agreement does and not what the
+// transaction wrote, all of it seen at once, and its locks go last.
+TEST(TxnStore, ASettledCommitLeavesWhatTheAgreementHolds) {
+  Store s;
+  auto seed = s.begin();
+  s.insert(seed, 1, "a", {"u"}, row("old"), nullptr);
+  s.insert(seed, 1, "b", {}, row("stays"), nullptr);
+  ASSERT_TRUE(s.prepare(seed));
+  s.finish(seed, 700);
+  auto t = s.begin();
+  s.update(t, 1, "a", "a", {"u"}, row("mine"), nullptr);
+  EXPECT_TRUE(s.remove(t, 1, "b"));
+  s.insert(t, 1, "c", {"v"}, row("mine"), nullptr);
+  ASSERT_TRUE(s.prepare(t));
+  auto before = s.begin();
+  EXPECT_EQ(values(s, before, 1), (std::vector<std::string>{"old", "stays"}));
+  bool woken = false;
+  auto other = s.begin();
+  EXPECT_EQ(s.wait(other.id(), t.id(), [&] { woken = true; }), Store::Wait::waiting);
+  // Another node's commit won row a; b was never deleted, c never written.
+  s.settle(t, {{1, "a", 800, row("theirs"), {"w"}}, {1, "b", 700, row("stays"), {}}, {1, "c", 0, std::nullopt, {}}},
+           {{1, "u", 0, std::nullopt}, {1, "v", 0, std::nullopt}, {1, "w", 800, "a"}});
+  EXPECT_TRUE(woken);
+  EXPECT_EQ(values(s, before, 1), (std::vector<std::string>{"old", "stays"}));
+  EXPECT_EQ(values(s, other, 1), (std::vector<std::string>{"theirs", "stays"}));
+  // The next writer writes against what was read, and u is free.
+  std::string duplicate;
+  EXPECT_EQ(s.insert(other, 1, "d", {"w"}, row("x"), &duplicate), Store::Inserted::duplicate);
+  EXPECT_EQ(duplicate, "w");
+  EXPECT_EQ(s.insert(other, 1, "d", {"u"}, row("x"), nullptr), Store::Inserted::inserted);
+  EXPECT_TRUE(s.remove(other, 1, "a"));
+  const auto next = s.prepare(other);
+  ASSERT_TRUE(next);
+  EXPECT_EQ(next->rows.at(0).expected, 800u);
+  EXPECT_EQ(names(next), (std::vector<std::string>{"u 0>d", "w 800>-"}));
+}
+
+// A name its row was to keep is not among those it wrote, yet another node's
+// commit may have given it up: read with the rest, it is free here too.
+TEST(TxnStore, ASettledCommitFreesANameItsRowKept) {
+  Store s;
+  auto seed = s.begin();
+  s.insert(seed, 1, "a", {"u"}, row("old"), nullptr);
+  ASSERT_TRUE(s.prepare(seed));
+  s.finish(seed, 700);
+  auto t = s.begin();
+  s.update(t, 1, "a", "a", {"u"}, row("mine"), nullptr);
+  const auto prepared = s.prepare(t);
+  ASSERT_TRUE(prepared);
+  EXPECT_TRUE(prepared->names.empty());
+  EXPECT_EQ(prepared->rows.at(0).unique, (std::vector<std::string>{"u"}));
+  s.settle(t, {{1, "a", 800, row("theirs"), {}}}, {{1, "u", 0, std::nullopt}});
+  auto next = s.begin();
+  EXPECT_EQ(s.insert(next, 1, "b", {"u"}, row("x"), nullptr), Store::Inserted::inserted);
+  EXPECT_EQ(names(s.prepare(next)), (std::vector<std::string>{"u 0>b"}));
+}
+
+// A table dropped while the outcome was not known does not come back.
+TEST(TxnStore, ASettledCommitDoesNotBringBackADroppedTable) {
+  Store s;
+  auto t = s.begin();
+  s.insert(t, 1, "a", {"u"}, row("1"), nullptr);
+  s.insert(t, 2, "a", {}, row("2"), nullptr);
+  ASSERT_TRUE(s.prepare(t));
+  s.drop_table(1);
+  s.settle(t, {{1, "a", 700, row("1"), {"u"}}, {2, "a", 700, row("2"), {}}}, {{1, "u", 700, "a"}});
+  EXPECT_EQ(s.keys(1), 0u);
+  auto reader = s.begin();
+  EXPECT_EQ(values(s, reader, 2), (std::vector<std::string>{"2"}));
 }
 
 }  // namespace

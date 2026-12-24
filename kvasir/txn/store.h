@@ -110,14 +110,50 @@ class Store {
     std::optional<Row> row;
     std::vector<std::string> unique;
   };
+  // A unique name it takes, moves or gives up: the stamp the name was last
+  // written at (0 for one nobody holds), and the key of the row that holds it
+  // now (none: nobody). A name that stays with its row is not written.
+  struct NameWrite {
+    uint64_t table = 0;
+    std::string name;
+    uint64_t expected = 0;
+    std::optional<std::string> key;
+  };
+  struct Prepared {
+    std::vector<Write> rows;
+    std::vector<NameWrite> names;
+  };
   // What `t` writes, by table and key. It keeps its locks, and nobody sees
-  // its writes; it runs nothing more, and ends by finish() or rollback().
-  // Nothing, and all of it rolled back, where commit() would be false.
-  [[nodiscard]] std::optional<std::vector<Write>> prepare(Transaction& t);
+  // its writes; it runs nothing more, and ends by finish(), settle() or
+  // rollback(). Nothing, and all of it rolled back, where commit() would be
+  // false.
+  [[nodiscard]] std::optional<Prepared> prepare(Transaction& t);
   // Decided, at `stamp`: its writes become visible as one commit and its
   // locks go. A table dropped since it was prepared stays gone; the rest of
   // the commit stands.
   void finish(Transaction& t, uint64_t stamp);
+  // A row, or a unique name, as the agreement was read to hold it: the stamp it
+  // was written at, and the row or the key it holds (none: absent or deleted).
+  struct AgreedRow {
+    uint64_t table = 0;
+    std::string key;
+    uint64_t stamp = 0;
+    std::optional<Row> row;
+    std::vector<std::string> unique;
+  };
+  struct AgreedName {
+    uint64_t table = 0;
+    std::string name;
+    uint64_t stamp = 0;
+    std::optional<std::string> key;
+  };
+  // Not known to be decided, or refused because this store was behind: `t`'s
+  // own writes are dropped, `rows` and `names` become the committed ones,
+  // visible as one commit, and its locks go. They are read since: every row it
+  // wrote, and every name it wrote, its rows were to hold, or those rows hold
+  // as read; a name one of its rows kept may have been given up elsewhere. A
+  // table dropped since stays gone.
+  void settle(Transaction& t, std::vector<AgreedRow> rows, std::vector<AgreedName> names);
   // Drops its writes and frees its locks.
   void rollback(Transaction& t);
   // Marks the start of a statement: what it adds can be undone alone.
@@ -238,8 +274,13 @@ class Store {
   };
   struct Rows {
     std::map<std::string, std::vector<Version>> by_key;
-    // Committed unique names, to the key of the row that holds each.
-    std::map<std::string, std::string> unique;
+    // Committed unique names, to the key of the row that holds each and the
+    // stamp the name was given to it at.
+    struct Held {
+      std::string key;
+      uint64_t stamp = 0;
+    };
+    std::map<std::string, Held> unique;
     // The commit sequence it was made at.
     uint64_t created = 0;
     uint64_t next_auto = 0;
@@ -297,6 +338,8 @@ class Store {
   // Its writes made visible at `stamp` (none given: the commit's own
   // sequence), leaving out tables dropped since; then its locks go.
   void apply(Transaction& t, std::optional<uint64_t> stamp) DANNAN_REQUIRES(_mutex);
+  // Leaves out what it wrote in tables dropped since it locked them.
+  void forget_dropped(Transaction& t) DANNAN_REQUIRES(_mutex);
   // The wakes of those waiting for `holder`, taken out to be called once the
   // lock is let go.
   std::vector<std::function<void()>> waking(uint64_t holder) DANNAN_REQUIRES(_mutex);
