@@ -88,11 +88,15 @@ it. What landed, and how, is in `TODO/COMPLETED.md`; this file is the plan.
   is built on Dagda's `feature/dannan-0160`, pinned, from its shared prefix
   (below).
   Branch `feature/storage` (off feature/cross-range), worktree
-  `build/wt-storage`, WIP on the forge, last 7606077. Its first build with DDL
-  as commits, of 713f7b9, and the suite once are going on node-e
-  (`build/storage-build.log`; the build of 4d43fb4 was stopped as superseded).
-  Last built and run
-  whole at 15cf3f3 on 2026-12-24, release, node-e: 688 of 688 and 5035 of 5035 statements. Of the 37
+  `build/wt-storage`, WIP on the forge, all pushed. Last built and run
+  whole 2026-12-24, release, node-e, with DDL as commits, two nodes' DDL and
+  `lock_wait_timeout`: 709 of 710 and 5035 of 5035 statements.
+  In hand: the one failure, `ExecSessionCommit.ADefinitionWaitsForAnothersCommit`.
+  The test is right: `Session::create_table` answers 1050 from a read made
+  before the definition's lock is taken, while another session's DROP TABLE is
+  still being decided; MySQL waits. `Session::alter_database` checks for its
+  database the same way. The mend: `Catalog::lock_database` and `lock_table`,
+  called first inside `Session::define`, and every check after them. Of the 37
   mutants one has run, and was caught; the rest run in the background
   (`build/storage-mutants-queue.txt`). Paused
   for the release's gate: start that script again after it, with faults added
@@ -128,15 +132,15 @@ it. What landed, and how, is in `TODO/COMPLETED.md`; this file is the plan.
   2. GCC 14 warns of an impossible memcmp length in `Range`'s defaulted `<=>`
      (its own header, `-Wstringop-overread`): believed false, not silenced;
   3. the rest of the design's stage 1: DDL as commits on the catalog's range
-     (the branch's copy of the storage design, "DDL as commits"). Written, not
-     passed, on the branch: the Store's half; `catalog::Catalog` over the
+     (the branch's copy of the storage design, "DDL as commits"). Written and built,
+     on the branch, one test failing (above): the Store's half; `catalog::Catalog` over the
      Store's table 0; the session's six statements through `Session::define`;
      `SlotRanges` over `row_codec`'s layout; their tests (713f7b9: the
      catalog's 8 kept and 4 added, 3 of the session, 1 of the Store); and two
-     nodes' DDL over the ranges in the simulator (7606077, not built:
+     nodes' DDL over the ranges in the simulator (7606077:
      `catalog_ddl_sim_test.cpp`, 5; the ledger's test bed moved to
      `test/ranges_ledger_world.h`), and the wait of a definition by
-     `lock_wait_timeout` (after 7606077, 1 test). Next: build the branch's tip, format it (clang-format
+     `lock_wait_timeout` (after 7606077, 1 test). Next: the mend above, format it (clang-format
      19), then its mutants
      (30 more faults are in the list, 67 in all). The crash schedules on disk come
      with opening. Found, for several nodes and not stage 1: a refused DROP
