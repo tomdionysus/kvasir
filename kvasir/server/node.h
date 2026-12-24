@@ -81,8 +81,8 @@ class Node {
  private:
   const NodeIdentity _identity;
   const exec::VariableRegistry _registry;
-  catalog::Catalog _catalog;
   txn::Store _rows;
+  catalog::Catalog _catalog{_rows};
   txn::StoreCommits _commits{_rows};
   const Accounts _accounts;
   VerifierCache _verifiers;

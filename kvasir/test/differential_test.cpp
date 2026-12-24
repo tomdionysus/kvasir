@@ -147,8 +147,8 @@ std::vector<std::string> answer(exec::DrivenSession& session, const std::string&
 
 void run(const std::string& name) {
   static const exec::VariableRegistry registry("ephemeral", "8.4.13-kvasir", "Kvasir - The Distributed Relational Database (in memory, not durable)");
-  catalog::Catalog node;
   txn::Store rows;
+  catalog::Catalog node{rows};
   const dannan::contract::SystemWallClock clock;
   exec::DrivenSession session(registry, node, rows, clock, exec::SessionInfo{"root", "localhost", 1});
   const auto cases = load(name);

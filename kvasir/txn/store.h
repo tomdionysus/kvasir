@@ -253,6 +253,16 @@ class Store {
     Row row;
   };
   std::vector<Keyed> current(Transaction& t, uint64_t table);
+  // The latest committed row under `key`, in no transaction, and the stamp it
+  // was committed at: nothing when there is none. Its values are left out when
+  // that stamp is `known`, the one the caller has already (0: none).
+  struct Latest {
+    uint64_t stamp = 0;
+    Row row;
+  };
+  std::optional<Latest> latest(uint64_t table, const std::string& key, uint64_t known = 0) const;
+  // The keys of the latest committed rows that start with `prefix`, in order.
+  std::vector<std::string> latest_keys(uint64_t table, const std::string& prefix) const;
 
   // AUTO_INCREMENT: `count` values from the table's counter, the first
   // returned; it starts at `start` the first time.

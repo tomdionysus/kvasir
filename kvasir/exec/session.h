@@ -263,6 +263,9 @@ class Session : private VariableSource {
   // Commits _transaction at once if it wrote nothing (false: refused), or
   // hands it over.
   bool hand_over();
+  // A DDL statement's change of the catalog, in a transaction of its own that
+  // is handed over when it wrote something, and dropped when it throws.
+  Outcome define(const std::function<Outcome(txn::Transaction&)>& change);
   Outcome create_database(const sql::Statement& statement);
   Outcome alter_database(const sql::Statement& statement);
   Outcome drop_database(const sql::Statement& statement);
@@ -404,6 +407,12 @@ class Session : private VariableSource {
   // be run again.
   std::unique_ptr<txn::Transaction> _deciding;
   std::variant<std::monostate, Outcome, SqlError> _kept;
+  // The database whose drop, or new defaults, the commit awaited brings.
+  struct Redefined {
+    std::string name;
+    bool dropped = false;
+  };
+  std::optional<Redefined> _redefined;
   // LAST_INSERT_ID(): the first value the last INSERT that made one made.
   uint64_t _last_insert_id = 0;
   // The transaction id a lock wait is registered for, if one is.

@@ -7,19 +7,23 @@
 
 #pragma once
 
+#include <cstdint>
 #include <string>
 
 #include "kvasir/catalog/catalog.h"
 #include "kvasir/catalog/table.h"
 
-// The catalog as rows of a range of its own (TODO/2026-12-24-storage-design.md,
-// "The shape"): a row for each database, under its name, and one for each table,
+// The catalog as rows of a table of its own (TODO/2026-12-24-storage-design.md,
+// "DDL as commits"): a row for each database, under its name, and one for each table,
 // under its database's name and its own.
 namespace kvasir::catalog {
 
 std::string database_key(const std::string& name);
 // No name holds a NUL, so one ends the database's.
 std::string table_key(const TableName& name);
+// The unique name a table's row holds for its id, so that two nodes creating at
+// once never commit two tables with one.
+std::string id_name(uint64_t id);
 bool is_table_key(const std::string& key) noexcept;
 
 std::string encode_database(const Database& database);

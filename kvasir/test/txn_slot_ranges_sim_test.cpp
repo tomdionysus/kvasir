@@ -60,9 +60,9 @@ struct Bed {
       catalog::Table table;
       table.name = name;
       table.id = *id;
-      value = catalog::encode_table(table);
+      value = encode_row({{catalog::encode_table(table)}, {catalog::id_name(*id)}});
     }
-    EXPECT_EQ(world.commit_ranges(at, {{catalog_range, {{catalog::table_key({"d", name}), expected, value}}}}), Answer::committed);
+    EXPECT_EQ(world.commit_ranges(at, {{catalog_range, {{row_key(catalog::table_key({"d", name})), expected, value}}}}), Answer::committed);
     return world.told();
   }
 
@@ -76,7 +76,7 @@ TEST(TxnSlotRangesSim, ASlotsRangesAreWhatTheCatalogHoldsNow) {
   Bed b;
   EXPECT_EQ(b.in(1, 1), Names{catalog_name});
   EXPECT_EQ(b.in(1, 2), Names{});
-  ASSERT_EQ(b.world.commit_ranges(0, {{catalog_range, {{catalog::database_key("d"), 0, catalog::encode_database({"d", "", ""})}}}}), Answer::committed);
+  ASSERT_EQ(b.world.commit_ranges(0, {{catalog_range, {{row_key(catalog::database_key("d")), 0, encode_row({{catalog::encode_database({"d", "", ""})}, {}})}}}}), Answer::committed);
   const auto one = b.define(0, "a", 1);
   b.define(0, "b", 2);
   b.define(0, "c", 3);
@@ -99,7 +99,7 @@ TEST(TxnSlotRangesSim, ACatalogNotToBeHadIsNoList) {
 TEST(TxnSlotRangesSim, ADamagedDefinitionIsToldAndIsNoList) {
   Bed b;
   b.define(0, "a", 1);
-  ASSERT_EQ(b.world.commit_ranges(0, {{catalog_range, {{catalog::table_key({"d", "b"}), 0, "nonsense"}}}}), Answer::committed);
+  ASSERT_EQ(b.world.commit_ranges(0, {{catalog_range, {{row_key(catalog::table_key({"d", "b"})), 0, "nonsense"}}}}), Answer::committed);
   EXPECT_FALSE(b.in(1, 1));
   EXPECT_EQ(b.damaged, std::vector<Range>{catalog_range});
 }

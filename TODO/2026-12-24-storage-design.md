@@ -106,8 +106,11 @@ must be seen to fail first. The design it serves is
 ## DDL as commits
 
 Designed 2026-12-24 from the code as it stands. Written: the Store's half,
-`make_table` and `unmake_table` (16c3262, 7 tests). Not written: the catalog as
-table 0, `Catalog` reading it, and the session's statements.
+`make_table` and `unmake_table` (16c3262, 7 tests); then, not yet built, the
+catalog as table 0, `Catalog` over the Store (`Store::latest`, `latest_keys`),
+the session's statements (`Session::define`), and `SlotRanges` reading the
+catalog's keys and rows as `row_codec` lays them. Not written: `Home` for table
+0 at the root (opening), and the crash schedules.
 
 - **The catalog is a table of the Store**, with a reserved id (0), whose rows
   are `catalog_codec`'s. So `Transaction`, locks, `Commits`, `LedgerCommits`,
@@ -119,6 +122,13 @@ table 0, `Catalog` reading it, and the session's statements.
   be told of a commit. Why: a commit whose outcome is unknown is settled after
   its session has been answered, perhaps after it has gone, and a copy filled
   by the session would then be wrong with nobody to mend it.
+- **Each change first locks the catalog rows it depends on**, by name, there or
+  not, and then reads the latest committed: what it found cannot change before
+  it commits. One that meets another's lock rolls back and waits for it, as a
+  row's writer does. The session's own state (a current database dropped or
+  given other defaults) changes when the commit is answered, not before.
+- **Databases are decoded each time they are asked for**; only tables, which
+  every statement looks up, are kept decoded.
 - **A DDL statement** commits the open transaction first and waits for it (as
   now), then opens one of its own, checks, writes, and hands it over as a
   statement that commits last. Its outcome is kept until the commit is

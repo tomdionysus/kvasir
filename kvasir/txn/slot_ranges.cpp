@@ -14,6 +14,7 @@
 #include "dannan/net/codec.h"
 #include "kvasir/catalog/catalog_codec.h"
 #include "kvasir/txn/range_commit.h"
+#include "kvasir/txn/row_codec.h"
 
 namespace kvasir::txn {
 
@@ -45,13 +46,16 @@ void SlotRanges::in(dannan::agree::Slot slot, Done done) {
 std::vector<dannan::agree::Name> SlotRanges::found(dannan::agree::Slot slot, const RangeState& catalog) const {
   std::set<dannan::agree::Name> names;
   if (_settings.catalog.slot == slot) names.insert(_settings.catalog.name);
-  const auto add = [&](const std::optional<std::string>& definition) {
-    if (!definition) return;
-    auto range = _home(catalog::decode_table(*definition).id);
+  const auto add = [&](const std::optional<std::string>& stored) {
+    if (!stored) return;
+    const auto row = decode_row(*stored).row;
+    if (row.empty() || !row[0]) throw dannan::net::DecodeError("a table's row holds no definition");
+    auto range = _home(catalog::decode_table(*row[0]).id);
     if (range.slot == slot) names.insert(std::move(range.name));
   };
+  const auto rows = row_key("");
   for (const auto& [key, row] : catalog.rows) {
-    if (!catalog::is_table_key(key)) continue;
+    if (!key.starts_with(rows) || !catalog::is_table_key(key.substr(rows.size()))) continue;
     if (!row.versions.empty()) add(row.versions.front().value);
     // One not yet decided may be of the transaction that is being finished.
     if (row.intent) add(row.intent->value);

@@ -549,6 +549,23 @@ void Session::begin_definition() {
   refuse_read_only();
 }
 
+Outcome Session::define(const std::function<Outcome(txn::Transaction&)>& change) {
+  auto t = std::make_unique<txn::Transaction>(_rows.begin());
+  try {
+    auto outcome = change(*t);
+    // IF EXISTS and IF NOT EXISTS may leave nothing to commit.
+    if (t->has_writes())
+      _deciding = std::move(t);
+    else
+      _rows.rollback(*t);
+    return outcome;
+  } catch (...) {
+    _rows.rollback(*t);
+    _redefined.reset();
+    throw;
+  }
+}
+
 void Session::rollback() {
   if (_transaction) _rows.rollback(*_transaction);
   _transaction.reset();
@@ -1029,6 +1046,7 @@ void Session::commit_first() {
 std::optional<Outcome> Session::commit_answered(txn::Commits::Answer answer) {
   auto kept = std::exchange(_kept, {});
   const bool ran = !std::holds_alternative<std::monostate>(kept);
+  const auto redefined = std::exchange(_redefined, {});
   if (answer != txn::Commits::Answer::committed) {
     const auto e = commit_error(answer);
     if (ran) {
@@ -1040,6 +1058,11 @@ std::optional<Outcome> Session::commit_answered(txn::Commits::Answer answer) {
       record_error(e.code(), e.what());
     }
     throw e;
+  }
+  // The current database, dropped or given other defaults by this commit.
+  if (redefined && _database == redefined->name) {
+    if (redefined->dropped) _database.reset();
+    follow_database();
   }
   if (const auto* e = std::get_if<SqlError>(&kept)) throw SqlError(*e);
   if (!ran) return std::nullopt;
@@ -5521,6 +5544,17 @@ DatabaseOptions read_database_options(const std::vector<sql::DatabaseOption>& op
   return out;
 }
 
+using Changed = catalog::Catalog::Changed;
+
+// A change of the catalog, tried: one that meets another's lock waits for it.
+template <class Change>
+Changed written(const txn::Transaction& t, const Change& change) {
+  uint64_t holder = 0;
+  const auto changed = change(holder);
+  if (changed == Changed::locked) throw LockWaitNeeded(t.id(), holder);
+  return changed;
+}
+
 [[noreturn]] void refuse_encryption() { throw SqlError(er_not_supported_yet, "42000", "This version of Kvasir doesn't yet support 'ENCRYPTION = 'Y''"); }
 
 }  // namespace
@@ -5551,12 +5585,14 @@ Outcome Session::create_database(const sql::Statement& statement) {
   // One row affected even when IF NOT EXISTS finds it there (observed).
   Outcome outcome;
   outcome.affected_rows = 1;
-  if (!_catalog.create_database(std::move(database))) {
-    const std::string message = "Can't create database '" + name + "'; database exists";
-    if (!statement.if_exists) throw SqlError(1007, "HY000", message);
-    _warnings.push_back({"Note", 1007, message});
-  }
-  return outcome;
+  return define([&](txn::Transaction& t) {
+    if (written(t, [&](uint64_t& holder) { return _catalog.create_database(t, database, holder); }) == Changed::exists) {
+      const std::string message = "Can't create database '" + name + "'; database exists";
+      if (!statement.if_exists) throw SqlError(1007, "HY000", message);
+      _warnings.push_back({"Note", 1007, message});
+    }
+    return outcome;
+  });
 }
 
 Outcome Session::alter_database(const sql::Statement& statement) {
@@ -5569,13 +5605,15 @@ Outcome Session::alter_database(const sql::Statement& statement) {
   if (!_catalog.database(name)) throw missing();
   if (options.encrypted) refuse_encryption();
   if (options.read_only) throw SqlError(er_not_supported_yet, "42000", "This version of Kvasir doesn't yet support 'READ ONLY = 1'");
-  if (options.collation) {
-    if (!_catalog.alter_database({name, options.collation->charset, options.collation->name})) throw missing();
-    if (_database == name) follow_database();
-  }
   Outcome outcome;
   outcome.affected_rows = 1;
-  return outcome;
+  if (!options.collation) return outcome;
+  return define([&](txn::Transaction& t) {
+    const catalog::Database altered{name, options.collation->charset, options.collation->name};
+    if (written(t, [&](uint64_t& holder) { return _catalog.alter_database(t, altered, holder); }) == Changed::missing) throw missing();
+    _redefined = Redefined{name, false};
+    return outcome;
+  });
 }
 
 std::string Session::connection_text(const Value& value, const ResultType& type) const {
@@ -5814,26 +5852,22 @@ void Session::deallocate_named(const sql::Statement& statement) {
 Outcome Session::drop_database(const sql::Statement& statement) {
   const auto& name = statement.database;
   check_database_name(name);
-  // A row affected for each table dropped with it (observed).
-  Outcome outcome;
-  size_t tables = 0;
-  std::vector<uint64_t> ids;
-  for (const auto& table : _catalog.table_names(name).value_or(std::vector<std::string>{}))
-    if (const auto found = _catalog.table({name, table})) ids.push_back(found->id);
-  if (_catalog.database(name))
-    for (const auto id : ids) _rows.drop_table(id);
-  if (!_catalog.drop_database(name, &tables)) {
-    const std::string message = "Can't drop database '" + name + "'; database doesn't exist";
-    if (!statement.if_exists) throw SqlError(1008, "HY000", message);
-    _warnings.push_back({"Note", 1008, message});
-  } else if (_database == name) {
-    _database.reset();
-    follow_database();
-  }
-  outcome.affected_rows = tables;
-  // Set whether or not there was one to drop (observed).
-  outcome.status = protocol::status::database_dropped;
-  return outcome;
+  return define([&](txn::Transaction& t) {
+    size_t tables = 0;
+    if (written(t, [&](uint64_t& holder) { return _catalog.drop_database(t, name, tables, holder); }) == Changed::missing) {
+      const std::string message = "Can't drop database '" + name + "'; database doesn't exist";
+      if (!statement.if_exists) throw SqlError(1008, "HY000", message);
+      _warnings.push_back({"Note", 1008, message});
+    } else {
+      _redefined = Redefined{name, true};
+    }
+    Outcome outcome;
+    // A row affected for each table dropped with it (observed).
+    outcome.affected_rows = tables;
+    // Set whether or not there was one to drop (observed).
+    outcome.status = protocol::status::database_dropped;
+    return outcome;
+  });
 }
 
 Outcome Session::show_databases(const sql::Statement& statement) {
@@ -5886,16 +5920,12 @@ Outcome Session::create_table(const sql::Statement& statement) {
   context.no_engine_substitution = has_mode(_variables.text("sql_mode"), "NO_ENGINE_SUBSTITUTION");
   context.eval = eval_settings();
   auto table = define_table(spec, collation, context, _warnings);
-  switch (_catalog.create_table(database, std::move(table))) {
-    case catalog::Catalog::Created::created:
-      _rows.create_table(_catalog.table({database, name})->id);
-      return {};
-    case catalog::Catalog::Created::exists:
-      return already();
-    case catalog::Catalog::Created::no_database:
-      throw SqlError(er_bad_db_error, "42000", "Unknown database '" + database + "'");
-  }
-  return {};
+  return define([&](txn::Transaction& t) -> Outcome {
+    const auto changed = written(t, [&](uint64_t& holder) { return _catalog.create_table(t, database, table, holder); });
+    if (changed == Changed::exists) return already();
+    if (changed == Changed::no_database) throw SqlError(er_bad_db_error, "42000", "Unknown database '" + database + "'");
+    return {};
+  });
 }
 
 Outcome Session::drop_table(const sql::Statement& statement) {
@@ -5906,34 +5936,28 @@ Outcome Session::drop_table(const sql::Statement& statement) {
     if (std::find(names.begin(), names.end(), name) != names.end()) throw SqlError(1066, "42000", "Not unique table/alias: '" + name.name + "'");
     names.push_back(std::move(name));
   }
-  // Their rows go with them.
-  std::vector<uint64_t> ids;
-  for (const auto& name : names)
-    if (const auto found = _catalog.table(name)) ids.push_back(found->id);
-  const auto missing = _catalog.drop_tables(names, statement.if_exists);
-  if (missing.empty() || statement.if_exists)
-    for (const auto id : ids) _rows.drop_table(id);
-  if (!missing.empty()) {
-    if (!statement.if_exists) {
+  return define([&](txn::Transaction& t) -> Outcome {
+    std::vector<catalog::TableName> missing;
+    if (written(t, [&](uint64_t& holder) { return _catalog.drop_tables(t, names, statement.if_exists, missing, holder); }) == Changed::missing) {
       std::string list;
       for (const auto& m : missing) list += (list.empty() ? "" : ",") + m.database + "." + m.name;
       throw SqlError(1051, "42S02", "Unknown table '" + list + "'");
     }
     for (const auto& m : missing) _warnings.push_back({"Note", 1051, "Unknown table '" + m.database + "." + m.name + "'"});
-  }
-  return {};
+    return {};
+  });
 }
 
 Outcome Session::truncate_table(const sql::Statement& statement) {
-  const auto& written = statement.tables.front();
-  const catalog::TableName name{database_of(written), written.back()};
+  const auto& named = statement.tables.front();
+  const catalog::TableName name{database_of(named), named.back()};
   refuse_information_schema(name.database);
-  const auto was = _catalog.truncate_table(name);
-  // A database that is not there is not told apart (observed).
-  if (!was) throw SqlError(1146, "42S02", "Table '" + name.database + "." + name.name + "' doesn't exist");
-  _rows.drop_table(*was);
-  _rows.create_table(_catalog.table(name)->id);
-  return {};
+  return define([&](txn::Transaction& t) -> Outcome {
+    // A database that is not there is not told apart (observed).
+    if (written(t, [&](uint64_t& holder) { return _catalog.truncate_table(t, name, holder); }) == Changed::missing)
+      throw SqlError(1146, "42S02", "Table '" + name.database + "." + name.name + "' doesn't exist");
+    return {};
+  });
 }
 
 Outcome Session::show_tables(const sql::Statement& statement) {

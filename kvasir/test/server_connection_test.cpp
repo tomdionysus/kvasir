@@ -228,8 +228,8 @@ std::vector<Packet> packets(const Bytes& bytes) {
 struct Bed {
   boost::asio::io_context io;
   std::shared_ptr<FakeTransport> transport = std::make_shared<FakeTransport>(io);
-  catalog::Catalog node;
   txn::Store rows;
+  catalog::Catalog node{rows};
   FakeCommits commits{rows};
   dannan::test::SteppedTime time;
   dannan::test::SteppedWall clock;

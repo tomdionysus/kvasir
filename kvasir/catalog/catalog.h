@@ -17,17 +17,20 @@
 
 #include "dannan/contract/thread_safety.h"
 #include "kvasir/catalog/table.h"
+#include "kvasir/txn/store.h"
 
-// The catalog: the databases and tables a node holds, so far in memory on one
-// node (step 2). In the cluster it becomes agreed state with a version (the
-// design's "DDL"); its users see only this interface. Database and table
+// The catalog: the databases and tables, as rows of one table of the store
+// (`catalog_table`, laid out by catalog_codec). A change is written by a
+// transaction and comes with its commit, as any row does; what is read is the
+// latest committed. The catalog keeps no copy to be told of a commit: one whose
+// outcome was unknown is settled after its session has gone. Database and table
 // names are compared as bytes, case and all, as MySQL compares them with
-// lower_case_table_names = 0 (observed on the reference server). The
-// SQL-level checks (a name's length and form, a table's definition) are the
-// session's.
+// lower_case_table_names = 0 (observed on the reference server). The SQL-level
+// checks (a name's length and form, a table's definition) are the session's.
 //
-// Thread safety: every operation takes the catalog's one lock, held only for
-// the operation; safe from any thread. No operation waits on anything else.
+// Thread safety: safe from any thread. The catalog's lock guards only the
+// definitions it has decoded; the store's is taken inside it, never the other
+// way round. No operation waits on anything else.
 namespace kvasir::catalog {
 
 struct Database {
@@ -45,42 +48,56 @@ struct TableName {
   friend auto operator<=>(const TableName&, const TableName&) = default;
 };
 
+// The store's table that holds the catalog; other tables' ids start at 1.
+inline constexpr uint64_t catalog_table = 0;
+
 class Catalog {
  public:
-  // False, and nothing changed, when a database of that name exists.
-  bool create_database(Database database);
+  explicit Catalog(txn::Store& store) : _store(store) {}
+
+  // What a change came to. Only `done` wrote anything; after `locked` the
+  // caller rolls `t` back, waits for `holder` and starts again.
+  enum class Changed : uint8_t { done, exists, missing, no_database, locked };
+  // Each change is written by `t`, a transaction of its own, and is seen by
+  // nobody before its commit.
+  Changed create_database(txn::Transaction& t, const Database& database, uint64_t& holder);
   // Gives the database of that name these defaults; its tables keep theirs.
-  // False, and nothing changed, when none of that name exists.
-  bool alter_database(Database database);
-  // False when none of that name exists. Its tables go with it; `tables`,
-  // when given, is set to how many.
-  bool drop_database(const std::string& name, size_t* tables = nullptr);
+  Changed alter_database(txn::Transaction& t, const Database& database, uint64_t& holder);
+  // Its tables go with it; `tables` is set to how many.
+  Changed drop_database(txn::Transaction& t, const std::string& name, size_t& tables, uint64_t& holder);
+  // Adds the table to the database, giving it its id. The database's row is
+  // written too, as it was: a DROP DATABASE elsewhere cannot commit beside it.
+  Changed create_table(txn::Transaction& t, const std::string& database, Table table, uint64_t& holder);
+  // Drops the tables named, all or none; `missing` is set to those not found,
+  // in the order given. With `if_exists` the ones found are dropped all the
+  // same.
+  Changed drop_tables(txn::Transaction& t, const std::vector<TableName>& names, bool if_exists, std::vector<TableName>& missing, uint64_t& holder);
+  // Makes the table anew, as another of the same definition: a new id, and
+  // AUTO_INCREMENT from 1.
+  Changed truncate_table(txn::Transaction& t, const TableName& name, uint64_t& holder);
+
   // A read that finds nothing succeeds with nothing.
   std::optional<Database> database(const std::string& name) const;
   // Every database's name, in byte order.
   std::vector<std::string> database_names() const;
-
-  enum class Created : uint8_t { created, exists, no_database };
-  // Adds the table to the database, giving it its id; nothing changes unless
-  // it is created.
-  Created create_table(const std::string& database, Table table);
-  // Drops the tables named, all or none: the names not found, in the order
-  // given. With `if_exists` the ones found are dropped all the same;
-  // without, nothing is dropped when any is missing.
-  std::vector<TableName> drop_tables(const std::vector<TableName>& names, bool if_exists);
-  // Makes the table anew, as another of the same definition: a new id, and
-  // AUTO_INCREMENT from 1. The id it had; nothing when there is no such table.
-  std::optional<uint64_t> truncate_table(const TableName& name);
   std::optional<Table> table(const TableName& name) const;
   // The database's tables' names in byte order; nothing when there is no
   // such database.
   std::optional<std::vector<std::string>> table_names(const std::string& database) const;
 
  private:
+  struct Decoded {
+    uint64_t stamp = 0;
+    Table table;
+  };
+  // Writes the table under an id no other table has, and makes its rows.
+  bool write_new(txn::Transaction& t, const std::string& key, Table table, bool replaces, uint64_t& holder);
+  bool remove_table(txn::Transaction& t, const TableName& name, uint64_t id, uint64_t& holder);
+
+  txn::Store& _store;
   mutable dannan::contract::Mutex _mutex;
-  std::map<std::string, Database> _databases DANNAN_GUARDED_BY(_mutex);
-  std::map<TableName, Table> _tables DANNAN_GUARDED_BY(_mutex);
-  uint64_t _next_table_id DANNAN_GUARDED_BY(_mutex) = 1;
+  // By the table's key, each good while its row's stamp is the one it had.
+  mutable std::map<std::string, Decoded> _decoded DANNAN_GUARDED_BY(_mutex);
 };
 
 }  // namespace kvasir::catalog

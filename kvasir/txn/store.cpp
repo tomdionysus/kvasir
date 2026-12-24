@@ -588,6 +588,27 @@ bool Store::remove(Transaction& t, uint64_t table, const std::string& key, uint6
   return true;
 }
 
+std::optional<Store::Latest> Store::latest(uint64_t table, const std::string& key, uint64_t known) const {
+  dannan::contract::Lock lock(_mutex);
+  const auto held = _tables.find(table);
+  if (held == _tables.end()) return std::nullopt;
+  const auto found = held->second.by_key.find(key);
+  if (found == held->second.by_key.end() || !found->second.back().row) return std::nullopt;
+  const auto& version = found->second.back();
+  return Latest{version.stamp, version.stamp == known ? Row{} : *version.row};
+}
+
+std::vector<std::string> Store::latest_keys(uint64_t table, const std::string& prefix) const {
+  dannan::contract::Lock lock(_mutex);
+  std::vector<std::string> keys;
+  const auto held = _tables.find(table);
+  if (held == _tables.end()) return keys;
+  const auto& rows = held->second.by_key;
+  for (auto it = rows.lower_bound(prefix); it != rows.end() && it->first.starts_with(prefix); ++it)
+    if (it->second.back().row) keys.push_back(it->first);
+  return keys;
+}
+
 std::vector<Row> Store::rows(Transaction& t, uint64_t table) {
   dannan::contract::Lock lock(_mutex);
   if (!t._snapshot) set_snapshot(t, _last_commit);

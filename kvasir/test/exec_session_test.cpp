@@ -36,16 +36,16 @@ const VariableRegistry& registry() {
   return r;
 }
 
-// The node's catalog, which every session of a node shares.
-catalog::Catalog& node_catalog() {
-  static catalog::Catalog c;
-  return c;
-}
-
-// And its rows.
+// The node's rows, which every session of a node shares.
 txn::Store& node_store() {
   static txn::Store s;
   return s;
+}
+
+// And its catalog.
+catalog::Catalog& node_catalog() {
+  static catalog::Catalog c(node_store());
+  return c;
 }
 
 // The real clock, for the tests that need no particular time.
@@ -388,8 +388,8 @@ TEST(ExecSession, ParseRecordsItsRefusals) {
 // database's pair; setting either warns it will become read-only, and
 // carries the other with it.
 TEST(ExecSession, TheDatabaseCharacterSet) {
-  catalog::Catalog cat;
   txn::Store rows;
+  catalog::Catalog cat{rows};
   auto s = make(cat, rows);
   using V = std::vector<std::string>;
   const auto pair = [&] { return row(run(s, "SELECT @@character_set_database, @@collation_database")); };
@@ -551,8 +551,8 @@ constexpr uint16_t binary_set = 63, ai_ci = 255, bin_flag = c::binary, unsigned_
 const Typed longlong_param{f::longlong, binary_set, 21, 0, bin_flag};
 
 struct PreparedBed {
-  catalog::Catalog node;
   txn::Store rows;
+  catalog::Catalog node{rows};
   DrivenSession s;
   explicit PreparedBed(uint16_t collation = 255) : s(registry(), node, rows, wall(), SessionInfo{"root", "10.0.0.1", 7, collation}) {
     for (const char* sql :
@@ -1660,8 +1660,8 @@ TEST(ExecSession, ClockDefaults) {
     uint64_t unix_ms() const noexcept override { return ms; }
   } clock;
   clock.ms = 1709210096789;  // 2024-02-29 12:34:56.789 UTC
-  catalog::Catalog node;
   txn::Store rows;
+  catalog::Catalog node{rows};
   DrivenSession s(registry(), node, rows, clock, SessionInfo{"root", "localhost", 1});
   run(s, "CREATE DATABASE c; USE c");
   run(s,
@@ -1742,8 +1742,8 @@ TEST(ExecSession, AGeneratedColumnNameIsCutTo255Bytes) {
 // only the list's columns: else 3065, naming the expression's position and
 // the first other column (observed on MySQL 8.4.13).
 TEST(ExecSession, DistinctOrdersOnlyByWhatItLists) {
-  catalog::Catalog node;
   txn::Store rows;
+  catalog::Catalog node{rows};
   auto s = make(node, rows);
   run(s, "CREATE DATABASE kv_d");
   run(s, "CREATE TABLE kv_d.t (a INT PRIMARY KEY, b INT, c INT)");
@@ -1819,9 +1819,10 @@ TEST(ExecSession, AnAliasIsTrimmedAndCutWithAWarning) {
 // CREATE DATABASE, DROP DATABASE, SHOW DATABASES and USE, observed on MySQL
 // 8.4.13, 2026-11-16 (lower_case_table_names = 0).
 TEST(ExecSession, Databases) {
-  catalog::Catalog node;
-  auto s = make(node);
-  auto other = make(node);
+  txn::Store rows;
+  catalog::Catalog node{rows};
+  auto s = make(node, rows);
+  auto other = make(node, rows);
   const auto expect_refused = [&](const std::string& sql, uint16_t code, const std::string& state, const std::string& message) {
     SCOPED_TRACE(sql);
     const auto r = refusal(s, sql);
@@ -1928,8 +1929,8 @@ std::vector<Shape> shapes(const Outcome& o) {
 
 // A session on a node of its own, with database pt current.
 struct TableBed {
-  catalog::Catalog node;
   txn::Store rows;
+  catalog::Catalog node{rows};
   DrivenSession s = make(node, rows);
   TableBed() { run(s, "CREATE DATABASE pt; USE pt"); }
   // Another client of the same node.

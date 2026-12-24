@@ -58,8 +58,8 @@ Packet command(uint8_t code, std::string_view body = {}, uint8_t sequence = 0) {
 
 // What a node hands its connections, for the length of a test.
 struct TestNode {
-  catalog::Catalog node;
   txn::Store rows;
+  catalog::Catalog node{rows};
   SteppedTime time;
   dannan::test::SteppedWall clock;
   NodeStatistics stats{time};

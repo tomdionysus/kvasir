@@ -128,6 +128,8 @@ std::string database_key(const std::string& name) { return "d" + name; }
 
 std::string table_key(const TableName& name) { return "t" + name.database + '\0' + name.name; }
 
+std::string id_name(uint64_t id) { return "i" + std::to_string(id); }
+
 bool is_table_key(const std::string& key) noexcept { return key.starts_with('t'); }
 
 std::string encode_database(const Database& database) {
