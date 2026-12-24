@@ -88,13 +88,15 @@ it. What landed, and how, is in `TODO/COMPLETED.md`; this file is the plan.
   is built on Dagda's `feature/dannan-0160`, pinned, from its shared prefix
   (below).
   Branch `feature/storage` (off feature/cross-range), worktree
-  `build/wt-storage`, WIP on the forge, last 15cf3f3 (formatted; develop with
-  max_allowed_packet merged in). Built and run whole on 2026-12-24 at
-  15cf3f3, release, node-e: 688 of 688 and 5035 of 5035 statements. Of the 37
+  `build/wt-storage`, WIP on the forge, last 4d43fb4 (develop with the TLS
+  mend and the version mend merged in; the Store making and dropping tables'
+  rows, 16c3262, 7 tests more). That commit's first build and run is going on
+  node-e (`build/storage-build.log`): 695 tests expected. Last built and run
+  whole at 15cf3f3 on 2026-12-24, release, node-e: 688 of 688 and 5035 of 5035 statements. Of the 37
   mutants one has run, and was caught; the rest run in the background
   (`build/storage-mutants-queue.txt`). Paused
-  for the release's gate: start that script again after it. develop with the
-  TLS mend is merged in (64428aa, not yet built). Written (the design says how each
+  for the release's gate: start that script again after it, with faults added
+  for 16c3262's code. Written (the design says how each
   works):
   - `Store`'s commit split into `prepare` and `finish` (fa35615, 5 tests); a
     row's version is its commit's stamp (c58b3b5, 1 test added);
