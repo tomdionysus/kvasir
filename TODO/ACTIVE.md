@@ -137,6 +137,14 @@ it. What landed, and how, is in `TODO/COMPLETED.md`; this file is the plan.
   and a session waiting on a background job never sees the request. Two runs
   went on over cores given to others that way. `build/held.sh` runs a command
   on a machine and, asked to yield or its claim gone, stops it and releases.
+  Its first form took the word "yields" in our own job text for a request, and
+  the mutant queue took and gave back cores 132 times; it now matches the
+  board's marker alone, and the queue stops after three stops with nothing done.
+- **0.2.0 can agree a classical group with a client able to do the hybrid**
+  (the coordinator's notice, 2026-12-24; Louhi's finding): the MySQL
+  listener's groups were joined with ':', one tuple to OpenSSL 3.5. Mended on
+  develop with '/'; the test red on the old code, then 598 of 598 and 5035 of
+  5035, release, node-b, Dannan 0.15.0. Waits on the maintainer: a 0.2.1 for it.
 - **Then:** the Tir Admin plugin, then the SQL surface (Decisions).
   Dagda 0.9.0 is one-way (custody v2, unreadable by 0.8.x), 0.10.0 a second.
 - **Waits on others:** Dannan's 0.16.0 tag (all Kvasir asked of it is on its
