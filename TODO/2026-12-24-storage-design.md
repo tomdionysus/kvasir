@@ -82,8 +82,9 @@ must be seen to fail first. The design it serves is
    in the commit that used it, so a value a committed row holds is never given
    again after a restart. A value taken by a transaction that never committed
    may be, as the manual allows for InnoDB after a crash. How (decided
-   2026-12-24; the range's half is written, 4f0dc3a, not built; the Store's,
-   the ledger's and the session's are not): a counter written as a row, at the version it was
+   2026-12-24; written, 4f0dc3a and 532bab7, not built: a commit carries
+   the counters of each table it writes, and settling raises the Store's to
+   those read; reading them at opening is item 6): a counter written as a row, at the version it was
    read at, would make concurrent inserts into one table refuse one another
    with 1213, which MySQL's never do. So a range holds counters beside its rows
    (`RangeState::counters`, by name, no versions and no intent), and a

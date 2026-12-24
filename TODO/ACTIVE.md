@@ -94,7 +94,7 @@ it. What landed, and how, is in `TODO/COMPLETED.md`; this file is the plan.
   is built on Dagda's `feature/dannan-0160`, pinned, from its shared prefix
   (below).
   Branch `feature/storage` (off feature/cross-range), worktree
-  `build/wt-storage`, WIP on the forge, last 4f0dc3a, **nothing on it built or
+  `build/wt-storage`, WIP on the forge, last 532bab7, **nothing on it built or
   run yet** beyond what came from cross-range. Written (the design says how each
   works):
   - `Store`'s commit split into `prepare` and `finish` (fa35615, 5 tests); a
@@ -112,7 +112,8 @@ it. What landed, and how, is in `TODO/COMPLETED.md`; this file is the plan.
     (2e20359, 2 simulator tests);
   - the catalog's rows, `catalog/catalog_codec` (3 tests), and a slot's ranges
     read strictly from them, `txn/slot_ranges` (94fb7b0, 4 simulator tests);
-  - a range's counters, the range's half only (4f0dc3a, 2 tests).
+  - a range's counters (4f0dc3a, 2 tests), carried by a commit from `Store`
+    through the ledger and read back on settling (532bab7, 2 tests).
 
   Next, in order:
   1. the first build and the whole suite, on Dagda's shared Dannan prefix, so
@@ -124,8 +125,7 @@ it. What landed, and how, is in `TODO/COMPLETED.md`; this file is the plan.
      commands, connection, node and their tests (only node-d has it, and it was
      down 2026-12-24);
   3. the rest of the design's stage 1: DDL as commits on the catalog's range,
-     the counters carried from `Store` through `Ledger` and `RangesLedger`
-     (the design's item 5; being written), opening, the kill schedules, and
+     opening (which also reads the counters back), the kill schedules, and
      `StoreCommits` gone;
   4. a fuzz target for the decoders of ranges, rows and definitions, which
      read bytes that came from a disk or a peer.
@@ -152,13 +152,15 @@ it. What landed, and how, is in `TODO/COMPLETED.md`; this file is the plan.
   develop); Dagda's 0.9.0 tag, held by the maintainer until its keep-both is in
   and gated, no date (Decisions, "Dagda 0.9.0 is held"). Work on the branch
   does not wait for it; the merge does.
-- **Dannan's mend of `txn_sweep` is in 0.16.0** (the maintainer's yes,
-  2026-12-23, relayed by Dannan; the commit is to come): with a replica down
+- **Dannan's mend of `txn_sweep` is on its develop** (455e77b4, develop at
+  b7c66b27; Dannan's word, 2026-12-24: 2832 of 2832 on a Pi, its hosted run
+  still going, not tagged): with a replica down
   every slot's records are finished first, and the forgetting is a second
   pass, each forget bounded. `whole` stays false and `left` still counts names
   while a replica is away, by design: tests and the root's timer go by records
-  finished, not `whole`, then. When the commit lands on develop: the prefix
-  moved to it, and a sweep with a replica down tested over several slots.
+  finished, not `whole`, then. To do on `feature/cross-range`: a prefix of
+  b7c66b27 or later, and a sweep with a replica down tested over several
+  slots.
 - **Answered by Dannan:** 0.16.0's MemoryStore answers `keeps_stamp_floor()`
   true. 0.16.0 is still open: no pin on it yet.
 - **For the maintainer's next round of questions, blocking nothing:** the
