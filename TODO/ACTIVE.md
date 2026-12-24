@@ -25,6 +25,15 @@ it. What landed, and how, is in `TODO/COMPLETED.md`; this file is the plan.
 
 ## Resume here (2026-12-24)
 
+- **In hand: release 0.2.1** (the maintainer's yes, 2026-12-24; Decisions).
+  The steps, as 0.2.0's (COMPLETED.md): the version commit (CMakeLists.txt,
+  LLMS.yaml, README.md; notes in `build/tag-0.2.1.txt`); the gate at that
+  commit through `build/held.sh` (release, clang, ASan with UBSan, TSan, and
+  the release's one timed fuzz run), each once; develop pushed, `main`
+  fast-forwarded and pushed, its CI and CodeQL green; the annotated tag from
+  main to both remotes; `gh workflow run deb.yml -f version=0.2.1`, staged in
+  `../tomcully-apt/incoming/kvasir/0.2.1/`, the sums in COMPLETED.md; then
+  tell the coordinator and the maintainer. Nothing is published or deployed.
 - **Standing:** tags, version bumps, releases, package staging and deploys
   each wait for the maintainer's fresh yes. Push every commit to the forge,
   and to GitHub after a passed gate, never forced; feature WIP to the forge
@@ -77,8 +86,10 @@ it. What landed, and how, is in `TODO/COMPLETED.md`; this file is the plan.
   Branch `feature/storage` (off feature/cross-range), worktree
   `build/wt-storage`, WIP on the forge, last 15cf3f3 (formatted; develop with
   max_allowed_packet merged in). Built and run whole on 2026-12-24 at
-  15cf3f3, release, node-e: 688 of 688 and 5035 of 5035 statements. No mutant
-  has been run. Written (the design says how each
+  15cf3f3, release, node-e: 688 of 688 and 5035 of 5035 statements. Of the 37
+  mutants one has run, and was caught; the rest run in the background
+  (`build/storage-mutants-queue.txt`). It still has the old ':' group list
+  until develop is merged in. Written (the design says how each
   works):
   - `Store`'s commit split into `prepare` and `finish` (fa35615, 5 tests); a
     row's version is its commit's stamp (c58b3b5, 1 test added);
@@ -140,11 +151,6 @@ it. What landed, and how, is in `TODO/COMPLETED.md`; this file is the plan.
   Its first form took the word "yields" in our own job text for a request, and
   the mutant queue took and gave back cores 132 times; it now matches the
   board's marker alone, and the queue stops after three stops with nothing done.
-- **0.2.0 can agree a classical group with a client able to do the hybrid**
-  (the coordinator's notice, 2026-12-24; Louhi's finding): the MySQL
-  listener's groups were joined with ':', one tuple to OpenSSL 3.5. Mended on
-  develop with '/'; the test red on the old code, then 598 of 598 and 5035 of
-  5035, release, node-b, Dannan 0.15.0. Waits on the maintainer: a 0.2.1 for it.
 - **Then:** the Tir Admin plugin, then the SQL surface (Decisions).
   Dagda 0.9.0 is one-way (custody v2, unreadable by 0.8.x), 0.10.0 a second.
 - **Waits on others:** Dannan's 0.16.0 tag (all Kvasir asked of it is on its
@@ -505,6 +511,13 @@ not a plain refusal, and comes before txn_begin, and the bound is Dannan's
 constant, never a copy of 256. Why: a refusal means "took no effect, retry
 may succeed", which this is not; the server must name the temporary
 difference; and the bound moves with Dannan 0.17.0 by itself.
+
+### Release 0.2.1 (2026-12-24, the maintainer, question tool)
+
+"Cut 0.2.1": LLMS.yaml, the version, the full gate, the tag, and the packages
+staged for signing; nothing deployed. Why: 0.2.0's MySQL listener can agree a
+classical group with a client able to do the post-quantum hybrid. Storage is
+not in it: its branch waits for the Dannan 0.16.0 and Dagda 0.9.0 tags.
 
 ### Release 0.2.0 (2026-12-23, the maintainer, question tool)
 
