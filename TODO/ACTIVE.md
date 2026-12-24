@@ -25,6 +25,15 @@ it. What landed, and how, is in `TODO/COMPLETED.md`; this file is the plan.
 
 ## Resume here (2026-12-24)
 
+- **In hand: release 0.2.1** (the maintainer's yes, 2026-12-24; Decisions).
+  The steps, as 0.2.0's (COMPLETED.md): the version commit (CMakeLists.txt,
+  LLMS.yaml, README.md; notes in `build/tag-0.2.1.txt`); the gate at that
+  commit through `build/held.sh` (release, clang, ASan with UBSan, TSan, and
+  the release's one timed fuzz run), each once; develop pushed, `main`
+  fast-forwarded and pushed, its CI and CodeQL green; the annotated tag from
+  main to both remotes; `gh workflow run deb.yml -f version=0.2.1`, staged in
+  `../tomcully-apt/incoming/kvasir/0.2.1/`, the sums in COMPLETED.md; then
+  tell the coordinator and the maintainer. Nothing is published or deployed.
 - **Standing:** tags, version bumps, releases, package staging and deploys
   each wait for the maintainer's fresh yes. Push every commit to the forge,
   and to GitHub after a passed gate, never forced; feature WIP to the forge
@@ -61,7 +70,12 @@ it. What landed, and how, is in `TODO/COMPLETED.md`; this file is the plan.
   the Dannan screens. The username and password sign-on the maintainer asked
   for on 2026-11-20 is built once, in Dannan's admin kit, in 0.16.0 (the
   maintainer's ruling, 2026-12-23, relayed by the coordinator): never written
-  here; until then the page takes Lugh or a configured token. It
+  here. It is on Dannan's develop (c9ec9fd3, develop ae377fd7, its hosted
+  run green; its word, 2026-12-24): `admin::PasswordSignOn`
+  (`dannan/admin/sign_on.h`; POST and DELETE /session, a session token taken by
+  the Api's verifier), `admin::UserStore` and `users_from` over `admin.users`,
+  `admin::FirstOf` for several verifiers, `dannan-admin user`; the guide is its
+  `docs/guide/admin.md`. The plugin takes it from the start. It
   follows storage. To ask the maintainer after storage: does it go before the
   SQL surface (recommended: yes)?
 - **Next, before the admin plugin and the SQL surface: step 2b, storage**
@@ -70,8 +84,12 @@ it. What landed, and how, is in `TODO/COMPLETED.md`; this file is the plan.
   is built on Dagda's `feature/dannan-0160`, pinned, from its shared prefix
   (below).
   Branch `feature/storage` (off feature/cross-range), worktree
-  `build/wt-storage`, WIP on the forge, last c84d1ea, **nothing on it built or
-  run yet** beyond what came from cross-range. Written (the design says how each
+  `build/wt-storage`, WIP on the forge, last 15cf3f3 (formatted; develop with
+  max_allowed_packet merged in). Built and run whole on 2026-12-24 at
+  15cf3f3, release, node-e: 688 of 688 and 5035 of 5035 statements. Of the 37
+  mutants one has run, and was caught; the rest run in the background
+  (`build/storage-mutants-queue.txt`). It still has the old ':' group list
+  until develop is merged in. Written (the design says how each
   works):
   - `Store`'s commit split into `prepare` and `finish` (fa35615, 5 tests); a
     row's version is its commit's stamp (c58b3b5, 1 test added);
@@ -94,14 +112,14 @@ it. What landed, and how, is in `TODO/COMPLETED.md`; this file is the plan.
     taken in by `Store::open_table` (c84d1ea, 3 tests).
 
   Next, in order:
-  1. the first build and the whole suite, on Dagda's shared Dannan prefix, so
-     only Kvasir is compiled, on any machine but node-d:
-     `J=<cores> sh build/storage-build.txt <ip> [filter]`; queued for on the
-     board since 00:40Z on 2026-12-24 (2 cores, any machine);
-  2. mutants for the new tests, which were written with or after their code;
-     clang-format of the files in `build/storage-fmt.list` with the session,
-     commands, connection, node and their tests (only node-d has it, and it was
-     down 2026-12-24);
+  1. mutants for the new tests, which were written with or after their code:
+     37 faults in `build/mutants/storage-mutants.py`, run one at a time by
+     `J=2 sh build/storage-mutants.txt <ip> <claim name>`; it goes on where it
+     stopped. A survivor is a missing test. A whole build and run is
+     `J=<cores> sh build/storage-build.txt <ip> [filter] [claim name]`, on
+     Dagda's shared Dannan prefix, on any machine but node-d;
+  2. GCC 14 warns of an impossible memcmp length in `Range`'s defaulted `<=>`
+     (its own header, `-Wstringop-overread`): believed false, not silenced;
   3. the rest of the design's stage 1: DDL as commits on the catalog's range,
      opening itself (the catalog's range, then `read_table` of each table), the kill schedules, and
      `StoreCommits` gone;
@@ -112,7 +130,8 @@ it. What landed, and how, is in `TODO/COMPLETED.md`; this file is the plan.
   2026-12-24) on node-a, node-b, node-c and node-e, read only, at
   `/root/dagda-0160/dagda-prefix/usr` (feature/dannan-0160 c32134309, on
   Dannan develop 5ad4c7ea in `/root/dagda-0160/prefix/usr`; the version still
-  says 0.8.6; its own whole suite has not run on that commit). Dagda says
+  says 0.8.6; its whole suite passes on that commit, 1652 of 1655 with its three known
+  skips, by its word of 2026-12-24). Dagda says
   before it changes. Its Dannan installs the same files as 9cfb925a, one
   record commit earlier, so the branch's build script uses it already.
   The server still commits to its own memory: it must move onto the range
@@ -124,6 +143,14 @@ it. What landed, and how, is in `TODO/COMPLETED.md`; this file is the plan.
   `docs/guide/agreement.md` (`git -C ../dagda show develop:<path>`; its code
   is checked out at develop in `../dagda/build/wt-retry`, read only), and
   item 5.
+- **Runs on the build machines watch their claim** (2026-12-24): the scheduler
+  asks a claim to yield to a priority session and clears it two minutes later,
+  and a session waiting on a background job never sees the request. Two runs
+  went on over cores given to others that way. `build/held.sh` runs a command
+  on a machine and, asked to yield or its claim gone, stops it and releases.
+  Its first form took the word "yields" in our own job text for a request, and
+  the mutant queue took and gave back cores 132 times; it now matches the
+  board's marker alone, and the queue stops after three stops with nothing done.
 - **Then:** the Tir Admin plugin, then the SQL surface (Decisions).
   Dagda 0.9.0 is one-way (custody v2, unreadable by 0.8.x), 0.10.0 a second.
 - **Waits on others:** Dannan's 0.16.0 tag (all Kvasir asked of it is on its
@@ -484,6 +511,13 @@ not a plain refusal, and comes before txn_begin, and the bound is Dannan's
 constant, never a copy of 256. Why: a refusal means "took no effect, retry
 may succeed", which this is not; the server must name the temporary
 difference; and the bound moves with Dannan 0.17.0 by itself.
+
+### Release 0.2.1 (2026-12-24, the maintainer, question tool)
+
+"Cut 0.2.1": LLMS.yaml, the version, the full gate, the tag, and the packages
+staged for signing; nothing deployed. Why: 0.2.0's MySQL listener can agree a
+classical group with a client able to do the post-quantum hybrid. Storage is
+not in it: its branch waits for the Dannan 0.16.0 and Dagda 0.9.0 tags.
 
 ### Release 0.2.0 (2026-12-23, the maintainer, question tool)
 

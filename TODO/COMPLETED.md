@@ -2,6 +2,20 @@
 
 The record, newest first. Each entry says what landed, with its gate counts.
 
+## 2026-12-24: the post-quantum group is asked for, merged to develop
+
+Gate on 9efe97d, node-b, release, Dannan 0.15.0: 598 of 598 and 5035 of 5035;
+merged as 1547060. Red first: with the old list the new test failed and the
+13 beside it passed.
+
+- **A fault in 0.2.0**: the MySQL listener's groups were joined with ':',
+  which OpenSSL 3.5 reads as one tuple, so a server takes whatever key share
+  came. A client able to do X25519MLKEM768 but sending only a classical share
+  was left on the classical group. A '/' starts a new tuple: such a client is
+  now asked for the hybrid's share. (The coordinator's notice, from Louhi.)
+- On 0.2.0, refusing `mysql.groups` closes it, and shuts out classical clients.
+- Branch deleted, merged: `feature/hybrid-group-tuple` (forge and local).
+
 ## 2026-12-24: max_allowed_packet, a setting up to 1 GiB, merged to develop
 
 Gate on c79c2a4, node-b, release, Dannan 0.15.0 from its tag: 597 of 597, and
