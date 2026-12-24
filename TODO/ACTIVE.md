@@ -117,8 +117,11 @@ it. What landed, and how, is in `TODO/COMPLETED.md`; this file is the plan.
      so does our `LedgerCommits::send`, whose schedule cannot be cancelled
      either. On a clock that holds its waits, one that outlives the io context
      crashes (seen with Dannan's). `MysqlClientTimeStands::going()` moves time
-     past them. Ours to mend, test first; when Dannan's lands too, that step
-     comes out and the test shows it is not needed;
+     past them. Ours has its test,
+     `LedgerCommits.AnAnswerLeavesNoWaitForTheDeadline`, red until the mend,
+     which waits for the shape Dannan settles for the schedule function
+     Agreement is handed (the coordinator tells us): change once, to match it.
+     With both mended that step comes out and the test shows it is not needed;
   3. on Dagda 0.10.0's floors: `DurableStore` under `server::Storage`, with the
      vote (the design's "Opening"), first over Dannan's simulated disk; the kill
      schedules cut the power at each disk operation of a commit, CREATE TABLE
