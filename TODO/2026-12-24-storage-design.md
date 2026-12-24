@@ -105,8 +105,8 @@ must be seen to fail first. The design it serves is
 
 ## DDL as commits
 
-Designed 2026-12-24 from the code as it stands. Written: the Store's half,
-`make_table` and `unmake_table` (16c3262, 7 tests); then, not yet built, the
+Designed 2026-12-24 from the code as it stands. Written and built: the Store's half,
+`make_table` and `unmake_table` (16c3262, 7 tests); the
 catalog as table 0, `Catalog` over the Store (`Store::latest`, `latest_keys`),
 the session's statements (`Session::define`), and `SlotRanges` reading the
 catalog's keys and rows as `row_codec` lays them. Not written: `Home` for table
