@@ -4901,7 +4901,9 @@ TEST(ExecSessionCommit, WhatCommitsFirstRunsAfterwards) {
     // DDL is a commit of its own, waited for in its turn.
     ASSERT_EQ(b.waits(sql), sql != "BEGIN");
     EXPECT_FALSE(b.node.table({"pt", "u"}));
-    if (sql != "BEGIN") EXPECT_TRUE(b.decide());
+    if (sql != "BEGIN") {
+      EXPECT_TRUE(b.decide());
+    }
     EXPECT_EQ(b.raw.in_transaction(), sql == "BEGIN");
     EXPECT_EQ(b.node.table({"pt", "u"}).has_value(), sql != "BEGIN");
   }

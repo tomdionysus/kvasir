@@ -16,6 +16,7 @@
 
 #include "kvasir/catalog/catalog_codec.h"
 #include "kvasir/test/cross_range_world.h"
+#include "kvasir/txn/row_codec.h"
 #include "kvasir/txn/slot_ranges.h"
 
 namespace kvasir::txn {
