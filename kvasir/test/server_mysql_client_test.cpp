@@ -551,6 +551,14 @@ TEST_F(MysqlClient, AClientOfferingMlKemAgreesThePostQuantumGroup) {
   EXPECT_STRCASEEQ(agreed_group(port(), "X25519MLKEM768:X25519").c_str(), "X25519MLKEM768");
 }
 
+// So does one that lists ML-KEM but sends only an X25519 key share, as a client
+// saving bytes in its first message may: the node asks it for the hybrid's
+// share, and does not settle for the one it was sent.
+TEST_F(MysqlClient, AClientSendingOnlyAClassicalShareIsAskedForThePostQuantumOne) {
+  EXPECT_STRCASEEQ(agreed_group(port(), "X25519:X25519MLKEM768").c_str(), "X25519MLKEM768");
+  EXPECT_EQ(log().count(dannan::status::LogLevel::warn, "mysql.groups"), 0u) << log().text();
+}
+
 // Today's MySQL clients offer only classical groups: they are served, each
 // handshake WARNed under mysql.groups (the maintainer, 2026-12-22: admitted,
 // WARNed, refusable), and the test's ECDSA certificate under
