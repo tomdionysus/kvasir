@@ -63,10 +63,10 @@ class SnapshotReader {
 
   SnapshotReader(dannan::agree::Agreement& agreement, boost::asio::any_io_executor executor, Settings settings, Locate locate);
 
-  // The rows `keys` of the range in `slot` at `snapshot`, a stamp of the hybrid
+  // The rows `keys` of `range` at `snapshot`, a stamp of the hybrid
   // clock no older than the horizon the range was trimmed to. `done` is posted
   // once, never called inline.
-  void read(dannan::agree::Slot slot, Keys keys, uint64_t snapshot, Done done);
+  void read(Range range, Keys keys, uint64_t snapshot, Done done);
 
  private:
   struct Reading;

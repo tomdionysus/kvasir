@@ -43,6 +43,16 @@ using namespace std::chrono_literals;
 using Answer = CrossRangeCommitter::Answer;
 
 const dannan::agree::Name range_name{'r'};
+// A second range in a slot.
+const dannan::agree::Name beside_name{'s'};
+using Range = CrossRangeCommitter::Range;
+
+// Writes to the range named `range_name` in each slot.
+std::map<Range, std::vector<RowWrite>> in_slots(std::map<dannan::agree::Slot, std::vector<RowWrite>> writes) {
+  std::map<Range, std::vector<RowWrite>> out;
+  for (auto& [slot, rows] : writes) out[{slot, range_name}] = std::move(rows);
+  return out;
+}
 
 class World {
  public:
@@ -53,7 +63,10 @@ class World {
     for (size_t i = 0; i < _cluster.size(); ++i) _cluster.restart_with_slots(i, count);
   }
 
-  // Node `at`'s committer; every slot holds a range of the three nodes.
+  std::optional<dannan::agree::ReplicaSet> served() { return dannan::agree::ReplicaSet::of(_cluster.ids(), sim::Cluster::genesis_version); }
+
+  // Node `at`'s committer; every slot is of the three nodes and holds a range,
+  // and slot 1 a second.
   CrossRangeCommitter& committer(size_t at) {
     auto& slot = _committers[at];
     if (!slot) {
@@ -61,7 +74,11 @@ class World {
       settings.space = sim::Cluster::space;
       slot = std::make_unique<CrossRangeCommitter>(
           _cluster.agreement(at), _world.io.get_executor(), settings,
-          [this](dannan::agree::Slot) { return std::optional<CrossRangeCommitter::Range>({range_name, _cluster.ids(), sim::Cluster::genesis_version}); },
+          [this](dannan::agree::Slot) { return served(); },
+          [this, at](dannan::agree::Slot slot, std::function<void(std::optional<std::vector<dannan::agree::Name>>)> done) {
+            if (!_lists[at]) return done(std::nullopt);
+            done(slot == 1 ? std::vector{range_name, beside_name} : std::vector{range_name});
+          },
           [this, at] { return stamp(at); });
     }
     return *slot;
@@ -93,7 +110,7 @@ class World {
   };
   Race race(const std::string& key, uint64_t ms) {
     Race race;
-    committer(0).commit({{1, {{key, 0, "across"}}}, {2, {{key, 0, "across"}}}}, [&](Answer a, uint64_t) { race.across = a; });
+    committer(0).commit(in_slots({{1, {{key, 0, "across"}}}, {2, {{key, 0, "across"}}}}), [&](Answer a, uint64_t) { race.across = a; });
     _world.after(ms, [&] { range_one(1).commit({{{key, 0, "alone"}}}, [&](std::vector<RangeCommitter::Told> told) { race.alone = told.at(0).answer; }); });
     _world.run_until([&] { return race.across && race.alone; }, 1'000'000);
     return race;
@@ -104,9 +121,7 @@ class World {
     if (!slot) {
       SnapshotReader::Settings settings;
       settings.space = sim::Cluster::space;
-      slot = std::make_unique<SnapshotReader>(_cluster.agreement(at), _world.io.get_executor(), settings, [this](dannan::agree::Slot) {
-        return std::optional<SnapshotReader::Range>({range_name, _cluster.ids(), sim::Cluster::genesis_version});
-      });
+      slot = std::make_unique<SnapshotReader>(_cluster.agreement(at), _world.io.get_executor(), settings, [this](dannan::agree::Slot) { return served(); });
     }
     return *slot;
   }
@@ -114,7 +129,7 @@ class World {
   std::optional<SnapshotReader::Rows> snapshot(size_t at, dannan::agree::Slot slot, uint64_t stamp) {
     bool answered = false;
     std::optional<SnapshotReader::Rows> rows;
-    reader(at).read(slot, {}, stamp, [&](std::optional<SnapshotReader::Rows> r) {
+    reader(at).read({slot, range_name}, {}, stamp, [&](std::optional<SnapshotReader::Rows> r) {
       answered = true;
       rows = std::move(r);
     });
@@ -123,7 +138,8 @@ class World {
   }
 
   // The commit's answer, once the world has run to it; its stamp is `told()`.
-  std::optional<Answer> commit(size_t at, std::map<dannan::agree::Slot, std::vector<RowWrite>> writes) {
+  std::optional<Answer> commit(size_t at, std::map<dannan::agree::Slot, std::vector<RowWrite>> writes) { return commit_ranges(at, in_slots(std::move(writes))); }
+  std::optional<Answer> commit_ranges(size_t at, std::map<Range, std::vector<RowWrite>> writes) {
     std::optional<Answer> answer;
     committer(at).commit(std::move(writes), [&](Answer a, uint64_t stamp) {
       answer = a;
@@ -136,20 +152,20 @@ class World {
   uint64_t told() const { return _told; }
 
   // A range read strictly from a node; none if the read is not answered.
-  void fetch(size_t at, dannan::agree::Slot slot, std::function<void(std::optional<RangeState>)> done) {
-    _cluster.agreement(at).read(sim::Cluster::space, slot, {range_name}, _cluster.ids(), sim::Cluster::genesis_version, {}, 1000ms, _world.io.get_executor(),
+  void fetch(size_t at, dannan::agree::Slot slot, std::function<void(std::optional<RangeState>)> done, const dannan::agree::Name& name = range_name) {
+    _cluster.agreement(at).read(sim::Cluster::space, slot, {name}, _cluster.ids(), sim::Cluster::genesis_version, {}, 1000ms, _world.io.get_executor(),
                                 [done = std::move(done)](dannan::agree::Outcome outcome) {
                                   if (!outcome.committed) return done(std::nullopt);
                                   done(outcome.values.empty() || !outcome.values[0] ? RangeState{} : decode_range(*outcome.values[0]));
                                 });
   }
-  std::optional<RangeState> read(size_t at, dannan::agree::Slot slot) {
+  std::optional<RangeState> read(size_t at, dannan::agree::Slot slot, const dannan::agree::Name& name = range_name) {
     bool answered = false;
     std::optional<RangeState> state;
     fetch(at, slot, [&](std::optional<RangeState> told) {
       answered = true;
       state = std::move(told);
-    });
+    }, name);
     _world.run_until([&] { return answered; }, 100'000);
     return state;
   }
@@ -183,15 +199,16 @@ class World {
   }
 
   // `transaction`'s lay of "new" over row "k" of a range, sent by node `at`.
-  std::optional<Verdict> lay(size_t at, dannan::agree::Slot slot, const dannan::agree::Agreement::Transaction& transaction, uint64_t* after = nullptr) {
-    const auto state = read(at, slot);
+  std::optional<Verdict> lay(size_t at, dannan::agree::Slot slot, const dannan::agree::Agreement::Transaction& transaction, uint64_t* after = nullptr,
+                             const dannan::agree::Name& name = range_name) {
+    const auto state = read(at, slot, name);
     if (!state || !state->rows.contains("k")) return std::nullopt;
     Batch batch;
     batch.operations.push_back(Lay{transaction.id(), transaction.record_slot(), {{"k", state->rows.at("k").version(), "new"}}});
     bool ended = false;
     std::optional<Verdict> verdict;
     _cluster.agreement(at).change(
-        sim::Cluster::space, slot, {range_name}, _cluster.ids(), sim::Cluster::genesis_version, commit_change(std::move(batch)), {}, 2000ms,
+        sim::Cluster::space, slot, {name}, _cluster.ids(), sim::Cluster::genesis_version, commit_change(std::move(batch)), {}, 2000ms,
         _world.io.get_executor(),
         [&](dannan::agree::Outcome outcome) {
           ended = true;
@@ -212,8 +229,13 @@ class World {
   // there ("old"), step by step as CrossRangeCommitter does, and stops for good
   // at `death`. A resolver that does nothing stands for the resolves it never
   // reaches, so the point of its death is exact. Whether it got that far.
-  bool coordinator_dies(Death death) {
-    if (commit(1, {{1, {{"k", 0, "old"}}}, {2, {{"k", 0, "old"}}}}) != Answer::committed) return false;
+  // Whose ranges it writes, `beside` adds the second range of slot 1.
+  bool coordinator_dies(Death death, bool beside = false) {
+    std::vector<Range> ranges{{1, range_name}, {2, range_name}};
+    if (beside) ranges.push_back({1, beside_name});
+    std::map<Range, std::vector<RowWrite>> old;
+    for (const auto& range : ranges) old[range] = {{"k", 0, "old"}};
+    if (commit_ranges(1, std::move(old)) != Answer::committed) return false;
     settle();
     _between = stamp(0);
     auto& agreement = _cluster.agreement(0);
@@ -227,8 +249,8 @@ class World {
     _world.run_until([&] { return transaction != nullptr; }, 100'000);
     if (!transaction) return false;
     uint64_t after = 0;
-    for (const dannan::agree::Slot slot : {1u, 2u}) {
-      if (lay(0, slot, *transaction, &after) != Verdict::laid) return false;
+    for (const auto& range : ranges) {
+      if (lay(0, range.slot, *transaction, &after, range.name) != Verdict::laid) return false;
       if (death == Death::after_the_first_lay) break;
     }
     if (death == Death::after_the_commit) {
@@ -258,6 +280,8 @@ class World {
   uint64_t between() const { return _between; }
 
   void restart(size_t at) { _cluster.restart(at); }
+  // Whether node `at` can tell which ranges a slot holds.
+  void lists(size_t at, bool can) { _lists[at] = can; }
 
   // The world run on until the dead coordinator's lifetime has passed.
   void outlive() {
@@ -294,6 +318,7 @@ class World {
   sim::World _world;
   sim::Cluster _cluster;
   std::array<uint64_t, 3> _skew{};
+  std::array<bool, 3> _lists{true, true, true};
   std::array<std::unique_ptr<CrossRangeCommitter>, 3> _committers;
   std::array<std::unique_ptr<StampedCommitter>, 3> _range_one;
   std::array<std::unique_ptr<SnapshotReader>, 3> _readers;
@@ -321,6 +346,55 @@ TEST(TxnCrossRangeSim, ACommitOverTwoRangesLandsInBoth) {
   ASSERT_TRUE(one && two);
   EXPECT_FALSE(one->rows.at("a").intent);
   EXPECT_FALSE(two->rows.at("b").intent);
+}
+
+// Ranges of one slot in one transaction: it names the slot once and lands in
+// each of them, and a lay refused in one of them refuses the whole.
+TEST(TxnCrossRangeSim, ACommitOverTwoRangesOfOneSlotIsWholeOrNotAtAll) {
+  World world;
+  EXPECT_EQ(world.commit_ranges(0, {{{1, range_name}, {{"a", 0, "x"}}}, {{1, beside_name}, {{"a", 0, "y"}}}, {{2, range_name}, {{"a", 0, "z"}}}}),
+            Answer::committed);
+  world.settle();
+  const auto one = world.read(1, 1);
+  const auto beside = world.read(1, 1, beside_name);
+  ASSERT_TRUE(one && beside);
+  EXPECT_EQ(value_of(one, "a"), "x");
+  EXPECT_EQ(value_of(beside, "a"), "y");
+  EXPECT_EQ(value_of(world.read(1, 2), "a"), "z");
+  EXPECT_FALSE(one->rows.at("a").intent);
+  EXPECT_FALSE(beside->rows.at("a").intent);
+  EXPECT_EQ(world.commit_ranges(0, {{{1, range_name}, {{"b", 0, "x"}}}, {{1, beside_name}, {{"a", 0, "stale"}}}}), Answer::refused);
+  world.settle();
+  const auto after = world.read(1, 1);
+  ASSERT_TRUE(after);
+  EXPECT_FALSE(after->rows.contains("b"));
+  EXPECT_EQ(value_of(world.read(1, 1, beside_name), "a"), "y");
+}
+
+// A dead coordinator's commit over two ranges of a slot, met in one of them: the
+// finisher resolves the other too, though the record names only the slot.
+TEST(TxnCrossRangeSim, AFinisherResolvesEveryRangeOfASlot) {
+  World world;
+  ASSERT_TRUE(world.coordinator_dies(World::Death::after_the_commit, true));
+  EXPECT_EQ(world.current(1, 2, "k"), (World::Current{false, "new"}));
+  for (const auto& name : {range_name, beside_name}) {
+    const auto state = world.read(2, 1, name);
+    ASSERT_TRUE(state);
+    EXPECT_FALSE(state->rows.at("k").intent);
+    EXPECT_EQ(value_of(state, "k"), "new");
+  }
+}
+
+// A finisher that cannot tell which ranges a slot holds clears no record, so the
+// committed writes are still there for one that can.
+TEST(TxnCrossRangeSim, AFinisherThatCannotListASlotsRangesLosesNoCommit) {
+  World world;
+  ASSERT_TRUE(world.coordinator_dies(World::Death::after_the_commit, true));
+  world.lists(1, false);
+  EXPECT_EQ(world.current(1, 2, "k"), std::nullopt);
+  EXPECT_EQ(world.current(2, 2, "k"), (World::Current{false, "new"}));
+  EXPECT_EQ(value_of(world.read(2, 1), "k"), "new");
+  EXPECT_EQ(value_of(world.read(2, 1, beside_name), "k"), "new");
 }
 
 // The one rule across ranges: a lay refused in one range (its row moved on)
@@ -664,7 +738,7 @@ class ListClients {
     }
     if (statement.kind == sim::Statement::Kind::append) return lock(me, 0);
     if (_level == sim::Isolation::read_committed) me->snapshot = now(me);
-    _world.reader(me->at).read(slot_of(statement.key), {statement.key, statement.key + '\0'}, me->snapshot,
+    _world.reader(me->at).read({slot_of(statement.key), range_name}, {statement.key, statement.key + '\0'}, me->snapshot,
                                [this, me](std::optional<SnapshotReader::Rows> rows) {
                                  if (!rows) return cancel(me);
                                  auto& asked = me->statements[me->next++];
@@ -699,7 +773,7 @@ class ListClients {
     if (_world.sim().random.one_in(10)) return cancel(me);
     std::map<dannan::agree::Slot, std::vector<RowWrite>> writes;
     for (const auto& [key, written] : me->mine) writes[slot_of(key)].push_back({key, written.expected, print(written.list)});
-    _world.committer(me->at).commit(std::move(writes), [this, me](Answer answer, uint64_t stamp) {
+    _world.committer(me->at).commit(in_slots(std::move(writes)), [this, me](Answer answer, uint64_t stamp) {
       if (answer == Answer::refused) return cancel(me);
       if (answer == Answer::committed) {
         ++committed;

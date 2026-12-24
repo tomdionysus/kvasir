@@ -18,8 +18,8 @@ namespace kvasir::txn {
 
 struct CrossRangeCommitter::Commit {
   struct Part {
-    dannan::agree::Slot slot = 0;
     Range range;
+    dannan::agree::ReplicaSet set;
     std::vector<RowWrite> writes;
     // Told once its lay's change ends.
     bool ended = false;
@@ -34,31 +34,38 @@ struct CrossRangeCommitter::Commit {
 
   std::vector<dannan::agree::Slot> slots() const {
     std::vector<dannan::agree::Slot> out;
-    for (const auto& part : parts) out.push_back(part.slot);
+    // The parts are in their slots' order, so a slot's are together.
+    for (const auto& part : parts)
+      if (out.empty() || out.back() != part.range.slot) out.push_back(part.range.slot);
     return out;
   }
 };
 
 CrossRangeCommitter::CrossRangeCommitter(dannan::agree::Agreement& agreement, boost::asio::any_io_executor executor, Settings settings, Locate locate,
-                                         Stamp now)
-    : _agreement(agreement), _executor(std::move(executor)), _settings(std::move(settings)), _locate(std::move(locate)), _now(std::move(now)) {}
+                                         Ranges ranges, Stamp now)
+    : _agreement(agreement),
+      _executor(std::move(executor)),
+      _settings(std::move(settings)),
+      _locate(std::move(locate)),
+      _ranges(std::move(ranges)),
+      _now(std::move(now)) {}
 
-void CrossRangeCommitter::commit(std::map<dannan::agree::Slot, std::vector<RowWrite>> writes, Done done) {
+void CrossRangeCommitter::commit(std::map<Range, std::vector<RowWrite>> writes, Done done) {
   auto commit = std::make_shared<Commit>();
   commit->done = std::move(done);
   if (writes.empty()) return answer(commit, Answer::committed);
-  // Counted before anything is begun: nothing past the bound is laid.
-  if (writes.size() > dannan::agree::max_txn_parts) return answer(commit, Answer::too_many_ranges);
-  for (auto& [slot, rows] : writes) {
-    auto range = _locate(slot);
-    if (!range) return answer(commit, Answer::refused);
-    commit->parts.push_back({slot, std::move(*range), std::move(rows)});
+  for (auto& [range, rows] : writes) {
+    auto set = _locate(range.slot);
+    if (!set) return answer(commit, Answer::refused);
+    commit->parts.push_back({range, std::move(*set), std::move(rows)});
   }
+  // Counted before anything is begun: nothing past the bound is laid.
+  if (commit->slots().size() > dannan::agree::max_txn_parts) return answer(commit, Answer::too_many_ranges);
   const auto& first = commit->parts.front();
   dannan::agree::Agreement::TxnOptions options;
   options.now = _now;
   options.lifetime = _settings.lifetime;
-  _agreement.txn_begin(_settings.space, first.slot, first.range.replicas, first.range.version, std::move(options), _settings.deadline, _executor,
+  _agreement.txn_begin(_settings.space, first.range.slot, first.set.nodes, first.set.version, std::move(options), _settings.deadline, _executor,
                        [this, commit](std::shared_ptr<dannan::agree::Agreement::Transaction> transaction, dannan::agree::Outcome) {
                          // No record: nothing was laid, so nothing took effect.
                          if (!transaction) return answer(commit, Answer::refused);
@@ -73,7 +80,7 @@ void CrossRangeCommitter::lay(const std::shared_ptr<Commit>& commit) {
     Batch batch;
     batch.operations.push_back(Lay{commit->transaction->id(), commit->transaction->record_slot(), part.writes});
     _agreement.change(
-        _settings.space, part.slot, {part.range.name}, part.range.replicas, part.range.version, commit_change(std::move(batch)), {}, _settings.deadline,
+        _settings.space, part.range.slot, {part.range.name}, part.set.nodes, part.set.version, commit_change(std::move(batch)), {}, _settings.deadline,
         _executor,
         [this, commit, i](dannan::agree::Outcome outcome) {
           auto& told = commit->parts[i];
@@ -89,10 +96,10 @@ void CrossRangeCommitter::lay(const std::shared_ptr<Commit>& commit) {
 void CrossRangeCommitter::laid(const std::shared_ptr<Commit>& commit) {
   const bool every = std::all_of(commit->parts.begin(), commit->parts.end(), [](const auto& part) { return part.laid; });
   if (!every) {
-    commit->transaction->abort(commit->slots(), resolver(), _executor);
+    commit->transaction->abort(commit->slots(), resolver_of(commit), _executor);
     return answer(commit, Answer::refused);
   }
-  commit->transaction->commit(commit->slots(), commit->after, resolver(), _settings.deadline, _executor, [this, commit](dannan::agree::TxnOutcome outcome) {
+  commit->transaction->commit(commit->slots(), commit->after, resolver_of(commit), _settings.deadline, _executor, [this, commit](dannan::agree::TxnOutcome outcome) {
     if (outcome.committed) return answer(commit, Answer::committed, outcome.commit_stamp);
     answer(commit, outcome.unknown ? Answer::unknown : Answer::refused);
   });
@@ -103,17 +110,14 @@ void CrossRangeCommitter::answer(const std::shared_ptr<Commit>& commit, Answer a
 }
 
 void CrossRangeCommitter::finish(dannan::agree::Slot slot, const RangeState::Intent& met, std::function<void(Met)> done) {
-  auto range = _locate(slot);
-  if (!range) return boost::asio::post(_executor, [done = std::move(done)] { done(Met::unfinished); });
+  auto set = _locate(slot);
+  if (!set) return boost::asio::post(_executor, [done = std::move(done)] { done(Met::unfinished); });
   // No names: the intent is a row's, inside the range's register, and only the resolver can undo it.
   dannan::agree::TxnPart part;
   part.slot = slot;
-  part.replicas = std::move(range->replicas);
-  part.version = range->version;
-  const auto serving = [this](dannan::agree::Slot asked) {
-    const auto at = _locate(asked);
-    return at ? dannan::agree::ReplicaSet::of(at->replicas, at->version) : dannan::agree::ReplicaSet{};
-  };
+  part.replicas = std::move(set->nodes);
+  part.version = set->version;
+  const auto serving = [this](dannan::agree::Slot asked) { return _locate(asked).value_or(dannan::agree::ReplicaSet{}); };
   _agreement.txn_finish(
       _settings.space, dannan::agree::Intent{met.id, met.record_slot, std::nullopt}, std::move(part), serving, _now(), _settings.deadline, _executor,
       [done = std::move(done)](std::optional<dannan::agree::TxnState> state, dannan::agree::TxnRecord, dannan::agree::Outcome outcome) {
@@ -126,11 +130,41 @@ void CrossRangeCommitter::finish(dannan::agree::Slot slot, const RangeState::Int
 dannan::agree::Agreement::Resolver CrossRangeCommitter::resolver() {
   return [this](dannan::agree::Slot slot, const dannan::agree::TxnId& id, dannan::agree::TxnState state, uint64_t commit_stamp,
                 std::function<void(std::string)> done) {
-    const auto range = _locate(slot);
-    if (!range) return done("no range in slot " + std::to_string(slot));
-    resolve_range(_agreement, _executor, _settings.space, slot, range->name, range->replicas, range->version, _settings.deadline, id, state, commit_stamp,
-                  std::move(done));
+    _ranges(slot, [this, slot, id, state, commit_stamp, done = std::move(done)](std::optional<std::vector<dannan::agree::Name>> names) {
+      if (!names) return done("the ranges in slot " + std::to_string(slot) + " could not be read");
+      resolve(slot, *names, id, state, commit_stamp, done);
+    });
   };
+}
+
+dannan::agree::Agreement::Resolver CrossRangeCommitter::resolver_of(std::shared_ptr<Commit> commit) {
+  return [this, commit = std::move(commit)](dannan::agree::Slot slot, const dannan::agree::TxnId& id, dannan::agree::TxnState state, uint64_t commit_stamp,
+                                            std::function<void(std::string)> done) {
+    std::vector<dannan::agree::Name> names;
+    for (const auto& part : commit->parts)
+      if (part.range.slot == slot) names.push_back(part.range.name);
+    resolve(slot, names, id, state, commit_stamp, std::move(done));
+  };
+}
+
+void CrossRangeCommitter::resolve(dannan::agree::Slot slot, const std::vector<dannan::agree::Name>& names, const dannan::agree::TxnId& id,
+                                  dannan::agree::TxnState state, uint64_t commit_stamp, std::function<void(std::string)> done) {
+  // Its ranges were all dropped: nothing is left there to resolve.
+  if (names.empty()) return done({});
+  const auto set = _locate(slot);
+  if (!set) return done("nobody is known to serve slot " + std::to_string(slot));
+  struct Resolving {
+    size_t left;
+    std::string why;
+    std::function<void(std::string)> done;
+  };
+  auto resolving = std::make_shared<Resolving>(Resolving{names.size(), {}, std::move(done)});
+  for (const auto& name : names)
+    resolve_range(_agreement, _executor, _settings.space, slot, name, set->nodes, set->version, _settings.deadline, id, state, commit_stamp,
+                  [resolving](std::string why) {
+                    if (resolving->why.empty()) resolving->why = std::move(why);
+                    if (--resolving->left == 0) resolving->done(std::move(resolving->why));
+                  });
 }
 
 }  // namespace kvasir::txn

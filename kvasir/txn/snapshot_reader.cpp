@@ -17,8 +17,8 @@
 namespace kvasir::txn {
 
 struct SnapshotReader::Reading {
-  dannan::agree::Slot slot = 0;
   Range range;
+  dannan::agree::ReplicaSet set;
   Keys keys;
   uint64_t snapshot = 0;
   Done done;
@@ -39,15 +39,15 @@ struct SnapshotReader::Reading {
 SnapshotReader::SnapshotReader(dannan::agree::Agreement& agreement, boost::asio::any_io_executor executor, Settings settings, Locate locate)
     : _agreement(agreement), _executor(std::move(executor)), _settings(std::move(settings)), _locate(std::move(locate)) {}
 
-void SnapshotReader::read(dannan::agree::Slot slot, Keys keys, uint64_t snapshot, Done done) {
+void SnapshotReader::read(Range range, Keys keys, uint64_t snapshot, Done done) {
   auto reading = std::make_shared<Reading>();
-  reading->slot = slot;
+  reading->range = std::move(range);
   reading->keys = std::move(keys);
   reading->snapshot = snapshot;
   reading->done = std::move(done);
-  auto range = _locate(slot);
-  if (!range) return answer(reading, std::nullopt);
-  reading->range = std::move(*range);
+  auto set = _locate(reading->range.slot);
+  if (!set) return answer(reading, std::nullopt);
+  reading->set = std::move(*set);
   fetch(reading);
 }
 
@@ -59,7 +59,7 @@ void SnapshotReader::fetch(const std::shared_ptr<Reading>& reading) {
     return out;
   };
   _agreement.change(
-      _settings.space, reading->slot, {reading->range.name}, reading->range.replicas, reading->range.version, same, {}, _settings.deadline, _executor,
+      _settings.space, reading->range.slot, {reading->range.name}, reading->set.nodes, reading->set.version, same, {}, _settings.deadline, _executor,
       [this, reading](dannan::agree::Outcome outcome) {
         // Without the floor raised, a later commit could still land in the snapshot.
         if (!outcome.committed || outcome.stamp_floor.value_or(0) < reading->snapshot) return answer(reading, std::nullopt);
@@ -89,7 +89,7 @@ void SnapshotReader::settle(const std::shared_ptr<Reading>& reading) {
       continue;
     }
     _agreement.txn_state(
-        _settings.space, dannan::agree::Intent{id, intent.record_slot, std::nullopt}, record->replicas, record->version, _settings.deadline, _executor,
+        _settings.space, dannan::agree::Intent{id, intent.record_slot, std::nullopt}, record->nodes, record->version, _settings.deadline, _executor,
         [this, reading, id](std::optional<dannan::agree::TxnState> state, dannan::agree::TxnRecord told, dannan::agree::Outcome) {
           if (!state) {
             reading->failed = true;

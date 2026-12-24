@@ -50,14 +50,21 @@ class CrossRangeCommitter {
   // node's clock says.
   using Done = std::function<void(Answer, uint64_t stamp)>;
 
-  // Where a range's register is.
+  // A range: its register's name, and the slot it is in. A slot holds any number
+  // of them, since a cluster's slots are fixed and its tables are not.
   struct Range {
+    dannan::agree::Slot slot = 0;
     dannan::agree::Name name;
-    std::vector<dannan::identity::NodeId> replicas;
-    uint64_t version = 0;
+    friend auto operator<=>(const Range&, const Range&) = default;
   };
-  // The range in a slot, from the range map; none for a slot that holds no range.
-  using Locate = std::function<std::optional<Range>(dannan::agree::Slot)>;
+  // Who serves a slot, and so every range in it; none for a slot not known.
+  using Locate = std::function<std::optional<dannan::agree::ReplicaSet>(dannan::agree::Slot)>;
+  // Every range in a slot, told once on the committer's executor: all of those
+  // there when it was asked, read strictly and never from a copy that may be
+  // behind, or none when that cannot be had. A transaction's record names its
+  // slots and not its ranges, so a range left out here would keep its intent
+  // after the record was cleared, and a committed write would be lost.
+  using Ranges = std::function<void(dannan::agree::Slot, std::function<void(std::optional<std::vector<dannan::agree::Name>>)>)>;
   // The hybrid clock's stamp now, as Dannan's TxnOptions::now takes it.
   using Stamp = std::function<uint64_t()>;
 
@@ -70,12 +77,12 @@ class CrossRangeCommitter {
     uint64_t lifetime = 10'000;
   };
 
-  CrossRangeCommitter(dannan::agree::Agreement& agreement, boost::asio::any_io_executor executor, Settings settings, Locate locate, Stamp now);
+  CrossRangeCommitter(dannan::agree::Agreement& agreement, boost::asio::any_io_executor executor, Settings settings, Locate locate, Ranges ranges, Stamp now);
 
-  // Commits `writes`, each range's rows by its slot, whole or not at all; `done`
-  // is posted once, never called inline. A slot the range map does not know is
-  // refused before anything is begun.
-  void commit(std::map<dannan::agree::Slot, std::vector<RowWrite>> writes, Done done);
+  // Commits `writes`, each range's rows, whole or not at all; `done` is posted
+  // once, never called inline. A slot nobody is known to serve is refused before
+  // anything is begun. The bound of `too_many_ranges` counts slots.
+  void commit(std::map<Range, std::vector<RowWrite>> writes, Done done);
 
   // What became of an intent that was met: finished (its transaction is decided,
   // and the range no longer holds it: read the range again); live (its
@@ -93,11 +100,18 @@ class CrossRangeCommitter {
   void finish(dannan::agree::Slot slot, const RangeState::Intent& met, std::function<void(Met)> done);
 
   // What finishes a range's intents of a transaction: the resolver this node's
-  // sweeps and finishers give Dannan, as well as its own commits.
+  // sweeps and finishers give Dannan. It resolves every range in the slot, one
+  // the transaction never wrote being left as it was, and answers "not resolved"
+  // when it cannot tell which they are: the record then stays for another try.
+  // This node's own commits resolve the ranges they wrote and ask nobody.
   dannan::agree::Agreement::Resolver resolver();
 
  private:
   struct Commit;
+  dannan::agree::Agreement::Resolver resolver_of(std::shared_ptr<Commit> commit);
+  // Resolves `names`, all in `slot`; `done` is told once, of the first that failed.
+  void resolve(dannan::agree::Slot slot, const std::vector<dannan::agree::Name>& names, const dannan::agree::TxnId& id, dannan::agree::TxnState state,
+               uint64_t commit_stamp, std::function<void(std::string)> done);
   void lay(const std::shared_ptr<Commit>& commit);
   void laid(const std::shared_ptr<Commit>& commit);
   void answer(const std::shared_ptr<Commit>& commit, Answer answer, uint64_t stamp = 0);
@@ -106,6 +120,7 @@ class CrossRangeCommitter {
   boost::asio::any_io_executor _executor;
   const Settings _settings;
   const Locate _locate;
+  const Ranges _ranges;
   const Stamp _now;
 };
 
