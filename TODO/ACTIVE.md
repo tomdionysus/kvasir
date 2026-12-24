@@ -210,6 +210,14 @@ it. What landed, and how, is in `TODO/COMPLETED.md`; this file is the plan.
   finished, not `whole`, then. To do on `feature/cross-range`: a prefix of
   b7c66b27 or later, and a sweep with a replica down tested over several
   slots.
+- **Dannan says how a transaction ended, by type** (develop 7b9d70c9, record
+  1ab83ebc, its word 2026-12-24: 3120 of 3120; not tagged): `TxnOutcome::ended`
+  is none, refused, aborted, unreached or unknown, with the acceptors that
+  accepted, refused or were silent. To do on `feature/cross-range`, on a
+  prefix of that commit or later: `CrossRangeCommitter` tells contention (a deadlock to
+  the client, who tries again) from a cluster out of reach, which it answers
+  as `refused` alike today. A commit in one range is a single change, whose
+  `ended` stays none, so it gains nothing from this.
 - **Answered by Dannan:** 0.16.0's MemoryStore answers `keeps_stamp_floor()`
   true. 0.16.0 is still open: no pin on it yet.
 - **For the maintainer's next round of questions, blocking nothing:** the
