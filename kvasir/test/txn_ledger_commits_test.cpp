@@ -19,6 +19,8 @@
 #include <utility>
 #include <vector>
 
+#include "dannan/contract/time_wait.h"
+#include "dannan/test/fixtures/stepped_time.h"
 #include "kvasir/txn/ledger_commits.h"
 
 namespace kvasir::txn {
@@ -108,6 +110,31 @@ TEST(LedgerCommits, ACommitIsAnsweredOnceItsRowsAreSeen) {
   const auto next = b.store.prepare(t);
   ASSERT_TRUE(next);
   EXPECT_EQ(next->rows.at(0).expected, 700u);
+}
+
+// The wait for a commit's deadline ends with its answer. One left behind stays
+// on the clock, and names the ledger's executor, until the deadline passes.
+TEST(LedgerCommits, AnAnswerLeavesNoWaitForTheDeadline) {
+  for (const auto answer : {Ledger::Answer::committed, Ledger::Answer::too_many_ranges, Ledger::Answer::refused, Ledger::Answer::unknown}) {
+    SCOPED_TRACE(static_cast<int>(answer));
+    Bed b;
+    dannan::test::SteppedTime time;
+    LedgerCommits commits(b.store, b.ledger, b.ledger_io.get_executor(), {.deadline = 10s, .retry = 500ms},
+                          [&](std::chrono::milliseconds after, std::function<void()> then) {
+                            dannan::contract::TimeWait::start(b.ledger_io.get_executor(), time, time.now() + after, std::move(then));
+                          });
+    auto t = std::make_unique<Transaction>(b.store.begin());
+    ASSERT_EQ(b.store.insert(*t, 1, "a", {}, Row{"v"}, nullptr), Store::Inserted::inserted);
+    commits.commit(std::move(t), b.client_io.get_executor(), [&](Commits::Answer a) { b.told.push_back(a); });
+    b.run();
+    EXPECT_EQ(time.watchers(), 1u);
+    b.decide(0, answer, 700);
+    EXPECT_EQ(b.told.size(), 1u);
+    EXPECT_EQ(time.watchers(), 0u);
+    // One that is left passes while its io context is there.
+    time.advance(10s);
+    b.run();
+  }
 }
 
 // The executor rule: the answer is posted, never given inside a call.
