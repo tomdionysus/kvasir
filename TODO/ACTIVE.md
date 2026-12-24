@@ -119,9 +119,10 @@ it. What landed, and how, is in `TODO/COMPLETED.md`; this file is the plan.
     other suite runs through `kvasir/test/driven_session.h`, whose commits are
     decided at once;
   - the first build, once max_allowed_packet's run is over;
-  - the ranges adapter behind `txn::Commits`, tests first. It needs several
-    ranges in a slot, which `CrossRangeCommitter` and `SnapshotReader` do not
-    allow yet (the design, "Several ranges share a slot"). Nothing of it is
+  - several ranges in a slot (1a3f1a3; the design, "Several ranges share a slot"):
+    `CrossRangeCommitter` and `SnapshotReader` changed, 3 simulator tests added,
+    not built;
+  - the ranges adapter behind `txn::Commits`, tests first. Nothing of it is
     written.
 
   The DurableStore part

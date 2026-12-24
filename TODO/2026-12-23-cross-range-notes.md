@@ -167,6 +167,10 @@ its own answer so the server can name the difference from MySQL. The lays
 go out together, one change per range; its resolver and
 `StepwiseCommitter`'s are one function, `resolve_range()`.
 
+On `feature/storage` (1a3f1a3, not built) a slot holds any number of ranges, and
+`commit`, `finish`, the resolver and `SnapshotReader::read` are changed for
+it: `2026-12-24-storage-design.md`, "Several ranges share a slot".
+
 ## Meeting an intent
 
 - A current read or a writing statement at a range's proposer that meets a

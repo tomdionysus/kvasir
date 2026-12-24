@@ -47,23 +47,26 @@ must be seen to fail first. The design it serves is
    row's key, expected 0), so the range checks them and not only this node's
    copy. Proposed, not written.
    **Several ranges share a slot** (found 2026-12-24, reading the code;
-   proposed, not written). Dannan's slot table is fixed for a cluster's life, so
+   written on `feature/storage` in 1a3f1a3, not built or run). Dannan's slot table is fixed for a cluster's life, so
    one range a slot would cap the number of tables, which the capability
    principle forbids. `CrossRangeCommitter` on `feature/cross-range` has that
    cap: its writes are keyed by slot, `Locate(slot)` gives one range and its
-   resolver resolves one. The change: writes are keyed by slot and range name; a
+   resolver resolves one. Changed: writes are keyed by slot and range name
+   (`Range`), and `Locate(slot)` gives only who serves the slot; a
    transaction names a slot once and lays in each of its ranges there; the
    coordinator resolves the ranges it wrote. A resolver on another node knows
    only the slot, so it resolves every range in it (a range the transaction
    never touched is unharmed).
    That node must not work from an old list of ranges: one it missed would keep
    its intent after the record is cleared, a cleared record reads as never
-   committed, and an acknowledged write would be lost. So it reads the
+   committed, and an acknowledged write would be lost. So the committer asks
+   its `Ranges` port, whose adapter (not written: it needs the catalog's range)
+   reads the
    catalog's range strictly first, and where it cannot it answers "not
    resolved", which leaves the record. To be tested: a table made just before
    the commit, resolved by a node whose catalog copy is behind.
-   `max_txn_parts` counts slots, not ranges. The snapshot reader's `Locate`
-   gives one range a slot too, and changes with it.
+   `max_txn_parts` counts slots, not ranges. The snapshot reader is given the
+   range to read in the same way.
 3. **The session waits for its commit** as it waits for a lock: the command
    phase already answers `waiting` and is resumed by a posted wake. How is in
    "The session's wait for a commit", below.
