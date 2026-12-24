@@ -94,7 +94,7 @@ it. What landed, and how, is in `TODO/COMPLETED.md`; this file is the plan.
   is built on Dagda's `feature/dannan-0160`, pinned, once Dagda says it passes
   and installs its shared prefix (its answer, 2026-12-24, is in the design).
   Branch `feature/storage` (off feature/cross-range), worktree
-  `build/wt-storage`, WIP on the forge, last 2e20359, **nothing on it built or
+  `build/wt-storage`, WIP on the forge, last 94fb7b0, **nothing on it built or
   run yet** beyond what came from cross-range. Written (the design says how each
   works):
   - `Store`'s commit split into `prepare` and `finish` (fa35615, 5 tests); a
@@ -108,19 +108,23 @@ it. What landed, and how, is in `TODO/COMPLETED.md`; this file is the plan.
   - the ranges adapter: names' stamps and `Store::settle()` (c29f646, 4 tests),
     `LedgerCommits` (af5a214, 8), `txn/row_codec` (d3dd24b, 3), `RangesLedger`
     (74ecfd7, 8 simulator tests; `test/cross_range_world.h` is shared with the
-    cross-range tests).
+    cross-range tests); damaged range bytes answered where they are read
+    (2e20359, 2 simulator tests);
+  - the catalog's rows, `catalog/catalog_codec` (3 tests), and a slot's ranges
+    read strictly from them, `txn/slot_ranges` (94fb7b0, 4 simulator tests).
 
   Next, in order:
   1. the first build and the whole suite, on Dannan 9cfb925a's prefix:
-     `J=<cores> sh build/storage-build.txt <ip> [filter]`; queue for its cores
-     once max_allowed_packet's run is over (the board keeps one wait a session,
-     and a second replaces the first);
+     `J=<cores> sh build/storage-build.txt <ip> [filter]`; queued for on the
+     board since 00:40Z on 2026-12-24 (2 cores, any machine);
   2. mutants for the new tests, which were written with or after their code;
      clang-format of the files in `build/storage-fmt.list` with the session,
      commands, connection, node and their tests (only node-d has it, and it was
      down 2026-12-24);
-  3. the ranges of a slot from a strict read of the catalog's range, then the
-     rest of the design's stage 1.
+  3. the rest of the design's stage 1: DDL as commits on the catalog's range,
+     the counters, opening, the kill schedules, and `StoreCommits` gone;
+  4. a fuzz target for the decoders of ranges, rows and definitions, which
+     read bytes that came from a disk or a peer.
 
   The DurableStore part
   waits for Dagda's word that its shared prefix is in.

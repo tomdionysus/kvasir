@@ -60,11 +60,11 @@ must be seen to fail first. The design it serves is
    That node must not work from an old list of ranges: one it missed would keep
    its intent after the record is cleared, a cleared record reads as never
    committed, and an acknowledged write would be lost. So the committer asks
-   its `Ranges` port, whose adapter (not written: it needs the catalog's range)
-   reads the
-   catalog's range strictly first, and where it cannot it answers "not
-   resolved", which leaves the record. To be tested: a table made just before
-   the commit, resolved by a node whose catalog copy is behind.
+   its `Ranges` port, whose adapter is `SlotRanges` (94fb7b0, not yet built): it
+   reads the catalog's range strictly, each time, and where it cannot it
+   answers "not resolved", which leaves the record. Tested in the simulator
+   with a table made just before the commit. A definition still held by an
+   intent counts as there: it may be of the transaction being finished.
    `max_txn_parts` counts slots, not ranges. The snapshot reader is given the
    range to read in the same way.
 3. **The session waits for its commit** as it waits for a lock: the command
@@ -73,11 +73,19 @@ must be seen to fail first. The design it serves is
 4. **The catalog is rows in a range of its own** (databases, table
    definitions, the next table id), so DDL is a commit like any other, atomic
    across a crash: DROP DATABASE of many tables is one change.
-   `catalog::Catalog` becomes its copy in memory.
+   `catalog::Catalog` becomes its copy in memory. The rows are laid by
+   `catalog/catalog_codec` (94fb7b0): a database under its name, a table under
+   its database's and its own. To write: the next table id's row; CREATE TABLE
+   writes its database's row again, as it was, so that a DROP DATABASE at the
+   same moment on another node refuses one of the two.
 5. **AUTO_INCREMENT and hidden row ids**: the counter's new value is written
    in the commit that used it, so a value a committed row holds is never given
    again after a restart. A value taken by a transaction that never committed
-   may be, as the manual allows for InnoDB after a crash.
+   may be, as the manual allows for InnoDB after a crash. To settle before it
+   is written: two commits that each write the counter's row at the version
+   they read refuse one another, so concurrent inserts into one table would
+   fail with 1213 where MySQL's do not. The counter must be raised to a maximum
+   by the range, or values taken ahead in blocks.
 6. **Opening**: open the DurableStore; if it may vote, read the catalog's range
    and then each table's, and fill the copies; then listen. A store that may
    not vote is never started as empty: with peers it recovers from them, alone
