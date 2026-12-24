@@ -81,11 +81,18 @@ must be seen to fail first. The design it serves is
 5. **AUTO_INCREMENT and hidden row ids**: the counter's new value is written
    in the commit that used it, so a value a committed row holds is never given
    again after a restart. A value taken by a transaction that never committed
-   may be, as the manual allows for InnoDB after a crash. To settle before it
-   is written: two commits that each write the counter's row at the version
-   they read refuse one another, so concurrent inserts into one table would
-   fail with 1213 where MySQL's do not. The counter must be raised to a maximum
-   by the range, or values taken ahead in blocks.
+   may be, as the manual allows for InnoDB after a crash. How (decided
+   2026-12-24, not written): a counter written as a row, at the version it was
+   read at, would make concurrent inserts into one table refuse one another
+   with 1213, which MySQL's never do. So a range holds counters beside its rows
+   (`RangeState::counters`, by name, no versions and no intent), and a
+   `RowWrite` may say "at least n" in place of a value: the range raises the
+   counter to the greater of the two when the commit is applied or its intents
+   are laid, and that never refuses a commit. It is outside the transaction on
+   purpose: it only rises, so a raise whose commit is then aborted costs a gap
+   in the values, as InnoDB's rolled back inserts do. Values taken ahead in
+   blocks were the other way: every restart would skip the rest of a block,
+   which a MySQL server does not.
 6. **Opening**: open the DurableStore; if it may vote, read the catalog's range
    and then each table's, and fill the copies; then listen. A store that may
    not vote is never started as empty: with peers it recovers from them, alone
