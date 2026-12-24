@@ -106,18 +106,29 @@ it. What landed, and how, is in `TODO/COMPLETED.md`; this file is the plan.
     taken in by `Store::open_table` (c84d1ea, 3 tests).
 
   Next, in order:
-  1. the storage rules are done: `TODO/2026-12-24-storage-rules.md` on the
-     branch, 81 of 84 seen red, each by its own test alone; 63 is retired, 75
-     and 82 have no test and the list says why. Left of it: the mend of a leak
-     found on the way (a connection waiting for its client's next command held
-     itself by its own continuation, so a client idle when the node went was
-     never freed; older than storage, harmless in a process that is ending):
-     the test first, `ServerConnection.AnIdleConnectionGoesWithItsRead`, then
-     `sh build/asan-node.txt` once more, to end clean. Then clang-format on
-     the files changed (`build/fmt-storage.txt`) and the whole suite once;
-  2. `Session`'s `commit_refused()` says a table's definition changed even when
-     the ranges refused the commit for another's write: MySQL's deadlock text
-     (1213) fits better; read its tests first;
+  1. the storage rules, `TODO/2026-12-24-storage-rules.md` on the branch: 81
+     of 84 seen red, each by its own test alone; 63 is retired, 75 has nothing
+     to show. 82 (starting the ranges' io context again after the opening) is
+     being settled: the coordinator does not take "stays as a guard". Its path
+     is a node on a clock that says when it moves: nothing the opening leaves
+     then counts as work, so the context stops. On the real clock each
+     agreement's own deadline wait, never cancelled, hides it. The test is
+     `MysqlClientTimeStands.ACommitIsServedThoughTheOpeningLeftNothingWaiting`;
+     `sh build/red.txt r82 82` sees it red (log `build/red-r82.log`), then its
+     row and paragraph in the rules file are put right. Written with it, not
+     committed yet:
+     - the mend of a leak (a connection waiting for its client's next command
+       held itself, so a client idle when the node went was never freed; older
+       than storage): `ServerConnection.AnIdleConnectionGoesWithItsRead`, seen
+       red, then green;
+     - a commit the ranges refused is told with MySQL's deadlock text (1213),
+       a definition that changed keeps its own: the test seen red;
+  2. then, once each: `sh build/asan-node.txt` as built, to end clean (rule 83
+     shows only under AddressSanitizer, so the gate that carries this branch
+     must include that build: to be said in the rules file); clang-format on
+     the files changed (`build/fmt-storage.txt`, which reads commits, so after
+     the commit); the whole suite; commit, push to the forge, tell the
+     coordinator how 82 was settled;
   3. on Dagda 0.10.0's floors: `DurableStore` under `server::Storage`, with the
      vote (the design's "Opening"), first over Dannan's simulated disk; the kill
      schedules cut the power at each disk operation of a commit, CREATE TABLE
