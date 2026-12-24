@@ -137,6 +137,29 @@ TEST(LedgerCommits, AnAnswerLeavesNoWaitForTheDeadline) {
   }
 }
 
+// Nor does stopping: a commit waiting to read its rows again lets that wait go.
+TEST(LedgerCommits, StoppingLeavesNoWaitToReadAgain) {
+  Bed b;
+  dannan::test::SteppedTime time;
+  LedgerCommits commits(b.store, b.ledger, b.ledger_io.get_executor(), {.deadline = 10s, .retry = 500ms},
+                        [&](std::chrono::milliseconds after, std::function<void()> then) {
+                          dannan::contract::TimeWait::start(b.ledger_io.get_executor(), time, time.now() + after, std::move(then));
+                        });
+  auto t = std::make_unique<Transaction>(b.store.begin());
+  ASSERT_EQ(b.store.insert(*t, 1, "a", {}, Row{"v"}, nullptr), Store::Inserted::inserted);
+  commits.commit(std::move(t), b.client_io.get_executor(), [&](Commits::Answer a) { b.told.push_back(a); });
+  b.run();
+  b.decide(0, Ledger::Answer::unknown);
+  b.tell_read(0, std::nullopt);
+  EXPECT_GE(time.watchers(), 1u);
+  commits.stop();
+  b.run();
+  EXPECT_EQ(time.watchers(), 0u);
+  // One that is left passes while its io context is there.
+  time.advance(10s);
+  b.run();
+}
+
 // The executor rule: the answer is posted, never given inside a call.
 TEST(LedgerCommits, TheAnswerIsPostedOnceAndNeverInline) {
   Bed b;
