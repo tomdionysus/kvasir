@@ -113,7 +113,8 @@ it. What landed, and how, is in `TODO/COMPLETED.md`; this file is the plan.
   2026-12-24) on node-a, node-b, node-c and node-e, read only, at
   `/root/dagda-0160/dagda-prefix/usr` (feature/dannan-0160 c32134309, on
   Dannan develop 5ad4c7ea in `/root/dagda-0160/prefix/usr`; the version still
-  says 0.8.6; its own whole suite has not run on that commit). Dagda says
+  says 0.8.6; its whole suite passes on that commit, 1652 of 1655 with its three known
+  skips, by its word of 2026-12-24). Dagda says
   before it changes. Its Dannan installs the same files as 9cfb925a, one
   record commit earlier, so the branch's build script uses it already.
   The server still commits to its own memory: it must move onto the range

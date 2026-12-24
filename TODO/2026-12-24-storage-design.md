@@ -226,8 +226,8 @@ half (c29f646) and `LedgerCommits` over a fake ledger (`txn/ledger.h`,
 1. **Versions.** Commits that touch two tables need `CrossRangeCommitter`, so
    Dannan 0.16.0 (develop until tagged), while Dagda's develop is built on
    0.15.0. Dagda's branch `feature/dannan-0160` (c32134309, 2026-12-23) holds
-   its develop on Dannan 0.16.0; its two mended cases pass, and its whole
-   suite has not run on that commit. Link its shared prefix read-only (in
+   its develop on Dannan 0.16.0; its whole suite passes on that commit
+   (Dagda's word, 2026-12-24). Link its shared prefix read-only (in
    since 2026-12-24),
    `/root/dagda-0160/dagda-prefix/usr` on the build machines (a COMMIT file
    beside it), on Dannan 5ad4c7ea in `/root/dagda-0160/prefix/usr`; it tells us
