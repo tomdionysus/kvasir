@@ -126,8 +126,10 @@ it. What landed, and how, is in `TODO/COMPLETED.md`; this file is the plan.
     Written, not built: unique names' stamps, `prepare()`'s names and
     `Store::settle()` (c29f646, 4 tests); `LedgerCommits` over a fake ledger
     (af5a214, 8 tests). The row's encoding, `txn/row_codec`, is
-    written too (d3dd24b, 3 tests). Next: the real ledger, `RangesLedger`, in
-    the simulator, laid out there.
+    written too (d3dd24b, 3 tests), and so is the real ledger,
+    `RangesLedger` (74ecfd7, 8 simulator tests). Next: the first build of the
+    branch and its suite, once the `max_allowed_packet` run is over; then the
+    ranges of a slot from a strict read of the catalog's range.
 
   The DurableStore part
   waits for Dagda's word that its shared prefix is in.
