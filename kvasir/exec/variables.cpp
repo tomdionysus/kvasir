@@ -256,6 +256,7 @@ VariableRegistry::VariableRegistry(std::string ack_level, std::string version, s
   _specs.push_back(text("init_connect", "", VariableType::string, false));
   _specs.push_back(number("div_precision_increment", 4, 0, 30));
   _specs.push_back(number("innodb_lock_wait_timeout", 50, 1, 1073741824));
+  _specs.push_back(number("lock_wait_timeout", year, 1, year));
   _specs.push_back(number("max_execution_time", 0, 0, UINT32_MAX));
   _specs.push_back(number("sql_select_limit", UINT64_MAX, 0, UINT64_MAX));
   _specs.push_back(boolean("sql_auto_is_null", false));

@@ -91,14 +91,17 @@ struct Outcome {
 // wait_for_lock); nothing of it shows in the diagnostics.
 class LockWaitNeeded : public std::exception {
  public:
-  LockWaitNeeded(uint64_t waiter, uint64_t holder) : _waiter(waiter), _holder(holder) {}
+  enum class For { row, definition };
+  LockWaitNeeded(uint64_t waiter, uint64_t holder, For what = For::row) : _waiter(waiter), _holder(holder), _what(what) {}
   const char* what() const noexcept override { return "a lock wait is needed"; }
   uint64_t waiter() const noexcept { return _waiter; }
   uint64_t holder() const noexcept { return _holder; }
+  For what_for() const noexcept { return _what; }
 
  private:
   uint64_t _waiter;
   uint64_t _holder;
+  For _what;
 };
 
 // A statement's commit is to be decided before the client is answered: it is
@@ -197,8 +200,9 @@ class Session : private VariableSource {
   bool wait_for_lock(const LockWaitNeeded& wait, std::function<void()> wake);
   // The wait is given up: its error (1205) recorded; the transaction goes on.
   void give_up_waiting(const LockWaitNeeded& wait);
-  // innodb_lock_wait_timeout, in seconds.
-  uint64_t lock_wait_timeout() const;
+  // How long that wait may last, in seconds: innodb_lock_wait_timeout for a
+  // row's lock, lock_wait_timeout for a definition's.
+  uint64_t lock_wait_timeout(const LockWaitNeeded& wait) const;
 
   // COM_RESET_CONNECTION: variables back to their defaults, user variables
   // gone, any transaction rolled back, no current database. Who is signed in

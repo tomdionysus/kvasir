@@ -125,7 +125,8 @@ catalog's keys and rows as `row_codec` lays them. Not written: `Home` for table
 - **Each change first locks the catalog rows it depends on**, by name, there or
   not, and then reads the latest committed: what it found cannot change before
   it commits. One that meets another's lock rolls back and waits for it, as a
-  row's writer does. The session's own state (a current database dropped or
+  row's writer does, but by `lock_wait_timeout`, MySQL's for a definition, and
+  not `innodb_lock_wait_timeout`. The session's own state (a current database dropped or
   given other defaults) changes when the commit is answered, not before.
 - **Databases are decoded each time they are asked for**; only tables, which
   every statement looks up, are kept decoded.
@@ -135,8 +136,8 @@ catalog's keys and rows as `row_codec` lays them. Not written: `Home` for table
   answered. Refused is what a refused commit is anywhere, 1213.
 - **What each writes**: CREATE DATABASE and ALTER DATABASE the database's row;
   CREATE TABLE the table's row, and its database's again as it was; DROP TABLE
-  removes each table's row, all in one commit; DROP DATABASE removes its row and
-  its tables' rows; TRUNCATE writes the table's row with a new id.
+  removes each table's row, all in one commit; DROP DATABASE locks its row before it
+  lists its tables, then removes both; TRUNCATE writes the table's row with a new id.
 - **DROP DATABASE against CREATE TABLE**: both write the database's row, so on
   one node one waits for the other's lock, and across nodes one is refused.
 - **A table's id is never given twice.** A counter in the catalog's range

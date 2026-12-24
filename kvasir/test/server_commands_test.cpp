@@ -215,7 +215,6 @@ struct TwoClients : TestNode {
 // cycle ends the whole transaction with 1213.
 TEST(ServerCommands, AWriterWaitsForAnothersLock) {
   TwoClients c;
-  EXPECT_EQ(c.b.lock_wait_timeout(), 50u);
   TwoClients::ran(c.pa, "CREATE DATABASE d");
   TwoClients::ran(c.pa, "USE d");
   TwoClients::ran(c.pb, "USE d");
@@ -225,6 +224,7 @@ TEST(ServerCommands, AWriterWaitsForAnothersLock) {
   auto step = TwoClients::send(c.pb, "INSERT INTO t VALUES (7)");
   EXPECT_TRUE(step.waiting);
   EXPECT_TRUE(step.out.empty());
+  EXPECT_EQ(c.pb.lock_wait_timeout(), 50u);
   int woken = 0;
   step = c.pb.wait([&] { ++woken; });
   EXPECT_TRUE(step.waiting);

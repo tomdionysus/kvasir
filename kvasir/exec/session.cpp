@@ -435,7 +435,9 @@ void Session::give_up_waiting(const LockWaitNeeded& wait) {
   record_error(er_lock_wait_timeout, "Lock wait timeout exceeded; try restarting transaction");
 }
 
-uint64_t Session::lock_wait_timeout() const { return _variables.number("innodb_lock_wait_timeout"); }
+uint64_t Session::lock_wait_timeout(const LockWaitNeeded& wait) const {
+  return _variables.number(wait.what_for() == LockWaitNeeded::For::definition ? "lock_wait_timeout" : "innodb_lock_wait_timeout");
+}
 
 void Session::reset() {
   rollback();
@@ -5551,7 +5553,7 @@ template <class Change>
 Changed written(const txn::Transaction& t, const Change& change) {
   uint64_t holder = 0;
   const auto changed = change(holder);
-  if (changed == Changed::locked) throw LockWaitNeeded(t.id(), holder);
+  if (changed == Changed::locked) throw LockWaitNeeded(t.id(), holder, LockWaitNeeded::For::definition);
   return changed;
 }
 

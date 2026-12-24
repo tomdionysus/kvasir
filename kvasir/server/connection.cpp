@@ -152,7 +152,7 @@ void Connection::command_step(CommandStep step) {
 }
 
 // A statement waits for another transaction's lock: until it is let go
-// (woken, then run again) or innodb_lock_wait_timeout passes (1205). Nothing
+// (woken, then run again) or the session's timeout for it passes (1205). Nothing
 // is read meanwhile. The wake comes on whatever thread let the lock go, and
 // only posts here.
 void Connection::wait_for_lock() {
@@ -171,7 +171,7 @@ void Connection::wait_for_lock() {
   }
   // No read is pending while it waits: the timeout holds the connection,
   // until it fires or the wake cancels it.
-  const auto until = _node.time.now() + std::chrono::seconds(static_cast<int64_t>(_session->lock_wait_timeout()));
+  const auto until = _node.time.now() + std::chrono::seconds(static_cast<int64_t>(_commands->lock_wait_timeout()));
   _lock_timeout = dannan::contract::TimeWait::start(_executor, _node.time, until, [self = shared_from_this(), wait] { self->lock_timed_out(wait); });
 }
 

@@ -5014,6 +5014,34 @@ TEST(ExecSessionCommit, ADefinitionWaitsForAnothersCommit) {
   EXPECT_EQ(b.node.table({"pt", "u"})->columns.at(0).name, "b");
 }
 
+// The manual, lock_wait_timeout: the wait for a definition's lock, a year
+// unless set, apart from innodb_lock_wait_timeout, a row's. Values out of range
+// are clamped with 1292 (observed).
+TEST(ExecSessionCommit, ADefinitionWaitsByItsOwnTimeout) {
+  CommitBed b;
+  const auto limit = [&](const std::string& sql) {
+    try {
+      run(b.s, sql);
+    } catch (const LockWaitNeeded& wait) {
+      return b.s.lock_wait_timeout(wait);
+    }
+    ADD_FAILURE() << "did not wait: " << sql;
+    return uint64_t{0};
+  };
+  EXPECT_EQ(row(b.ask("SELECT @@lock_wait_timeout")), std::vector<std::string>{"31536000"});
+  ASSERT_TRUE(b.waits("CREATE TABLE u (a INT)"));
+  EXPECT_EQ(limit("CREATE TABLE u (b INT)"), 31536000u);
+  run(b.s, "SET innodb_lock_wait_timeout = 7");
+  run(b.s, "SET lock_wait_timeout = 3");
+  EXPECT_EQ(limit("DROP DATABASE pt"), 3u);
+  run(b.s, "SET lock_wait_timeout = 0");
+  EXPECT_EQ(limit("DROP DATABASE pt"), 1u);
+  EXPECT_TRUE(b.decide());
+  ASSERT_TRUE(b.waits("INSERT INTO t VALUES (1)"));
+  EXPECT_EQ(limit("INSERT INTO t VALUES (1)"), 7u);
+  EXPECT_TRUE(b.decide());
+}
+
 TEST(ExecSessionCommit, ASessionThatEndsWithItsCommitUntakenFreesItsLocks) {
   TableBed b;
   run(b.s, "CREATE TABLE t (a INT PRIMARY KEY)");

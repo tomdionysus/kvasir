@@ -58,8 +58,8 @@ struct CommandStep {
   protocol::Bytes out;
   bool close = false;
   // The statement met another transaction's lock: nothing is sent yet. The
-  // caller calls wait(), then resume() once woken, or give_up() at
-  // innodb_lock_wait_timeout; no other packet is read meanwhile.
+  // caller calls wait(), then resume() once woken, or give_up() after
+  // lock_wait_timeout(); no other packet is read meanwhile.
   bool waiting = false;
   // It waits for its commit to be decided instead, `waiting` being set too: the
   // caller commits take_commit() and gives commit_answered() the answer. There
@@ -85,6 +85,8 @@ class CommandPhase {
   CommandStep wait(std::function<void()> wake);
   // Runs the waiting statement again.
   CommandStep resume();
+  // How long the waiting statement may wait for its lock, in seconds.
+  uint64_t lock_wait_timeout() const { return _pending && _pending->lock ? _session.lock_wait_timeout(*_pending->lock) : 0; }
   // The wait took too long: 1205, the statement undone, the transaction
   // kept.
   CommandStep give_up();
