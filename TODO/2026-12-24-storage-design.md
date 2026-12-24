@@ -104,6 +104,17 @@ must be seen to fail first. The design it serves is
    not to be had yet (30 times, a second apart), and refuses by name rather
    than open without it. Not written: the DurableStore under it, the vote, and
    the node's use of it.
+   Read from the pinned headers (2026-12-24), for whoever writes that:
+   `dagda::agree::DurableStore(Parts, Codec, Options)` opens by reading its
+   files whole, on the calling thread, and throws for a directory another
+   holds; `ready()` is whether it may vote; its disk work runs on an executor of
+   its own, which the root makes and joins, and its completions are posted to
+   the ranges' executor. The root makes the `Agreement` (one node: its `Call`
+   is never used) and gives it the store by `serve()`. The kill schedules run
+   that same composition over `dannan::test::sim::Disk`: `operations()` counts
+   what changes the disk, and `cut_after(n)` with `crash(tear)` cuts the power
+   at the n-th, so one schedule cuts at each operation of a commit in turn
+   instead of at chosen names.
 7. **`fresh`** is given by an explicit first-start action by the operator, never
    guessed from an empty directory: a missing mount looks the same.
 
