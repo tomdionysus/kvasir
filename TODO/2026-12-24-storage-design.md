@@ -262,6 +262,14 @@ half (c29f646) and `LedgerCommits` over a fake ledger (`txn/ledger.h`,
   snapshot of them, so another node's commit may show in one before the other.
   With one node nobody else writes, and the rows are locked.
 
+- Found, to settle with several nodes: DROP DATABASE lists the tables in its
+  node's copy. One whose copy lacks a table another node just made is refused
+  over the database's row; settling reads the rows it wrote and so learns the
+  new version of that row, not of the table; run again it would commit, and the
+  table would be left in no database. So a refused change of the catalog must
+  read the catalog's whole range before it runs again. With one node the copy
+  is never behind.
+
 ## What it must not bring
 
 - **A smaller table than today.** One range is one register value, 16 MiB at

@@ -1,0 +1,210 @@
+//
+// Kvasir - The Distributed Relational Database
+//
+// Copyright (C) 2026 Tom Cully <mail@tomcully.com>
+// Licensed under the GNU GPLv3 - see <https://www.gnu.org/licenses/gpl-3.0.html>
+//
+
+#include <gtest/gtest.h>
+
+#include <functional>
+#include <map>
+#include <memory>
+#include <optional>
+#include <string>
+#include <utility>
+#include <vector>
+
+#include "kvasir/catalog/catalog.h"
+#include "kvasir/test/ranges_ledger_world.h"
+#include "kvasir/txn/ledger_commits.h"
+
+// DDL over the ranges (TODO/2026-12-24-storage-design.md, "DDL as commits"):
+// each node's catalog over its own store, their commits decided by the
+// catalog's one range.
+namespace kvasir::catalog {
+namespace {
+
+using Answer = txn::Commits::Answer;
+using Changed = Catalog::Changed;
+
+Table table(const std::string& name) {
+  Table t;
+  t.name = name;
+  t.columns.push_back({});
+  t.columns[0].name = "a";
+  return t;
+}
+
+struct Bed {
+  struct Node {
+    Node(txn::cross_range::LedgerBed& ranges, size_t at) : commits(store, ranges.ledger(at), ranges.executor(), {}, ranges.schedule()) {}
+    txn::Store store;
+    txn::LedgerCommits commits;
+    Catalog catalog{store};
+  };
+  using Change = std::function<Changed(Catalog&, txn::Transaction&, uint64_t&)>;
+
+  // Its store filled from the ranges when it is first asked for, as a node's is
+  // when it opens.
+  Node& node(size_t at) {
+    auto& one = nodes[at];
+    if (!one) {
+      one = std::make_unique<Node>(ranges, at);
+      auto held = ranges.read_table(at, catalog_table);
+      EXPECT_TRUE(held);
+      if (held) one->store.open_table(catalog_table, std::move(held->rows), std::move(held->names), held->counters);
+    }
+    return *one;
+  }
+  // Written, and its commit under way.
+  void start(size_t at, const Change& change, std::optional<Answer>& told) {
+    auto& n = node(at);
+    auto t = std::make_unique<txn::Transaction>(n.store.begin());
+    uint64_t holder = 0;
+    ASSERT_EQ(change(n.catalog, *t, holder), Changed::done);
+    n.commits.commit(std::move(t), ranges.executor(), [&told](Answer answer) { told = answer; });
+  }
+  bool run_until(const std::function<bool()>& done) {
+    ranges.world.sim().run_until(done, 1'000'000);
+    return done();
+  }
+  std::optional<Answer> commit(size_t at, const Change& change) {
+    std::optional<Answer> told;
+    start(at, change, told);
+    EXPECT_TRUE(run_until([&] { return told && node(at).commits.unsettled() == 0; }));
+    return told;
+  }
+  // The two at the same moment, on nodes 0 and 1, and what each was told.
+  std::pair<std::optional<Answer>, std::optional<Answer>> race(const Change& first, const Change& second) {
+    std::optional<Answer> one, two;
+    node(0);
+    node(1);
+    start(0, first, one);
+    start(1, second, two);
+    EXPECT_TRUE(run_until([&] { return one && two && node(0).commits.unsettled() == 0 && node(1).commits.unsettled() == 0; }));
+    return {one, two};
+  }
+
+  static Change create_database(const std::string& name) {
+    return [name](Catalog& c, txn::Transaction& t, uint64_t& holder) { return c.create_database(t, {name, "utf8mb4", "utf8mb4_bin"}, holder); };
+  }
+  static Change create_table(const std::string& database, Table made) {
+    return [database, made](Catalog& c, txn::Transaction& t, uint64_t& holder) { return c.create_table(t, database, made, holder); };
+  }
+  static Change drop_database(const std::string& name) {
+    return [name](Catalog& c, txn::Transaction& t, uint64_t& holder) {
+      size_t tables = 0;
+      return c.drop_database(t, name, tables, holder);
+    };
+  }
+
+  txn::cross_range::LedgerBed ranges;
+  std::map<size_t, std::unique_ptr<Node>> nodes;
+};
+
+// One was made and the other refused, whichever it was.
+bool one_of(const std::pair<std::optional<Answer>, std::optional<Answer>>& told) {
+  return (told.first == Answer::committed && told.second == Answer::refused) || (told.first == Answer::refused && told.second == Answer::committed);
+}
+
+TEST(CatalogDdlSim, ANodeOpensWithWhatAnotherDefined) {
+  Bed b;
+  ASSERT_EQ(b.commit(0, Bed::create_database("d")), Answer::committed);
+  ASSERT_EQ(b.commit(0, Bed::create_table("d", table("t"))), Answer::committed);
+  const auto& there = b.node(1).catalog;
+  EXPECT_EQ(there.table_names("d"), std::vector<std::string>{"t"});
+  ASSERT_TRUE(there.table({"d", "t"}));
+  EXPECT_EQ(there.table({"d", "t"})->id, b.node(0).catalog.table({"d", "t"})->id);
+}
+
+// Two nodes, one name: one table, and the node refused is left with the other's.
+TEST(CatalogDdlSim, ANameMadeOnTwoNodesAtOnceIsMadeOnce) {
+  Bed b;
+  ASSERT_EQ(b.commit(0, Bed::create_database("d")), Answer::committed);
+  auto first = table("t"), second = table("t");
+  first.comment = "first";
+  second.comment = "second";
+  const auto told = b.race(Bed::create_table("d", first), Bed::create_table("d", second));
+  ASSERT_TRUE(one_of(told));
+  const auto comment = told.first == Answer::committed ? "first" : "second";
+  for (size_t at = 0; at < 3; ++at) {
+    const auto held = b.node(at).catalog.table({"d", "t"});
+    ASSERT_TRUE(held) << at;
+    EXPECT_EQ(held->comment, comment) << at;
+  }
+}
+
+// Two nodes, two names in two databases, and each proposes the same id: one is
+// refused for it, and takes another when it runs again.
+TEST(CatalogDdlSim, AnIdIsNeverGivenToTwoTables) {
+  Bed b;
+  ASSERT_EQ(b.commit(0, Bed::create_database("d")), Answer::committed);
+  ASSERT_EQ(b.commit(0, Bed::create_database("e")), Answer::committed);
+  const auto in_d = Bed::create_table("d", table("t")), in_e = Bed::create_table("e", table("u"));
+  const auto told = b.race(in_d, in_e);
+  ASSERT_TRUE(one_of(told));
+  if (told.first == Answer::refused)
+    EXPECT_EQ(b.commit(0, in_d), Answer::committed);
+  else
+    EXPECT_EQ(b.commit(1, in_e), Answer::committed);
+  const auto& all = b.node(2).catalog;
+  ASSERT_TRUE(all.table({"d", "t"}) && all.table({"e", "u"}));
+  EXPECT_NE(all.table({"d", "t"})->id, all.table({"e", "u"})->id);
+}
+
+// Never a table in a database that is gone, whichever is sent first.
+TEST(CatalogDdlSim, ATableIsNotMadeInADatabaseDroppedAtThatMoment) {
+  for (const bool create_first : {true, false}) {
+    SCOPED_TRACE(create_first);
+    Bed b;
+    ASSERT_EQ(b.commit(0, Bed::create_database("d")), Answer::committed);
+    const auto create = Bed::create_table("d", table("t")), drop = Bed::drop_database("d");
+    ASSERT_TRUE(one_of(create_first ? b.race(create, drop) : b.race(drop, create)));
+    const auto& after = b.node(2).catalog;
+    EXPECT_EQ(after.database("d").has_value(), after.table({"d", "t"}).has_value());
+  }
+}
+
+// The node cut off at each step of a CREATE TABLE: what its client is told is
+// so, and once settled, with that client long answered, its catalog holds what
+// the range does.
+TEST(CatalogDdlSim, AnUnknownCreateIsSettledToWhatTheRangeHolds) {
+  Bed b;
+  ASSERT_EQ(b.commit(0, Bed::create_database("d")), Answer::committed);
+  size_t unknown = 0;
+  for (uint64_t ms = 0; ms < 16; ++ms) {
+    SCOPED_TRACE(ms);
+    const TableName name{"d", "t" + std::to_string(ms)};
+    auto& world = b.ranges.world;
+    world.sim().after(ms, [&] {
+      world.cluster().block(1, 0);
+      world.cluster().block(2, 0);
+    });
+    std::optional<Answer> told;
+    b.start(0, Bed::create_table("d", table(name.name)), told);
+    ASSERT_TRUE(b.run_until([&] { return told.has_value(); }));
+    // Past the cut, had the commit ended before it.
+    world.settle();
+    world.cluster().unblock_all();
+    ASSERT_TRUE(b.run_until([&] { return b.node(0).commits.unsettled() == 0; }));
+    b.nodes.erase(2);
+    const auto mine = b.node(0).catalog.table(name), theirs = b.node(2).catalog.table(name);
+    ASSERT_EQ(mine.has_value(), theirs.has_value());
+    if (mine) {
+      EXPECT_EQ(mine->id, theirs->id);
+    }
+    if (told == Answer::committed) {
+      EXPECT_TRUE(mine);
+    }
+    if (told == Answer::refused) {
+      EXPECT_FALSE(mine);
+    }
+    unknown += told == Answer::unknown;
+  }
+  // The cut fell where nobody could tell, or the test showed nothing.
+  EXPECT_GT(unknown, 0u);
+}
+
+}  // namespace
+}  // namespace kvasir::catalog
