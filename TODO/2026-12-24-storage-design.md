@@ -103,6 +103,45 @@ must be seen to fail first. The design it serves is
 7. **`fresh`** is given by an explicit first-start action by the operator, never
    guessed from an empty directory: a missing mount looks the same.
 
+## DDL as commits
+
+Designed 2026-12-24 from the code as it stands; nothing of it is written.
+
+- **The catalog is a table of the Store**, with a reserved id (0), whose rows
+  are `catalog_codec`'s. So `Transaction`, locks, `Commits`, `LedgerCommits`,
+  settling, `read_table` and `open_table` serve DDL as they serve rows, and no
+  second commit path is made. `Home` names the catalog's range for table 0.
+  `SlotRanges` then reads its keys as `row_codec` lays them.
+- **`catalog::Catalog` reads that table**: the latest committed rows, each
+  definition decoded once and kept by the stamp of its row. It keeps no copy to
+  be told of a commit. Why: a commit whose outcome is unknown is settled after
+  its session has been answered, perhaps after it has gone, and a copy filled
+  by the session would then be wrong with nobody to mend it.
+- **A DDL statement** commits the open transaction first and waits for it (as
+  now), then opens one of its own, checks, writes, and hands it over as a
+  statement that commits last. Its outcome is kept until the commit is
+  answered. Refused is what a refused commit is anywhere, 1213.
+- **What each writes**: CREATE DATABASE and ALTER DATABASE the database's row;
+  CREATE TABLE the table's row, and its database's again as it was; DROP TABLE
+  removes each table's row, all in one commit; DROP DATABASE removes its row and
+  its tables' rows; TRUNCATE writes the table's row with a new id.
+- **DROP DATABASE against CREATE TABLE**: both write the database's row, so on
+  one node one waits for the other's lock, and across nodes one is refused.
+- **A table's id is never given twice.** A counter in the catalog's range
+  proposes the next, but a counter only rises and refuses nobody: two nodes
+  creating at once could both take one id, and two tables would share a range.
+  So each table's row also holds its id as a unique name, which refuses the
+  second commit. An id whose table was dropped is below the counter, which the
+  creating commit raised.
+- **Rows in memory follow the commit**: a transaction carries the table ids it
+  makes and drops, and the Store makes and drops their rows where it finishes
+  or settles that transaction, never the session. An aborted DROP TABLE thus
+  loses nothing.
+- **To test**: each statement's crash schedule (before the decision, after it,
+  before the finish); an unknown CREATE TABLE settled after its session left;
+  two nodes creating at once (one name; one id, two names); DROP DATABASE
+  against CREATE TABLE both ways round; a refused DROP TABLE keeping its rows.
+
 ## The session's wait for a commit
 
 Designed 2026-12-24. The code is on `feature/storage`, not built; its tests
