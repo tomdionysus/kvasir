@@ -103,8 +103,9 @@ it. What landed, and how, is in `TODO/COMPLETED.md`; this file is the plan.
     `RangeProposer` tell it with their answers. Tests moved from positions to
     stamps, one added (ACommitMetAgainIsToldTheStampItWasAppliedAt).
   Next on it: build and the suite, on Dannan 9cfb925a's prefix as cross-range
-  used (`J=<cores> sh build/storage-build.txt <ip> [filter]`; the build waits
-  in the queue for two cores under the claim name "storage"); clang-format of
+  used (`J=<cores> sh build/storage-build.txt <ip> [filter]`; queue
+  for its cores once max_allowed_packet's run is over: the board keeps one wait
+  a session, and a second replaces the first); clang-format of
   the files in `build/storage-fmt.list` (only node-d has it, and it was down
   2026-12-24); mutants for the new tests, which were written with their
   code; then the session's prepare, decide, finish. The DurableStore part
