@@ -36,6 +36,8 @@ struct FakeLedger final : Ledger {
     read_done.push_back(std::move(done));
   }
 
+  void read_table(uint64_t, Read) override { ADD_FAILURE() << "a commit read a whole table"; }
+
   std::vector<Store::Prepared> commits;
   std::vector<Committed> committed;
   std::vector<Keys> reads;

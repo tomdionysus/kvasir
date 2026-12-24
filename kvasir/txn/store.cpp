@@ -634,6 +634,20 @@ void Store::create_table(uint64_t table) {
   _tables[table].created = ++_last_commit;
 }
 
+void Store::open_table(uint64_t table, std::vector<AgreedRow> rows, std::vector<AgreedName> names, const std::vector<Counters>& counters) {
+  dannan::contract::Lock lock(_mutex);
+  auto& opened = _tables[table];
+  opened.created = ++_last_commit;
+  for (auto& agreed : rows)
+    if (agreed.row) opened.by_key[agreed.key].push_back({opened.created, agreed.stamp, std::move(agreed.row), std::move(agreed.unique)});
+  for (auto& agreed : names)
+    if (agreed.key) opened.unique[agreed.name] = {std::move(*agreed.key), agreed.stamp};
+  for (const auto& agreed : counters) {
+    opened.next_auto = std::max(opened.next_auto, agreed.next_auto);
+    opened.next_row_id = std::max(opened.next_row_id, agreed.next_row_id);
+  }
+}
+
 bool Store::readable(const Transaction& t, uint64_t table) const {
   dannan::contract::Lock lock(_mutex);
   const auto found = _tables.find(table);

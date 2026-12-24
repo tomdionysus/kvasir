@@ -62,6 +62,7 @@ class RangesLedger final : public Ledger {
   // None when a range does not answer, holds damaged bytes, or has a row asked
   // for that a live transaction holds.
   void read(Keys keys, Read done) override;
+  void read_table(uint64_t table, Read done) override;
 
  private:
   struct Reading;

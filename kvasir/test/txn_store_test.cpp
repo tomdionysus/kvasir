@@ -252,6 +252,29 @@ TEST(TxnStore, ACommitCarriesItsTablesCounters) {
   EXPECT_EQ(s.next_auto(3, 1), 2u);
 }
 
+TEST(TxnStore, AnOpenedTableIsAsTheAgreementHeldIt) {
+  Store s;
+  s.open_table(1, {{1, "a", 700, row("a"), {"n"}}, {1, "gone", 0, std::nullopt, {}}}, {{1, "n", 600, "a"}, {1, "free", 0, std::nullopt}}, {{1, 9, 4}});
+  auto t = s.begin();
+  EXPECT_EQ(values(s, t, 1), std::vector<std::string>{"a"});
+  EXPECT_EQ(s.insert(t, 1, "b", {"n"}, row("b"), nullptr), Store::Inserted::duplicate);
+  EXPECT_EQ(s.insert(t, 1, "gone", {"free"}, row("c"), nullptr), Store::Inserted::inserted);
+  EXPECT_TRUE(s.remove(t, 1, "a"));
+  // The next commit expects each at the stamp it was read at.
+  const auto writes = s.prepare(t);
+  ASSERT_TRUE(writes);
+  ASSERT_EQ(writes->rows.size(), 2u);
+  EXPECT_EQ(writes->rows[0].expected, 700u);
+  EXPECT_EQ(writes->rows[1].expected, 0u);
+  ASSERT_EQ(writes->names.size(), 2u);
+  EXPECT_EQ(writes->names[0].name, "free");
+  EXPECT_EQ(writes->names[0].expected, 0u);
+  EXPECT_EQ(writes->names[1].name, "n");
+  EXPECT_EQ(writes->names[1].expected, 600u);
+  EXPECT_EQ(s.next_auto(1, 1), 9u);
+  EXPECT_EQ(s.next_row_id(1), 4u);
+}
+
 std::vector<std::string> current_values(Store& s, Transaction& t, uint64_t table) {
   std::vector<std::string> out;
   for (const auto& k : s.current(t, table)) out.push_back(k.key + "=" + k.row.at(0).value_or("NULL"));

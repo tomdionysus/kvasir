@@ -9,6 +9,7 @@
 
 #include <gtest/gtest.h>
 
+#include <functional>
 #include <map>
 #include <memory>
 #include <optional>
@@ -70,9 +71,15 @@ struct Bed {
     return told.value_or(Told(Ledger::Answer::unknown, 1));
   }
   std::optional<Ledger::Agreed> read(size_t at, Ledger::Keys keys) {
+    return answer([&](Ledger::Read done) { ledger(at).read(std::move(keys), std::move(done)); });
+  }
+  std::optional<Ledger::Agreed> read_table(size_t at, uint64_t table) {
+    return answer([&](Ledger::Read done) { ledger(at).read_table(table, std::move(done)); });
+  }
+  std::optional<Ledger::Agreed> answer(const std::function<void(Ledger::Read)>& ask) {
     bool answered = false;
     std::optional<Ledger::Agreed> agreed;
-    ledger(at).read(std::move(keys), [&](std::optional<Ledger::Agreed> told) {
+    ask([&](std::optional<Ledger::Agreed> told) {
       answered = true;
       agreed = std::move(told);
     });
@@ -149,6 +156,56 @@ TEST(TxnRangesLedgerSim, ACommitOverTwoTablesIsWholeOrNotAtAll) {
   EXPECT_FALSE(agreed->rows[1].row);
   EXPECT_EQ(agreed->rows[2].row, Row{"y"});
   EXPECT_EQ(agreed->rows[2].stamp, stamp);
+}
+
+// All of one table and nothing of another; its counters too, though it holds no
+// row; a table never written is empty.
+TEST(TxnRangesLedgerSim, AWholeTableIsRead) {
+  Bed b;
+  Store::Prepared writes;
+  put(writes, 1, "a", "x", "n");
+  put(writes, 1, "b", "y", "m");
+  put(writes, 2, "c", "z", "n");
+  writes.counters.push_back({1, 5, 1});
+  const auto [answer, stamp] = b.commit(0, writes);
+  ASSERT_EQ(answer, Ledger::Answer::committed);
+  auto agreed = b.read_table(1, 1);
+  ASSERT_TRUE(agreed);
+  ASSERT_EQ(agreed->rows.size(), 2u);
+  EXPECT_EQ(agreed->rows[0].key, "a");
+  EXPECT_EQ(agreed->rows[0].row, Row{"x"});
+  EXPECT_EQ(agreed->rows[1].key, "b");
+  EXPECT_EQ(agreed->rows[1].stamp, stamp);
+  ASSERT_EQ(agreed->names.size(), 2u);
+  EXPECT_EQ(agreed->names[0].name, "m");
+  EXPECT_EQ(agreed->names[0].key, "b");
+  ASSERT_EQ(agreed->counters.size(), 1u);
+  EXPECT_EQ(agreed->counters[0].next_auto, 5u);
+
+  Store::Prepared only;
+  only.counters.push_back({3, 7, 1});
+  ASSERT_EQ(b.commit(0, only).first, Ledger::Answer::committed);
+  agreed = b.read_table(1, 3);
+  ASSERT_TRUE(agreed);
+  EXPECT_TRUE(agreed->rows.empty());
+  ASSERT_EQ(agreed->counters.size(), 1u);
+  EXPECT_EQ(agreed->counters[0].next_auto, 7u);
+
+  agreed = b.read_table(1, 4);
+  ASSERT_TRUE(agreed);
+  EXPECT_TRUE(agreed->rows.empty() && agreed->names.empty() && agreed->counters.empty());
+}
+
+// A dead node's commit is finished before the table is given.
+TEST(TxnRangesLedgerSim, AWholeTableIsReadPastADeadNodesCommit) {
+  Bed b;
+  b.world.dead_key = name_key("n");
+  ASSERT_TRUE(b.world.coordinator_dies(World::Death::after_the_commit));
+  const auto agreed = b.read_table(1, 1);
+  ASSERT_TRUE(agreed);
+  ASSERT_EQ(agreed->names.size(), 1u);
+  EXPECT_EQ(agreed->names[0].name, "n");
+  EXPECT_EQ(agreed->names[0].key, "new");
 }
 
 // Two nodes insert at once into one table, each with its own counters: both

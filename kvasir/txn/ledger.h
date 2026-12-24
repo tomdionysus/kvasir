@@ -63,6 +63,10 @@ class Ledger {
   // transaction met in the rows is finished first. `done` is posted once, by
   // the ledger's own deadline.
   virtual void read(Keys keys, Read done) = 0;
+
+  // The same of all a table holds: every row and name in it, deleted ones it
+  // still keeps among them, and its counters if it has any.
+  virtual void read_table(uint64_t table, Read done) = 0;
 };
 
 }  // namespace kvasir::txn

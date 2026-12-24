@@ -258,6 +258,9 @@ class Store {
 
   // A table is made: snapshots taken before now cannot read it.
   void create_table(uint64_t table);
+  // A table is made as the agreement was read to hold all of it, when the node
+  // opens: `rows`, `names` and `counters` are that table's.
+  void open_table(uint64_t table, std::vector<AgreedRow> rows, std::vector<AgreedName> names, const std::vector<Counters>& counters);
   // Whether `t` may read the table: false when its snapshot is older than the
   // table. A transaction with no snapshot may.
   bool readable(const Transaction& t, uint64_t table) const;

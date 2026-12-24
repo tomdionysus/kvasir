@@ -54,7 +54,18 @@ struct RangesLedger::Reading {
   struct Asked {
     std::vector<std::pair<uint64_t, std::string>> rows;
     std::vector<std::pair<uint64_t, std::string>> names;
+    // This table whole: `rows` and `names` are then what the range is read to hold.
+    std::optional<uint64_t> table;
     RangeState state;
+
+    void ask_all_it_holds() {
+      rows.clear();
+      names.clear();
+      for (const auto& [key, row] : state.rows) {
+        if (key.starts_with(row_key(""))) rows.emplace_back(*table, key.substr(row_key("").size()));
+        if (key.starts_with(name_key(""))) names.emplace_back(*table, key.substr(name_key("").size()));
+      }
+    }
   };
   std::map<Range, Asked> ranges;
   Read done;
@@ -103,6 +114,13 @@ void RangesLedger::read(Keys keys, Read done) {
   fetch(reading);
 }
 
+void RangesLedger::read_table(uint64_t table, Read done) {
+  auto reading = std::make_shared<Reading>();
+  reading->ranges[_home(table)].table = table;
+  reading->done = std::move(done);
+  fetch(reading);
+}
+
 void RangesLedger::fetch(const std::shared_ptr<Reading>& reading) {
   // One more than the ranges, so that none of them ends it early.
   reading->asking = reading->ranges.size() + 1;
@@ -121,6 +139,7 @@ void RangesLedger::fetch(const std::shared_ptr<Reading>& reading) {
                       }
                       try {
                         asked.state = outcome.values.empty() || !outcome.values[0] ? RangeState{} : decode_range(*outcome.values[0]);
+                        if (asked.table) asked.ask_all_it_holds();
                       } catch (const dannan::net::DecodeError& e) {
                         reading->failed = true;
                         _damaged(range, e.what());
@@ -189,6 +208,7 @@ std::optional<Ledger::Agreed> RangesLedger::agreed(const Reading& reading) const
     std::set<uint64_t> tables;
     for (const auto& row : asked.rows) tables.insert(row.first);
     for (const auto& name : asked.names) tables.insert(name.first);
+    if (asked.table) tables.insert(*asked.table);
     const auto counter = [&](const char* name) {
       const auto found = asked.state.counters.find(name);
       return found == asked.state.counters.end() ? 0 : found->second;
