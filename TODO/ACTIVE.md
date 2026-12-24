@@ -124,7 +124,10 @@ it. What landed, and how, is in `TODO/COMPLETED.md`; this file is the plan.
      Dagda's shared Dannan prefix, on any machine but node-d;
   2. GCC 14 warns of an impossible memcmp length in `Range`'s defaulted `<=>`
      (its own header, `-Wstringop-overread`): believed false, not silenced;
-  3. the rest of the design's stage 1: DDL as commits on the catalog's range,
+  3. the rest of the design's stage 1: DDL as commits on the catalog's range
+     (designed: the branch's copy of the storage design, "DDL as commits"; first
+     code: the Store making and dropping a table's rows where it finishes or
+     settles a transaction),
      opening itself (the catalog's range, then `read_table` of each table), the kill schedules, and
      `StoreCommits` gone;
   4. a fuzz target for the decoders of ranges, rows and definitions, which
@@ -517,6 +520,14 @@ not a plain refusal, and comes before txn_begin, and the bound is Dannan's
 constant, never a copy of 256. Why: a refusal means "took no effect, retry
 may succeed", which this is not; the server must name the temporary
 difference; and the bound moves with Dannan 0.17.0 by itself.
+
+### DDL is a transaction on a catalog table (2026-12-24, Kvasir's own)
+
+The catalog is a table of the Store with a reserved id, and `Catalog` reads its
+committed rows. Why: one commit path, and a DDL whose outcome is settled after
+its session has gone still shows. A table's id is also a unique name in the
+catalog's range. Why: a counter only rises and refuses nobody, so two nodes
+could give one id to two tables.
 
 ### Release 0.2.1 (2026-12-24, the maintainer, question tool)
 
