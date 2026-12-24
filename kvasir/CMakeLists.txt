@@ -102,6 +102,7 @@ add_library(kvasir STATIC
   server/pool_checker.cpp
   server/sign_in.cpp
   server/statistics.cpp
+  server/storage.cpp
   server/stream_transport.cpp
   sql/keywords.cpp
   sql/lexer.cpp
