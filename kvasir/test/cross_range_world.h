@@ -68,9 +68,11 @@ class World {
       slot = std::make_unique<CrossRangeCommitter>(
           _cluster.agreement(at), _world.io.get_executor(), settings,
           [this](dannan::agree::Slot) { return served(); },
-          [this, at](dannan::agree::Slot slot, std::function<void(std::optional<std::vector<dannan::agree::Name>>)> done) {
+          [this, at](dannan::agree::Slot of, std::function<void(std::optional<std::vector<dannan::agree::Name>>)> done) {
             if (!_lists[at]) return done(std::nullopt);
-            done(slot == 1 ? std::vector{range_name, beside_name} : std::vector{range_name});
+            std::vector<dannan::agree::Name> names{range_name};
+            if (of == 1) names.push_back(beside_name);
+            done(std::move(names));
           },
           [this, at] { return stamp(at); });
     }

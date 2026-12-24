@@ -162,6 +162,7 @@ TEST(TxnRangesLedgerSim, ACommitOverTwoTablesIsWholeOrNotAtAll) {
 // row; a table never written is empty.
 TEST(TxnRangesLedgerSim, AWholeTableIsRead) {
   Bed b;
+  b.world.with_slots(8);
   Store::Prepared writes;
   put(writes, 1, "a", "x", "n");
   put(writes, 1, "b", "y", "m");

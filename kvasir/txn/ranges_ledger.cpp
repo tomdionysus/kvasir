@@ -184,7 +184,7 @@ std::optional<Ledger::Agreed> RangesLedger::agreed(const Reading& reading) const
       return row == state.rows.end() || !row->second.version() ? nullptr : &row->second.versions.front();
     };
     for (const auto& [table, key] : asked.rows) {
-      auto& row = out.rows.emplace_back(Store::AgreedRow{table, key});
+      auto& row = out.rows.emplace_back(Store::AgreedRow{table, key, 0, std::nullopt, {}});
       const auto* version = newest(asked.state, row_key(key));
       if (!version) continue;
       try {
@@ -198,7 +198,7 @@ std::optional<Ledger::Agreed> RangesLedger::agreed(const Reading& reading) const
       }
     }
     for (const auto& [table, name] : asked.names) {
-      auto& held = out.names.emplace_back(Store::AgreedName{table, name});
+      auto& held = out.names.emplace_back(Store::AgreedName{table, name, 0, std::nullopt});
       const auto* version = newest(asked.state, name_key(name));
       if (!version) continue;
       held.stamp = version->stamp;
