@@ -126,8 +126,13 @@ it. What landed, and how, is in `TODO/COMPLETED.md`; this file is the plan.
   4. a fuzz target for the decoders of ranges, rows and definitions, which
      read bytes that came from a disk or a peer.
 
-  The DurableStore part
-  waits for Dagda's word that its shared prefix is in.
+  The DurableStore part can start: Dagda's shared prefix is in (its word,
+  2026-12-24) on node-a, node-b, node-c and node-e, read only, at
+  `/root/dagda-0160/dagda-prefix/usr` (feature/dannan-0160 c32134309, on
+  Dannan develop 5ad4c7ea in `/root/dagda-0160/prefix/usr`; the version still
+  says 0.8.6; its own whole suite has not run on that commit). Dagda says
+  before it changes. The branch must move from Dannan 9cfb925a to 5ad4c7ea to
+  link it.
   The server still commits to its own memory: it must move onto the range
   classes in `kvasir/txn` with `dagda::agree::DurableStore` beneath them. In
   order: (1) the design, then one node that commits to disk and recovers its
@@ -384,6 +389,14 @@ go "Only when the owner settles"; a blind write to a conflicted key is "Refuse,
 showing both". For Kvasir: storage goes on against Dagda's branch in a prefix,
 its merge waits longer, and folding must read and settle a manifest's siblings.
 The coordinator says when it lands.
+
+### A range's counters only rise, outside the transaction (2026-12-24, Kvasir's own)
+
+An AUTO_INCREMENT counter written as a row at the version it was read at would
+make concurrent inserts into one table refuse one another with 1213, which
+MySQL's never do. So a range raises a counter to at least the value a commit
+names, which refuses nobody; an aborted commit costs a gap, as in InnoDB.
+Blocks of values taken ahead would skip values at every restart.
 
 ### The node owns a commit in flight, not the session (2026-12-24, Kvasir's own)
 
