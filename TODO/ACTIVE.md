@@ -106,29 +106,19 @@ it. What landed, and how, is in `TODO/COMPLETED.md`; this file is the plan.
     taken in by `Store::open_table` (c84d1ea, 3 tests).
 
   Next, in order:
-  1. the storage rules, `TODO/2026-12-24-storage-rules.md` on the branch: 81
-     of 84 seen red, each by its own test alone; 63 is retired, 75 has nothing
-     to show. 82 (starting the ranges' io context again after the opening) is
-     being settled: the coordinator does not take "stays as a guard". Its path
-     is a node on a clock that says when it moves: nothing the opening leaves
-     then counts as work, so the context stops. On the real clock each
-     agreement's own deadline wait, never cancelled, hides it. The test is
-     `MysqlClientTimeStands.ACommitIsServedThoughTheOpeningLeftNothingWaiting`;
-     `sh build/red.txt r82 82` sees it red (log `build/red-r82.log`), then its
-     row and paragraph in the rules file are put right. Written with it, not
-     committed yet:
-     - the mend of a leak (a connection waiting for its client's next command
-       held itself, so a client idle when the node went was never freed; older
-       than storage): `ServerConnection.AnIdleConnectionGoesWithItsRead`, seen
-       red, then green;
-     - a commit the ranges refused is told with MySQL's deadlock text (1213),
-       a definition that changed keeps its own: the test seen red;
-  2. then, once each: `sh build/asan-node.txt` as built, to end clean (rule 83
-     shows only under AddressSanitizer, so the gate that carries this branch
-     must include that build: to be said in the rules file); clang-format on
-     the files changed (`build/fmt-storage.txt`, which reads commits, so after
-     the commit); the whole suite; commit, push to the forge, tell the
-     coordinator how 82 was settled;
+  1. the storage rules are closed (accepted by the coordinator, 2026-12-24):
+     82 of 84 seen red, 63 retired, 75 with nothing to show;
+     `TODO/2026-12-24-storage-rules.md` on the branch. In hand, once each:
+     `sh build/asan-node.txt`, to end clean, and the whole suite. The gate that
+     carries this branch must include the AddressSanitizer build (rule 83), and
+     its counts go to the coordinator;
+  2. waits left behind until their deadline: Dannan's agreements leave theirs
+     (`Agreement::Run::arm_watch`; with Dannan, through the coordinator), and
+     so does our `LedgerCommits::send`, whose schedule cannot be cancelled
+     either. On a clock that holds its waits, one that outlives the io context
+     crashes (seen with Dannan's). `MysqlClientTimeStands::going()` moves time
+     past them. Ours to mend, test first; when Dannan's lands too, that step
+     comes out and the test shows it is not needed;
   3. on Dagda 0.10.0's floors: `DurableStore` under `server::Storage`, with the
      vote (the design's "Opening"), first over Dannan's simulated disk; the kill
      schedules cut the power at each disk operation of a commit, CREATE TABLE
