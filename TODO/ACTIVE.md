@@ -117,11 +117,22 @@ it. What landed, and how, is in `TODO/COMPLETED.md`; this file is the plan.
      so does our `LedgerCommits::send`, whose schedule cannot be cancelled
      either. On a clock that holds its waits, one that outlives the io context
      crashes (seen with Dannan's). `MysqlClientTimeStands::going()` moves time
-     past them. Ours has its test,
-     `LedgerCommits.AnAnswerLeavesNoWaitForTheDeadline`, red until the mend,
-     which waits for the shape Dannan settles for the schedule function
-     Agreement is handed (the coordinator tells us): change once, to match it.
-     With both mended that step comes out and the test shows it is not needed;
+     past them. Ours has its tests, red until the mend:
+     `LedgerCommits.AnAnswerLeavesNoWaitForTheDeadline` and
+     `StoppingLeavesNoWaitToReadAgain`. The mend comes with the repin on Dannan
+     0.16.0, whose shape is ruled (the coordinator, 2026-12-24): the schedule
+     books the task and returns a function that cancels the booking. That drops
+     the task and all it holds, never runs it, and is safe from any thread,
+     after the task ran, or twice; an empty return is not allowed. Agreement
+     cancels a run's wait at its finish and all of them at stop(). Ours:
+     - one shape for every `Schedule` of ours, since `server::Storage` hands on
+       the one it is given: `LedgerCommits`, `RangeProposer` (its window) and
+       `catalog::Opening` (its pause) too, each letting go of its wait at its
+       end or at stop(); the last two need their red tests first;
+     - `storage_parts()` in `node.cpp` builds it on `TimeWait`, whose `cancel()`
+       does not stop a task already posted when its time came: the booking must
+       see to that itself, with a test;
+     - then the step in `going()` comes out, and the test shows it is not needed;
   3. on Dagda 0.10.0's floors: `DurableStore` under `server::Storage`, with the
      vote (the design's "Opening"), first over Dannan's simulated disk; the kill
      schedules cut the power at each disk operation of a commit, CREATE TABLE
