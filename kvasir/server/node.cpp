@@ -139,6 +139,8 @@ void Node::open_storage() {
   }
   if (!told) throw std::runtime_error("the node's storage was not opened");
   if (refused) throw std::runtime_error("the node's storage: " + *refused);
+  // An io context the opening left nothing to do has stopped, and serves no
+  // commit until it is started again.
   _ranges_io.restart();
 }
 
