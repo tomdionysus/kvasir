@@ -733,9 +733,11 @@ TEST_F(MysqlClientNodeGoes, ACommitStillQueuedLetsGoOfItsClientFirst) {
 class MysqlClientTimeStands : public MysqlClient {
  protected:
   const dannan::contract::TimeSource& time() const override { return stepped; }
-  // An agreement's wait for its deadline outlasts it, and a clock that says when
-  // it moves holds its waits itself: they pass while the io contexts they
-  // name are there.
+  // A step around a finding in Dannan (agree/agreement.cpp, Run::arm_watch: a
+  // schedule that cannot be cancelled): an agreement's wait for its deadline
+  // outlasts it, and this clock holds its waits itself, so they are made to
+  // pass while the io contexts they name are there. LedgerCommits' deadline is
+  // left the same way. To be taken out once neither is.
   void going() override { stepped.advance(std::chrono::hours(1)); }
 
   dannan::test::SteppedTime stepped;
