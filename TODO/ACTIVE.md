@@ -91,6 +91,8 @@ it. What landed, and how, is in `TODO/COMPLETED.md`; this file is the plan.
   `build/wt-storage`, WIP on the forge, all pushed. Last built and run
   whole 2026-12-24, release, node-e, with DDL as commits, two nodes' DDL and
   `lock_wait_timeout`: 709 of 710 and 5035 of 5035 statements.
+  Waiting in line for one core (`build/storage-queue.txt`): the build and one
+  run of the tip, which has the mend below and `catalog::Opening`.
   In hand: the one failure, `ExecSessionCommit.ADefinitionWaitsForAnothersCommit`.
   The test is right: `Session::create_table` answers 1050 from a read made
   before the definition's lock is taken, while another session's DROP TABLE is
@@ -145,7 +147,10 @@ it. What landed, and how, is in `TODO/COMPLETED.md`; this file is the plan.
      DATABASE run again can miss a table another node made (the design, "The
      ranges adapter");
      opening: `catalog::Opening` (the catalog, then its tables; 7 tests) is
-     written, not built; then the DurableStore and the vote at the root, the kill schedules, and
+     written, not built; then the one-node composition over Dagda's
+     DurableStore, with the vote (the design's "Opening" says what its headers
+     give), first in a test bed over Dannan's simulated disk, the kill schedules
+     cutting the power at each disk operation of a commit in turn, and
      `StoreCommits` gone;
   4. a fuzz target for the decoders of ranges, rows and definitions, which
      read bytes that came from a disk or a peer.
