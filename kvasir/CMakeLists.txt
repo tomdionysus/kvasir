@@ -110,6 +110,7 @@ add_library(kvasir STATIC
   txn/cross_range_committer.cpp
   txn/ledger_commits.cpp
   txn/range_proposer.cpp
+  txn/ranges_ledger.cpp
   txn/row_codec.cpp
   txn/snapshot_reader.cpp
   txn/store.cpp

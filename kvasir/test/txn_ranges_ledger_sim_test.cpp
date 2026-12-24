@@ -1,0 +1,274 @@
+//
+// Kvasir - The Distributed Relational Database
+//
+// Copyright (C) 2026 Tom Cully <mail@tomcully.com>
+// Licensed under the GNU GPLv3 - see <https://www.gnu.org/licenses/gpl-3.0.html>
+//
+
+#include "kvasir/txn/ranges_ledger.h"
+
+#include <gtest/gtest.h>
+
+#include <map>
+#include <memory>
+#include <optional>
+#include <string>
+#include <utility>
+#include <vector>
+
+#include "kvasir/test/cross_range_world.h"
+#include "kvasir/txn/ledger_commits.h"
+#include "kvasir/txn/row_codec.h"
+
+namespace kvasir::txn {
+namespace {
+
+using namespace cross_range;
+using Told = std::pair<Ledger::Answer, uint64_t>;
+
+// Tables 1 and 2, each in the range of its slot, and a ledger on each node.
+struct Bed {
+  RangeProposer& proposer(size_t at, const Range& range) {
+    auto& one = proposers[{at, range}];
+    if (!one.second) {
+      StampedCommitter::Settings settings;
+      settings.space = sim::Cluster::space;
+      settings.slot = range.slot;
+      settings.name = range.name;
+      settings.replicas = world.cluster().ids();
+      settings.version = sim::Cluster::genesis_version;
+      one.first = std::make_unique<StampedCommitter>(
+          world.cluster().agreement(at), executor(), settings, [this, at] { return world.stamp(at); }, [this] { return world.sim().now_ms(); });
+      RangeProposer::Settings batches;
+      batches.window = 1ms;
+      one.second = std::make_unique<RangeProposer>(*one.first, executor(), batches, schedule());
+    }
+    return *one.second;
+  }
+  RangesLedger& ledger(size_t at) {
+    auto& one = ledgers[at];
+    if (!one) {
+      RangesLedger::Settings settings;
+      settings.space = sim::Cluster::space;
+      one = std::make_unique<RangesLedger>(
+          world.cluster().agreement(at), executor(), settings, [](uint64_t table) { return Range{static_cast<dannan::agree::Slot>(table), range_name}; },
+          [this, at](const Range& range) -> RangeProposer& { return proposer(at, range); }, world.committer(at),
+          [this](dannan::agree::Slot) { return world.served(); }, [this](const Range& range, const std::string&) { damaged.push_back(range.slot); });
+    }
+    return *one;
+  }
+  boost::asio::any_io_executor executor() { return world.sim().io.get_executor(); }
+  RangeProposer::Schedule schedule() {
+    return [this](std::chrono::milliseconds after, std::function<void()> then) { world.sim().after(static_cast<uint64_t>(after.count()), std::move(then)); };
+  }
+
+  Told commit(size_t at, Store::Prepared writes) {
+    std::optional<Told> told;
+    ledger(at).commit(std::move(writes), [&](Ledger::Answer answer, uint64_t stamp) { told = Told(answer, stamp); });
+    EXPECT_FALSE(told) << "answered inline";
+    world.sim().run_until([&] { return told.has_value(); }, 1'000'000);
+    return told.value_or(Told(Ledger::Answer::unknown, 1));
+  }
+  std::optional<Ledger::Agreed> read(size_t at, Ledger::Keys keys) {
+    bool answered = false;
+    std::optional<Ledger::Agreed> agreed;
+    ledger(at).read(std::move(keys), [&](std::optional<Ledger::Agreed> told) {
+      answered = true;
+      agreed = std::move(told);
+    });
+    world.sim().run_until([&] { return answered; }, 1'000'000);
+    EXPECT_TRUE(answered);
+    return agreed;
+  }
+
+  World world;
+  std::vector<dannan::agree::Slot> damaged;
+  std::map<std::pair<size_t, Range>, std::pair<std::unique_ptr<StampedCommitter>, std::unique_ptr<RangeProposer>>> proposers;
+  std::map<size_t, std::unique_ptr<RangesLedger>> ledgers;
+};
+
+// A row of one column, holding the unique name `name`, over what is at `expected`.
+void put(Store::Prepared& writes, uint64_t table, const std::string& key, const std::string& value, const std::string& name, uint64_t expected = 0) {
+  writes.rows.push_back(Store::Write{table, key, expected, Row{value}, {name}});
+  writes.names.push_back(Store::NameWrite{table, name, expected, key});
+}
+
+// In one range: another node reads the row and its name at the commit's stamp,
+// and what is not there as not there. Then they are deleted.
+TEST(TxnRangesLedgerSim, ACommitInOneTableIsReadBackAtItsStamp) {
+  Bed b;
+  Store::Prepared writes;
+  put(writes, 1, "a", "x", "n");
+  const auto [answer, stamp] = b.commit(0, writes);
+  ASSERT_EQ(answer, Ledger::Answer::committed);
+  EXPECT_GT(stamp, 0u);
+  const Ledger::Keys keys{{{1, "a"}, {1, "none"}}, {{1, "n"}, {1, "none"}}};
+  auto agreed = b.read(1, keys);
+  ASSERT_TRUE(agreed);
+  ASSERT_EQ(agreed->rows.size(), 2u);
+  EXPECT_EQ(agreed->rows[0].key, "a");
+  EXPECT_EQ(agreed->rows[0].stamp, stamp);
+  EXPECT_EQ(agreed->rows[0].row, Row{"x"});
+  EXPECT_EQ(agreed->rows[0].unique, std::vector<std::string>{"n"});
+  EXPECT_EQ(agreed->rows[1].stamp, 0u);
+  EXPECT_FALSE(agreed->rows[1].row);
+  ASSERT_EQ(agreed->names.size(), 2u);
+  EXPECT_EQ(agreed->names[0].stamp, stamp);
+  EXPECT_EQ(agreed->names[0].key, "a");
+  EXPECT_EQ(agreed->names[1].stamp, 0u);
+  EXPECT_FALSE(agreed->names[1].key);
+
+  Store::Prepared gone;
+  gone.rows.push_back(Store::Write{1, "a", stamp, std::nullopt, {}});
+  gone.names.push_back(Store::NameWrite{1, "n", stamp, std::nullopt});
+  ASSERT_EQ(b.commit(1, gone).first, Ledger::Answer::committed);
+  agreed = b.read(0, keys);
+  ASSERT_TRUE(agreed);
+  EXPECT_FALSE(agreed->rows.at(0).row);
+  EXPECT_EQ(agreed->rows.at(0).stamp, 0u);
+  EXPECT_FALSE(agreed->names.at(0).key);
+}
+
+// Over two tables: both at one stamp, or, one row having moved on, neither.
+TEST(TxnRangesLedgerSim, ACommitOverTwoTablesIsWholeOrNotAtAll) {
+  Bed b;
+  Store::Prepared both;
+  put(both, 1, "a", "x", "n");
+  put(both, 2, "a", "y", "n");
+  const auto [answer, stamp] = b.commit(0, both);
+  ASSERT_EQ(answer, Ledger::Answer::committed);
+  Store::Prepared stale;
+  put(stale, 1, "b", "z", "m");
+  put(stale, 2, "a", "z", "n");
+  EXPECT_EQ(b.commit(1, stale).first, Ledger::Answer::refused);
+  const auto agreed = b.read(2, {{{1, "a"}, {1, "b"}, {2, "a"}}, {}});
+  ASSERT_TRUE(agreed);
+  ASSERT_EQ(agreed->rows.size(), 3u);
+  EXPECT_EQ(agreed->rows[0].row, Row{"x"});
+  EXPECT_EQ(agreed->rows[0].stamp, stamp);
+  EXPECT_FALSE(agreed->rows[1].row);
+  EXPECT_EQ(agreed->rows[2].row, Row{"y"});
+  EXPECT_EQ(agreed->rows[2].stamp, stamp);
+}
+
+TEST(TxnRangesLedgerSim, NothingToWriteIsCommitted) {
+  Bed b;
+  EXPECT_EQ(b.commit(0, {}), Told(Ledger::Answer::committed, 0));
+}
+
+// A dead coordinator's intents, its commit decided: the read finishes it.
+TEST(TxnRangesLedgerSim, AReadFinishesTheCommitOfADeadNode) {
+  Bed b;
+  b.world.dead_key = name_key("n");
+  ASSERT_TRUE(b.world.coordinator_dies(World::Death::after_the_commit));
+  const auto agreed = b.read(1, {{}, {{1, "n"}, {2, "n"}}});
+  ASSERT_TRUE(agreed);
+  ASSERT_EQ(agreed->names.size(), 2u);
+  EXPECT_EQ(agreed->names[0].key, "new");
+  EXPECT_EQ(agreed->names[1].key, "new");
+  EXPECT_EQ(agreed->names[0].stamp, agreed->names[1].stamp);
+}
+
+// The same undecided: not to be had while its lifetime runs, and put back after.
+// A row it does not hold is to be had all along.
+TEST(TxnRangesLedgerSim, ALiveTransactionsRowIsNotToBeHadUntilItEnds) {
+  Bed b;
+  b.world.dead_key = name_key("n");
+  ASSERT_TRUE(b.world.coordinator_dies(World::Death::after_every_lay));
+  const Ledger::Keys keys{{}, {{1, "n"}, {2, "n"}}};
+  EXPECT_FALSE(b.read(1, keys));
+  EXPECT_TRUE(b.read(1, {{}, {{1, "other"}}}));
+  b.world.outlive();
+  const auto agreed = b.read(1, keys);
+  ASSERT_TRUE(agreed);
+  EXPECT_EQ(agreed->names.at(0).key, "old");
+  EXPECT_EQ(agreed->names.at(1).key, "old");
+}
+
+TEST(TxnRangesLedgerSim, ARowThatIsNotOneIsToldAndNotGiven) {
+  Bed b;
+  b.world.dead_key = row_key("k");
+  ASSERT_TRUE(b.world.coordinator_dies(World::Death::after_the_commit));
+  EXPECT_FALSE(b.read(1, {{{1, "k"}}, {}}));
+  EXPECT_EQ(b.damaged, std::vector<dannan::agree::Slot>{1});
+}
+
+// The node cut off from every answer at each step of a commit: what it is told
+// is what the ranges hold, and where it is told unknown its own read settles it
+// for every node.
+TEST(TxnRangesLedgerSim, WhatACommitIsToldIsWhatIsRead) {
+  Bed b;
+  size_t unknown = 0;
+  for (const bool wide : {false, true}) {
+    for (uint64_t ms = 0; ms < 16; ++ms) {
+      const auto key = (wide ? "w" : "n") + std::to_string(ms);
+      SCOPED_TRACE(key);
+      Store::Prepared writes;
+      put(writes, 1, key, "x", key);
+      if (wide) put(writes, 2, key, "x", key);
+      b.world.sim().after(ms, [&] {
+        b.world.cluster().block(1, 0);
+        b.world.cluster().block(2, 0);
+      });
+      const auto [answer, stamp] = b.commit(0, writes);
+      // Past the cut, had the commit ended before it.
+      b.world.settle();
+      b.world.cluster().unblock_all();
+      Ledger::Keys keys{{{1, key}}, {{1, key}}};
+      if (wide) keys.rows.emplace(2, key);
+      auto mine = b.read(0, keys);
+      if (!mine) {
+        b.world.outlive();
+        mine = b.read(0, keys);
+      }
+      const auto theirs = b.read(2, keys);
+      ASSERT_TRUE(mine && theirs);
+      const auto there = mine->rows.at(0).row.has_value();
+      if (answer == Ledger::Answer::committed) {
+        EXPECT_TRUE(there);
+        EXPECT_EQ(mine->rows[0].stamp, stamp);
+      }
+      if (answer == Ledger::Answer::refused) {
+        EXPECT_FALSE(there);
+      }
+      unknown += answer == Ledger::Answer::unknown;
+      for (size_t i = 0; i < mine->rows.size(); ++i) {
+        EXPECT_EQ(mine->rows[i].row.has_value(), there) << i;
+        EXPECT_EQ(theirs->rows.at(i).row, mine->rows[i].row) << i;
+        EXPECT_EQ(theirs->rows.at(i).stamp, mine->rows[i].stamp) << i;
+      }
+      EXPECT_EQ(mine->names.at(0).key.has_value(), there);
+    }
+  }
+  // The cut fell where nobody could tell, or the test showed nothing.
+  EXPECT_GT(unknown, 0u);
+}
+
+// A node whose store is behind: its commit is refused, and then its store holds
+// the other node's row.
+TEST(TxnRangesLedgerSim, ARefusedCommitLeavesTheStoreWithWhatTheRangesHold) {
+  Bed b;
+  Store::Prepared theirs;
+  put(theirs, 1, "a", "theirs", "n");
+  ASSERT_EQ(b.commit(1, theirs).first, Ledger::Answer::committed);
+  Store store;
+  LedgerCommits commits(store, b.ledger(0), b.executor(), {}, b.schedule());
+  auto t = std::make_unique<Transaction>(store.begin());
+  ASSERT_EQ(store.insert(*t, 1, "a", {"m"}, Row{"mine"}, nullptr), Store::Inserted::inserted);
+  std::optional<Commits::Answer> told;
+  commits.commit(std::move(t), b.executor(), [&](Commits::Answer answer) { told = answer; });
+  b.world.sim().run_until([&] { return told && commits.unsettled() == 0; }, 1'000'000);
+  EXPECT_EQ(told, Commits::Answer::refused);
+  ASSERT_EQ(commits.unsettled(), 0u);
+  auto after = store.begin();
+  EXPECT_EQ(store.rows(after, 1), std::vector<Row>{Row{"theirs"}});
+  // Its name came with it, and the refused one is free.
+  std::string duplicate;
+  EXPECT_EQ(store.insert(after, 1, "b", {"n"}, Row{"x"}, &duplicate), Store::Inserted::duplicate);
+  EXPECT_EQ(duplicate, "n");
+  EXPECT_EQ(store.insert(after, 1, "b", {"m"}, Row{"x"}, nullptr), Store::Inserted::inserted);
+  store.rollback(after);
+}
+
+}  // namespace
+}  // namespace kvasir::txn
