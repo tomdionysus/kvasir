@@ -115,7 +115,7 @@ class StepwiseCommitter final : public RangeCommitter {
 // where the range is quiet. A commit is known in the range by its operation id,
 // so one whose outcome is unknown is settled by a strict read, which is ordered
 // after it: an id applied gives its verdict, one absent took no effect. Only
-// when that read fails too is a commit answered unknown.
+// when that read fails too, or meets damaged bytes, is a commit answered unknown.
 //
 // An answered commit's id is never asked of again, so each batch releases this
 // node's ids below the lowest still open here: without that the range's

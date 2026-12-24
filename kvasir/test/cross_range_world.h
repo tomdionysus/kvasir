@@ -15,6 +15,7 @@
 #include <map>
 #include <memory>
 #include <optional>
+#include <span>
 #include <string>
 #include <utility>
 #include <vector>
@@ -113,7 +114,8 @@ class World {
     if (!slot) {
       SnapshotReader::Settings settings;
       settings.space = sim::Cluster::space;
-      slot = std::make_unique<SnapshotReader>(_cluster.agreement(at), _world.io.get_executor(), settings, [this](dannan::agree::Slot) { return served(); });
+      slot = std::make_unique<SnapshotReader>(_cluster.agreement(at), _world.io.get_executor(), settings, [this](dannan::agree::Slot) { return served(); },
+                                              [this](const Range& range, const std::string&) { damaged.push_back(range.slot); });
     }
     return *slot;
   }
@@ -142,6 +144,13 @@ class World {
   }
 
   uint64_t told() const { return _told; }
+
+  // Bytes that are no range's written over the range in `slot` by node `at`.
+  void damage(size_t at, dannan::agree::Slot slot, std::function<void(bool)> done) {
+    const auto nonsense = [](std::span<const std::optional<dannan::agree::Bytes>>) { return dannan::agree::Changed{{dannan::agree::Bytes{0xff}}, {}}; };
+    _cluster.agreement(at).change(sim::Cluster::space, slot, {range_name}, _cluster.ids(), sim::Cluster::genesis_version, nonsense, {}, 2000ms,
+                                  _world.io.get_executor(), [done = std::move(done)](dannan::agree::Outcome outcome) { done(outcome.committed); });
+  }
 
   // A range read strictly from a node; none if the read is not answered.
   void fetch(size_t at, dannan::agree::Slot slot, std::function<void(std::optional<RangeState>)> done, const dannan::agree::Name& name = range_name) {
@@ -300,6 +309,8 @@ class World {
   sim::World& sim() { return _world; }
   sim::Cluster& cluster() { return _cluster; }
 
+  // The slots whose ranges a snapshot's read found damaged.
+  std::vector<dannan::agree::Slot> damaged;
   // The row a coordinator that dies was writing.
   std::string dead_key = "k";
 

@@ -39,6 +39,9 @@ class SnapshotReader {
  public:
   using Range = CrossRangeCommitter::Range;
   using Locate = CrossRangeCommitter::Locate;
+  // Told each time a read meets bytes that are not a range's: they will not
+  // mend by being read again, and somebody must hear of it.
+  using Damaged = std::function<void(const Range&, const std::string& why)>;
 
   struct Settings {
     std::string space;
@@ -57,11 +60,12 @@ class SnapshotReader {
   };
   using Rows = std::map<std::string, std::string>;
   // The rows that existed at the snapshot, by key; none when the range could
-  // not be read at it (a majority or a record did not answer in time, or a
-  // replica's store keeps no stamp floor), never a guess.
+  // not be read at it (a majority or a record did not answer in time, a
+  // replica's store keeps no stamp floor, or its bytes are damaged), never a
+  // guess.
   using Done = std::function<void(std::optional<Rows>)>;
 
-  SnapshotReader(dannan::agree::Agreement& agreement, boost::asio::any_io_executor executor, Settings settings, Locate locate);
+  SnapshotReader(dannan::agree::Agreement& agreement, boost::asio::any_io_executor executor, Settings settings, Locate locate, Damaged damaged);
 
   // The rows `keys` of `range` at `snapshot`, a stamp of the hybrid
   // clock no older than the horizon the range was trimmed to. `done` is posted
@@ -79,6 +83,7 @@ class SnapshotReader {
   boost::asio::any_io_executor _executor;
   const Settings _settings;
   const Locate _locate;
+  const Damaged _damaged;
 };
 
 }  // namespace kvasir::txn

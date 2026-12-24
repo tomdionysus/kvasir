@@ -524,5 +524,50 @@ TEST_P(TxnCrossRangeIsolation, NoAnomalyOverTwoRangesFromEveryNode) {
 INSTANTIATE_TEST_SUITE_P(Levels, TxnCrossRangeIsolation, testing::Values(sim::Isolation::snapshot, sim::Isolation::read_committed),
                          [](const auto& level) { return level.param == sim::Isolation::snapshot ? "Snapshot" : "ReadCommitted"; });
 
+// Damaged bytes: a snapshot is not to be had, and somebody is told which range.
+TEST(TxnCrossRangeSim, ADamagedRangeIsToldAndNotRead) {
+  World w;
+  ASSERT_EQ(w.commit(0, {{1, {{"a", 0, "x"}}}, {2, {{"a", 0, "x"}}}}), Answer::committed);
+  w.settle();
+  std::optional<bool> damaged;
+  w.damage(1, 1, [&](bool done) { damaged = done; });
+  w.sim().run_until([&] { return damaged.has_value(); }, 100'000);
+  ASSERT_EQ(damaged, true);
+  EXPECT_FALSE(w.snapshot(2, 1, w.stamp(2)));
+  EXPECT_EQ(w.damaged, std::vector<dannan::agree::Slot>{1});
+  EXPECT_TRUE(w.snapshot(2, 2, w.stamp(2)));
+  EXPECT_EQ(w.damaged.size(), 1u);
+}
+
+// A node cut off from every answer in the middle of its commit, and healed in
+// time for the read that settles it: that read tells what became of the commit,
+// unless the range was damaged meanwhile, when nobody can say.
+TEST(TxnCrossRangeSim, ACommitThatADamagedRangeCannotSettleIsUnknown) {
+  for (const bool damaged : {false, true}) {
+    size_t unknown = 0;
+    for (uint64_t ms = 0; ms < 8; ++ms) {
+      SCOPED_TRACE(ms);
+      World w;
+      std::optional<bool> done;
+      w.sim().after(ms, [&] {
+        w.cluster().block(1, 0);
+        w.cluster().block(2, 0);
+      });
+      if (damaged) w.sim().after(20, [&] { w.damage(1, 1, [&](bool did) { done = did; }); });
+      // Past the commit's deadline, and well before its read's.
+      w.sim().after(2500, [&] { w.cluster().unblock_all(); });
+      std::optional<RangeCommitter::Answer> told;
+      w.range_one(0).commit({{{"k", 0, "x"}}}, [&](std::vector<RangeCommitter::Told> answers) { told = answers.at(0).answer; });
+      w.sim().run_until([&] { return told && (done || !damaged); }, 1'000'000);
+      ASSERT_TRUE(told);
+      if (damaged) {
+        ASSERT_EQ(done, true);
+      }
+      unknown += told == RangeCommitter::Answer::unknown;
+    }
+    EXPECT_EQ(unknown > 0, damaged);
+  }
+}
+
 }  // namespace
 }  // namespace kvasir::txn

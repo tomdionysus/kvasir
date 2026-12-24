@@ -13,6 +13,7 @@
 #include <utility>
 
 #include "dannan/agree/transaction.h"
+#include "dannan/net/codec.h"
 
 namespace kvasir::txn {
 
@@ -36,8 +37,12 @@ struct SnapshotReader::Reading {
   bool wanted(const std::string& key) const { return key >= keys.first && (!keys.end || key < *keys.end); }
 };
 
-SnapshotReader::SnapshotReader(dannan::agree::Agreement& agreement, boost::asio::any_io_executor executor, Settings settings, Locate locate)
-    : _agreement(agreement), _executor(std::move(executor)), _settings(std::move(settings)), _locate(std::move(locate)) {}
+SnapshotReader::SnapshotReader(dannan::agree::Agreement& agreement, boost::asio::any_io_executor executor, Settings settings, Locate locate, Damaged damaged)
+    : _agreement(agreement),
+      _executor(std::move(executor)),
+      _settings(std::move(settings)),
+      _locate(std::move(locate)),
+      _damaged(std::move(damaged)) {}
 
 void SnapshotReader::read(Range range, Keys keys, uint64_t snapshot, Done done) {
   auto reading = std::make_shared<Reading>();
@@ -63,7 +68,12 @@ void SnapshotReader::fetch(const std::shared_ptr<Reading>& reading) {
       [this, reading](dannan::agree::Outcome outcome) {
         // Without the floor raised, a later commit could still land in the snapshot.
         if (!outcome.committed || outcome.stamp_floor.value_or(0) < reading->snapshot) return answer(reading, std::nullopt);
-        reading->state = outcome.values.empty() || !outcome.values[0] ? RangeState{} : decode_range(*outcome.values[0]);
+        try {
+          reading->state = outcome.values.empty() || !outcome.values[0] ? RangeState{} : decode_range(*outcome.values[0]);
+        } catch (const dannan::net::DecodeError& e) {
+          _damaged(reading->range, e.what());
+          return answer(reading, std::nullopt);
+        }
         settle(reading);
       },
       reading->snapshot);

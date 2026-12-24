@@ -10,6 +10,8 @@
 #include <boost/asio/post.hpp>
 #include <utility>
 
+#include "dannan/net/codec.h"
+
 namespace kvasir::txn {
 
 struct StepwiseCommitter::Batch {
@@ -146,10 +148,16 @@ void StampedCommitter::settle(Ids ids, Done done) {
                   [this, ids = std::move(ids), done = std::move(done)](dannan::agree::Outcome outcome) {
                     std::vector<Told> told(ids.size());
                     if (outcome.committed) {
-                      const auto state = outcome.values.empty() || !outcome.values[0] ? RangeState{} : decode_range(*outcome.values[0]);
-                      for (size_t i = 0; i < ids.size(); ++i) {
-                        const auto applied = find_applied(state, ids[i]);
-                        told[i] = applied ? told_of(*applied) : Told{Answer::refused};
+                      try {
+                        const auto state = outcome.values.empty() || !outcome.values[0] ? RangeState{} : decode_range(*outcome.values[0]);
+                        for (size_t i = 0; i < ids.size(); ++i) {
+                          const auto applied = find_applied(state, ids[i]);
+                          told[i] = applied ? told_of(*applied) : Told{Answer::refused};
+                        }
+                      } catch (const dannan::net::DecodeError&) {
+                        // Damaged: nobody can say. Whoever reads the rows to settle
+                        // the commit meets the damage, and tells of it.
+                        told.assign(ids.size(), Told{});
                       }
                     }
                     answer(ids, std::move(told), done);
