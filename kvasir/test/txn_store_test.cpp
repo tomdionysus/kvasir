@@ -226,6 +226,32 @@ TEST(TxnStore, CountersAndDrops) {
   EXPECT_EQ(s.reserve_auto(1, 1, 1), 1u);
 }
 
+// A commit carries the counters of the tables it writes, and settling raises
+// them to those agreed, never lowers them.
+TEST(TxnStore, ACommitCarriesItsTablesCounters) {
+  Store s;
+  s.reserve_auto(1, 1, 3);
+  s.next_row_id(2);
+  s.reserve_auto(3, 1, 1);
+  auto t = s.begin();
+  s.insert(t, 1, "a", {}, row("a"), nullptr);
+  s.insert(t, 2, "a", {}, row("a"), nullptr);
+  s.insert(t, 4, "a", {}, row("a"), nullptr);
+  const auto writes = s.prepare(t);
+  ASSERT_TRUE(writes);
+  // Neither the table it does not write nor the one that gave no value.
+  ASSERT_EQ(writes->counters.size(), 2u);
+  EXPECT_EQ(writes->counters[0].table, 1u);
+  EXPECT_EQ(writes->counters[0].next_auto, 4u);
+  EXPECT_EQ(writes->counters[1].table, 2u);
+  EXPECT_EQ(writes->counters[1].next_auto, 0u);
+  EXPECT_EQ(writes->counters[1].next_row_id, 2u);
+  s.settle(t, {}, {}, {{1, 10, 1}, {2, 0, 1}, {3, 50, 50}});
+  EXPECT_EQ(s.next_auto(1, 1), 10u);
+  EXPECT_EQ(s.next_row_id(2), 2u);
+  EXPECT_EQ(s.next_auto(3, 1), 2u);
+}
+
 std::vector<std::string> current_values(Store& s, Transaction& t, uint64_t table) {
   std::vector<std::string> out;
   for (const auto& k : s.current(t, table)) out.push_back(k.key + "=" + k.row.at(0).value_or("NULL"));

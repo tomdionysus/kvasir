@@ -119,9 +119,19 @@ class Store {
     uint64_t expected = 0;
     std::optional<std::string> key;
   };
+  // A table's counters: the next AUTO_INCREMENT value (0: none given yet) and
+  // the next hidden row id. They only rise.
+  struct Counters {
+    uint64_t table = 0;
+    uint64_t next_auto = 0;
+    uint64_t next_row_id = 0;
+  };
   struct Prepared {
     std::vector<Write> rows;
     std::vector<NameWrite> names;
+    // Of each table it writes, once any value was taken: kept with the rows, so
+    // that no value one of them holds is given again.
+    std::vector<Counters> counters = {};
   };
   // What `t` writes, by table and key. It keeps its locks, and nobody sees
   // its writes; it runs nothing more, and ends by finish(), settle() or
@@ -151,9 +161,10 @@ class Store {
   // own writes are dropped, `rows` and `names` become the committed ones,
   // visible as one commit, and its locks go. They are read since: every row it
   // wrote, and every name it wrote, its rows were to hold, or those rows hold
-  // as read; a name one of its rows kept may have been given up elsewhere. A
-  // table dropped since stays gone.
-  void settle(Transaction& t, std::vector<AgreedRow> rows, std::vector<AgreedName> names);
+  // as read; a name one of its rows kept may have been given up elsewhere. The
+  // counters of its tables rise to those read, and never fall. A table dropped
+  // since stays gone.
+  void settle(Transaction& t, std::vector<AgreedRow> rows, std::vector<AgreedName> names, const std::vector<Counters>& counters = {});
   // Drops its writes and frees its locks.
   void rollback(Transaction& t);
   // Marks the start of a statement: what it adds can be undone alone.

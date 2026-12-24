@@ -86,7 +86,7 @@ void LedgerCommits::read(const std::shared_ptr<Commit>& commit, std::optional<Le
     for (const auto& name : row.unique)
       if (commit->keys.names.emplace(row.table, name).second) all = false;
   if (!all) return settle(commit);
-  _store.settle(*commit->transaction, std::move(agreed->rows), std::move(agreed->names));
+  _store.settle(*commit->transaction, std::move(agreed->rows), std::move(agreed->names), agreed->counters);
   _open.erase(commit);
 }
 

@@ -9,6 +9,7 @@
 
 #include <boost/asio/post.hpp>
 #include <map>
+#include <set>
 #include <utility>
 #include <vector>
 
@@ -81,6 +82,11 @@ void RangesLedger::commit(Store::Prepared writes, Committed done) {
     ranges[_home(row.table)].push_back({row_key(row.key), row.expected, std::move(value)});
   }
   for (auto& name : writes.names) ranges[_home(name.table)].push_back({name_key(name.name), name.expected, std::move(name.key)});
+  for (const auto& counters : writes.counters) {
+    auto& range = ranges[_home(counters.table)];
+    if (counters.next_auto > 0) range.push_back({auto_counter, 0, std::nullopt, counters.next_auto});
+    if (counters.next_row_id > 0) range.push_back({row_id_counter, 0, std::nullopt, counters.next_row_id});
+  }
   if (ranges.empty()) return boost::asio::post(_executor, [done = std::move(done)] { done(Answer::committed, 0); });
   if (ranges.size() > 1)
     return _across.commit(std::move(ranges),
@@ -179,6 +185,15 @@ std::optional<Ledger::Agreed> RangesLedger::agreed(const Reading& reading) const
       held.stamp = version->stamp;
       held.key = version->value;
     }
+    if (asked.state.counters.empty()) continue;
+    std::set<uint64_t> tables;
+    for (const auto& row : asked.rows) tables.insert(row.first);
+    for (const auto& name : asked.names) tables.insert(name.first);
+    const auto counter = [&](const char* name) {
+      const auto found = asked.state.counters.find(name);
+      return found == asked.state.counters.end() ? 0 : found->second;
+    };
+    for (const auto table : tables) out.counters.push_back({table, counter(auto_counter), counter(row_id_counter)});
   }
   return out;
 }

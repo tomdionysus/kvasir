@@ -40,17 +40,21 @@ class Ledger {
     std::set<std::pair<uint64_t, std::string>> rows;
     std::set<std::pair<uint64_t, std::string>> names;
   };
-  // One entry for every row and name asked for, there or not.
+  // One entry for every row and name asked for, there or not, and the counters
+  // of every table asked about that has any.
   struct Agreed {
     std::vector<Store::AgreedRow> rows;
     std::vector<Store::AgreedName> names;
+    std::vector<Store::Counters> counters = {};
   };
   // None: not to be had now, so try again.
   using Read = std::function<void(std::optional<Agreed>)>;
 
   virtual ~Ledger() = default;
 
-  // Commits all of `writes` or none of it. `done` is posted once, by the
+  // Commits all of `writes` or none of it, but for the counters: they rise to
+  // at least those given, refuse nothing, and may have risen for a commit that
+  // took no effect. `done` is posted once, by the
   // ledger's own deadline.
   virtual void commit(Store::Prepared writes, Committed done) = 0;
 

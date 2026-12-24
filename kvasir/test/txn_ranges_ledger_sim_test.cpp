@@ -151,6 +151,29 @@ TEST(TxnRangesLedgerSim, ACommitOverTwoTablesIsWholeOrNotAtAll) {
   EXPECT_EQ(agreed->rows[2].stamp, stamp);
 }
 
+// Two nodes insert at once into one table, each with its own counters: both
+// commit, and the greater of each counter is kept. A table with none has none.
+TEST(TxnRangesLedgerSim, CountersRiseAndRefuseNobody) {
+  Bed b;
+  Store::Prepared first, second;
+  put(first, 1, "a", "x", "n");
+  first.counters.push_back({1, 9, 3});
+  put(second, 1, "b", "y", "m");
+  second.counters.push_back({1, 5, 7});
+  std::vector<Ledger::Answer> told;
+  const auto tell = [&](Ledger::Answer answer, uint64_t) { told.push_back(answer); };
+  b.ledger(0).commit(first, tell);
+  b.ledger(1).commit(second, tell);
+  b.world.sim().run_until([&] { return told.size() == 2; }, 1'000'000);
+  EXPECT_EQ(told, (std::vector<Ledger::Answer>{Ledger::Answer::committed, Ledger::Answer::committed}));
+  const auto agreed = b.read(2, {{{1, "a"}, {2, "a"}}, {}});
+  ASSERT_TRUE(agreed);
+  ASSERT_EQ(agreed->counters.size(), 1u);
+  EXPECT_EQ(agreed->counters[0].table, 1u);
+  EXPECT_EQ(agreed->counters[0].next_auto, 9u);
+  EXPECT_EQ(agreed->counters[0].next_row_id, 7u);
+}
+
 TEST(TxnRangesLedgerSim, NothingToWriteIsCommitted) {
   Bed b;
   EXPECT_EQ(b.commit(0, {}), Told(Ledger::Answer::committed, 0));
@@ -250,6 +273,7 @@ TEST(TxnRangesLedgerSim, ARefusedCommitLeavesTheStoreWithWhatTheRangesHold) {
   Bed b;
   Store::Prepared theirs;
   put(theirs, 1, "a", "theirs", "n");
+  theirs.counters.push_back({1, 8, 1});
   ASSERT_EQ(b.commit(1, theirs).first, Ledger::Answer::committed);
   Store store;
   LedgerCommits commits(store, b.ledger(0), b.executor(), {}, b.schedule());
@@ -262,6 +286,8 @@ TEST(TxnRangesLedgerSim, ARefusedCommitLeavesTheStoreWithWhatTheRangesHold) {
   ASSERT_EQ(commits.unsettled(), 0u);
   auto after = store.begin();
   EXPECT_EQ(store.rows(after, 1), std::vector<Row>{Row{"theirs"}});
+  // Nor is a value given that a row of theirs may hold.
+  EXPECT_EQ(store.next_auto(1, 1), 8u);
   // Its name came with it, and the refused one is free.
   std::string duplicate;
   EXPECT_EQ(store.insert(after, 1, "b", {"n"}, Row{"x"}, &duplicate), Store::Inserted::duplicate);

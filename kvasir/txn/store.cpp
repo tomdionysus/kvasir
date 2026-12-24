@@ -232,6 +232,7 @@ std::optional<Store::Prepared> Store::prepare(Transaction& t) {
           const auto held = rows.unique.find(name);
           out.names.push_back({table, name, held == rows.unique.end() ? 0 : held->second.stamp, std::move(key)});
         }
+        if (rows.next_auto > 0 || rows.next_row_id > 1) out.counters.push_back({table, rows.next_auto, rows.next_row_id});
       }
       return out;
     }
@@ -251,7 +252,7 @@ void Store::finish(Transaction& t, uint64_t stamp) {
   for (auto& wake : wakes) wake();
 }
 
-void Store::settle(Transaction& t, std::vector<AgreedRow> rows, std::vector<AgreedName> names) {
+void Store::settle(Transaction& t, std::vector<AgreedRow> rows, std::vector<AgreedName> names, const std::vector<Counters>& counters) {
   std::vector<std::function<void()>> wakes;
   {
     dannan::contract::Lock lock(_mutex);
@@ -274,6 +275,12 @@ void Store::settle(Transaction& t, std::vector<AgreedRow> rows, std::vector<Agre
       } else {
         held.erase(agreed.name);
       }
+    }
+    for (const auto& agreed : counters) {
+      if (!t._writes.contains(agreed.table)) continue;
+      auto& table = _tables[agreed.table];
+      table.next_auto = std::max(table.next_auto, agreed.next_auto);
+      table.next_row_id = std::max(table.next_row_id, agreed.next_row_id);
     }
     release(t);
     fold_written(written);
