@@ -99,10 +99,11 @@ void CrossRangeCommitter::laid(const std::shared_ptr<Commit>& commit) {
     commit->transaction->abort(commit->slots(), resolver_of(commit), _executor);
     return answer(commit, Answer::refused);
   }
-  commit->transaction->commit(commit->slots(), commit->after, resolver_of(commit), _settings.deadline, _executor, [this, commit](dannan::agree::TxnOutcome outcome) {
-    if (outcome.committed) return answer(commit, Answer::committed, outcome.commit_stamp);
-    answer(commit, outcome.unknown ? Answer::unknown : Answer::refused);
-  });
+  commit->transaction->commit(commit->slots(), commit->after, resolver_of(commit), _settings.deadline, _executor,
+                              [this, commit](dannan::agree::TxnOutcome outcome) {
+                                if (outcome.committed) return answer(commit, Answer::committed, outcome.commit_stamp);
+                                answer(commit, outcome.unknown ? Answer::unknown : Answer::refused);
+                              });
 }
 
 void CrossRangeCommitter::answer(const std::shared_ptr<Commit>& commit, Answer answer, uint64_t stamp) {

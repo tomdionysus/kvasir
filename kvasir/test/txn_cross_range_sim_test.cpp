@@ -463,8 +463,8 @@ class ListClients {
       Written written;
       if (const auto row = state->rows.find(statement.key); row != state->rows.end()) {
         if (row->second.intent)
-          return _world.committer(me->at).finish(
-              slot, *row->second.intent, [this, me, tries](CrossRangeCommitter::Met) { later([this, me, tries] { lock(me, tries + 1); }); });
+          return _world.committer(me->at).finish(slot, *row->second.intent,
+                                                 [this, me, tries](CrossRangeCommitter::Met) { later([this, me, tries] { lock(me, tries + 1); }); });
         const auto& newest = row->second.versions.front();
         if (_level == sim::Isolation::snapshot && newest.stamp > me->snapshot) return cancel(me);
         written.expected = row->second.version();

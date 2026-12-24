@@ -465,7 +465,9 @@ TEST(ExecSession, TheDatabaseCharacterSet) {
 // the server's.
 TEST(ExecSession, TheHandshakesCollation) {
   using V = std::vector<std::string>;
-  const auto with = [](uint16_t collation) { return DrivenSession(registry(), node_catalog(), node_store(), wall(), SessionInfo{"root", "10.0.0.1", 7, collation}); };
+  const auto with = [](uint16_t collation) {
+    return DrivenSession(registry(), node_catalog(), node_store(), wall(), SessionInfo{"root", "10.0.0.1", 7, collation});
+  };
   const std::string sql = "SELECT @@character_set_client, @@character_set_connection, @@character_set_results, @@collation_connection, 'a'";
   auto s = with(45);
   auto o = run(s, sql);

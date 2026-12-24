@@ -68,7 +68,8 @@ void StepwiseCommitter::lay(std::shared_ptr<Batch> batch) {
 void StepwiseCommitter::decide(std::shared_ptr<Batch> batch, uint64_t after) {
   batch->transaction->commit({_settings.slot}, after, resolver(), _settings.deadline, _executor, [this, batch](dannan::agree::TxnOutcome outcome) {
     for (size_t i = 0; i < batch->commits.size(); ++i)
-      if (batch->laid[i]) batch->told[i] = outcome.committed ? Told{Answer::committed, outcome.commit_stamp} : Told{outcome.unknown ? Answer::unknown : Answer::refused};
+      if (batch->laid[i])
+        batch->told[i] = outcome.committed ? Told{Answer::committed, outcome.commit_stamp} : Told{outcome.unknown ? Answer::unknown : Answer::refused};
     answer(batch);
   });
 }

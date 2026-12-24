@@ -38,11 +38,7 @@ struct SnapshotReader::Reading {
 };
 
 SnapshotReader::SnapshotReader(dannan::agree::Agreement& agreement, boost::asio::any_io_executor executor, Settings settings, Locate locate, Damaged damaged)
-    : _agreement(agreement),
-      _executor(std::move(executor)),
-      _settings(std::move(settings)),
-      _locate(std::move(locate)),
-      _damaged(std::move(damaged)) {}
+    : _agreement(agreement), _executor(std::move(executor)), _settings(std::move(settings)), _locate(std::move(locate)), _damaged(std::move(damaged)) {}
 
 void SnapshotReader::read(Range range, Keys keys, uint64_t snapshot, Done done) {
   auto reading = std::make_shared<Reading>();

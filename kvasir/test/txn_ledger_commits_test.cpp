@@ -5,8 +5,6 @@
 // Licensed under the GNU GPLv3 - see <https://www.gnu.org/licenses/gpl-3.0.html>
 //
 
-#include "kvasir/txn/ledger_commits.h"
-
 #include <gtest/gtest.h>
 
 #include <boost/asio/io_context.hpp>
@@ -18,6 +16,8 @@
 #include <string>
 #include <utility>
 #include <vector>
+
+#include "kvasir/txn/ledger_commits.h"
 
 namespace kvasir::txn {
 namespace {
@@ -79,8 +79,10 @@ struct Bed {
   boost::asio::io_context ledger_io;
   boost::asio::io_context client_io;
   std::vector<std::pair<std::chrono::milliseconds, std::function<void()>>> waits;
-  LedgerCommits commits{store, ledger, ledger_io.get_executor(), {.deadline = 10s, .retry = 500ms},
-                        [this](std::chrono::milliseconds after, std::function<void()> then) { waits.emplace_back(after, std::move(then)); }};
+  LedgerCommits commits{
+      store, ledger, ledger_io.get_executor(), {.deadline = 10s, .retry = 500ms}, [this](std::chrono::milliseconds after, std::function<void()> then) {
+        waits.emplace_back(after, std::move(then));
+      }};
   Answers told;
 };
 

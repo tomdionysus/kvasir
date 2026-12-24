@@ -17,8 +17,7 @@
 
 namespace kvasir::txn {
 
-SlotRanges::SlotRanges(dannan::agree::Agreement& agreement, boost::asio::any_io_executor executor, Settings settings, Home home, Locate locate,
-                       Damaged damaged)
+SlotRanges::SlotRanges(dannan::agree::Agreement& agreement, boost::asio::any_io_executor executor, Settings settings, Home home, Locate locate, Damaged damaged)
     : _agreement(agreement),
       _executor(std::move(executor)),
       _settings(std::move(settings)),

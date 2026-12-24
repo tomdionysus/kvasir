@@ -133,7 +133,8 @@ TEST(TxnRangeCommit, StateAndVerdictsRoundTrip) {
   ASSERT_EQ(state.counters.size(), 1u);
   EXPECT_EQ(decode_range(encode_range(state)), state);
   EXPECT_EQ(decode_range({}), RangeState{});
-  const std::vector<Applied> applied{{Verdict::committed, 70}, {Verdict::refused}, {Verdict::laid}, {Verdict::resolved}, {Verdict::not_applied}, {Verdict::unknown}};
+  const std::vector<Applied> applied{{Verdict::committed, 70}, {Verdict::refused},     {Verdict::laid},
+                                     {Verdict::resolved},      {Verdict::not_applied}, {Verdict::unknown}};
   EXPECT_EQ(decode_applied(encode_applied(applied)), applied);
   // Bytes cut short, a verdict that is not one, or another format are
   // refused, never guessed.

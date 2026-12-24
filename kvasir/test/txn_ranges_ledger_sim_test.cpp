@@ -5,8 +5,6 @@
 // Licensed under the GNU GPLv3 - see <https://www.gnu.org/licenses/gpl-3.0.html>
 //
 
-#include "kvasir/txn/ranges_ledger.h"
-
 #include <gtest/gtest.h>
 
 #include <functional>
@@ -19,6 +17,7 @@
 
 #include "kvasir/test/cross_range_world.h"
 #include "kvasir/txn/ledger_commits.h"
+#include "kvasir/txn/ranges_ledger.h"
 #include "kvasir/txn/row_codec.h"
 
 namespace kvasir::txn {

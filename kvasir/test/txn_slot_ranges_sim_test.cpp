@@ -5,8 +5,6 @@
 // Licensed under the GNU GPLv3 - see <https://www.gnu.org/licenses/gpl-3.0.html>
 //
 
-#include "kvasir/txn/slot_ranges.h"
-
 #include <gtest/gtest.h>
 
 #include <algorithm>
@@ -18,6 +16,7 @@
 
 #include "kvasir/catalog/catalog_codec.h"
 #include "kvasir/test/cross_range_world.h"
+#include "kvasir/txn/slot_ranges.h"
 
 namespace kvasir::txn {
 namespace {

@@ -479,9 +479,12 @@ SqlError commit_too_wide() {
 
 SqlError commit_error(txn::Commits::Answer answer) {
   switch (answer) {
-    case txn::Commits::Answer::refused: return commit_refused();
-    case txn::Commits::Answer::too_many_ranges: return commit_too_wide();
-    default: return commit_unknown();
+    case txn::Commits::Answer::refused:
+      return commit_refused();
+    case txn::Commits::Answer::too_many_ranges:
+      return commit_too_wide();
+    default:
+      return commit_unknown();
   }
 }
 

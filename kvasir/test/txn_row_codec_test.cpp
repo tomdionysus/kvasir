@@ -5,14 +5,13 @@
 // Licensed under the GNU GPLv3 - see <https://www.gnu.org/licenses/gpl-3.0.html>
 //
 
-#include "kvasir/txn/row_codec.h"
-
 #include <gtest/gtest.h>
 
 #include <optional>
 #include <string>
 
 #include "dannan/net/codec.h"
+#include "kvasir/txn/row_codec.h"
 
 namespace kvasir::txn {
 namespace {

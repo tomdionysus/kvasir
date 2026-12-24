@@ -66,8 +66,7 @@ class World {
       CrossRangeCommitter::Settings settings;
       settings.space = sim::Cluster::space;
       slot = std::make_unique<CrossRangeCommitter>(
-          _cluster.agreement(at), _world.io.get_executor(), settings,
-          [this](dannan::agree::Slot) { return served(); },
+          _cluster.agreement(at), _world.io.get_executor(), settings, [this](dannan::agree::Slot) { return served(); },
           [this, at](dannan::agree::Slot of, std::function<void(std::optional<std::vector<dannan::agree::Name>>)> done) {
             if (!_lists[at]) return done(std::nullopt);
             std::vector<dannan::agree::Name> names{range_name};
@@ -116,8 +115,9 @@ class World {
     if (!slot) {
       SnapshotReader::Settings settings;
       settings.space = sim::Cluster::space;
-      slot = std::make_unique<SnapshotReader>(_cluster.agreement(at), _world.io.get_executor(), settings, [this](dannan::agree::Slot) { return served(); },
-                                              [this](const Range& range, const std::string&) { damaged.push_back(range.slot); });
+      slot = std::make_unique<SnapshotReader>(
+          _cluster.agreement(at), _world.io.get_executor(), settings, [this](dannan::agree::Slot) { return served(); },
+          [this](const Range& range, const std::string&) { damaged.push_back(range.slot); });
     }
     return *slot;
   }
@@ -134,7 +134,9 @@ class World {
   }
 
   // The commit's answer, once the world has run to it; its stamp is `told()`.
-  std::optional<Answer> commit(size_t at, std::map<dannan::agree::Slot, std::vector<RowWrite>> writes) { return commit_ranges(at, in_slots(std::move(writes))); }
+  std::optional<Answer> commit(size_t at, std::map<dannan::agree::Slot, std::vector<RowWrite>> writes) {
+    return commit_ranges(at, in_slots(std::move(writes)));
+  }
   std::optional<Answer> commit_ranges(size_t at, std::map<Range, std::vector<RowWrite>> writes) {
     std::optional<Answer> answer;
     committer(at).commit(std::move(writes), [&](Answer a, uint64_t stamp) {
@@ -165,10 +167,13 @@ class World {
   std::optional<RangeState> read(size_t at, dannan::agree::Slot slot, const dannan::agree::Name& name = range_name) {
     bool answered = false;
     std::optional<RangeState> state;
-    fetch(at, slot, [&](std::optional<RangeState> told) {
-      answered = true;
-      state = std::move(told);
-    }, name);
+    fetch(
+        at, slot,
+        [&](std::optional<RangeState> told) {
+          answered = true;
+          state = std::move(told);
+        },
+        name);
     _world.run_until([&] { return answered; }, 100'000);
     return state;
   }
@@ -211,8 +216,7 @@ class World {
     bool ended = false;
     std::optional<Verdict> verdict;
     _cluster.agreement(at).change(
-        sim::Cluster::space, slot, {name}, _cluster.ids(), sim::Cluster::genesis_version, commit_change(std::move(batch)), {}, 2000ms,
-        _world.io.get_executor(),
+        sim::Cluster::space, slot, {name}, _cluster.ids(), sim::Cluster::genesis_version, commit_change(std::move(batch)), {}, 2000ms, _world.io.get_executor(),
         [&](dannan::agree::Outcome outcome) {
           ended = true;
           if (outcome.committed) verdict = decode_applied(outcome.result).at(0).verdict;
