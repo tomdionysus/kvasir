@@ -19,7 +19,7 @@ namespace {
 using dannan::agree::TxnId;
 
 // The format's version, first: an unknown one is refused, never guessed.
-constexpr uint8_t range_format = 2;
+constexpr uint8_t range_format = 3;
 
 // The largest row value a range state holds (MySQL's largest row, a LONGBLOB).
 constexpr size_t value_maximum = 4u * 1024 * 1024 * 1024 - 1;
@@ -58,12 +58,17 @@ bool holds_intent(const RangeState& state, const std::string& key) {
 
 bool all_current(const RangeState& state, const std::vector<RowWrite>& writes) {
   for (const auto& write : writes)
-    if (holds_intent(state, write.key) || current_version(state, write.key) != write.expected) return false;
+    if (!write.at_least && (holds_intent(state, write.key) || current_version(state, write.key) != write.expected)) return false;
   return true;
 }
 
 void put_version(RangeState::Row& row, uint64_t stamp, std::optional<std::string> value) {
   row.versions.insert(row.versions.begin(), RangeState::Version{stamp, std::move(value)});
+}
+
+void raise(RangeState& state, const RowWrite& write) {
+  auto& counter = state.counters[write.key];
+  counter = std::max(counter, *write.at_least);
 }
 
 Applied apply_commit(RangeState& state, dannan::agree::AppliedWindow& window, const Commit& commit, uint64_t stamp, uint64_t now) {
@@ -85,19 +90,31 @@ Applied apply_commit(RangeState& state, dannan::agree::AppliedWindow& window, co
       return {Verdict::unknown};
   }
   if (applied.verdict == Verdict::committed)
-    for (const auto& write : commit.writes) put_version(state.rows[write.key], stamp, write.value);
+    for (const auto& write : commit.writes) {
+      if (write.at_least)
+        raise(state, write);
+      else
+        put_version(state.rows[write.key], stamp, write.value);
+    }
   return applied;
 }
 
 Verdict apply_lay(RangeState& state, const Lay& lay) {
   if (state.resolved.contains(lay.id) || lay.id.stamp() <= state.resolved_floor) return Verdict::refused;
-  // Laid before (a retried change): a lay is whole, so its first row says.
-  if (!lay.writes.empty()) {
-    const auto it = state.rows.find(lay.writes.front().key);
+  // Laid before (a retried change): a lay is whole, so its first row says. One
+  // of counters alone is laid again, which changes nothing.
+  const auto first = std::find_if(lay.writes.begin(), lay.writes.end(), [](const auto& write) { return !write.at_least; });
+  if (first != lay.writes.end()) {
+    const auto it = state.rows.find(first->key);
     if (it != state.rows.end() && it->second.intent && it->second.intent->id == lay.id) return Verdict::laid;
   }
   if (!all_current(state, lay.writes)) return Verdict::refused;
-  for (const auto& write : lay.writes) state.rows[write.key].intent = RangeState::Intent{lay.id, lay.record_slot, write.value};
+  for (const auto& write : lay.writes) {
+    if (write.at_least)
+      raise(state, write);
+    else
+      state.rows[write.key].intent = RangeState::Intent{lay.id, lay.record_slot, write.value};
+  }
   return Verdict::laid;
 }
 
@@ -242,6 +259,11 @@ dannan::net::Bytes encode_range(const RangeState& state) {
   w.u64(state.resolved.size());
   for (const auto& id : state.resolved) write_id(w, id);
   w.u64(state.resolved_floor);
+  w.u64(state.counters.size());
+  for (const auto& [name, value] : state.counters) {
+    w.string(name);
+    w.u64(value);
+  }
   return w.take();
 }
 
@@ -249,7 +271,7 @@ RangeState decode_range(std::span<const uint8_t> bytes) {
   RangeState state;
   if (bytes.empty()) return state;
   dannan::net::Reader r(bytes);
-  if (const auto format = r.u8(); format != range_format) throw dannan::net::DecodeError("a range's format is 2, not " + std::to_string(format));
+  if (const auto format = r.u8(); format != range_format) throw dannan::net::DecodeError("a range's format is 3, not " + std::to_string(format));
   const auto rows = read_count(r, "rows");
   for (uint64_t i = 0; i < rows; ++i) {
     auto key = r.string(value_maximum);
@@ -276,6 +298,11 @@ RangeState decode_range(std::span<const uint8_t> bytes) {
   const auto resolved = read_count(r, "resolved transactions");
   for (uint64_t i = 0; i < resolved; ++i) state.resolved.insert(read_id(r));
   state.resolved_floor = r.u64();
+  const auto counters = read_count(r, "counters");
+  for (uint64_t i = 0; i < counters; ++i) {
+    auto name = r.string(value_maximum);
+    state.counters[std::move(name)] = r.u64();
+  }
   r.finish();
   return state;
 }

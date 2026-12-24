@@ -41,6 +41,9 @@ struct RowWrite {
   std::string key;
   uint64_t expected = 0;
   std::optional<std::string> value;
+  // Stated, `key` is not a row but one of the range's counters, raised to at
+  // least this; the two members above say nothing. It never refuses a commit.
+  std::optional<uint64_t> at_least{};
 };
 
 // A commit on this range alone. Its id is the coordinating node's
@@ -151,6 +154,10 @@ struct RangeState {
     friend bool operator==(const Row&, const Row&) = default;
   };
   std::map<std::string, Row> rows;
+  // AUTO_INCREMENT's values, by name. They only rise, outside any transaction:
+  // raised as a commit is applied or its intents are laid, and an abort leaves
+  // them so, a gap in the values.
+  std::map<std::string, uint64_t> counters;
   // The commits applied, by id, with what became of them: Dannan's AppliedWindow,
   // as it encodes itself (empty: none yet).
   dannan::agree::Bytes applied;

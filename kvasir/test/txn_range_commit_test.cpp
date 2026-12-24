@@ -14,6 +14,7 @@
 
 #include <gtest/gtest.h>
 
+#include <map>
 #include <optional>
 #include <stdexcept>
 #include <string>
@@ -63,6 +64,8 @@ std::vector<Verdict> verdicts_of(const std::vector<Applied>& applied) {
 }
 
 std::vector<Verdict> apply(RangeState& state, const Batch& batch, const RangeBounds& bounds = {}) { return verdicts_of(apply_batch(state, batch, bounds)); }
+
+RowWrite raise(std::string counter, uint64_t at_least) { return {std::move(counter), 0, std::nullopt, at_least}; }
 
 TEST(TxnRangeCommit, AWriteFromTheCurrentVersionCommits) {
   RangeState state;
@@ -126,7 +129,8 @@ TEST(TxnRangeCommit, ACommitMetAgainIsToldTheStampItWasAppliedAt) {
 TEST(TxnRangeCommit, StateAndVerdictsRoundTrip) {
   RangeState state;
   apply(state, at(10, {txn(1, {{"a", 0, "x"}, {"b", 0, std::string("\0y", 2)}}), txn(2, {{"a", 10, std::nullopt}})}));
-  apply(state, at(0, {Lay{tx(15), 7, {{"c", 0, "z"}}}, Resolve{tx(12), false, 0}}));
+  apply(state, at(0, {Lay{tx(15), 7, {{"c", 0, "z"}, raise("n", 1ull << 63)}}, Resolve{tx(12), false, 0}}));
+  ASSERT_EQ(state.counters.size(), 1u);
   EXPECT_EQ(decode_range(encode_range(state)), state);
   EXPECT_EQ(decode_range({}), RangeState{});
   const std::vector<Applied> applied{{Verdict::committed, 70}, {Verdict::refused}, {Verdict::laid}, {Verdict::resolved}, {Verdict::not_applied}, {Verdict::unknown}};
@@ -138,7 +142,7 @@ TEST(TxnRangeCommit, StateAndVerdictsRoundTrip) {
   cut.pop_back();
   EXPECT_THROW(decode_range(cut), dannan::net::DecodeError);
   EXPECT_THROW(decode_applied(dannan::net::Bytes{0, 0, 0, 1, 7, 0, 0, 0, 0, 0, 0, 0, 0}), dannan::net::DecodeError);
-  bytes[0] = 1;
+  bytes[0] = 2;
   EXPECT_THROW(decode_range(bytes), dannan::net::DecodeError);
 }
 
@@ -235,6 +239,38 @@ TEST(TxnRangeCommit, AResolveFinishesTheIntents) {
   EXPECT_EQ(read_at(state, "a", 100).value, "x2");
   EXPECT_FALSE(state.rows.contains("c"));
   EXPECT_EQ(state.rows.at("a").version(), 40u);
+}
+
+// Two inserts into one table at once each write a row of their own and raise
+// its counter: neither refuses the other, in either order, and the counter
+// keeps the greater value. It is no row, though one may bear its name.
+TEST(TxnRangeCommit, ACounterRisesAndRefusesNobody) {
+  RangeState state;
+  EXPECT_EQ(apply(state, at(10, {txn(1, {{"b", 0, "y"}, raise("n", 3)}), txn(2, {raise("n", 2), {"a", 0, "x"}})})),
+            v({Verdict::committed, Verdict::committed}));
+  EXPECT_EQ(state.counters, (std::map<std::string, uint64_t>{{"n", 3}}));
+  EXPECT_FALSE(state.rows.contains("n"));
+  EXPECT_EQ(apply(state, at(20, {txn(3, {{"n", 0, "row"}, raise("n", 4)})})), v({Verdict::committed}));
+  EXPECT_EQ(state.counters.at("n"), 4u);
+  // A commit refused for a row of its raises nothing.
+  EXPECT_EQ(apply(state, at(30, {txn(4, {raise("n", 9), {"a", 5, "stale"}})})), v({Verdict::refused}));
+  EXPECT_EQ(state.counters.at("n"), 4u);
+}
+
+// A part of a transaction raises as it is laid: while it is undecided another
+// commit raises further, and its abort takes nothing back.
+TEST(TxnRangeCommit, ALaysCounterOutlivesItsAbort) {
+  RangeState state;
+  const Lay lay{tx(16), 3, {raise("n", 5), {"a", 0, "x"}}};
+  EXPECT_EQ(apply(state, at(0, {lay})), v({Verdict::laid}));
+  EXPECT_EQ(apply(state, at(0, {lay})), v({Verdict::laid}));
+  EXPECT_EQ(state.counters.at("n"), 5u);
+  EXPECT_EQ(apply(state, at(0, {Lay{tx(17), 3, {raise("n", 9), {"a", 0, "z"}}}})), v({Verdict::refused}));
+  EXPECT_EQ(state.counters.at("n"), 5u);
+  EXPECT_EQ(apply(state, at(20, {txn(1, {{"b", 0, "y"}, raise("n", 6)})})), v({Verdict::committed}));
+  EXPECT_EQ(apply(state, at(0, {Resolve{tx(16), false, 0}})), v({Verdict::resolved}));
+  EXPECT_EQ(state.counters.at("n"), 6u);
+  EXPECT_FALSE(state.rows.contains("a"));
 }
 
 // The lay-twice rule (TODO/2026-11-20-commit-protocol.md): a lay that arrives
