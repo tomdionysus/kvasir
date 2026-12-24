@@ -15,6 +15,7 @@ namespace kvasir::txn {
 
 struct LedgerCommits::Commit {
   std::unique_ptr<Transaction> transaction;
+  // Let go once the client is told: its io context may go before this one's.
   boost::asio::any_io_executor client;
   // Empty once the client is told.
   Done done;
@@ -48,7 +49,9 @@ void LedgerCommits::send(const std::shared_ptr<Commit>& commit) {
   }
   for (const auto& name : commit->writes.names) commit->keys.names.emplace(name.table, name.name);
   _open.insert(commit);
-  _schedule(_settings.deadline, [commit] { tell(commit, Answer::unknown); });
+  _schedule(_settings.deadline, [waiting = std::weak_ptr<Commit>(commit)] {
+    if (const auto commit = waiting.lock()) tell(commit, Answer::unknown);
+  });
   _ledger.commit(std::move(commit->writes), [this, commit](Ledger::Answer answer, uint64_t stamp) { decided(commit, answer, stamp); });
 }
 
@@ -97,7 +100,8 @@ void LedgerCommits::stop() {
 
 void LedgerCommits::tell(const std::shared_ptr<Commit>& commit, Answer answer) {
   if (!commit->done) return;
-  boost::asio::post(commit->client, [done = std::exchange(commit->done, {}), answer] { done(answer); });
+  const auto client = std::exchange(commit->client, {});
+  boost::asio::post(client, [done = std::exchange(commit->done, {}), answer] { done(answer); });
 }
 
 }  // namespace kvasir::txn

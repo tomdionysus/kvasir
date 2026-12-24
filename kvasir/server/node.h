@@ -20,7 +20,6 @@
 #include "dannan/listen/listener.h"
 #include "dannan/sched/worker_pool.h"
 #include "dannan/status/log.h"
-#include "kvasir/catalog/catalog.h"
 #include "kvasir/exec/variables.h"
 #include "kvasir/server/accounts.h"
 #include "kvasir/server/connection.h"
@@ -28,8 +27,7 @@
 #include "kvasir/server/pool_checker.h"
 #include "kvasir/server/sign_in.h"
 #include "kvasir/server/statistics.h"
-#include "kvasir/txn/commits.h"
-#include "kvasir/txn/store.h"
+#include "kvasir/server/storage.h"
 
 // One node, in memory: what every connection refers to, the pool that checks
 // passwords away from the connections, and the listener serving the MySQL
@@ -51,16 +49,17 @@ class Node {
  public:
   // Binds and starts accepting; nothing is served until run(). Throws
   // std::system_error when it cannot bind, std::runtime_error for TLS it
-  // cannot set up or settings it cannot work with. `time`, `clock` and
+  // cannot set up, settings it cannot work with or a storage that cannot be
+  // opened, which is before anybody is accepted. `time`, `clock` and
   // `entropy` are the caller's and outlive the node. `tls` is the Suite's
   // groups and signature algorithms, which the MySQL listener offers first;
   // the classical ones MySQL's clients need follow them, each under its
   // Relaxation in `settings`, WARNed through `log`.
   Node(const NodeSettings& settings, const dannan::contract::TimeSource& time, const dannan::contract::WallClock& clock, dannan::crypto::Entropy& entropy,
        const dannan::crypto::TlsAlgorithms& tls, dannan::status::ScopedLogger log, NodeIdentity identity = {});
-  // Stops the pool while the io context still lives (its answers are posted
-  // there), then the listener and the io context go before what connections
-  // refer to.
+  // Stops the pools while the io contexts still live (their answers are posted
+  // there) and answers every commit still waiting, then the listener and the
+  // connections' io context go before what connections refer to.
   ~Node();
   Node(const Node&) = delete;
   Node& operator=(const Node&) = delete;
@@ -79,11 +78,17 @@ class Node {
   boost::asio::io_context& io() noexcept { return _io; }
 
  private:
+  void open_storage();
+  void serve_ranges();
+
   const NodeIdentity _identity;
   const exec::VariableRegistry _registry;
-  txn::Store _rows;
-  catalog::Catalog _catalog{_rows};
-  txn::StoreCommits _commits{_rows};
+  // The ranges' own, run by one thread. Not a strand of _io, which goes before
+  // the storage does and may not leave a strand behind. It goes last of all.
+  boost::asio::io_context _ranges_io;
+  Storage _storage;
+  dannan::sched::ClassGates _ranges_gates;
+  dannan::sched::WorkerPool _ranges_pool;
   const Accounts _accounts;
   VerifierCache _verifiers;
   dannan::sched::ClassGates _gates;

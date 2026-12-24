@@ -7,7 +7,9 @@
 
 #include <gtest/gtest.h>
 
+#include <boost/asio/execution/outstanding_work.hpp>
 #include <boost/asio/io_context.hpp>
+#include <boost/asio/require.hpp>
 #include <chrono>
 #include <functional>
 #include <memory>
@@ -199,6 +201,27 @@ TEST(LedgerCommits, AClientIsAnsweredByTheDeadlineAndOnlyOnce) {
   b.decide(0, Ledger::Answer::committed, 700);
   EXPECT_EQ(b.told.size(), 1u);
   EXPECT_EQ(b.met("a"), Store::Inserted::duplicate);
+}
+
+// The deadline's wait goes on for its ten seconds; the client's io context may be
+// gone by then.
+TEST(LedgerCommits, NothingOfTheClientsIsKeptOnceItIsAnswered) {
+  Bed b;
+  auto t = std::make_unique<Transaction>(b.store.begin());
+  ASSERT_EQ(b.store.insert(*t, 1, "a", {}, Row{"1"}, nullptr), Store::Inserted::inserted);
+  // Its context has work for as long as anybody holds it.
+  b.commits.commit(std::move(t), boost::asio::require(b.client_io.get_executor(), boost::asio::execution::outstanding_work.tracked),
+                   [&](Commits::Answer a) { b.told.push_back(a); });
+  b.ledger_io.run();
+  b.client_io.poll();
+  EXPECT_FALSE(b.client_io.stopped());
+  b.ledger.committed.at(0)(Ledger::Answer::committed, 700);
+  b.client_io.poll();
+  EXPECT_EQ(b.told, Answers{Commits::Answer::committed});
+  EXPECT_TRUE(b.client_io.stopped());
+  ASSERT_EQ(b.waits.size(), 1u);
+  b.waits[0].second();
+  EXPECT_EQ(b.told.size(), 1u);
 }
 
 TEST(LedgerCommits, StoppingAnswersThoseWaitingAndSendsNothingMore) {

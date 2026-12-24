@@ -125,8 +125,10 @@ must be seen to fail first. The design it serves is
    kill schedules' bed both construct, so what is tested is what runs. It is
    given: the node's id and durability epoch, the `AcceptorStore` (a
    `MemoryStore` without a data directory, Dagda's `DurableStore` with one: it
-   does not know which), the ranges' executor (a strand of the node's io
-   context, which many threads run), a time source, a wall clock (its
+   does not know which), the ranges' executor (an io
+   context of their own, run by one thread of a worker pool: not a strand of
+   the connections' context, which is destroyed first, and a strand locks a
+   mutex of its context when it goes), a time source, a wall clock (its
    milliseconds are the stamp, as the simulator's), a schedule and a logger. It
    owns, in this order: the `Agreement` (one node its genesis set, Dannan's
    default slot count, adverts kept to itself, since `stamps_advert` must be

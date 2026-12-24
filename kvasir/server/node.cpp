@@ -7,22 +7,45 @@
 
 #include "kvasir/server/node.h"
 
+#include <boost/asio/executor_work_guard.hpp>
 #include <chrono>
+#include <functional>
+#include <memory>
+#include <optional>
+#include <stdexcept>
 #include <string>
 #include <utility>
 
+#include "dannan/agree/memory_store.h"
+#include "dannan/contract/time_wait.h"
 #include "kvasir/server/stream_transport.h"
 
 namespace kvasir::server {
 
 namespace {
 
-dannan::sched::WorkerPoolConfig pool_config() {
+dannan::sched::WorkerPoolConfig pool_config(const char* name, size_t threads) {
   dannan::sched::WorkerPoolConfig config;
-  config.threads = 2;
-  config.name = "kvasir-sign-in";
+  config.threads = threads;
+  config.name = name;
   config.reserve = {0, 0, 0, 0};
   return config;
+}
+
+// A node of one, its ranges in memory: what it keeps goes with it, so it is a new
+// node at every start.
+Storage::Parts storage_parts(boost::asio::io_context& io, const dannan::contract::TimeSource& time, const dannan::contract::WallClock& clock,
+                             dannan::crypto::Entropy& entropy, dannan::status::ScopedLogger log) {
+  return {dannan::identity::NodeId::random(entropy),
+          dannan::identity::NodeId::random(entropy),
+          std::make_shared<dannan::agree::MemoryStore>(io.get_executor(), true),
+          io.get_executor(),
+          time,
+          clock,
+          [&io, &time](std::chrono::milliseconds after, std::function<void()> then) {
+            dannan::contract::TimeWait::start(io.get_executor(), time, time.now() + after, std::move(then));
+          },
+          std::move(log)};
 }
 
 // What MySQL's clients offer today, after the Suite's: classical key exchange,
@@ -65,16 +88,20 @@ Node::Node(const NodeSettings& settings, const dannan::contract::TimeSource& tim
            const dannan::crypto::TlsAlgorithms& tls, dannan::status::ScopedLogger log, NodeIdentity identity)
     : _identity(std::move(identity)),
       _registry(settings.ack_level, _identity.server_version, _identity.version_comment, settings.max_allowed_packet),
+      _storage(storage_parts(_ranges_io, time, clock, entropy, log)),
+      _ranges_gates(&time),
+      _ranges_pool(pool_config("kvasir-ranges", 1), _ranges_gates, &time),
       _accounts(settings.users),
       _gates(&time),
-      _pool(pool_config(), _gates, &time),
+      _pool(pool_config("kvasir-sign-in", 2), _gates, &time),
       _checker(_accounts, _pool, time),
       _principals({5, std::chrono::seconds(1), std::chrono::minutes(15), std::chrono::hours(1)}),
       _sources({20, std::chrono::seconds(1), std::chrono::minutes(15), std::chrono::hours(1)}),
       _backoff{_principals, _sources, time},
       _statistics(time),
-      _services{_registry, _catalog, _rows, _commits, _verifiers, _checker, _backoff, _statistics, time, clock, entropy},
+      _services{_registry, _storage.catalog(), _storage.rows(), _storage.commits(), _verifiers, _checker, _backoff, _statistics, time, clock, entropy},
       _listener(_io, listener_config(settings, tls, log), &time) {
+  open_storage();
   _pool.start();
   _listener.start(_io.get_executor(), [this](std::shared_ptr<dannan::listen::Stream> stream) {
     ConnectionSettings connection;
@@ -83,12 +110,53 @@ Node::Node(const NodeSettings& settings, const dannan::contract::TimeSource& tim
     const auto executor = stream->get_executor();
     std::make_shared<Connection>(std::make_shared<StreamTransport>(std::move(stream)), executor, connection, _services)->start();
   });
+  // Last: its thread ends only when ~Node tells it, so nothing may throw after.
+  serve_ranges();
 }
 
 Node::~Node() {
   _listener.stop();
   _io.stop();
   _pool.stop();
+  _ranges_io.stop();
+  _ranges_pool.stop();
+  // Nothing runs now. Commits still on their way to the ranges hold their
+  // clients' executors, which are _io's: each is run, and refused.
+  _storage.stop();
+  _ranges_io.restart();
+  _ranges_io.poll();
+}
+
+// On the calling thread, the ranges' only one until serve_ranges().
+void Node::open_storage() {
+  bool told = false;
+  std::optional<std::string> refused;
+  _storage.open([&](std::optional<std::string> why) {
+    told = true;
+    refused = std::move(why);
+  });
+  while (!told && _ranges_io.run_one() > 0) {
+  }
+  if (!told) throw std::runtime_error("the node's storage was not opened");
+  if (refused) throw std::runtime_error("the node's storage: " + *refused);
+  _ranges_io.restart();
+}
+
+// Until ~Node. What a commit throws ends run(), as what a connection throws does.
+void Node::serve_ranges() {
+  using dannan::sched::WorkerPool;
+  const dannan::sched::WorkContext context(dannan::sched::FrameType::foreground, {}, nullptr, "kvasir.ranges");
+  _ranges_pool.submit(
+      context,
+      [this](WorkerPool::Turn&) {
+        const auto work = boost::asio::make_work_guard(_ranges_io);
+        _ranges_io.run();
+      },
+      _io.get_executor(),
+      [](WorkerPool::Ended ended) {
+        if (ended.how == WorkerPool::End::faulted) throw std::runtime_error("the ranges: " + ended.fault);
+      });
+  _ranges_pool.start();
 }
 
 void Node::run() { _io.run(); }
