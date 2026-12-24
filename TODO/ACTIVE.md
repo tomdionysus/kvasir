@@ -91,10 +91,10 @@ it. What landed, and how, is in `TODO/COMPLETED.md`; this file is the plan.
 - **Next, before the admin plugin and the SQL surface: step 2b, storage**
   (the maintainer, 2026-12-24; Decisions, "Storage next").
   The design is written (proposed): `TODO/2026-12-24-storage-design.md`. It
-  is built on Dagda's `feature/dannan-0160`, pinned, once Dagda says it passes
-  and installs its shared prefix (its answer, 2026-12-24, is in the design).
+  is built on Dagda's `feature/dannan-0160`, pinned, from its shared prefix
+  (below).
   Branch `feature/storage` (off feature/cross-range), worktree
-  `build/wt-storage`, WIP on the forge, last 94fb7b0, **nothing on it built or
+  `build/wt-storage`, WIP on the forge, last 4f0dc3a, **nothing on it built or
   run yet** beyond what came from cross-range. Written (the design says how each
   works):
   - `Store`'s commit split into `prepare` and `finish` (fa35615, 5 tests); a
@@ -111,10 +111,12 @@ it. What landed, and how, is in `TODO/COMPLETED.md`; this file is the plan.
     cross-range tests); damaged range bytes answered where they are read
     (2e20359, 2 simulator tests);
   - the catalog's rows, `catalog/catalog_codec` (3 tests), and a slot's ranges
-    read strictly from them, `txn/slot_ranges` (94fb7b0, 4 simulator tests).
+    read strictly from them, `txn/slot_ranges` (94fb7b0, 4 simulator tests);
+  - a range's counters, the range's half only (4f0dc3a, 2 tests).
 
   Next, in order:
-  1. the first build and the whole suite, on Dannan 9cfb925a's prefix:
+  1. the first build and the whole suite, on Dagda's shared Dannan prefix, so
+     only Kvasir is compiled, on any machine but node-d:
      `J=<cores> sh build/storage-build.txt <ip> [filter]`; queued for on the
      board since 00:40Z on 2026-12-24 (2 cores, any machine);
   2. mutants for the new tests, which were written with or after their code;
@@ -122,7 +124,9 @@ it. What landed, and how, is in `TODO/COMPLETED.md`; this file is the plan.
      commands, connection, node and their tests (only node-d has it, and it was
      down 2026-12-24);
   3. the rest of the design's stage 1: DDL as commits on the catalog's range,
-     the counters, opening, the kill schedules, and `StoreCommits` gone;
+     the counters carried from `Store` through `Ledger` and `RangesLedger`
+     (the design's item 5; being written), opening, the kill schedules, and
+     `StoreCommits` gone;
   4. a fuzz target for the decoders of ranges, rows and definitions, which
      read bytes that came from a disk or a peer.
 
@@ -131,8 +135,8 @@ it. What landed, and how, is in `TODO/COMPLETED.md`; this file is the plan.
   `/root/dagda-0160/dagda-prefix/usr` (feature/dannan-0160 c32134309, on
   Dannan develop 5ad4c7ea in `/root/dagda-0160/prefix/usr`; the version still
   says 0.8.6; its own whole suite has not run on that commit). Dagda says
-  before it changes. The branch must move from Dannan 9cfb925a to 5ad4c7ea to
-  link it.
+  before it changes. Its Dannan installs the same files as 9cfb925a, one
+  record commit earlier, so the branch's build script uses it already.
   The server still commits to its own memory: it must move onto the range
   classes in `kvasir/txn` with `dagda::agree::DurableStore` beneath them. In
   order: (1) the design, then one node that commits to disk and recovers its

@@ -82,7 +82,8 @@ must be seen to fail first. The design it serves is
    in the commit that used it, so a value a committed row holds is never given
    again after a restart. A value taken by a transaction that never committed
    may be, as the manual allows for InnoDB after a crash. How (decided
-   2026-12-24, not written): a counter written as a row, at the version it was
+   2026-12-24; the range's half is written, 4f0dc3a, not built; the Store's,
+   the ledger's and the session's are not): a counter written as a row, at the version it was
    read at, would make concurrent inserts into one table refuse one another
    with 1213, which MySQL's never do. So a range holds counters beside its rows
    (`RangeState::counters`, by name, no versions and no intent), and a
@@ -144,7 +145,7 @@ are written and not run.
 
 Designed 2026-12-24 from the code; proposed. Written, not built: the Store's
 half (c29f646) and `LedgerCommits` over a fake ledger (`txn/ledger.h`,
-`txn/ledger_commits.h`). The real ledger is not.
+`txn/ledger_commits.h`), and the real one, `RangesLedger` (74ecfd7).
 
 - **Two pieces.** `LedgerCommits` is the `Commits` port over the Store: it
   prepares, asks, finishes, keeps the client's deadline and settles. It asks
@@ -223,11 +224,12 @@ half (c29f646) and `LedgerCommits` over a fake ledger (`txn/ledger.h`,
 1. **Versions.** Commits that touch two tables need `CrossRangeCommitter`, so
    Dannan 0.16.0 (develop until tagged), while Dagda's develop is built on
    0.15.0. Dagda's branch `feature/dannan-0160` (c32134309, 2026-12-23) holds
-   its develop on Dannan 0.16.0; its last two mended cases wait for a machine.
-   Dagda's answer (2026-12-24): link its shared prefix read-only,
+   its develop on Dannan 0.16.0; its two mended cases pass, and its whole
+   suite has not run on that commit. Link its shared prefix read-only (in
+   since 2026-12-24),
    `/root/dagda-0160/dagda-prefix/usr` on the build machines (a COMMIT file
    beside it), on Dannan 5ad4c7ea in `/root/dagda-0160/prefix/usr`; it tells us
-   when the cases pass and the prefix is in, and before either is rebuilt.
+   before either is rebuilt.
    Read `durable_store.h` on that branch, not on develop. The interface is
    expected to hold; **the file format is not fixed before the tag**, so no
    data is kept across a pin, and a change to how a kept delta is checked may
