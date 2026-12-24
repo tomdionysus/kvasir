@@ -44,7 +44,10 @@ dannan::listen::ListenerConfig listener_config(const NodeSettings& settings, con
   // MySQL's TLS begins after the client's SSLRequest, in place.
   config.start_tls = true;
   config.tls.tuning.groups = tls.groups;
-  if (!settings.classical_groups.refuse) config.tls.tuning.groups += std::string(":") + classical_groups;
+  // '/' keeps the Suite's hybrid in a tuple of its own. Joined by ':' OpenSSL
+  // 3.5 takes whichever of the tuple's key shares the client sent first, and a
+  // client able to do the hybrid may agree a classical group.
+  if (!settings.classical_groups.refuse) config.tls.tuning.groups += std::string("/") + classical_groups;
   config.tls.tuning.signature_algorithms = tls.signature_algorithms;
   if (!settings.classical_certificate.refuse) config.tls.tuning.signature_algorithms += std::string(":") + classical_signatures;
   config.tls.tuning.classical.logger = log;
