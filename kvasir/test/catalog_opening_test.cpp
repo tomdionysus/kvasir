@@ -1,0 +1,162 @@
+//
+// Kvasir - The Distributed Relational Database
+//
+// Copyright (C) 2026 Tom Cully <mail@tomcully.com>
+// Licensed under the GNU GPLv3 - see <https://www.gnu.org/licenses/gpl-3.0.html>
+//
+
+#include "kvasir/catalog/opening.h"
+
+#include <gtest/gtest.h>
+
+#include <algorithm>
+#include <deque>
+#include <functional>
+#include <map>
+#include <optional>
+#include <string>
+#include <utility>
+#include <vector>
+
+#include "kvasir/catalog/catalog_codec.h"
+
+// Opening over a ledger that holds what each test gives it.
+namespace kvasir::catalog {
+namespace {
+
+using Refused = std::optional<std::string>;
+
+struct Bed : txn::Ledger {
+  void commit(txn::Store::Prepared, Committed) override { FAIL() << "opening writes nothing"; }
+  void read(Keys, Read) override { FAIL() << "opening reads whole tables"; }
+  void read_table(uint64_t table, Read done) override {
+    asked.push_back(table);
+    most = std::max(most, ++under_way);
+    posted.push_back([this, table, done = std::move(done)] {
+      --under_way;
+      auto& failing = fails[table];
+      if (failing > 0) {
+        --failing;
+        return done(std::nullopt);
+      }
+      done(tables[table]);
+    });
+  }
+
+  void define(const std::string& database, const std::string& name, uint64_t id) {
+    Table table;
+    table.id = id;
+    table.name = name;
+    table.columns.push_back({});
+    table.columns[0].name = "a";
+    row(catalog_table, database_key(database), encode_database({database, "utf8mb4", "utf8mb4_bin"}));
+    row(catalog_table, table_key({database, name}), encode_table(table));
+  }
+  void row(uint64_t table, const std::string& key, const std::string& value) {
+    auto& rows = tables[table].rows;
+    std::erase_if(rows, [&](const auto& held) { return held.key == key; });
+    rows.push_back({table, key, 7, txn::Row{value}, {}});
+  }
+
+  Refused open(Opening::Settings settings = {}) {
+    Opening opening(*this, store, catalog, settings, [this](std::chrono::milliseconds, std::function<void()> then) {
+      ++pauses;
+      posted.push_back(std::move(then));
+    });
+    size_t told = 0;
+    Refused refused;
+    opening.open([&](Refused why) {
+      ++told;
+      refused = std::move(why);
+      EXPECT_EQ(under_way, 0U);
+    });
+    EXPECT_EQ(told, 0U) << "told inline";
+    while (!posted.empty()) {
+      const auto next = std::move(posted.front());
+      posted.pop_front();
+      next();
+    }
+    EXPECT_EQ(told, 1U);
+    return refused;
+  }
+
+  txn::Store store;
+  Catalog catalog{store};
+  std::map<uint64_t, Agreed> tables;
+  std::map<uint64_t, size_t> fails;
+  std::vector<uint64_t> asked;
+  std::deque<std::function<void()>> posted;
+  size_t under_way = 0, most = 0, pauses = 0;
+};
+
+TEST(CatalogOpening, EveryTableIsOpenedWithItsRowsAndCounters) {
+  Bed b;
+  b.define("d", "t", 3);
+  b.define("e", "u", 9);
+  b.row(3, "k", "v");
+  b.tables[3].counters.push_back({3, 41, 5});
+  EXPECT_EQ(b.open(), std::nullopt);
+  EXPECT_EQ(b.catalog.table({"d", "t"})->id, 3U);
+  EXPECT_EQ(b.catalog.table({"e", "u"})->id, 9U);
+  ASSERT_TRUE(b.store.latest(3, "k"));
+  EXPECT_EQ(b.store.latest(3, "k")->row, txn::Row{std::string("v")});
+  EXPECT_EQ(b.store.next_auto(3, 1), 41U);
+  EXPECT_EQ(b.asked, (std::vector<uint64_t>{catalog_table, 3, 9}));
+}
+
+TEST(CatalogOpening, AnEmptyCatalogOpensWithNothing) {
+  Bed b;
+  EXPECT_EQ(b.open(), std::nullopt);
+  EXPECT_TRUE(b.catalog.database_names().empty());
+}
+
+TEST(CatalogOpening, ATableNotToBeHadYetIsAskedForAgain) {
+  Bed b;
+  b.define("d", "t", 3);
+  b.row(3, "k", "v");
+  b.fails = {{catalog_table, 1}, {3, 2}};
+  EXPECT_EQ(b.open({.tries = 3}), std::nullopt);
+  EXPECT_EQ(b.pauses, 3U);
+  EXPECT_TRUE(b.store.latest(3, "k"));
+}
+
+// Never served as though it were empty.
+TEST(CatalogOpening, OneThatCannotBeReadRefusesTheOpeningByName) {
+  Bed b;
+  b.define("d", "t", 3);
+  b.fails[3] = 3;
+  EXPECT_EQ(b.open({.tries = 3}), "cannot read table 'd.t': tried 3 times");
+  Bed none;
+  none.fails[catalog_table] = 3;
+  EXPECT_EQ(none.open({.tries = 3}), "cannot read the catalog: tried 3 times");
+}
+
+// The bed checks that nothing is under way when it is told.
+TEST(CatalogOpening, ARefusalWaitsForTheReadsStillOut) {
+  Bed b;
+  b.define("d", "t", 3);
+  b.define("d", "u", 4);
+  b.fails[3] = 1;
+  EXPECT_EQ(b.open({.tries = 1}), "cannot read table 'd.t': tried 1 times");
+  EXPECT_EQ(b.asked.size(), 3U);
+}
+
+TEST(CatalogOpening, ADamagedDefinitionRefusesTheOpening) {
+  Bed b;
+  b.define("d", "t", 3);
+  b.row(catalog_table, table_key({"d", "t"}), "not a table");
+  const auto refused = b.open();
+  ASSERT_TRUE(refused);
+  EXPECT_TRUE(refused->starts_with("cannot read the catalog: ")) << *refused;
+}
+
+TEST(CatalogOpening, SoManyAreReadAtOnceAndNoMore) {
+  Bed b;
+  for (uint64_t id = 1; id <= 10; ++id) b.define("d", "t" + std::to_string(id), id);
+  EXPECT_EQ(b.open({.at_once = 4}), std::nullopt);
+  EXPECT_EQ(b.most, 4U);
+  EXPECT_EQ(b.asked.size(), 11U);
+}
+
+}  // namespace
+}  // namespace kvasir::catalog

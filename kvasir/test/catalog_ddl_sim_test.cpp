@@ -16,6 +16,7 @@
 #include <vector>
 
 #include "kvasir/catalog/catalog.h"
+#include "kvasir/catalog/opening.h"
 #include "kvasir/test/ranges_ledger_world.h"
 #include "kvasir/txn/ledger_commits.h"
 
@@ -51,9 +52,13 @@ struct Bed {
     auto& one = nodes[at];
     if (!one) {
       one = std::make_unique<Node>(ranges, at);
-      auto held = ranges.read_table(at, catalog_table);
-      EXPECT_TRUE(held);
-      if (held) one->store.open_table(catalog_table, std::move(held->rows), std::move(held->names), held->counters);
+      Opening opening(ranges.ledger(at), one->store, one->catalog, {}, ranges.schedule());
+      bool told = false;
+      opening.open([&told](std::optional<std::string> refused) {
+        told = true;
+        EXPECT_EQ(refused, std::nullopt);
+      });
+      EXPECT_TRUE(run_until([&told] { return told; }));
     }
     return *one;
   }

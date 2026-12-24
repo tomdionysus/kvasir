@@ -62,6 +62,7 @@ add_library(kvasir STATIC
   ${kvasir_casing3_table}
   catalog/catalog.cpp
   catalog/catalog_codec.cpp
+  catalog/opening.cpp
   catalog/table.cpp
   exec/aggregate.cpp
   exec/cast.cpp

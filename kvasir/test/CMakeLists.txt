@@ -9,6 +9,7 @@ add_executable(kvasir_tests
   catalog_catalog_test.cpp
   catalog_codec_test.cpp
   catalog_ddl_sim_test.cpp
+  catalog_opening_test.cpp
   catalog_table_test.cpp
   differential_test.cpp
   exec_casing_test.cpp
