@@ -106,22 +106,15 @@ it. What landed, and how, is in `TODO/COMPLETED.md`; this file is the plan.
     taken in by `Store::open_table` (c84d1ea, 3 tests).
 
   Next, in order:
-  1. the storage rules never seen red. No mutant sweep (Decisions). The list of
-     all 84, each with its test and whether it was seen red, is
-     `TODO/2026-12-24-storage-rules.md` on the branch: 46 seen red, each by its
-     own test alone; 1 retired (63), 1 with no test (75). The forced tests are
-     built, and the suites they are in pass (94 of 94). In hand: rules 47 to
-     62, 64 to 74, 76 to 82 and 84, by `sh build/red.txt b <rules>` (it waits
-     for a core; log `build/red-b.log`, to be read failure by failure, then
-     `python3 build/red-seen.py build/red-b.log` marks the list).
-     Then rule 83 (what `~Node` does with commits still queued). It can be
-     forced after all, by the injected clock: the test is in
-     `build/node-goes-test.py`, which writes it into the branch's
-     `server_mysql_client_test.cpp`; not applied or compiled yet. Apply it only
-     when no job is about to copy the tree. It is to pass, then be seen red
-     once under ASan with the rule broken, since the fault is a use of freed
-     memory (never on node-d). Correct the list's words on 83 with it, and tell
-     the coordinator, who was told that no test could force it;
+  1. the storage rules are done: `TODO/2026-12-24-storage-rules.md` on the
+     branch, 81 of 84 seen red, each by its own test alone; 63 is retired, 75
+     and 82 have no test and the list says why. Left of it: the mend of a leak
+     found on the way (a connection waiting for its client's next command held
+     itself by its own continuation, so a client idle when the node went was
+     never freed; older than storage, harmless in a process that is ending):
+     the test first, `ServerConnection.AnIdleConnectionGoesWithItsRead`, then
+     `sh build/asan-node.txt` once more, to end clean. Then clang-format on
+     the files changed (`build/fmt-storage.txt`) and the whole suite once;
   2. `Session`'s `commit_refused()` says a table's definition changed even when
      the ranges refused the commit for another's write: MySQL's deadlock text
      (1213) fits better; read its tests first;
