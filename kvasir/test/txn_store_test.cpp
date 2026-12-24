@@ -989,5 +989,41 @@ TEST(TxnStore, ASettledCommitDropsATableOnlyIfTheCatalogDid) {
   EXPECT_EQ(s.keys(1), 0u);
 }
 
+// The catalog's reads: the latest committed rows, in no transaction.
+TEST(TxnStore, TheLatestCommittedRowIsReadWithItsStamp) {
+  Store s;
+  EXPECT_FALSE(s.latest(7, "a"));
+  EXPECT_TRUE(s.latest_keys(7, "").empty());
+  std::string duplicate;
+  auto t = s.begin();
+  for (const char* key : {"a1", "a2", "b"}) ASSERT_EQ(s.insert(t, 7, key, {}, {"one"}, &duplicate), Store::Inserted::inserted);
+  EXPECT_FALSE(s.latest(7, "a1"));
+  ASSERT_TRUE(s.commit(t));
+  const auto first = s.latest(7, "a1");
+  ASSERT_TRUE(first);
+  EXPECT_EQ(first->row, Row{"one"});
+  // Known already: the stamp alone.
+  const auto known = s.latest(7, "a1", first->stamp);
+  ASSERT_TRUE(known);
+  EXPECT_EQ(known->stamp, first->stamp);
+  EXPECT_TRUE(known->row.empty());
+
+  // An older snapshot does not hold it back.
+  auto reader = s.begin();
+  s.take_snapshot(reader, false);
+  auto u = s.begin();
+  ASSERT_EQ(s.update(u, 7, "a1", "a1", {}, {"two"}, &duplicate), Store::Inserted::inserted);
+  ASSERT_TRUE(s.remove(u, 7, "a2"));
+  EXPECT_EQ(s.latest_keys(7, "a"), (std::vector<std::string>{"a1", "a2"}));
+  ASSERT_TRUE(s.commit(u));
+  const auto second = s.latest(7, "a1", first->stamp);
+  ASSERT_TRUE(second);
+  EXPECT_NE(second->stamp, first->stamp);
+  EXPECT_EQ(second->row, Row{"two"});
+  EXPECT_FALSE(s.latest(7, "a2"));
+  EXPECT_EQ(s.latest_keys(7, "a"), std::vector<std::string>{"a1"});
+  s.rollback(reader);
+}
+
 }  // namespace
 }  // namespace kvasir::txn

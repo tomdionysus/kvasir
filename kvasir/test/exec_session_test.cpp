@@ -4898,7 +4898,10 @@ TEST(ExecSessionCommit, WhatCommitsFirstRunsAfterwards) {
     EXPECT_FALSE(b.node.table({"pt", "u"}));
     EXPECT_FALSE(b.decide());
     EXPECT_EQ(b.seen(), "1");
-    EXPECT_FALSE(b.waits(sql));
+    // DDL is a commit of its own, waited for in its turn.
+    ASSERT_EQ(b.waits(sql), sql != "BEGIN");
+    EXPECT_FALSE(b.node.table({"pt", "u"}));
+    if (sql != "BEGIN") EXPECT_TRUE(b.decide());
     EXPECT_EQ(b.raw.in_transaction(), sql == "BEGIN");
     EXPECT_EQ(b.node.table({"pt", "u"}).has_value(), sql != "BEGIN");
   }
@@ -4944,6 +4947,71 @@ TEST(ExecSessionCommit, NothingRunsBeforeTheAnswer) {
   EXPECT_THROW(b.ask("SELECT 1"), std::logic_error);
   EXPECT_TRUE(b.decide());
   EXPECT_FALSE(b.waits("SELECT 1"));
+}
+
+// Each DDL statement is one commit: nothing of it is seen before, and nothing
+// at all when it is refused, its session's current database included.
+TEST(ExecSessionCommit, ADefinitionComesWithItsCommit) {
+  CommitBed b;
+  run(b.s, "INSERT INTO t VALUES (1)");
+  const auto was = b.node.table({"pt", "t"})->id;
+  const auto database = [&] { return row(b.ask("SELECT DATABASE(), @@character_set_database")); };
+  const auto before = database();
+  for (const std::string sql : {"CREATE DATABASE other", "CREATE TABLE u (a INT)", "ALTER DATABASE pt CHARACTER SET latin1", "TRUNCATE TABLE t", "DROP TABLE t",
+                                "DROP DATABASE pt"}) {
+    SCOPED_TRACE(sql);
+    ASSERT_TRUE(b.waits(sql));
+    EXPECT_EQ(b.lose(txn::Commits::Answer::refused).code, 1213);
+    EXPECT_EQ(b.node.database_names(), std::vector<std::string>{"pt"});
+    EXPECT_EQ(b.node.table_names("pt"), std::vector<std::string>{"t"});
+    EXPECT_EQ(b.node.table({"pt", "t"})->id, was);
+    EXPECT_EQ(b.seen(), "1");
+    EXPECT_EQ(database(), before);
+  }
+  ASSERT_TRUE(b.waits("ALTER DATABASE pt CHARACTER SET latin1"));
+  EXPECT_TRUE(b.decide());
+  EXPECT_EQ(database(), (std::vector<std::string>{"pt", "latin1"}));
+  ASSERT_TRUE(b.waits("TRUNCATE TABLE t"));
+  EXPECT_EQ(b.seen(), "1");
+  EXPECT_TRUE(b.decide());
+  EXPECT_EQ(b.seen(), "0");
+  ASSERT_TRUE(b.waits("DROP DATABASE pt"));
+  EXPECT_EQ(b.seen(), "0");
+  const auto dropped = b.decide();
+  ASSERT_TRUE(dropped);
+  EXPECT_EQ(dropped->affected_rows, 1u);
+  EXPECT_FALSE(b.node.database("pt"));
+  EXPECT_EQ(row(b.ask("SELECT DATABASE() IS NULL")), std::vector<std::string>{"1"});
+}
+
+// IF EXISTS and IF NOT EXISTS with nothing to do commit nothing, and leave no
+// lock behind.
+TEST(ExecSessionCommit, ADefinitionWithNothingToDoDoesNotWait) {
+  CommitBed b;
+  for (const std::string sql : {"CREATE DATABASE IF NOT EXISTS pt", "CREATE TABLE IF NOT EXISTS t (a INT)", "DROP TABLE IF EXISTS u", "DROP DATABASE IF EXISTS other"}) {
+    SCOPED_TRACE(sql);
+    EXPECT_FALSE(b.waits(sql));
+    EXPECT_EQ(row(b.ask("SHOW COUNT(*) WARNINGS")), std::vector<std::string>{"1"});
+  }
+  run(b.s, "CREATE TABLE u (a INT)");
+  run(b.s, "CREATE DATABASE other");
+  run(b.s, "DROP DATABASE pt");
+}
+
+// Two sessions defining one name: the second waits for the first's commit, and
+// finds what it left.
+TEST(ExecSessionCommit, ADefinitionWaitsForAnothersCommit) {
+  CommitBed b;
+  ASSERT_TRUE(b.waits("CREATE TABLE u (a INT)"));
+  EXPECT_THROW(run(b.s, "CREATE TABLE u (b INT)"), LockWaitNeeded);
+  EXPECT_THROW(run(b.s, "DROP DATABASE pt"), LockWaitNeeded);
+  EXPECT_TRUE(b.decide());
+  EXPECT_EQ(refusal(b.s, "CREATE TABLE u (b INT)").code, 1050);
+  ASSERT_TRUE(b.waits("DROP TABLE u"));
+  EXPECT_THROW(run(b.s, "CREATE TABLE u (b INT)"), LockWaitNeeded);
+  EXPECT_TRUE(b.decide());
+  run(b.s, "CREATE TABLE u (b INT)");
+  EXPECT_EQ(b.node.table({"pt", "u"})->columns.at(0).name, "b");
 }
 
 TEST(ExecSessionCommit, ASessionThatEndsWithItsCommitUntakenFreesItsLocks) {
