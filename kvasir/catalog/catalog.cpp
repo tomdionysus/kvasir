@@ -22,6 +22,14 @@ txn::Row row_of(std::string definition) { return {std::move(definition)}; }
 
 }  // namespace
 
+Catalog::Changed Catalog::lock_database(txn::Transaction& t, const std::string& name, uint64_t& holder) {
+  return _store.lock_rows(t, catalog_table, {database_key(name)}, LockMode::exclusive, &holder) ? Changed::done : Changed::locked;
+}
+
+Catalog::Changed Catalog::lock_table(txn::Transaction& t, const TableName& name, uint64_t& holder) {
+  return _store.lock_rows(t, catalog_table, {database_key(name.database), table_key(name)}, LockMode::exclusive, &holder) ? Changed::done : Changed::locked;
+}
+
 Catalog::Changed Catalog::create_database(txn::Transaction& t, const Database& database, uint64_t& holder) {
   std::string duplicate;
   switch (_store.insert(t, catalog_table, database_key(database.name), {}, row_of(encode_database(database)), &duplicate, &holder)) {
@@ -37,7 +45,7 @@ Catalog::Changed Catalog::create_database(txn::Transaction& t, const Database& d
 
 Catalog::Changed Catalog::alter_database(txn::Transaction& t, const Database& database, uint64_t& holder) {
   const auto key = database_key(database.name);
-  if (!_store.lock_rows(t, catalog_table, {key}, LockMode::exclusive, &holder)) return Changed::locked;
+  if (lock_database(t, database.name, holder) == Changed::locked) return Changed::locked;
   if (!_store.latest(catalog_table, key)) return Changed::missing;
   std::string duplicate;
   if (_store.update(t, catalog_table, key, key, {}, row_of(encode_database(database)), &duplicate, &holder) != Inserted::inserted) return Changed::locked;
@@ -48,7 +56,7 @@ Catalog::Changed Catalog::drop_database(txn::Transaction& t, const std::string& 
   tables = 0;
   const auto key = database_key(name);
   // Its row is held from here on, so no table is added to it meanwhile.
-  if (!_store.lock_rows(t, catalog_table, {key}, LockMode::exclusive, &holder)) return Changed::locked;
+  if (lock_database(t, name, holder) == Changed::locked) return Changed::locked;
   const auto names = table_names(name);
   if (!names) return Changed::missing;
   std::vector<std::string> keys;
@@ -67,7 +75,7 @@ Catalog::Changed Catalog::drop_database(txn::Transaction& t, const std::string& 
 Catalog::Changed Catalog::create_table(txn::Transaction& t, const std::string& database, Table table, uint64_t& holder) {
   const auto held_in = database_key(database);
   const auto key = table_key({database, table.name});
-  if (!_store.lock_rows(t, catalog_table, {held_in, key}, LockMode::exclusive, &holder)) return Changed::locked;
+  if (lock_table(t, {database, table.name}, holder) == Changed::locked) return Changed::locked;
   const auto row = _store.latest(catalog_table, held_in);
   if (!row) return Changed::no_database;
   if (_store.latest(catalog_table, key)) return Changed::exists;

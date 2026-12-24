@@ -58,6 +58,11 @@ class Catalog {
   // What a change came to. Only `done` wrote anything; after `locked` the
   // caller rolls `t` back, waits for `holder` and starts again.
   enum class Changed : uint8_t { done, exists, missing, no_database, locked };
+  // Takes the locks the changes below take, for a caller with something to judge
+  // first: what is found after `done` cannot change before `t` ends. The name
+  // need not be there. A table's is taken with its database's.
+  Changed lock_database(txn::Transaction& t, const std::string& name, uint64_t& holder);
+  Changed lock_table(txn::Transaction& t, const TableName& name, uint64_t& holder);
   // Each change is written by `t`, a transaction of its own, and is seen by
   // nobody before its commit.
   Changed create_database(txn::Transaction& t, const Database& database, uint64_t& holder);

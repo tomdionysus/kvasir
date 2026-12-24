@@ -5604,13 +5604,14 @@ Outcome Session::alter_database(const sql::Statement& statement) {
   const std::string name = statement.unnamed ? *_database : statement.database;
   check_database_name(name);
   const auto missing = [&] { return SqlError(3503, "42Y07", "Database '" + name + "' doesn't exist"); };
-  if (!_catalog.database(name)) throw missing();
-  if (options.encrypted) refuse_encryption();
-  if (options.read_only) throw SqlError(er_not_supported_yet, "42000", "This version of Kvasir doesn't yet support 'READ ONLY = 1'");
-  Outcome outcome;
-  outcome.affected_rows = 1;
-  if (!options.collation) return outcome;
   return define([&](txn::Transaction& t) {
+    written(t, [&](uint64_t& holder) { return _catalog.lock_database(t, name, holder); });
+    if (!_catalog.database(name)) throw missing();
+    if (options.encrypted) refuse_encryption();
+    if (options.read_only) throw SqlError(er_not_supported_yet, "42000", "This version of Kvasir doesn't yet support 'READ ONLY = 1'");
+    Outcome outcome;
+    outcome.affected_rows = 1;
+    if (!options.collation) return outcome;
     const catalog::Database altered{name, options.collation->charset, options.collation->name};
     if (written(t, [&](uint64_t& holder) { return _catalog.alter_database(t, altered, holder); }) == Changed::missing) throw missing();
     _redefined = Redefined{name, false};
@@ -5905,27 +5906,26 @@ Outcome Session::create_table(const sql::Statement& statement) {
   // The names are looked up and the deprecations come as the statement is
   // read, whatever follows.
   const auto* collation = read_definition(spec, _warnings);
-  const auto held = _catalog.database(database);
-  if (!held) throw SqlError(er_bad_db_error, "42000", "Unknown database '" + database + "'");
-  const std::string exists = "Table '" + name + "' already exists";
-  const auto already = [&]() -> Outcome {
-    if (!spec.if_not_exists) throw SqlError(1050, "42S01", exists);
-    _warnings.push_back({"Note", 1050, exists});
-    return {};
-  };
-  // IF NOT EXISTS finds it before the definition is looked at (observed).
-  if (_catalog.table({database, name})) return already();
-  TableContext context;
-  context.database = database;
-  context.charset = held->charset;
-  context.collation = held->collation;
-  context.no_engine_substitution = has_mode(_variables.text("sql_mode"), "NO_ENGINE_SUBSTITUTION");
-  context.eval = eval_settings();
-  auto table = define_table(spec, collation, context, _warnings);
   return define([&](txn::Transaction& t) -> Outcome {
-    const auto changed = written(t, [&](uint64_t& holder) { return _catalog.create_table(t, database, table, holder); });
-    if (changed == Changed::exists) return already();
-    if (changed == Changed::no_database) throw SqlError(er_bad_db_error, "42000", "Unknown database '" + database + "'");
+    // Held from here, so the database and the name stay as they are found.
+    written(t, [&](uint64_t& holder) { return _catalog.lock_table(t, {database, name}, holder); });
+    const auto held = _catalog.database(database);
+    if (!held) throw SqlError(er_bad_db_error, "42000", "Unknown database '" + database + "'");
+    // IF NOT EXISTS finds it before the definition is looked at (observed).
+    if (_catalog.table({database, name})) {
+      const std::string exists = "Table '" + name + "' already exists";
+      if (!spec.if_not_exists) throw SqlError(1050, "42S01", exists);
+      _warnings.push_back({"Note", 1050, exists});
+      return {};
+    }
+    TableContext context;
+    context.database = database;
+    context.charset = held->charset;
+    context.collation = held->collation;
+    context.no_engine_substitution = has_mode(_variables.text("sql_mode"), "NO_ENGINE_SUBSTITUTION");
+    context.eval = eval_settings();
+    const auto table = define_table(spec, collation, context, _warnings);
+    written(t, [&](uint64_t& holder) { return _catalog.create_table(t, database, table, holder); });
     return {};
   });
 }

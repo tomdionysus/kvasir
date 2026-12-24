@@ -5014,6 +5014,12 @@ TEST(ExecSessionCommit, ADefinitionWaitsForAnothersCommit) {
   EXPECT_TRUE(b.decide());
   run(b.s, "CREATE TABLE u (b INT)");
   EXPECT_EQ(b.node.table({"pt", "u"})->columns.at(0).name, "b");
+  ASSERT_TRUE(b.waits("CREATE DATABASE other"));
+  EXPECT_THROW(run(b.s, "ALTER DATABASE other COLLATE latin1_bin"), LockWaitNeeded);
+  EXPECT_THROW(run(b.s, "CREATE TABLE other.v (a INT)"), LockWaitNeeded);
+  EXPECT_TRUE(b.decide());
+  run(b.s, "ALTER DATABASE other COLLATE latin1_bin");
+  EXPECT_EQ(b.node.database("other")->collation, "latin1_bin");
 }
 
 // The manual, lock_wait_timeout: the wait for a definition's lock, a year
