@@ -123,9 +123,9 @@ struct Bed {
   }
   void make_database() {
     ASSERT_EQ(commit([&](txn::Transaction& t) {
-      uint64_t holder = 0;
-      ASSERT_EQ(storage->catalog().create_database(t, {"d", "utf8mb4", "utf8mb4_bin"}, holder), Changed::done);
-    }),
+                uint64_t holder = 0;
+                ASSERT_EQ(storage->catalog().create_database(t, {"d", "utf8mb4", "utf8mb4_bin"}, holder), Changed::done);
+              }),
               Answer::committed);
   }
   // A row "k" for `t` in tables t and u, whose ranges are in two slots.
@@ -262,9 +262,10 @@ TEST(ServerStorage, AStoppedStorageTellsItsCommits) {
   EXPECT_EQ(told, Answer::unknown);
 }
 
+// By its own reason, not as a catalog that could not be read.
 TEST(ServerStorage, AStoreThatMayNotVoteIsRefused) {
   Bed b(false);
-  EXPECT_NE(b.start(), std::nullopt);
+  EXPECT_EQ(b.start(), "the storage may not vote: it was lost, or was never made");
 }
 
 // A cluster's slots are fixed and its tables are not.

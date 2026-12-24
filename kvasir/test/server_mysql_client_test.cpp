@@ -19,18 +19,23 @@
 #include <openssl/ssl.h>
 #include <openssl/x509.h>
 
+#include <algorithm>
 #include <array>
+#include <atomic>
 #include <boost/asio/io_context.hpp>
 #include <boost/asio/ip/tcp.hpp>
 #include <boost/asio/read.hpp>
 #include <chrono>
+#include <condition_variable>
 #include <cstdlib>
 #include <filesystem>
 #include <fstream>
 #include <memory>
+#include <mutex>
 #include <string>
 #include <thread>
 #include <tuple>
+#include <utility>
 #include <variant>
 #include <vector>
 
@@ -41,6 +46,7 @@
 #include "dannan/status/log.h"
 #include "dannan/test/fixtures/ports.h"
 #include "dannan/test/fixtures/recording_sink.h"
+#include "dannan/test/fixtures/stepped_time.h"
 #include "dannan/test/fixtures/temp_dir.h"
 #include "kvasir/server/accounts.h"
 #include "kvasir/server/node.h"
@@ -270,13 +276,16 @@ class MysqlClient : public ::testing::Test {
     settings.classical_groups = {"mysql.groups", "a classical key exchange group agreed with a MySQL client"};
     settings.classical_certificate = {"mysql.certificate", "the MySQL listener's classical certificate"};
     adjust(settings);
-    _node = std::make_unique<Node>(settings, _time, _clock, _suite.suite().entropy, _suite.suite().tls, dannan::status::ScopedLogger(_log, "mysql"));
+    _node = std::make_unique<Node>(settings, time(), clock(), _suite.suite().entropy, _suite.suite().tls, dannan::status::ScopedLogger(_log, "mysql"));
     for (auto& thread : _serving) thread = std::thread([this] { _node->run(); });
   }
 
   void TearDown() override {
+    // A test may have done it.
+    if (!_node) return;
     _node->stop();
     for (auto& thread : _serving) thread.join();
+    going();
     _node.reset();
   }
 
@@ -284,6 +293,13 @@ class MysqlClient : public ::testing::Test {
   const dannan::test::RecordingSink& log() const { return *_log; }
   // A fixture's own settings, before the node starts.
   virtual void adjust(NodeSettings&) {}
+  // What the node's waits are measured on.
+  virtual const dannan::contract::TimeSource& time() const { return _time; }
+  // The clock the node reads.
+  virtual const dannan::contract::WallClock& clock() const { return _clock; }
+  // Nothing serves any more, and the node is about to go.
+  virtual void going() {}
+  const std::array<std::thread, 2>& serving() const { return _serving; }
 
   // A connection over TLS, required, signing in with caching_sha2_password
   // as a MySQL 8.4 client does by default. The node's certificate is the
@@ -634,6 +650,143 @@ TEST_F(MysqlClient, ARolledBackTransactionLeavesNothing) {
   ASSERT_EQ(mysql_rollback(c.get()), 0) << mysql_error(c.get());
   ASSERT_EQ(mysql_autocommit(c.get(), 1), 0) << mysql_error(c.get());
   EXPECT_EQ(single_int(c.get(), "SELECT COUNT(*) FROM t"), 0);
+}
+
+// The system's clock, which once told to holds the ranges' thread where it
+// reads it: whichever thread is not one of those let through.
+class HeldClock final : public dannan::contract::WallClock {
+ public:
+  ~HeldClock() override {
+    if (_releasing.joinable()) _releasing.join();
+  }
+  void hold(std::vector<std::thread::id> through) {
+    const std::lock_guard lock(_mutex);
+    _through = std::move(through);
+    _holding = true;
+  }
+  void wait_until_held() const {
+    std::unique_lock lock(_mutex);
+    _changed.wait(lock, [this] { return _held; });
+  }
+  void release_after(std::chrono::milliseconds wait) {
+    _releasing = std::thread([this, wait] {
+      std::this_thread::sleep_for(wait);
+      const std::lock_guard lock(_mutex);
+      _holding = false;
+      _changed.notify_all();
+    });
+  }
+  uint64_t unix_ms() const noexcept override {
+    std::unique_lock lock(_mutex);
+    if (_holding && std::find(_through.begin(), _through.end(), std::this_thread::get_id()) == _through.end()) {
+      _held = true;
+      _changed.notify_all();
+      _changed.wait(lock, [this] { return !_holding; });
+    }
+    return _system.unix_ms();
+  }
+
+ private:
+  const dannan::contract::SystemWallClock _system;
+  mutable std::mutex _mutex;
+  mutable std::condition_variable _changed;
+  std::vector<std::thread::id> _through;
+  bool _holding = false;
+  mutable bool _held = false;
+  std::thread _releasing;
+};
+
+class MysqlClientNodeGoes : public MysqlClient {
+ protected:
+  const dannan::contract::WallClock& clock() const override { return held; }
+  // Long enough for ~Node to have stopped the ranges' io context. Were it not,
+  // the commit queued would be made, and the test would have shown nothing.
+  void going() override { held.release_after(std::chrono::milliseconds(250)); }
+
+  HeldClock held;
+};
+
+// A commit still queued for the ranges when the node goes lets go of its
+// client's connection while what the connection refers to is there. What it
+// would touch otherwise is freed memory, which AddressSanitizer sees.
+TEST_F(MysqlClientNodeGoes, ACommitStillQueuedLetsGoOfItsClientFirst) {
+  auto first = connect();
+  auto second = connect();
+  auto looking = connect();
+  ASSERT_TRUE(first && second && looking);
+  run(first.get(), "CREATE DATABASE kv_goes");
+  for (auto* c : {first.get(), second.get(), looking.get()}) ASSERT_EQ(mysql_select_db(c, "kv_goes"), 0) << mysql_error(c);
+  run(first.get(), "CREATE TABLE t (a INT PRIMARY KEY)");
+  held.hold({serving()[0].get_id(), serving()[1].get_id(), std::this_thread::get_id()});
+  const auto insert = [](MYSQL* c, const char* text) { return std::thread([c, text] { mysql_query(c, text); }); };
+  auto one = insert(first.get(), "INSERT INTO t VALUES (1)");
+  held.wait_until_held();
+  auto two = insert(second.get(), "INSERT INTO t VALUES (2)");
+  // The row is locked by the step that also queues its commit.
+  while (mysql_query(looking.get(), "SELECT a FROM t WHERE a = 2 FOR UPDATE NOWAIT") == 0) mysql_free_result(mysql_store_result(looking.get()));
+  EXPECT_EQ(mysql_errno(looking.get()), 3572u) << mysql_error(looking.get());
+  TearDown();
+  one.join();
+  two.join();
+}
+
+class MysqlClientTimeStands : public MysqlClient {
+ protected:
+  const dannan::contract::TimeSource& time() const override { return stepped; }
+  // An agreement's wait for its deadline outlasts it, and a clock that says when
+  // it moves holds its waits itself: they pass while the io contexts they
+  // name are there.
+  void going() override { stepped.advance(std::chrono::hours(1)); }
+
+  dannan::test::SteppedTime stepped;
+};
+
+// Opening the storage may leave its io context nothing to wait for: a wait on
+// a clock that says when it moves arms no timer. The context has then stopped,
+// and commits are served only if it is started again.
+TEST_F(MysqlClientTimeStands, ACommitIsServedThoughTheOpeningLeftNothingWaiting) {
+  auto c = connect();
+  ASSERT_TRUE(c);
+  int answer = -1;
+  std::atomic<bool> answered{false};
+  std::thread client([&] {
+    answer = mysql_query(c.get(), "CREATE DATABASE kv_stands");
+    answered = true;
+    stepped.nudge();
+  });
+  // Time moves only here, for the waits a commit makes on its way.
+  const auto until = std::chrono::steady_clock::now() + std::chrono::seconds(10);
+  while (!answered && std::chrono::steady_clock::now() < until) {
+    const auto seen = stepped.watched();
+    stepped.advance(std::chrono::milliseconds(10));
+    stepped.await_watched_or(seen + 1, [&] { return answered.load(); }, std::chrono::milliseconds(100));
+  }
+  EXPECT_TRUE(answered);
+  // Unanswered, it is let go of here.
+  TearDown();
+  client.join();
+  EXPECT_EQ(answer, 0) << mysql_error(c.get());
+}
+
+// A client idle in a transaction when the node goes: its rollback lets go of a
+// lock another client waits for, whose connection may be gone already. Freed
+// memory again, for AddressSanitizer to see.
+TEST_F(MysqlClient, ANodeGoesWithATransactionOpenAndAnotherWaitingForIt) {
+  auto idle = connect();
+  auto waiting = connect();
+  ASSERT_TRUE(idle && waiting);
+  run(idle.get(), "CREATE DATABASE kv_idle");
+  for (auto* c : {idle.get(), waiting.get()}) ASSERT_EQ(mysql_select_db(c, "kv_idle"), 0) << mysql_error(c);
+  run(idle.get(), "CREATE TABLE t (a INT PRIMARY KEY)");
+  run(idle.get(), "BEGIN");
+  run(idle.get(), "INSERT INTO t VALUES (1)");
+  int answer = 0;
+  std::thread insert([&] { answer = mysql_query(waiting.get(), "INSERT INTO t VALUES (1)"); });
+  // Long enough for the wait to have begun; were it not, less would be shown.
+  std::this_thread::sleep_for(std::chrono::milliseconds(250));
+  TearDown();
+  insert.join();
+  EXPECT_NE(answer, 0);
 }
 
 // ER_NO_SUCH_TABLE, 1146, SQLSTATE 42S02; the connection stays usable.
