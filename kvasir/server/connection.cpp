@@ -128,6 +128,10 @@ void Connection::packet_arrived() {
 
 void Connection::command_step(CommandStep step) {
   if (_finished) return;
+  if (step.committing) {
+    wait_for_commit();
+    return;
+  }
   if (step.waiting) {
     wait_for_lock();
     return;
@@ -163,6 +167,15 @@ void Connection::wait_for_lock() {
   // until it fires or the wake cancels it.
   const auto until = _node.time.now() + std::chrono::seconds(static_cast<int64_t>(_session->lock_wait_timeout()));
   _lock_timeout = dannan::contract::TimeWait::start(_executor, _node.time, until, [self = shared_from_this(), wait] { self->lock_timed_out(wait); });
+}
+
+// A statement's commit is decided before it is answered. The answer holds the
+// connection, by the commits' own deadline at the longest; a connection that
+// finished meanwhile has nobody to tell, and the commit goes on without it.
+void Connection::wait_for_commit() {
+  _node.commits.commit(_commands->take_commit(), _executor, [self = shared_from_this()](txn::Commits::Answer answer) {
+    if (!self->_finished) self->command_step(self->_commands->commit_answered(answer));
+  });
 }
 
 void Connection::lock_released(uint64_t wait) {

@@ -70,7 +70,7 @@ Node::Node(const NodeSettings& settings, const dannan::contract::TimeSource& tim
       _sources({20, std::chrono::seconds(1), std::chrono::minutes(15), std::chrono::hours(1)}),
       _backoff{_principals, _sources, time},
       _statistics(time),
-      _services{_registry, _catalog, _rows, _verifiers, _checker, _backoff, _statistics, time, clock, entropy},
+      _services{_registry, _catalog, _rows, _commits, _verifiers, _checker, _backoff, _statistics, time, clock, entropy},
       _listener(_io, listener_config(settings, tls, log), &time) {
   _pool.start();
   _listener.start(_io.get_executor(), [this](std::shared_ptr<dannan::listen::Stream> stream) {

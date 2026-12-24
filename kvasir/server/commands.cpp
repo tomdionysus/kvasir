@@ -250,6 +250,11 @@ CommandStep CommandPhase::run_prepared(uint32_t id, std::vector<exec::Parameter>
     _sequence = first;
     _pending = Pending{std::string(), first, e, id, std::move(parameters)};
     step.waiting = true;
+  } catch (const exec::CommitNeeded&) {
+    step.out.clear();
+    _sequence = first;
+    _pending = Pending{std::string(), first, std::nullopt, id, std::move(parameters)};
+    step.waiting = step.committing = true;
   }
   return step;
 }
@@ -303,14 +308,20 @@ CommandStep CommandPhase::query(std::string_view text) {
     _sequence = first;
     _pending = Pending{std::string(text), first, e, std::nullopt, {}};
     step.waiting = true;
+  } catch (const exec::CommitNeeded&) {
+    // Nor here: the reply is the commit's.
+    step.out.clear();
+    _sequence = first;
+    _pending = Pending{std::string(text), first, std::nullopt, std::nullopt, {}};
+    step.waiting = step.committing = true;
   }
   return step;
 }
 
 CommandStep CommandPhase::wait(std::function<void()> wake) {
   CommandStep step;
-  if (!_pending) return step;
-  if (_session.wait_for_lock(_pending->wait, std::move(wake))) {
+  if (!_pending || !_pending->lock) return step;
+  if (_session.wait_for_lock(*_pending->lock, std::move(wake))) {
     step.waiting = true;
     return step;
   }
@@ -330,10 +341,25 @@ CommandStep CommandPhase::resume() {
   return settle(query(pending.text));
 }
 
+CommandStep CommandPhase::commit_answered(txn::Commits::Answer answer) {
+  CommandStep step;
+  if (!_pending || _pending->lock) return step;
+  _sequence = _pending->sequence;
+  try {
+    const auto outcome = _session.commit_answered(answer);
+    if (!outcome) return resume();
+    respond(step.out, *outcome, _pending->prepared.has_value());
+  } catch (const exec::SqlError& e) {
+    error(step.out, e.code(), e.sqlstate(), e.what());
+  }
+  _pending.reset();
+  return settle(std::move(step));
+}
+
 CommandStep CommandPhase::give_up() {
   CommandStep step;
-  if (!_pending) return step;
-  _session.give_up_waiting(_pending->wait);
+  if (!_pending || !_pending->lock) return step;
+  _session.give_up_waiting(*_pending->lock);
   _sequence = _pending->sequence;
   _pending.reset();
   error(step.out, exec::er_lock_wait_timeout, "HY000", "Lock wait timeout exceeded; try restarting transaction");

@@ -28,6 +28,7 @@
 #include "kvasir/server/pool_checker.h"
 #include "kvasir/server/sign_in.h"
 #include "kvasir/server/statistics.h"
+#include "kvasir/txn/commits.h"
 #include "kvasir/txn/store.h"
 
 // One node, in memory: what every connection refers to, the pool that checks
@@ -82,6 +83,7 @@ class Node {
   const exec::VariableRegistry _registry;
   catalog::Catalog _catalog;
   txn::Store _rows;
+  txn::StoreCommits _commits{_rows};
   const Accounts _accounts;
   VerifierCache _verifiers;
   dannan::sched::ClassGates _gates;

@@ -15,6 +15,7 @@
 #include <limits>
 #include <map>
 #include <set>
+#include <stdexcept>
 #include <tuple>
 #include <utility>
 
@@ -404,6 +405,7 @@ void Session::take_client_collation() {
 Session::~Session() {
   if (_waiting) _rows.stop_waiting(*_waiting);
   if (_transaction) _rows.rollback(*_transaction);
+  if (_deciding) _rows.rollback(*_deciding);
 }
 
 bool Session::wait_for_lock(const LockWaitNeeded& wait, std::function<void()> wake) {
@@ -465,6 +467,11 @@ namespace {
 // it is rolled back, and 1213 is what tells a client to run it again.
 SqlError commit_refused() { return SqlError(er_lock_deadlock, "40001", "Table definition has changed; try restarting transaction"); }
 
+// Not that it failed: the client is to look before it runs it again.
+SqlError commit_unknown() {
+  return SqlError(er_error_during_commit, "HY000", "Got error 1 - 'The outcome is unknown: the transaction may have been committed' during COMMIT");
+}
+
 }  // namespace
 
 void Session::end_statement(bool failed) {
@@ -475,7 +482,7 @@ void Session::end_statement(bool failed) {
   if (failed) {
     _rows.rollback(*_transaction);
   } else {
-    refused = !_rows.commit(*_transaction);
+    refused = !hand_over();
   }
   _transaction.reset();
   _current = {};
@@ -522,7 +529,7 @@ bool Session::names_base_table(const sql::TableRef& ref) const {
 }
 
 void Session::begin_definition() {
-  commit();
+  commit_first();
   refuse_read_only();
 }
 
@@ -989,8 +996,41 @@ sql::ParserOptions Session::parser_options() {
   return o;
 }
 
+bool Session::hand_over() {
+  if (_transaction->has_writes()) {
+    _deciding = std::move(_transaction);
+    return true;
+  }
+  return _rows.commit(*_transaction);
+}
+
+void Session::commit_first() {
+  commit();
+  if (_deciding) throw CommitNeeded();
+}
+
+std::optional<Outcome> Session::commit_answered(txn::Commits::Answer answer) {
+  auto kept = std::exchange(_kept, {});
+  const bool ran = !std::holds_alternative<std::monostate>(kept);
+  if (answer != txn::Commits::Answer::committed) {
+    const auto e = answer == txn::Commits::Answer::refused ? commit_refused() : commit_unknown();
+    if (ran) {
+      // It follows what the statement itself warned of.
+      _warnings.push_back({"Error", e.code(), e.what()});
+      _row_count = -1;
+    } else {
+      _next = {};
+      record_error(e.code(), e.what());
+    }
+    throw e;
+  }
+  if (const auto* e = std::get_if<SqlError>(&kept)) throw SqlError(*e);
+  if (!ran) return std::nullopt;
+  return std::get<Outcome>(std::move(kept));
+}
+
 void Session::commit() {
-  const bool refused = _transaction && !_rows.commit(*_transaction);
+  const bool refused = _transaction && !hand_over();
   _transaction.reset();
   _savepoints.clear();
   _in_transaction = false;
@@ -1137,6 +1177,7 @@ Outcome Session::execute_whole(const sql::Statement& statement) {
   // The statement before's diagnostics stay readable (SHOW WARNINGS,
   // @@warning_count) while this one runs; then this one's replace them, an
   // error among them.
+  if (_deciding || !std::holds_alternative<std::monostate>(_kept)) throw std::logic_error("a statement was run before the last one's commit was answered");
   _waiting.reset();
   _previous = std::move(_warnings);
   _warnings.clear();
@@ -1157,14 +1198,17 @@ Outcome Session::execute_whole(const sql::Statement& statement) {
       _row_count = static_cast<int64_t>(outcome.affected_rows);
     }
     _warnings.insert(_warnings.begin(), literals.begin(), literals.end());
-    return outcome;
+    if (!_deciding) return outcome;
+    _kept = std::move(outcome);
   } catch (const SqlError& e) {
     end_statement(true);
     _warnings.insert(_warnings.begin(), literals.begin(), literals.end());
     _warnings.insert(_warnings.end(), e.before().begin(), e.before().end());
     _warnings.push_back({"Error", e.code(), e.what()});
     _row_count = -1;
-    throw;
+    if (!_deciding) throw;
+    // SET autocommit=1, and then an assignment refused: the commit stands.
+    _kept = e;
   } catch (const LockWaitNeeded&) {
     // Not run yet, as far as anyone can tell: the diagnostics stay the
     // statement before's, and it finds SET TRANSACTION's again.
@@ -1172,7 +1216,14 @@ Outcome Session::execute_whole(const sql::Statement& statement) {
     if (!_transaction) _next = next;
     _warnings = std::move(_previous);
     throw;
+  } catch (const CommitNeeded&) {
+    // It commits first and has not begun: the same.
+    _next = next;
+    _warnings = std::move(_previous);
+    throw;
   }
+  // It has run, and is answered when its commit is: never run again.
+  throw CommitNeeded();
 }
 
 Outcome Session::run(const sql::Statement& statement) {
@@ -1217,7 +1268,7 @@ Outcome Session::run(const sql::Statement& statement) {
       return show_databases(statement);
     case Kind::begin: {
       const auto next = _next;
-      commit();
+      commit_first();
       _next = next;
     }
       open_characteristics();

@@ -25,6 +25,7 @@
 #include "kvasir/server/commands.h"
 #include "kvasir/server/sign_in.h"
 #include "kvasir/server/statistics.h"
+#include "kvasir/txn/commits.h"
 
 // One client connection: the sign-in and then the command phase, over a
 // transport. The transport is Dannan's stream in the node and a fake in
@@ -88,6 +89,7 @@ struct NodeServices {
   const exec::VariableRegistry& registry;
   catalog::Catalog& catalog;
   txn::Store& rows;
+  txn::Commits& commits;
   VerifierCache& verifiers;
   PasswordChecker& checker;
   const SignInBackoff& backoff;
@@ -122,6 +124,7 @@ class Connection : public std::enable_shared_from_this<Connection> {
   void sign_in_step(SignInStep step);
   void command_step(CommandStep step);
   void wait_for_lock();
+  void wait_for_commit();
   void lock_released(uint64_t wait);
   void lock_timed_out(uint64_t wait);
   void cancel_lock_timeout();

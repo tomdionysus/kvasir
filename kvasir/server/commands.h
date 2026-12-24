@@ -10,6 +10,7 @@
 #include <cstdint>
 #include <functional>
 #include <map>
+#include <memory>
 #include <optional>
 #include <span>
 #include <string>
@@ -63,6 +64,10 @@ struct CommandStep {
   // caller calls wait(), then resume() once woken, or give_up() at
   // innodb_lock_wait_timeout; no other packet is read meanwhile.
   bool waiting = false;
+  // It waits for its commit to be decided instead, `waiting` being set too: the
+  // caller commits take_commit() and gives commit_answered() the answer. There
+  // is no giving up: the commit's own deadline answers.
+  bool committing = false;
 };
 
 class CommandPhase {
@@ -87,12 +92,19 @@ class CommandPhase {
   // kept.
   CommandStep give_up();
 
+  // A committing step's transaction, once.
+  std::unique_ptr<txn::Transaction> take_commit() { return _session.take_commit(); }
+  // How it ended: the statement's reply, or the statement run now that what it
+  // had to commit first is, which may wait again.
+  CommandStep commit_answered(txn::Commits::Answer answer);
+
  private:
   struct Pending {
     std::string text;
     // The reply's first sequence.
     uint8_t sequence;
-    exec::LockWaitNeeded wait;
+    // The lock it waits for; nothing while its commit is decided.
+    std::optional<exec::LockWaitNeeded> lock;
     // A prepared statement's, run again with the same parameters.
     std::optional<uint32_t> prepared;
     std::vector<exec::Parameter> parameters;

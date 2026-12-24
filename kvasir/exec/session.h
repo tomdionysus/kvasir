@@ -16,6 +16,7 @@
 #include <string>
 #include <string_view>
 #include <utility>
+#include <variant>
 #include <vector>
 
 #include "dannan/contract/time_source.h"
@@ -27,6 +28,7 @@
 #include "kvasir/protocol/statements.h"
 #include "kvasir/sql/ast.h"
 #include "kvasir/sql/parser.h"
+#include "kvasir/txn/commits.h"
 #include "kvasir/txn/store.h"
 
 // A client's session: its variables, user variables, current database and
@@ -99,6 +101,15 @@ class LockWaitNeeded : public std::exception {
   uint64_t _holder;
 };
 
+// A statement's commit is to be decided before the client is answered: it is
+// taken with Session::take_commit(), and its answer given to
+// Session::commit_answered(). Nothing else runs in the session between.
+class CommitNeeded : public std::exception {
+ public:
+  const char* what() const noexcept override { return "a commit is to be decided"; }
+};
+
+inline constexpr uint16_t er_error_during_commit = 1180;
 inline constexpr uint16_t er_lock_wait_timeout = 1205;
 inline constexpr uint16_t er_lock_deadlock = 1213;
 
@@ -167,8 +178,18 @@ class Session : private VariableSource {
   void close_prepared(uint32_t id);
 
   // Runs one statement. Throws SqlError; its warnings, and only its, are
-  // then in warnings(). Throws LockWaitNeeded for a statement that must wait.
+  // then in warnings(). Throws LockWaitNeeded for a statement that must wait,
+  // and CommitNeeded for one whose commit is to be decided.
   Outcome execute(const sql::Statement& statement);
+
+  // After CommitNeeded, once: the transaction to commit. A session that ends
+  // with it untaken rolls it back.
+  std::unique_ptr<txn::Transaction> take_commit() { return std::move(_deciding); }
+  // How that commit ended. Committed: the statement's outcome, or its own
+  // SqlError thrown; or nothing, for one that commits before it does anything
+  // (BEGIN, DDL), which is to be run again. Throws SqlError, recorded: 1213
+  // refused, the transaction rolled back whole; 1180 when it cannot be told.
+  std::optional<Outcome> commit_answered(txn::Commits::Answer answer);
 
   // After LockWaitNeeded: waits for the holder, `wake` being called once on
   // the thread that frees it (it must only post). False for a deadlock: this
@@ -234,7 +255,14 @@ class Session : private VariableSource {
   Outcome run(const sql::Statement& statement);
   Outcome select(const sql::Select& select);
   void set(const std::vector<sql::Assignment>& assignments);
+  // Ends the open transaction, committed. One that wrote something is only
+  // handed over here (_deciding): the statement ends in CommitNeeded.
   void commit();
+  // The same for a statement that goes on only after it: throws CommitNeeded.
+  void commit_first();
+  // Commits _transaction at once if it wrote nothing (false: refused), or
+  // hands it over.
+  bool hand_over();
   Outcome create_database(const sql::Statement& statement);
   Outcome alter_database(const sql::Statement& statement);
   Outcome drop_database(const sql::Statement& statement);
@@ -371,6 +399,11 @@ class Session : private VariableSource {
   const dannan::contract::WallClock& _clock;
   // The transaction under way, if any: an explicit one, or a statement's.
   std::unique_ptr<txn::Transaction> _transaction;
+  // Between CommitNeeded and commit_answered(): the transaction handed over,
+  // until it is taken, and how its statement ended, nothing for one that is to
+  // be run again.
+  std::unique_ptr<txn::Transaction> _deciding;
+  std::variant<std::monostate, Outcome, SqlError> _kept;
   // LAST_INSERT_ID(): the first value the last INSERT that made one made.
   uint64_t _last_insert_id = 0;
   // The transaction id a lock wait is registered for, if one is.
