@@ -94,7 +94,7 @@ it. What landed, and how, is in `TODO/COMPLETED.md`; this file is the plan.
   is built on Dagda's `feature/dannan-0160`, pinned, once Dagda says it passes
   and installs its shared prefix (its answer, 2026-12-24, is in the design).
   Branch `feature/storage` (off feature/cross-range), worktree
-  `build/wt-storage`, WIP on the forge, last 74ecfd7, **nothing on it built or
+  `build/wt-storage`, WIP on the forge, last 2e20359, **nothing on it built or
   run yet** beyond what came from cross-range. Written (the design says how each
   works):
   - `Store`'s commit split into `prepare` and `finish` (fa35615, 5 tests); a
@@ -111,17 +111,15 @@ it. What landed, and how, is in `TODO/COMPLETED.md`; this file is the plan.
     cross-range tests).
 
   Next, in order:
-  1. damaged range bytes in `StampedCommitter::settle` and `SnapshotReader`
-     answered, not thrown (the design, "Found, to mend before the merge");
-  2. the first build and the whole suite, on Dannan 9cfb925a's prefix:
+  1. the first build and the whole suite, on Dannan 9cfb925a's prefix:
      `J=<cores> sh build/storage-build.txt <ip> [filter]`; queue for its cores
      once max_allowed_packet's run is over (the board keeps one wait a session,
      and a second replaces the first);
-  3. mutants for the new tests, which were written with or after their code;
+  2. mutants for the new tests, which were written with or after their code;
      clang-format of the files in `build/storage-fmt.list` with the session,
      commands, connection, node and their tests (only node-d has it, and it was
      down 2026-12-24);
-  4. the ranges of a slot from a strict read of the catalog's range, then the
+  3. the ranges of a slot from a strict read of the catalog's range, then the
      rest of the design's stage 1.
 
   The DurableStore part
