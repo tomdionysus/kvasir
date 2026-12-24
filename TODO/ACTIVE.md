@@ -138,8 +138,8 @@ it. What landed, and how, is in `TODO/COMPLETED.md`; this file is the plan.
      nodes' DDL over the ranges in the simulator (7606077:
      `catalog_ddl_sim_test.cpp`, 5; the ledger's test bed moved to
      `test/ranges_ledger_world.h`), and the wait of a definition by
-     `lock_wait_timeout` (after 7606077, 1 test). Next: the mend above, format it (clang-format
-     19), then its mutants
+     `lock_wait_timeout` (after 7606077, 1 test). All formatted. Next: build and run the
+     mend above, then its mutants
      (32 more faults are in the list, 69 in all). The crash schedules on disk come
      with opening. Found, for several nodes and not stage 1: a refused DROP
      DATABASE run again can miss a table another node made (the design, "The
