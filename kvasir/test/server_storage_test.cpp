@@ -235,8 +235,12 @@ TEST(ServerStorage, ACommitOfTwoRangesCutOffIsWholeOrNotAtAll) {
     ASSERT_EQ(b.start(), std::nullopt) << keeps;
     cut = power->off();
     EXPECT_EQ(b.storage->rows().keys(t), b.storage->rows().keys(u)) << keeps;
-    if (committed) EXPECT_EQ(b.storage->rows().keys(t), 1u) << keeps;
-    if (!cut) EXPECT_TRUE(committed);
+    if (committed) {
+      EXPECT_EQ(b.storage->rows().keys(t), 1u) << keeps;
+    }
+    if (!cut) {
+      EXPECT_TRUE(committed);
+    }
   }
 }
 
