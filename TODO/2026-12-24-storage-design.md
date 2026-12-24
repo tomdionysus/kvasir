@@ -46,11 +46,9 @@ must be seen to fail first. The design it serves is
    Unique keys are rows in the range as well (the unique name mapped to the
    row's key, expected 0), so the range checks them and not only this node's
    copy. Proposed, not written.
-3. **The session waits as it waits for a lock**: the command phase already
-   answers `waiting` and is resumed by a posted wake. A commit's wait differs in
-   one way: the statement is not run again on resuming, its outcome is kept
-   and answered. The same holds for an autocommitted statement and for DDL's
-   implicit commit.
+3. **The session waits for its commit** as it waits for a lock: the command
+   phase already answers `waiting` and is resumed by a posted wake. How is in
+   "The session's wait for a commit", below.
 4. **The catalog is rows in a range of its own** (databases, table
    definitions, the next table id), so DDL is a commit like any other, atomic
    across a crash: DROP DATABASE of many tables is one change.
@@ -65,6 +63,39 @@ must be seen to fail first. The design it serves is
    it refuses to start and names the directory.
 7. **`fresh`** is given by an explicit first-start action by the operator, never
    guessed from an empty directory: a missing mount looks the same.
+
+## The session's wait for a commit
+
+Designed 2026-12-24, not written.
+
+- **A port in `kvasir/txn`** (working name `Commits`) takes the whole
+  `Transaction`, the caller's executor and a done, and answers committed,
+  refused or unknown. It prepares, decides, and finishes or rolls back on the
+  Store, then posts the done, never inline. The node owns it, not the session,
+  so a client that leaves in the middle of a commit strands no locks. On
+  unknown it answers the client and goes on settling, the locks held until the
+  outcome is known. It has its own deadline; `innodb_lock_wait_timeout` is for
+  lock waits only.
+- **A transaction with no writes** commits on the Store at once, as today.
+  With writes, the session hands its transaction over where it commits now and
+  resets its own state there; the wait comes at the statement's end.
+- **A statement that commits last** (autocommitted DML, COMMIT, SET
+  autocommit=1) keeps its outcome and is answered when the commit is. It is
+  never run again: `SET @a=@a+1, autocommit=1` would count twice.
+- **A statement that commits first** (BEGIN, and DDL's implicit commit) waits,
+  then runs again and finds no transaction, as after a lock wait. BEGIN waits
+  because WITH CONSISTENT SNAPSHOT must see the session's own last commit.
+- **The wait cannot be forgotten**: the session's public execute throws it, as
+  it throws a lock wait, and keeps the outcome; it is not a flag to be read.
+  Refused is 1213 (40001). A session destroyed before its commit started rolls
+  back.
+- **The command phase has two kinds of wait**, and its step says which. Giving
+  up on a timeout is for lock waits only. The connection's done holds the
+  connection until the commit's deadline at the latest; a finished connection
+  ignores the answer.
+- **An interim adapter** decides on the node's own Store and posts the answer,
+  so the whole suite runs before the ranges adapter exists. It goes before the
+  branch merges: it would be a second commit path.
 
 ## What it must not bring
 
@@ -121,3 +152,6 @@ must be seen to fail first. The design it serves is
   makes the copy a bounded cache.
 - The device's syncs a second set the commit rate: measured in stage 1, on one
   node, not estimated here.
+- The error a client gets when a commit's outcome is unknown. The design says
+  it is told so, not that the commit failed, and can ask by id afterwards; no
+  code is chosen. To be looked up in MySQL's manual and proposed.

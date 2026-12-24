@@ -108,7 +108,11 @@ it. What landed, and how, is in `TODO/COMPLETED.md`; this file is the plan.
   a session, and a second replaces the first); clang-format of
   the files in `build/storage-fmt.list` (only node-d has it, and it was down
   2026-12-24); mutants for the new tests, which were written with their
-  code; then the session's prepare, decide, finish. The DurableStore part
+  code. **In hand, tests first: the session's wait for its commit**, designed
+  2026-12-24 (the design's "The session's wait for a commit"), no code yet: the
+  port in `kvasir/txn`, the session's hand-over and kept outcome, the second
+  kind of wait in `server/commands` and `server/connection`, the interim
+  adapter and the tests' fake; then the ranges adapter. The DurableStore part
   waits for Dagda's word that its shared prefix is in.
   The server still commits to its own memory: it must move onto the range
   classes in `kvasir/txn` with `dagda::agree::DurableStore` beneath them. In
@@ -141,6 +145,8 @@ it. What landed, and how, is in `TODO/COMPLETED.md`; this file is the plan.
   rule stand? Work out what a cure costs each snapshot before asking.
 - **0.2.0 is published** (2026-12-23; the live index checked for amd64 and
   arm64, checksums as staged). Deploying it waits for the maintainer's word.
+  One node, in memory, `ephemeral` only: a prototype until it has a durable
+  store and has run on a cluster.
 - **Told the maintainer 2026-12-22:** the defects 0.1.0 and 0.1.1 carry (a
   literal or ROUND past 81 digits, DIV past 2^53, a quotient past 81
   digits, a computed DOUBLE's text, quotients grouped or sorted by digits
@@ -170,16 +176,6 @@ it. What landed, and how, is in `TODO/COMPLETED.md`; this file is the plan.
   (SELECT 1 x FROM t) q` is no 1140, x stays NOT NULL and is 1 even of no rows,
   through nesting and joins (NULL where an outer join finds nothing). One that
   is materialised (no FROM, LIMIT) is 1140 as now. Kvasir refuses them all.
-- **Release 0.1.0** (tag on `main`, 2026-11-20): one node, in memory,
-  `ephemeral` only. A prototype until it has a durable store and has run on
-  a cluster. 0.1.0 was never on apt. 0.1.1 (main, 2026-12-11) is.
-- **`develop`** is ahead of `main` by the SQL writes, SERIALIZABLE, joins,
-  temporal types, set operations, derived tables and subqueries, and since
-  2026-12-07 links libdannan-dev 0.14.1 from the apt repository and drives
-  its client tests with Debian's MariaDB client (step 1, done;
-  COMPLETED.md), which found and fixed the OK packet's info encoding. Last
-  gate: release and clang, **551 tests, 3667 of 3667** differential
-  statements each (2026-12-11); ASan and TSan last at 449 tests, before step 4.
 - **For the repin, from Dannan's notes before 0.15.0 was tagged** (Dannan,
   2026-12-11): TxnId begins with the begin stamp, and a hosted resolver is
   called for every part given, one whose lay never arrived included. Keep
@@ -374,6 +370,15 @@ go "Only when the owner settles"; a blind write to a conflicted key is "Refuse,
 showing both". For Kvasir: storage goes on against Dagda's branch in a prefix,
 its merge waits longer, and folding must read and settle a manifest's siblings.
 The coordinator says when it lands.
+
+### The node owns a commit in flight, not the session (2026-12-24, Kvasir's own)
+
+The whole transaction is handed to the node's commit port, so a client that
+leaves in the middle strands no locks. A statement that commits last keeps its
+outcome and is not run again, because running it again could apply it twice
+(`SET @a=@a+1, autocommit=1`); one that commits first (BEGIN, DDL) runs again
+after the commit, as after a lock wait. In full: the storage design, "The
+session's wait for a commit".
 
 ### A row's version is its commit's stamp (2026-12-24, Kvasir's own)
 
