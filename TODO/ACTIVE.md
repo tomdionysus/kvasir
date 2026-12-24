@@ -449,6 +449,9 @@ found, on `feature/storage`:
   read that copy: built so with several nodes, each would hold every row.
   Needs ranges read on demand, a bounded cache and a check of freshness. The
   largest item.
+  The maintainer's clarification, relayed the same day: "there are valid
+  cases for full replication". Small data every node reads, as the catalogue,
+  may be whole on every node; the gap is the tables' rows, which grow.
 - Accounts and settings come from each node's own file.
 
 Recommended to the coordinator: settle the range map's format before the first
