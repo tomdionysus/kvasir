@@ -34,6 +34,9 @@ it. What landed, and how, is in `TODO/COMPLETED.md`; this file is the plan.
   main to both remotes; `gh workflow run deb.yml -f version=0.2.1`, staged in
   `../tomcully-apt/incoming/kvasir/0.2.1/`, the sums in COMPLETED.md; then
   tell the coordinator and the maintainer. Nothing is published or deployed.
+  Done: the version commit 8583f91, on the forge. Running: the gate, in two
+  lanes (`sh build/release-lane.txt 8583f91 <steps>`: asan tsan; release clang
+  fuzz), logs `build/rel021-<step>.log`.
 - **Standing:** tags, version bumps, releases, package staging and deploys
   each wait for the maintainer's fresh yes. Push every commit to the forge,
   and to GitHub after a passed gate, never forced; feature WIP to the forge
@@ -88,8 +91,9 @@ it. What landed, and how, is in `TODO/COMPLETED.md`; this file is the plan.
   max_allowed_packet merged in). Built and run whole on 2026-12-24 at
   15cf3f3, release, node-e: 688 of 688 and 5035 of 5035 statements. Of the 37
   mutants one has run, and was caught; the rest run in the background
-  (`build/storage-mutants-queue.txt`). It still has the old ':' group list
-  until develop is merged in. Written (the design says how each
+  (`build/storage-mutants-queue.txt`). Paused
+  for the release's gate: start that script again after it. develop with the
+  TLS mend is merged in (64428aa, not yet built). Written (the design says how each
   works):
   - `Store`'s commit split into `prepare` and `finish` (fa35615, 5 tests); a
     row's version is its commit's stamp (c58b3b5, 1 test added);
@@ -151,6 +155,8 @@ it. What landed, and how, is in `TODO/COMPLETED.md`; this file is the plan.
   Its first form took the word "yields" in our own job text for a request, and
   the mutant queue took and gave back cores 132 times; it now matches the
   board's marker alone, and the queue stops after three stops with nothing done.
+  The board gives a session one place in line, and a second wait replaces the
+  first: every script waits through `lockf -k build/board-wait.lock`.
 - **Then:** the Tir Admin plugin, then the SQL surface (Decisions).
   Dagda 0.9.0 is one-way (custody v2, unreadable by 0.8.x), 0.10.0 a second.
 - **Waits on others:** Dannan's 0.16.0 tag (all Kvasir asked of it is on its
