@@ -21,7 +21,7 @@ using Changed = catalog::Catalog::Changed;
 namespace sim = dannan::test::sim;
 
 struct WorldWallClock final : dannan::contract::WallClock {
-  explicit WorldWallClock(const sim::World& world) : world(world) {}
+  explicit WorldWallClock(const sim::World& of) : world(of) {}
   uint64_t unix_ms() const noexcept override { return world.now_ms(); }
   const sim::World& world;
 };
@@ -82,7 +82,7 @@ struct Bed {
   std::shared_ptr<dannan::test::RecordingSink> log = std::make_shared<dannan::test::RecordingSink>();
   size_t started = 0;
   sim::World world{1};
-  sim::WorldClock time{world};
+  sim::Time time{world};
   WorldWallClock clock{world};
   dannan::identity::NodeId self = dannan::identity::NodeId::random(), epoch = dannan::identity::NodeId::random();
   std::shared_ptr<dannan::agree::MemoryStore> acceptors;
