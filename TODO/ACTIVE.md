@@ -31,9 +31,9 @@ it. What landed, and how, is in `TODO/COMPLETED.md`; this file is the plan.
      as MySQL's does"), `TODO/2026-12-25-ddl-waits.md`. Its probe is
      `build/ddl/mdl.py`, its answers `build/ddl/mdl.log`;
   2. in hand: `feature/storage` built ahead on Dannan's develop, so the repin is
-     quick (item 2 of "Next, in order" below). The cancellable schedule is not on
-     Dannan's develop yet: it is `feature/cancel-schedule` (ac311b9f, its step
-     (g3), sanitizer runs under way), with a fixture for our tests,
+     quick (item 2 of "Next, in order" below). The cancellable schedule is on
+     Dannan's develop since 2026-12-25 (92b859af, its gate 3240 of 3240, the
+     shape final), and we build against that, with a fixture for our tests,
      `dannan/test/fixtures/hand_schedule.h`, and its docs/upgrading.md. It says
      too that a call in flight when its Agreement goes ends at once, "the node is
      stopping", and that a WorkerPool's stop() waits for its running turn. Build
@@ -61,7 +61,8 @@ it. What landed, and how, is in `TODO/COMPLETED.md`; this file is the plan.
      The red tests are written in the worktree, uncommitted; the mend waits in
      `build/edit_b.py`, run from the worktree, and was tried on a copy: it
      applies. The red build waits in the claim line. Red seen: apply it, run the
-     named tests and the MySQL client's suite once, format, commit, forge. `build/ahead-queue.txt [filter]` builds on ac311b9f in
+     named tests and the MySQL client's suite once, format, commit, forge.
+     `build/ahead-queue.txt [filter]` builds on 92b859af in
      its own prefix and runs the filter; log `build/ahead-build.log`.
   3. then DDL that waits, its one-node step (the paper's step 1), red first, on
      a branch off `feature/storage`;
