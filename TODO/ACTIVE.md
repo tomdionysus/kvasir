@@ -43,13 +43,11 @@ it. What landed, and how, is in `TODO/COMPLETED.md`; this file is the plan.
      91 (those, the ranges' and commits' simulations, the MySQL client's suites,
      `IocCheck`). Every owner keeps its cancel and calls it at stop(); the
      agreement has no stop(), so its waits end when the Storage goes.
-     Open: `ServerStorage.ACommitOfTwoRangesCutOffIsWholeOrNotAtAll` died of a
-     bus error before the mend and passes after it. Believed: the bed destroyed a
-     Storage with calls in flight, which the new Agreement ends on its executor,
-     and ran that executor on; `Node` runs nothing on it once its Storage has
-     gone. Under gdb the old binary passed, so this is not proven:
-     `build/vg-queue.txt` runs the test under valgrind, before and after (the
-     binaries are in `build/vg/`, the log `build/vg.log`).
+     `ServerStorage.ACommitOfTwoRangesCutOffIsWholeOrNotAtAll` died of a bus
+     error before the mend: a fault of the test's bed, proven under valgrind (62
+     bad reads before, none after). It destroyed a Storage with calls in flight,
+     which the new Agreement ends on its executor, and ran that executor on.
+     `Node` runs nothing on it once its Storage has gone, as `~Storage` asks.
      To force with the DurableStore (stage 1): a node whose opening fails throws
      from its constructor without stopping the storage, harmless while a refused
      opening has no pause booked.
