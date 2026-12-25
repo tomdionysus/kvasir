@@ -57,21 +57,31 @@ it. What landed, and how, is in `TODO/COMPLETED.md`; this file is the plan.
      and neither has run since the mend;
   3. in hand: DDL that waits, its one-node step (the paper's step 1), red first,
      on `feature/ddl-waits` (worktree `build/wt-ddl`, off `feature/storage` at
-     1fffd6b). All the code it touches is read and the design settled (the
-     paper, "How the Store and the session do it"); no test or code is written,
-     nothing is pushed. Next, in this order:
-     - copies of the build scripts for this tree (they name `build/wt-storage`);
-     - the red tests, a row of the paper's MySQL table each, in
-       `txn_store_test.cpp`, `exec_session_test.cpp` and
-       `catalog_ddl_sim_test.cpp`. The "definition has changed" cases in
-       `exec_session_test.cpp` (2354-2456) have scenes that will now wait: look
-       at each, delete none;
-     - the Store, then `Session::define()` and the statements. A base table is
-       found for running in `session.cpp` at 2628 (one table), 4265 (INSERT),
-       4780 (UPDATE, DELETE), and through `join_from` at 3502 and 4619; the
-       transaction is taken at 2783, 3650, 4095, 4306, 4680 and 4815. The DDL
-       side is `catalog.cpp`'s `drop_tables`, `truncate_table`, `drop_database`
-       and `alter_database`;
+     1fffd6b). The design is settled (the paper, "How the Store and the session
+     do it"). The red tests are written, not committed: 7 in
+     `txn_store_test.cpp`, 9 in `exec_session_test.cpp`, over empty
+     `Store::use_table`, `uses` and `close_table`. Their red run is queued by
+     `build/ddl-queue.txt [filter]` (it runs `build/ddl-build.txt`; answer in
+     `build/ddl-red.log`, whole log `build/ddl-build.log`). Leave the worktree
+     alone until it says "synced". Next, in this order:
+     - read the red run, and commit the tests to the forge;
+     - the Store: uses as a list of (table, read or write) in the transaction,
+       the users of each table and who closes it, `savepoint()` keeping the
+       number of uses too, `holds_anything()`, `release()`, a wait's edges to
+       every user of what the waiter has closed, and the victim of a circle a
+       DDL closes;
+     - `Session::define()` keeping its transaction through a wait (dropped by
+       `give_up_waiting`, 1213, `rollback`, `reset`, another statement, the
+       session's end), then the statements. A base table is found for running in
+       `session.cpp` at 2628 (one table), 4265 (INSERT), 4780 (UPDATE, DELETE),
+       and through `join_from` at 3502 and 4619; the transaction is taken at
+       2783, 3650, 4095, 4306, 4680 and 4815, after names and types are
+       checked, and a 1054 has to count as a use, so the use comes with the
+       name. The DDL side is `catalog.cpp`'s `drop_tables`, `truncate_table`,
+       `drop_database` and `alter_database`, rows locked in name order;
+     - four older tests have scenes that will now wait:
+       `ACommitIsRefusedWhenItsTableIsGone`, `TruncateBesideATransaction` and
+       their like. Give each its new scene, delete none;
      - to check: KILL QUERY of a statement that waits (`server/commands.cpp`);
   4. then the Tir Admin plugin (below; design proposed in
      `TODO/2026-12-25-admin-plugin.md`, nothing coded).
@@ -464,6 +474,9 @@ Kvasir's own, under it (2026-12-25): the waiting DDL keeps its transaction, so
 that its closing mark outlives the wait and new users queue behind it; its
 catalog rows are locked in name order, since they are held meanwhile; and a
 waiter may wait for several holders, so that a circle through any is found.
+Its tables are closed one at a time in name order, not all at once as the paper
+first had it, and in a circle the user is refused, not the change: both are what
+MySQL 8.4.13 was seen to do.
 
 ### The MySQL listener's classical TLS (2026-12-22, the maintainer, question tool)
 
