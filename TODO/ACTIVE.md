@@ -64,7 +64,11 @@ it. What landed, and how, is in `TODO/COMPLETED.md`; this file is the plan.
        statement that fails under autocommit=0 opens the transaction in MySQL's
        status flags as it now does here;
   4. then the Tir Admin plugin (below; design proposed in
-     `TODO/2026-12-25-admin-plugin.md`, nothing coded).
+     `TODO/2026-12-25-admin-plugin.md`). Begun while item 3 waits for a core: branch
+     `feature/admin-api`, worktree `build/wt-admin`, off `feature/storage` at
+     1fffd6b, no code yet. First is `server::Sessions` with `SHOW PROCESSLIST` and
+     `information_schema.PROCESSLIST` over it, tests first; what MySQL shows is
+     observed and in the paper. Item 3's green run goes ahead of any run of this.
 - **Law 2 reworded** (the maintainer's "Carry it as written", relayed
   2026-12-25): in `docs/principles-and-laws.md`, with our background work named.
   Owed when that work is written: its reserved share, a documented option, never

@@ -1,6 +1,6 @@
 # The admin API and its Tir Admin plugin
 
-Status: proposed, 2026-12-25. Nothing is coded. The contract is
+Status: proposed, 2026-12-25; the branch `feature/admin-api` is made, nothing coded yet. The contract is
 `../tir-admin/docs/admin-api.md`, version 1, with `plugins.md` beside it; what serves it
 is Dannan's admin kit (`dannan/admin`, 0.16.0, `docs/guide/admin.md` there). Read for this:
 the contract, the kit's headers, and the node as it is on `feature/storage`.
@@ -23,6 +23,31 @@ branch and `feature/cross-range` are on it. It merges after both, on the tag.
    roster's votes, and a Kvasir node of one has none of them until it is a cluster. The contract
    says every service on Dannan serves `/api/v1/dannan/*`. Until then these answer 404, and the
    plugin leaves the library's Dannan screens out.
+
+### What MySQL 8.4.13 shows of a session (observed 2026-12-25, `build/admin/pl.py`, `pl.log`)
+
+- `SHOW [FULL] PROCESSLIST` lists by Id: Id, User, Host, db, Command, Time, State, Info. It
+  takes no LIKE and no WHERE (1064). Info is the first 100 characters, whole with FULL.
+- An idle session is Command `Sleep`, State empty and not NULL, Info NULL, Time the seconds
+  since its last command ended. One with no database has db NULL.
+- A running one is `Query`, Time the seconds since the statement began, Info the text without
+  its trailing semicolon and comments sent after it as the client sends them. An EXECUTE by
+  name shows the prepared text with its values put in (`SELECT SLEEP(2), 1`).
+- State: `init` for SHOW PROCESSLIST itself, `executing` for the SELECT over the view,
+  `updating` for an UPDATE that waits for a row, `Waiting for table metadata lock` for a
+  statement that waits for a definition (and a definition that waits for its users),
+  `User sleep` in SLEEP().
+- `information_schema.PROCESSLIST` has the same rows, Info whole, in no set order. Its ID is
+  unsigned, TIME signed. It gave no 1287 warning when it was read with SHOW WARNINGS after.
+- KILL, for later: an unknown id is 1094 `Unknown thread id: N`, text and NULL being 0; KILL
+  QUERY takes an expression (`KILL QUERY @k`), and ends SLEEP() with 1 and no error.
+- The columns' types: `SHOW PROCESSLIST` Id LONGLONG 22 NOT_NULL BINARY NUM, User VAR_STRING
+  128, Host 1020, db 256 nullable, Command 64, Time LONG 8 NOT_NULL BINARY NUM, State 120
+  nullable, Info 400 nullable (LONG_BLOB 805306368 with FULL), text decimals 31. The view: ID
+  LONGLONG 22 NOT_NULL UNSIGNED, USER 128, HOST 1044, DB 256, COMMAND 64, TIME LONG 8 NOT_NULL,
+  STATE 256, INFO BLOB 786420; text decimals 0 (lengths in bytes, at utf8mb4).
+- Not probed: a user without PROCESS (the manual: sees its own threads only), Host over TCP (the
+  manual: `host:port`), a connection that has not signed in, a binary-protocol Execute.
 
 ## The routes, read-only first
 
