@@ -122,8 +122,10 @@ it. What landed, and how, is in `TODO/COMPLETED.md`; this file is the plan.
   - should DDL wait for the transactions using a table, as MySQL's does? Today
     DROP TABLE, TRUNCATE and DROP DATABASE go ahead and those transactions are
     refused at COMMIT (1213), a gap under the capability principle, its cause
-    ours. Recommended: yes; first work out what the wait costs with several
-    nodes and no leader;
+    ours. Recommended: yes. After storage, not sooner (the coordinator,
+    2026-12-25), a short paper first: how DDL waits with several nodes and no
+    leader, at what cost, and what a waiting DDL does when a member is away.
+    The coordinator takes it to the maintainer in its own round;
   - does the design's rule on another node's just-answered commit stand, given
     the capability principle? (a cure's cost per snapshot is worked out first);
   - 1180 for a commit whose outcome is unknown, and for one too wide
