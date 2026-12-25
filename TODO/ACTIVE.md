@@ -49,7 +49,8 @@ it. What landed, and how, is in `TODO/COMPLETED.md`; this file is the plan.
      Kvasir does not have, and now uses a plain CREATE TABLE, so its rules
      (what does not wait) have not been seen red. The Store's, the session's
      and the catalog's sides are in the worktree, uncommitted.
-     - running: the green run, on node-c under the claim `ddl`: the new tests with
+     - running: the green run, under the claim `ddl` (stopped once to yield, on node-b
+       since 20:02Z): the new tests with
        the `TxnStore`, `ExecSession*`, `Catalog*` and `Server*` suites, once.
        Log `build/ddl-build.log`, results `build/ddl-green.log`;
      - then: mend what it shows (another older test that now waits gets a new
@@ -60,7 +61,8 @@ it. What landed, and how, is in `TODO/COMPLETED.md`; this file is the plan.
        KILL in the session or server, so none of a waiting statement either;
   4. then the Tir Admin plugin (below; design proposed in
      `TODO/2026-12-25-admin-plugin.md`), to the end (Decisions, 2026-12-25:
-     "Admin first please"). Begun: branch
+     "Admin first please"). The page is the plugin in a thin shell,
+     whatever name it is served under (the maintainer, 2026-12-25; the paper's "The page"). Begun: branch
      `feature/admin-api`, worktree `build/wt-admin`, off `feature/storage` at
      1fffd6b, on the forge as WIP, formatted, never compiled. Written there:
      `exec::ProcessList` (the port a statement reads the connections through),

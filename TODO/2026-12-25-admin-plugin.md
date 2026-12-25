@@ -1,6 +1,7 @@
 # The admin API and its Tir Admin plugin
 
-Status: proposed, 2026-12-25; the branch `feature/admin-api` is made, nothing coded yet. The contract is
+Status: 2026-12-25: step 1 of the order below is coded on `feature/admin-api` and not yet compiled;
+no listener, route or page exists. The contract is
 `../tir-admin/docs/admin-api.md`, version 1, with `plugins.md` beside it; what serves it
 is Dannan's admin kit (`dannan/admin`, 0.16.0, `docs/guide/admin.md` there). Read for this:
 the contract, the kit's headers, and the node as it is on `feature/storage`.
@@ -126,10 +127,32 @@ goes. `/ready` and `/health` answer from one source.
 
 ## The page
 
-`ui/` in this repository, as Lir has it, built on a build node: React and TypeScript on `tir-admin-ui` 0.1.7 (contract 1), one
-route table with two entries, the standalone page and the plugin's module, built by Vite. The
-library brings the overview. Ours: databases, tables, a table, variables, sessions, statistics.
-The manifest carries `"password": "/session"`. The Debian package carries the built files.
+The maintainer's ruling, 2026-12-25: "Generally, admin interfaces shouldn't care what they're served
+under. Especially, because the individual admin interfaces should really be just containers for the
+admin plugin for that system - the plugins can be combined in Tir Admin." And: "they're expected to
+use the common component library and have compatible styling - there shouldn't be visual or stylistic
+jarring between the different system admins." So:
+
+- `ui/` in this repository, built on a build node: React and TypeScript on `tir-admin-ui` 0.1.7
+  (contract 1), built by Vite. The plugin module is the admin. The standalone page is a shell that
+  signs a person on and mounts that same module, handing it a `host` as the console does. It has no
+  screen of its own but the library's `SignIn`; signing out is the shell's.
+- The library brings the overview. Ours: databases, tables, a table, variables, sessions, statistics.
+- No setting holds the admin's own name or origin, and nothing reads `Host` to choose what to serve.
+  The admin listener serves the admin alone. The page's requests and links are relative to where it
+  was loaded from; the plugin's go to `host.apiBase` and under `host.basePath`.
+- The console is let in by the kit's list of allowed origins, empty by default. The page signs on by
+  `POST /session` and a bearer token held in memory: no cookie, so no origin to compare.
+- The library's components, classes, colours and font only. The standalone page declares Roboto, as
+  the library asks. What the library lacks is asked of Tir Admin, not made here.
+- The manifest carries `"password": "/session"`. The Debian package carries the built files.
+- Tests: the screens' route table is reached only through the plugin module; the sources name no
+  origin, colour or font; the page works under another name and, once the contract allows it, under a path.
+
+Open with Tir Admin, through the coordinator: how a standalone shell mounts a plugin that draws
+`AdminShell embedded` (one shell in the library would serve every service); the manifest's `entry`
+and `/session` begin at the origin's root, so a service under a path prefix is not possible under
+contract 1; a block for preformatted text (a CREATE TABLE statement).
 
 ## Order
 
