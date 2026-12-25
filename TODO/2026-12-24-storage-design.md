@@ -273,6 +273,9 @@ half (c29f646) and `LedgerCommits` over a fake ledger (`txn/ledger.h`,
 - `CrossRangeCommitter`'s too_many_ranges has an answer of its own in
   `Commits::Answer`, told to the client as 1180 and not 1213, which would have
   it run again for nothing.
+- `Commits::Answer::table_gone`: a table it wrote or locked rows of was dropped
+  on this node since. Refused as any other, 1213, with its own text. A drop on
+  another node is met in the ranges and told as refused.
 - Settling reads every row written, and every name those rows were to hold, gave
   up, or hold as read: a name a row kept is not written, yet another node's
   commit may have freed it. A row read with a name not asked for is read again
