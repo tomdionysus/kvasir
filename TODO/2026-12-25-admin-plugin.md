@@ -53,6 +53,13 @@ branch and `feature/cross-range` are on it. It merges after both, on the tag.
   nullable, Info 400 nullable (LONG_BLOB 805306368 with FULL), text decimals 31. The view: ID
   LONGLONG 22 NOT_NULL UNSIGNED, USER 128, HOST 1044, DB 256, COMMAND 64, TIME LONG 8 NOT_NULL,
   STATE 256, INFO BLOB 786420; text decimals 0 (lengths in bytes, at utf8mb4).
+- State of a statement that waits for a row, by statement: `updating` for a one-table UPDATE
+  or DELETE; `update` for INSERT ... VALUES (ON DUPLICATE KEY UPDATE too) and REPLACE;
+  `executing` for INSERT ... SELECT that waits to write, an UPDATE or DELETE of a join, and a
+  SELECT ... FOR UPDATE that scans; `statistics` where the row is read by its whole primary key
+  (SELECT ... FOR UPDATE, the SELECT of an INSERT ... SELECT), MySQL reading it while it plans.
+- State of DDL that waits: `Waiting for table metadata lock` for ALTER TABLE and TRUNCATE,
+  `Waiting for schema metadata lock` for DROP DATABASE.
 - Not probed: State while a commit is decided, and in a COM_STMT_PREPARE.
 
 ## The routes, read-only first
