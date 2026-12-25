@@ -174,7 +174,10 @@ Answered by the maintainer, 2026-12-25, through the coordinator:
   - A database or table may be named `.` or `..` in MySQL, quoted, and no address can hold that as a
     segment. So in our screens' and our API's paths a name that is `.` or `..`, or that begins with `~`,
     is written with one `~` before it (`~.`, `~~x`), and one leading `~` is taken off when read. No
-    two names share a spelling. One function on each side, tested with the same table of names.
+    two names share a spelling. Tir Admin has put this to the coordinator for every service (G in
+    `admin-base.md`), with an empty name spelt `~`, and asks Dannan whether the kit can take the `~`
+    off path parameters. Not built here until that is ruled; then the library's helper writes it,
+    and the server side is the kit's or one function of ours.
   - A list's paging, filters and sort may be in the query; the screen never is.
   - The manifest's `entry` and `password` have no leading slash (`../tir-admin/docs/plugins.md`).
   The gate: the library's source check, and its `checkRouting` in Playwright Test 1.66.1 on the built
