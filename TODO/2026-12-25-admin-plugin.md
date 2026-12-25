@@ -146,7 +146,7 @@ jarring between the different system admins." So:
   `POST /session` and a bearer token held in memory: no cookie, so no origin to compare.
 - The library's components, classes, colours and font only. The standalone page declares Roboto, as
   the library asks. What the library lacks is asked of Tir Admin, not made here.
-- The manifest carries `"password": "session"`. The Debian package carries the built files.
+- The manifest carries `"password": "/session"`. The Debian package carries the built files.
 - Tests: the screens' route table is reached only through the plugin module; the sources name no
   origin, colour or font; the page works under another name.
 
@@ -156,12 +156,8 @@ Answered by the maintainer, 2026-12-25, through the coordinator:
   not assume it's under the root (relative links etc)". (This replaces an answer earlier that day,
   any path prefix.) So the admin is at the root of its own host name and no test mounts it under a
   prefix, but nothing here writes an address from the root: assets resolve against the script's own
-  address, API calls are built from `host.apiBase`, in-app links go through the router's base. The
-  manifest's `entry` and `password` have no leading slash (`admin/plugin-<hash>.js`, `session`) and
-  resolve against the manifest's own address with `.well-known/tir-admin.json` taken off; Tir Admin's
-  contract says so, still version 1. One exception (the coordinator): `index.html` names its script
-  from its mount, by Vite's `base`, since a reload deep in the history routes would resolve a
-  relative name under the route.
+  address, API calls are built from `host.apiBase`, in-app links go through the router's base, and
+  the manifest's `entry` and `password` have no leading slash once the contract and the kit say so.
   The source test refuses a root-relative address.
 - The theme: "Dark and light", in `tir-admin-ui`. No colours here, so nothing to do but the tag.
 
