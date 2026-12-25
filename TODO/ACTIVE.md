@@ -92,6 +92,21 @@ it. What landed, and how, is in `TODO/COMPLETED.md`; this file is the plan.
      `mysql_views` refuses. Until Kvasir has grants, each shows a user its own
      user's connections only. The text shown is made valid utf8mb3 there: a byte
      that is no character, or one past the BMP, is `?`.
+     How it is to be written (read, nothing coded): the `ProcessList&` goes before
+     `SessionInfo` in `Session`'s and `DrivenSession`'s constructors, the tests
+     passing a stateless empty list from `test/driven_session.h`, the connection
+     its node's sessions. `information_schema.{h,cpp}` gets one function giving the
+     processes a user is shown, their text made utf8mb3 (`converted()` in
+     `charset.h`), for the view and SHOW alike. The view's types, held at three
+     bytes a character: USER 96, HOST 783, DB 192, COMMAND 48, STATE 192, INFO BLOB
+     196605; ID LONGLONG 22; TIME LONG 8 with an INT's precision, set after `add()`.
+     SHOW's are `text_type` of 32, 255, 64, 16, 30 and 100 characters with no BINARY
+     flag, as SHOW WARNINGS', FULL's Info LONG_BLOB. The warning is put in on
+     success, ahead of the evaluation's, once per table reference (its address in
+     the statement kept, so a subquery run for each row counts once), and not while
+     `_describing`. In the parser SHOW [FULL] PROCESSLIST goes before SHOW FULL
+     TABLES. `CommandPhase` says `init` for it. To read first: how `prepare` types a
+     SHOW (`session.cpp` ~5790-5840).
      Item 3's green run goes ahead of any run of this.
 - **Law 2 reworded** (the maintainer's "Carry it as written", relayed
   2026-12-25): in `docs/principles-and-laws.md`, with our background work named.

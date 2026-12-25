@@ -70,6 +70,13 @@ branch and `feature/cross-range` are on it. It merges after both, on the tag.
   (SELECT ... FOR UPDATE, the SELECT of an INSERT ... SELECT), MySQL reading it while it plans.
 - State of DDL that waits: `Waiting for table metadata lock` for ALTER TABLE and TRUNCATE,
   `Waiting for schema metadata lock` for DROP DATABASE.
+- The 1287 warning (`build/admin/pl2.log`): none at PREPARE, one at each EXECUTE; one for each
+  place the statement names the view (a self join has two); before what evaluating warns of
+  (1365 after it); a statement refused for an unknown column has its error alone.
+- The view through a temporary table (GROUP BY, DISTINCT): the same types. `TIME + 1` is
+  LONGLONG 12, so TIME counts as an INT's digits. EXECUTE of a prepared SHOW PROCESSLIST is State
+  `init`, Info `SHOW PROCESSLIST`, Command `Query`. FULL's Info length is
+  `max_allowed_packet` characters.
 - Not probed: State while a commit is decided, and in a COM_STMT_PREPARE.
 
 ## The routes, read-only first
