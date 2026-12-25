@@ -19,6 +19,7 @@
 #include "kvasir/exec/session.h"
 #include "kvasir/protocol/codec.h"
 #include "kvasir/protocol/packet.h"
+#include "kvasir/server/sessions.h"
 #include "kvasir/server/statistics.h"
 
 // The command phase, once a client has signed in, as a state machine with no
@@ -71,8 +72,9 @@ class CommandPhase {
  public:
   // `capabilities` are those both sides agreed at sign-in. `statistics`, the
   // node's, outlives the phase; the sign-in that made it counts as a
-  // question.
-  CommandPhase(exec::Session& session, uint32_t capabilities, NodeStatistics& statistics);
+  // question. `entry`, the connection's in the node's list, outlives it too and
+  // is told of each command.
+  CommandPhase(exec::Session& session, uint32_t capabilities, NodeStatistics& statistics, Sessions::Entry& entry);
   ~CommandPhase();
   CommandPhase(const CommandPhase&) = delete;
   CommandPhase& operator=(const CommandPhase&) = delete;
@@ -130,7 +132,7 @@ class CommandPhase {
   void respond(protocol::Bytes& out, const exec::Outcome& outcome, bool binary);
   // The node's count of running commands: one begins with each packet, and
   // ends with the step that answers it (a waiting statement still runs).
-  void begin_command();
+  void begin_command(const protocol::Packet& packet);
   CommandStep settle(CommandStep step);
   CommandStep query(std::string_view text);
   void send(protocol::Bytes& out, const protocol::Bytes& payload);
@@ -141,6 +143,7 @@ class CommandPhase {
   exec::Session& _session;
   const uint32_t _capabilities;
   NodeStatistics& _statistics;
+  Sessions::Entry& _entry;
   bool _running = false;
   std::map<uint32_t, Statement> _statements;
   uint8_t _sequence = 0;

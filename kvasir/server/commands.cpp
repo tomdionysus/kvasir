@@ -19,8 +19,50 @@ namespace kvasir::server {
 
 namespace capability = protocol::capability;
 
-CommandPhase::CommandPhase(exec::Session& session, uint32_t capabilities, NodeStatistics& statistics)
-    : _session(session), _capabilities(capabilities), _statistics(statistics) {
+namespace {
+
+// The manual's names ("Thread Command Values").
+std::string_view name_of(uint8_t code) {
+  switch (code) {
+    case command::quit:
+      return "Quit";
+    case command::init_db:
+      return "Init DB";
+    case command::query:
+      return "Query";
+    case command::statistics:
+      return "Statistics";
+    case command::ping:
+      return "Ping";
+    case command::stmt_prepare:
+      return "Prepare";
+    case command::stmt_execute:
+      return "Execute";
+    case command::stmt_send_long_data:
+      return "Long Data";
+    case command::stmt_close:
+      return "Close stmt";
+    case command::stmt_reset:
+      return "Reset stmt";
+    case command::reset_connection:
+      return "Reset Connection";
+    default:
+      return "Error";
+  }
+}
+
+// What MySQL's State says of a statement that waits for a row (observed).
+std::string_view waiting_state(const sql::Statement& statement) {
+  using Kind = sql::Statement::Kind;
+  if ((statement.kind == Kind::update || statement.kind == Kind::delete_) && !statement.change.multiple()) return "updating";
+  if (statement.kind == Kind::insert && !statement.insert.select) return "update";
+  return "executing";
+}
+
+}  // namespace
+
+CommandPhase::CommandPhase(exec::Session& session, uint32_t capabilities, NodeStatistics& statistics, Sessions::Entry& entry)
+    : _session(session), _capabilities(capabilities), _statistics(statistics), _entry(entry) {
   _statistics.question();
 }
 
@@ -28,8 +70,13 @@ CommandPhase::CommandPhase(exec::Session& session, uint32_t capabilities, NodeSt
 // longer.
 CommandPhase::~CommandPhase() { settle({}); }
 
-void CommandPhase::begin_command() {
+void CommandPhase::begin_command(const protocol::Packet& packet) {
   if (_running) return;
+  const uint8_t code = packet.payload.empty() ? 0 : packet.payload[0];
+  std::optional<std::string> text;
+  if (code == command::query || code == command::stmt_prepare)
+    text = _session.from_client_bytes({reinterpret_cast<const char*>(packet.payload.data()) + 1, packet.payload.size() - 1});
+  _entry.began(name_of(code), text);
   _statistics.command_began();
   _running = true;
 }
@@ -37,6 +84,7 @@ void CommandPhase::begin_command() {
 CommandStep CommandPhase::settle(CommandStep step) {
   if (_running && !step.waiting) {
     _statistics.command_ended();
+    _entry.ended(_session.database());
     _running = false;
   }
   return step;
@@ -63,7 +111,7 @@ void CommandPhase::error(protocol::Bytes& out, uint16_t code, const std::string&
 }
 
 CommandStep CommandPhase::received(const protocol::Packet& packet) {
-  begin_command();
+  begin_command(packet);
   // Every command is a question but these (the manual, "Questions").
   const auto code = packet.payload.empty() ? 0 : packet.payload[0];
   const bool question = packet.payload.empty() || (code != command::ping && code != command::statistics && code != command::stmt_prepare &&
@@ -300,8 +348,11 @@ CommandStep CommandPhase::query(std::string_view text) {
     _sequence = first;
     error(step.out, code, sqlstate, message);
   };
+  std::string_view waiting = "executing";
   try {
-    respond(step.out, _session.execute(_session.parse(text)), false);
+    const auto statement = _session.parse(text);
+    waiting = waiting_state(statement);
+    respond(step.out, _session.execute(statement), false);
   } catch (const exec::SqlError& e) {
     refuse(e.code(), e.sqlstate(), e.what());
   } catch (const exec::LockWaitNeeded& e) {
@@ -310,6 +361,7 @@ CommandStep CommandPhase::query(std::string_view text) {
     step.out.clear();
     _sequence = first;
     _pending = Pending{std::string(text), first, e, std::nullopt, {}};
+    _entry.now(waiting);
     step.waiting = true;
   } catch (const exec::CommitNeeded&) {
     // Nor here: the reply is the commit's.
@@ -340,6 +392,7 @@ CommandStep CommandPhase::resume() {
   auto pending = std::move(*_pending);
   _pending.reset();
   _sequence = pending.sequence;
+  _entry.now("executing");
   if (pending.prepared) return settle(run_prepared(*pending.prepared, std::move(pending.parameters)));
   return settle(query(pending.text));
 }
