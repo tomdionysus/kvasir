@@ -148,12 +148,22 @@ jarring between the different system admins." So:
   the library asks. What the library lacks is asked of Tir Admin, not made here.
 - The manifest carries `"password": "/session"`. The Debian package carries the built files.
 - Tests: the screens' route table is reached only through the plugin module; the sources name no
-  origin, colour or font; the page works under another name and, once the contract allows it, under a path.
+  origin, colour or font; the page works under another name and under a path.
 
-With Tir Admin, put there by the coordinator (2026-12-25; not to be sent again): the standalone host,
-and a block for preformatted text (a CREATE TABLE statement). With the maintainer: whether "served
-under" means a path prefix too, or host names only (the coordinator recommends host names only;
-contract 1's `entry` and `/session` begin at the origin's root); a light theme or dark only.
+Answered by the maintainer, 2026-12-25, through the coordinator:
+
+- A path prefix: "run-time base path handling and that should be in the common lib". The admin works
+  under any path prefix as at the root of a host name. `tir-admin-ui` finds the base path at run
+  time; here every asset, manifest entry, API call and link is relative or built from the library's
+  base path. Done when the library's tag that carries it exists, with a test under a prefix.
+- The theme: "Dark and light", in `tir-admin-ui`. No colours here, so nothing to do but the tag.
+
+With Tir Admin, put there by the coordinator (not to be sent again): the standalone host, and a block
+for preformatted text (a CREATE TABLE statement).
+
+For the optional Lugh plugin, not begun: Lugh's `RelyingParty` is destroyed in an `on_stop` step, while
+the io threads still run, and never after `run_node_program` has returned (Lugh 902ce5f, untagged,
+mends keys and tokens that arrive after `stop()`).
 
 ## Order
 

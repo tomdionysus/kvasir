@@ -531,8 +531,9 @@ alone, on `tir-admin-ui`; the standalone page is the one host Tir Admin writes t
 for every service, and Kvasir's page waits for the tag that has it. Settled with the
 coordinator the same day: sign-on is by password through Dannan's kit, or by Lugh,
 and never by a pasted token; a route that gives a bearer token and sets no cookie
-takes its own origin or a configured one. With the maintainer still: a path prefix or
-host names only, and a light theme. The paper's "The page" has the whole.
+takes its own origin or a configured one. Answered later that day:
+any path prefix as well as any host name ("run-time base path handling and that
+should be in the common lib"), and "Dark and light", both in the library. The paper's "The page" has the whole.
 
 ### The first release on a disk is a cluster (2026-12-25, the maintainer)
 
