@@ -583,6 +583,45 @@ TEST(ExecSessionPrepared, ASelectWithParameters) {
   EXPECT_EQ(values(o), (std::vector<std::optional<std::string>>{"2", "y"}));
 }
 
+// What an execute runs as MySQL 8.4.13's process list shows it (observed): the
+// prepared text, each value where its placeholder stood. A number is written as
+// it is, anything else quoted, its quotes, backslashes, newlines, returns, NULs
+// and 1As escaped and nothing more.
+TEST(ExecSessionPrepared, AnExecutesTextHasItsValues) {
+  PreparedBed b;
+  const auto p = prepare(b.s, "SELECT ?, '?' /* ? */, ? -- end ?");
+  const auto shown = [&](protocol::BoundValue v) {
+    // Its own statement each time: a kept type is another test's.
+    const auto id = prepare(b.s, "SELECT ?").id;
+    const auto text = b.s.execution(id, b.s.bind(id, {std::move(v)})).value().text;
+    b.s.close_prepared(id);
+    return text;
+  };
+  const auto both = b.s.execution(p.id, b.s.bind(p.id, {bound(f::longlong, int64_t{1}), bound(f::string, std::string("x"))}));
+  EXPECT_EQ(both.value().text, "SELECT 1, '?' /* ? */, 'x' -- end ?");
+  EXPECT_EQ(both->statement.kind, sql::Statement::Kind::select);
+  EXPECT_EQ(shown(bound(f::null, std::monostate{})), "SELECT NULL");
+  EXPECT_EQ(shown(bound(f::longlong, int64_t{-7})), "SELECT -7");
+  EXPECT_EQ(shown(bound(f::longlong, uint64_t{18446744073709551615u}, true)), "SELECT 18446744073709551615");
+  EXPECT_EQ(shown(bound(f::double_, 1.5)), "SELECT 1.5");
+  EXPECT_EQ(shown(bound(f::newdecimal, std::string("1.50"))), "SELECT 1.50");
+  EXPECT_EQ(shown(bound(f::string, std::string())), "SELECT ''");
+  EXPECT_EQ(shown(bound(f::string, std::string("a'b\"c\\d\ne\tf\0g\rh\x1ai%_", 19))), "SELECT 'a\\'b\\\"c\\\\d\\ne\tf\\0g\\rh\\Zi%_'");
+  EXPECT_FALSE(b.s.execution(99, {}).has_value());
+  EXPECT_FALSE(b.s.execution(p.id, {}).has_value());
+
+  const auto named = [&](const std::string& sql) { return b.s.execution(b.s.parse(sql)); };
+  run(b.s, "PREPARE s FROM '  SELECT ?, ?'");
+  for (const auto& [value, text] : std::vector<std::pair<std::string, std::string>>{
+           {"NULL", "NULL"}, {"1", "1"}, {"1.50", "1.50"}, {"1e100", "1e100"}, {"'it''s'", "'it\\'s'"}, {"DATE'2026-01-02'", "'2026-01-02'"}}) {
+    run(b.s, "SET @v = " + value);
+    EXPECT_EQ(named("EXECUTE S USING @v, @none").value().text, "  SELECT " + text + ", NULL");
+  }
+  EXPECT_FALSE(named("EXECUTE s USING @v").has_value());
+  EXPECT_FALSE(named("EXECUTE other").has_value());
+  EXPECT_FALSE(named("SELECT 1").has_value());
+}
+
 // Drivers send a number past 2^53 as a string: it names its own row only.
 TEST(ExecSessionPrepared, AStringParameterIsComparedExactly) {
   PreparedBed b;

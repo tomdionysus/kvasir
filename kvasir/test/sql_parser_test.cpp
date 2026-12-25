@@ -472,12 +472,14 @@ TEST(SqlParser, Placeholders) {
   ParserOptions o;
   o.placeholders = true;
   const auto s = std::move(parse("SELECT ?, a FROM t WHERE b = ? LIMIT ?", o).at(0));
-  EXPECT_EQ(s.placeholders, 3u);
+  EXPECT_EQ(s.placeholders, (std::vector<size_t>{7, 29, 37}));
   EXPECT_EQ(s.select.items[0].expr->kind, ExprKind::placeholder);
   EXPECT_EQ(s.select.items[0].expr->value, "0");
   EXPECT_EQ(s.select.where->args[1]->value, "1");
   EXPECT_EQ(s.select.limit->value, "2");
-  EXPECT_EQ(parse("SELECT 1", o).at(0).placeholders, 0u);
+  EXPECT_TRUE(parse("SELECT 1", o).at(0).placeholders.empty());
+  // Only where one is read: not in a comment, a string or a quoted name.
+  EXPECT_EQ(parse(" /* ? */ SELECT '?', `?`, ? -- ?", o).at(0).placeholders, (std::vector<size_t>{26}));
 }
 
 TEST(SqlParser, SetNamesAndCharacterSet) {

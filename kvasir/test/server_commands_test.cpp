@@ -866,6 +866,40 @@ TEST(ServerCommands, TheSessionsListFollowsTheCommands) {
   EXPECT_EQ(b().seconds, 2);
 }
 
+// An execute is in the list as the statement it runs, its values put in, and
+// waits as that statement does (observed): by name under Query, by
+// COM_STMT_EXECUTE under Execute.
+TEST(ServerCommands, TheSessionsListShowsWhatAnExecuteRuns) {
+  TwoClients c;
+  const auto b = [&] { return c.sessions.processes().at(1); };
+  for (const char* sql : {"CREATE DATABASE d", "USE d", "CREATE TABLE t (a INT PRIMARY KEY, v INT)", "INSERT INTO t VALUES (1, 1)", "BEGIN"})
+    TwoClients::ran(c.pa, sql);
+  TwoClients::ran(c.pa, "UPDATE t SET v = 2 WHERE a = 1");
+  TwoClients::ran(c.pb, "USE d");
+  const auto waits = [&](const std::string& command, const std::string& info) {
+    EXPECT_TRUE(c.pb.wait([] {}).waiting) << command;
+    EXPECT_EQ(b().command, command);
+    EXPECT_EQ(b().state, "updating") << command;
+    EXPECT_EQ(b().info, info) << command;
+  };
+  TwoClients::ran(c.pb, "PREPARE s FROM ' UPDATE t SET v = ? WHERE a = 1 ; '");
+  TwoClients::ran(c.pb, "SET @v = 9");
+  EXPECT_TRUE(TwoClients::send(c.pb, "EXECUTE s USING @v").waiting);
+  waits("Query", "UPDATE t SET v = 9 WHERE a = 1");
+  c.pb.give_up();
+  EXPECT_EQ(b().info, std::nullopt);
+
+  c.pb.received(command(command::stmt_prepare, "UPDATE t SET v = ? WHERE a = 1"));
+  // The session's second statement prepared, bound to 9.
+  const Bytes execute = hex("02000000 00 01000000 00 01 0800 0900000000000000");
+  EXPECT_TRUE(c.pb.received(command(command::stmt_execute, std::string_view(reinterpret_cast<const char*>(execute.data()), execute.size()))).waiting);
+  waits("Execute", "UPDATE t SET v = 9 WHERE a = 1");
+  TwoClients::ran(c.pa, "ROLLBACK");
+  EXPECT_FALSE(c.pb.resume().waiting);
+  EXPECT_EQ(b().command, "Sleep");
+  EXPECT_EQ(b().info, std::nullopt);
+}
+
 // COM_INIT_DB of a database that exists answers OK and makes it current
 // (the manual, COM_INIT_DB).
 TEST(ServerCommands, InitDbMakesADatabaseCurrent) {

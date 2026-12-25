@@ -109,6 +109,8 @@ class CommandPhase {
     // A prepared statement's, run again with the same parameters.
     std::optional<uint32_t> prepared;
     std::vector<exec::Parameter> parameters;
+    // What it is shown to do while it waits.
+    std::string_view state;
   };
   // What the command phase keeps of a prepared statement: the types its
   // parameters were last bound with, and what COM_STMT_SEND_LONG_DATA sent
@@ -122,7 +124,8 @@ class CommandPhase {
   CommandStep receive(const protocol::Packet& packet);
   CommandStep prepare(std::string_view text);
   CommandStep execute(std::span<const uint8_t> body);
-  CommandStep run_prepared(uint32_t id, std::vector<exec::Parameter> parameters);
+  // `waiting` is what it is shown to do if it waits for a row.
+  CommandStep run_prepared(uint32_t id, std::vector<exec::Parameter> parameters, std::string_view waiting);
   void send_long_data(std::span<const uint8_t> body);
   CommandStep reset_statement(std::span<const uint8_t> body);
   // A result's column definitions, then the end of the list (an EOF, unless

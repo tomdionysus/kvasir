@@ -39,6 +39,9 @@ class Sessions : public exec::ProcessList {
     // A command has arrived: "Query", "Execute". `statement` is its text, if it
     // has one, shown without the spaces around it and the semicolon after it.
     void began(std::string_view command, std::optional<std::string_view> statement);
+    // The statement it runs, where that is not the text it came with: an
+    // execute's, its values put in.
+    void runs(std::string_view statement);
     // What the running command does now: "executing", "updating".
     void now(std::string_view state);
     // It is answered, the session's database being `database` after it.

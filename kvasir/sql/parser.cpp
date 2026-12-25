@@ -77,11 +77,12 @@ class Parser {
     std::vector<Statement> out;
     for (;;) {
       const size_t start = peek().offset;
-      _placeholders = 0;
+      _placeholders.clear();
       auto statement = parse_statement();
       statement.offset = start;
       statement.length = _last_end - start;
-      statement.placeholders = _placeholders;
+      if (_options.placeholders) statement.text = _text;
+      statement.placeholders = std::move(_placeholders);
       out.push_back(std::move(statement));
       if (symbol(";")) {
         take();
@@ -1363,7 +1364,8 @@ class Parser {
   ExprPtr placeholder() {
     if (!_options.placeholders) fail(peek());
     const auto offset = take().offset;
-    return node(ExprKind::placeholder, offset, std::to_string(_placeholders++));
+    _placeholders.push_back(offset);
+    return node(ExprKind::placeholder, offset, std::to_string(_placeholders.size() - 1));
   }
 
   SelectItem parse_item() {
@@ -2342,7 +2344,7 @@ class Parser {
   size_t _synonyms_told = 0;  // where the text not yet looked at for synonyms begins
   size_t _last_end = 0;
   size_t _depth = 0;
-  size_t _placeholders = 0;
+  std::vector<size_t> _placeholders;  // where each stands, in the statement being read
 };
 
 std::string quote(std::string_view value) {

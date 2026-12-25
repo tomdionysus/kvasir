@@ -177,6 +177,17 @@ class Session : private VariableSource {
   // for a FLOAT, whose text is the whole float a binary row sends.
   // Throws SqlError 1243 for an id not prepared.
   Outcome execute_prepared(uint32_t id, const std::vector<Parameter>& parameters);
+  // What an execute runs: its prepared statement, which stands until that is
+  // closed, and the text with the values put in, as MySQL 8.4.13's process list
+  // shows it (observed). By id with the values bound; or by an EXECUTE, nothing
+  // for any other statement, for a name not prepared, or for a number of values
+  // that is not its own.
+  struct Execution {
+    const sql::Statement& statement;
+    std::string text;
+  };
+  std::optional<Execution> execution(uint32_t id, const std::vector<Parameter>& parameters) const;
+  std::optional<Execution> execution(const sql::Statement& execute) const;
   // Forgets a prepared statement; nothing for one not prepared.
   void close_prepared(uint32_t id);
 
@@ -251,6 +262,8 @@ class Session : private VariableSource {
   // PREPARE, EXECUTE and DEALLOCATE PREPARE as SQL.
   void prepare_named(const sql::Statement& statement);
   Outcome execute_named(const sql::Statement& statement);
+  // The values an EXECUTE's USING gives, each of its own type.
+  std::vector<Parameter> given_values(const sql::Statement& statement) const;
   void deallocate_named(const sql::Statement& statement);
   // A user variable's value as text in the connection's character set.
   std::string connection_text(const Value& value, const ResultType& type) const;

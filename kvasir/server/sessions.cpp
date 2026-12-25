@@ -59,6 +59,12 @@ void Sessions::Entry::began(std::string_view command, std::optional<std::string_
   _began = at;
 }
 
+void Sessions::Entry::runs(std::string_view statement) {
+  std::string info(trimmed(statement));
+  const Lock lock(_mutex);
+  _process.info = std::move(info);
+}
+
 void Sessions::Entry::now(std::string_view state) {
   const Lock lock(_mutex);
   _process.state = state;

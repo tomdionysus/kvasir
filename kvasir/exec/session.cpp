@@ -333,9 +333,43 @@ void each_limit(const sql::Select& s, F&& f) {
   }
 }
 
+// A parameter's value as MySQL 8.4.13's process list writes it into its
+// statement (observed): a number as it is, any other quoted, with what
+// mysql_real_escape_string() escapes escaped.
+std::string shown_value(const Parameter& parameter) {
+  if (is_null(parameter.value)) return "NULL";
+  const auto* text = std::get_if<std::string>(&parameter.value);
+  if (!text) return *to_text(parameter.value, parameter.type);
+  std::string out = "'";
+  for (const char ch : *text) {
+    switch (ch) {
+      case '\0':
+        out += "\\0";
+        break;
+      case '\n':
+        out += "\\n";
+        break;
+      case '\r':
+        out += "\\r";
+        break;
+      case '\x1a':
+        out += "\\Z";
+        break;
+      case '\\':
+      case '\'':
+      case '"':
+        out += '\\';
+        [[fallthrough]];
+      default:
+        out += ch;
+    }
+  }
+  return out + "'";
+}
+
 // Which of a statement's parameters are a LIMIT's or OFFSET's count.
 std::vector<bool> counts_of(const sql::Statement& s) {
-  std::vector<bool> out(s.placeholders, false);
+  std::vector<bool> out(s.placeholders.size(), false);
   const auto mark = [&](const sql::Expr* count) {
     if (count && count->kind == sql::ExprKind::placeholder) out.at(std::stoul(count->value)) = true;
   };
@@ -884,6 +918,29 @@ Outcome Session::run_prepared(const PreparedStatement& prepared, const std::vect
     follow_database();
   }
   return outcome;
+}
+
+std::optional<Session::Execution> Session::execution(uint32_t id, const std::vector<Parameter>& parameters) const {
+  const auto it = _prepared.find(id);
+  if (it == _prepared.end() || it->second.statement.placeholders.size() != parameters.size()) return std::nullopt;
+  const auto& statement = it->second.statement;
+  std::string text;
+  size_t from = 0;
+  for (size_t i = 0; i < parameters.size(); ++i) {
+    const auto at = statement.placeholders[i];
+    text.append(statement.text, from, at - from);
+    text += shown_value(parameters[i]);
+    from = at + 1;
+  }
+  text.append(statement.text, from);
+  return Execution{statement, std::move(text)};
+}
+
+std::optional<Session::Execution> Session::execution(const sql::Statement& execute) const {
+  if (execute.kind != sql::Statement::Kind::execute) return std::nullopt;
+  const auto it = _named.find(lower(execute.prepared_name));
+  if (it == _named.end()) return std::nullopt;
+  return execution(it->second, given_values(execute));
 }
 
 void Session::close_prepared(uint32_t id) { _prepared.erase(id); }
@@ -5742,7 +5799,7 @@ Prepared Session::add_prepared(sql::Statement statement) {
     throw SqlError(er_not_supported_yet, "42000", "This version of Kvasir doesn't yet support '" + statement.unsupported + "'");
   // What it reads is described with no row read, each parameter NULL, and of
   // the type its place gives it.
-  std::vector<Parameter> unbound(statement.placeholders, Parameter{string_parameter(eval_settings()), Value{}});
+  std::vector<Parameter> unbound(statement.placeholders.size(), Parameter{string_parameter(eval_settings()), Value{}});
   ParameterTyping typing(unbound);
   struct Restore {
     Session& s;
@@ -5828,6 +5885,11 @@ Session::PreparedStatement& Session::named(const std::string& name, const char* 
 Outcome Session::execute_named(const sql::Statement& statement) {
   auto& prepared = named(statement.prepared_name, "EXECUTE");
   if (statement.using_variables.size() != prepared.params.size()) throw SqlError(er_wrong_arguments, "HY000", "Incorrect arguments to EXECUTE");
+  const auto parameters = typed_parameters(given_values(statement), prepared.params, prepared.types, prepared.counts, eval_settings(), false);
+  return run_prepared(prepared, parameters, &Session::run);
+}
+
+std::vector<Parameter> Session::given_values(const sql::Statement& statement) const {
   const auto eval = eval_settings();
   std::vector<Parameter> given;
   for (const auto& variable : statement.using_variables) {
@@ -5845,8 +5907,7 @@ Outcome Session::execute_named(const sql::Statement& statement) {
     }
     given.push_back(std::move(p));
   }
-  const auto parameters = typed_parameters(given, prepared.params, prepared.types, prepared.counts, eval, false);
-  return run_prepared(prepared, parameters, &Session::run);
+  return given;
 }
 
 void Session::deallocate_named(const sql::Statement& statement) {

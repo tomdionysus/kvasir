@@ -275,7 +275,13 @@ CommandStep CommandPhase::execute(std::span<const uint8_t> body) {
       throw exec::SqlError(1105, "HY000",
                            "Parameter of prepared statement which is set through mysql_send_long_data() is longer than 'max_allowed_packet' bytes");
     if (e.flags != 0) throw exec::SqlError(exec::er_not_supported_yet, "42000", "This version of Kvasir doesn't yet support 'cursors'");
-    return run_prepared(id, _session.bind(id, e.params));
+    auto parameters = _session.bind(id, e.params);
+    std::string_view waiting = "executing";
+    if (const auto run = _session.execution(id, parameters)) {
+      _entry.runs(run->text);
+      waiting = waiting_state(run->statement);
+    }
+    return run_prepared(id, std::move(parameters), waiting);
   } catch (const exec::SqlError& e) {
     error(step.out, e.code(), e.sqlstate(), e.what());
   } catch (const protocol::ProtocolError& e) {
@@ -284,7 +290,7 @@ CommandStep CommandPhase::execute(std::span<const uint8_t> body) {
   return step;
 }
 
-CommandStep CommandPhase::run_prepared(uint32_t id, std::vector<exec::Parameter> parameters) {
+CommandStep CommandPhase::run_prepared(uint32_t id, std::vector<exec::Parameter> parameters, std::string_view waiting) {
   CommandStep step;
   const uint8_t first = _sequence;
   try {
@@ -297,12 +303,13 @@ CommandStep CommandPhase::run_prepared(uint32_t id, std::vector<exec::Parameter>
   } catch (const exec::LockWaitNeeded& e) {
     step.out.clear();
     _sequence = first;
-    _pending = Pending{std::string(), first, e, id, std::move(parameters)};
+    _pending = Pending{std::string(), first, e, id, std::move(parameters), waiting};
+    _entry.now(waiting);
     step.waiting = true;
   } catch (const exec::CommitNeeded&) {
     step.out.clear();
     _sequence = first;
-    _pending = Pending{std::string(), first, std::nullopt, id, std::move(parameters)};
+    _pending = Pending{std::string(), first, std::nullopt, id, std::move(parameters), waiting};
     step.waiting = step.committing = true;
   }
   return step;
@@ -352,6 +359,10 @@ CommandStep CommandPhase::query(std::string_view text) {
   try {
     const auto statement = _session.parse(text);
     waiting = waiting_state(statement);
+    if (const auto run = _session.execution(statement)) {
+      _entry.runs(run->text);
+      waiting = waiting_state(run->statement);
+    }
     respond(step.out, _session.execute(statement), false);
   } catch (const exec::SqlError& e) {
     refuse(e.code(), e.sqlstate(), e.what());
@@ -360,14 +371,14 @@ CommandStep CommandPhase::query(std::string_view text) {
     // is let go, its reply from this same sequence.
     step.out.clear();
     _sequence = first;
-    _pending = Pending{std::string(text), first, e, std::nullopt, {}};
+    _pending = Pending{std::string(text), first, e, std::nullopt, {}, waiting};
     _entry.now(waiting);
     step.waiting = true;
   } catch (const exec::CommitNeeded&) {
     // Nor here: the reply is the commit's.
     step.out.clear();
     _sequence = first;
-    _pending = Pending{std::string(text), first, std::nullopt, std::nullopt, {}};
+    _pending = Pending{std::string(text), first, std::nullopt, std::nullopt, {}, waiting};
     step.waiting = step.committing = true;
   }
   return step;
@@ -393,7 +404,7 @@ CommandStep CommandPhase::resume() {
   _pending.reset();
   _sequence = pending.sequence;
   _entry.now("executing");
-  if (pending.prepared) return settle(run_prepared(*pending.prepared, std::move(pending.parameters)));
+  if (pending.prepared) return settle(run_prepared(*pending.prepared, std::move(pending.parameters), pending.state));
   return settle(query(pending.text));
 }
 

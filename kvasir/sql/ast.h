@@ -392,8 +392,10 @@ struct Statement {
   // Where it stands in the text sent.
   size_t offset = 0;
   size_t length = 0;
-  // How many placeholders it holds (a prepared statement's parameters).
-  size_t placeholders = 0;
+  // Read with placeholders: the text sent, and where in it each stands (a
+  // prepared statement's parameters).
+  std::string text;
+  std::vector<size_t> placeholders;
 };
 
 }  // namespace kvasir::sql
