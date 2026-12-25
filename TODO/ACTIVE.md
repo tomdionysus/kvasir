@@ -58,18 +58,13 @@ it. What landed, and how, is in `TODO/COMPLETED.md`; this file is the plan.
   3. in hand: DDL that waits, its one-node step (the paper's step 1), red first,
      on `feature/ddl-waits` (worktree `build/wt-ddl`, off `feature/storage` at
      1fffd6b). The design is settled (the paper, "How the Store and the session
-     do it"). The red tests are written, not committed: 7 in
-     `txn_store_test.cpp`, 9 in `exec_session_test.cpp`, over empty
-     `Store::use_table`, `uses` and `close_table`. Their red run is queued by
-     `build/ddl-queue.txt [filter]` (it runs `build/ddl-build.txt`; answer in
-     `build/ddl-red.log`, whole log `build/ddl-build.log`). Leave the worktree
-     alone until it says "synced". Next, in this order:
-     - read the red run, and commit the tests to the forge;
-     - the Store: uses as a list of (table, read or write) in the transaction,
-       the users of each table and who closes it, `savepoint()` keeping the
-       number of uses too, `holds_anything()`, `release()`, a wait's edges to
-       every user of what the waiter has closed, and the victim of a circle a
-       DDL closes;
+     do it"). The red tests are committed there and on the forge (d647676: 7 in
+     `txn_store_test.cpp`, 9 in `exec_session_test.cpp`). Their red run waits for
+     a core through `build/ddl-queue.txt [filter]`, which builds the frozen copy
+     `build/ddl-red-tree` (answer in `build/ddl-red.log`); so the worktree is
+     free to change. For the green run set `DDL_TREE=wt-ddl`. The Store's side
+     is written over them, neither built nor committed. Next, in this order:
+     - read the red run;
      - `Session::define()` keeping its transaction through a wait (dropped by
        `give_up_waiting`, 1213, `rollback`, `reset`, another statement, the
        session's end), then the statements. A base table is found for running in
