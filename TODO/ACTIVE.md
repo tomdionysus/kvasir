@@ -66,9 +66,18 @@ it. What landed, and how, is in `TODO/COMPLETED.md`; this file is the plan.
   4. then the Tir Admin plugin (below; design proposed in
      `TODO/2026-12-25-admin-plugin.md`). Begun while item 3 waits for a core: branch
      `feature/admin-api`, worktree `build/wt-admin`, off `feature/storage` at
-     1fffd6b, no code yet. First is `server::Sessions` with `SHOW PROCESSLIST` and
-     `information_schema.PROCESSLIST` over it, tests first; what MySQL shows is
-     observed and in the paper. Item 3's green run goes ahead of any run of this.
+     1fffd6b. Written there, uncommitted, never compiled, not formatted:
+     `exec::ProcessList` (`exec/process_list.h`, the port a statement reads the
+     connections through), `server::Sessions` over it (`server/sessions.*`) and
+     its five tests (`ServerSessions.*`). Tests and code were written together,
+     so none was seen red: break each rule by hand once when they first run.
+     Next, tests first: the connection enters itself, signs in, tells of its
+     commands and waits (`Transport` gives the port too, Host being
+     address:port; `NodeServices` carries the list; `Node` owns it, before the
+     io context); then `information_schema.PROCESSLIST` (warns 1287) and
+     `SHOW [FULL] PROCESSLIST` (Info's first 100 characters without FULL), each
+     showing a user without PROCESS its own user's connections only.
+     Item 3's green run goes ahead of any run of this.
 - **Law 2 reworded** (the maintainer's "Carry it as written", relayed
   2026-12-25): in `docs/principles-and-laws.md`, with our background work named.
   Owed when that work is written: its reserved share, a documented option, never
