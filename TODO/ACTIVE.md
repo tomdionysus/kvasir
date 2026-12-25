@@ -59,9 +59,12 @@ it. What landed, and how, is in `TODO/COMPLETED.md`; this file is the plan.
        the storage: harmless while a refused opening has no pause booked; to be
        forced, and mended if it is not, with the DurableStore (stage 1).
      The red tests are written in the worktree, uncommitted; the mend waits in
-     `build/edit_b.py`. `build/ahead-queue.txt [filter]` builds on ac311b9f in
+     `build/edit_b.py`, run from the worktree, and was tried on a copy: it
+     applies. The red build waits in the claim line. Red seen: apply it, run the
+     named tests and the MySQL client's suite once, format, commit, forge. `build/ahead-queue.txt [filter]` builds on ac311b9f in
      its own prefix and runs the filter; log `build/ahead-build.log`.
-  3. then the Tir Admin plugin (below).
+  3. then the Tir Admin plugin (below; design proposed in
+     `TODO/2026-12-25-admin-plugin.md`, nothing coded).
 - **Law 2 reworded** (the maintainer's "Carry it as written", relayed
   2026-12-25): in `docs/principles-and-laws.md`, with our background work named.
   Owed when that work is written: its reserved share, a documented option, never
