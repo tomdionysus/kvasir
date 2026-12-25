@@ -114,7 +114,10 @@ it. What landed, and how, is in `TODO/COMPLETED.md`; this file is the plan.
        the lambdas and helpers in `ranges_ledger_world.h`,
        `txn_commit_sim_test.cpp`, `txn_ledger_commits_test.cpp`,
        `catalog_opening_test.cpp` and `server_storage_test.cpp`. Our
-       WorkerPoolConfig uses set no schedule: nothing to change;
+       WorkerPoolConfig uses set no schedule, and nothing of ours overrides
+       `dannan::Time`: nothing to change there. The simulator's
+       `World::after()` drops the handle its `schedule()` returns, so providers
+       over it use `schedule()` and `cancel()`;
      - `storage_parts()` in `node.cpp` builds it on `TimeWait`, returning its
        `cancel()`. Today that does not stop a task already posted when its time
        came; Dannan closes it in 0.16.0 with its own test, so no cover here;
