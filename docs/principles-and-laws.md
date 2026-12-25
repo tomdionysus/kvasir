@@ -1,4 +1,4 @@
-<!-- Verbatim copy of ../macha/docs/principles-and-laws.md at Macha develop a547ddf (2026-11-03). Dannan cites the laws and disciplines by these numbers; Macha's copy is the master. -->
+<!-- Verbatim copy of ../macha/docs/principles-and-laws.md at Macha develop a547ddf (2026-11-03). The laws and disciplines are cited by these numbers. Changed here since: law 2 as the maintainer reworded it (2026-12-25; Dagda eed9af232), with the order, the gates and "Kvasir's background work" that follow from it. -->
 
 # Macha principles and laws
 
@@ -120,6 +120,23 @@ What work may wait on is said beside its class: by default control may wait
 on its own state device and locks, never the DATA device or the network, and
 every other class on anything; work may allow itself less, never more.
 
+### Kvasir's background work
+
+In Kvasir a viewer is a client whose statement is being answered. What a client
+waits for is never background work, a commit being settled for the row locks it
+holds included. Background work (the speculative class above) is all of this,
+and all of it is owed progress. None of it runs on a schedule of its own yet:
+
+- the transaction sweep: finishing or ending what a node that went away left
+  half done across ranges;
+- folding decided commits out of the ranges' logs into Dagda's objects, and
+  dropping row versions no snapshot or restore can need;
+- emptying the ranges of dropped and truncated tables;
+- taking in what other nodes decided, where no client is waiting for it.
+
+Building an index on a populated table is loader work. Collecting objects nothing
+names is Dagda's, never Kvasir's.
+
 ## Scheduling laws
 
 1. **Thou Shalt Not Make Control Wait.** Cluster membership, health, metadata
@@ -135,9 +152,15 @@ every other class on anything; work may allow itself less, never more.
    record it as dead.
 2. **Thou Shalt Not Make The Viewer Wait. And no viewer may be allowed to make
    another viewer wait.** Playback startup, reads, seeks, and the control work
-   required to serve them have overwhelming priority. No ingest throughput
-   improvement is acceptable if it introduces viewer-visible delay, buffering,
-   starvation, or latency spikes. The second clause is not a footnote:
+   required to serve them, have priority over everything but control, to a
+   point. Maintenance and background work must happen: a share of the node's
+   CPU, bandwidth, memory and time is always reserved for it, an idle node
+   gives it all of them, and its share rises as its backlog grows, up to a
+   bound, whatever the viewer is doing. The loader has a reserved share of its
+   own. Within what is left the viewer comes first, and loader and background
+   work may cost a viewer no more than their shares. The shares are options
+   with documented defaults, not part of the law; none of them may be zero.
+   The second clause is not a footnote:
    protecting viewers as a class against loader and speculative work is only
    half of the law. One viewer must not be able to consume a shared resource to
    the point where another cannot start, so every per-viewer resource needs a
@@ -149,7 +172,7 @@ every other class on anything; work may allow itself less, never more.
    downstream throughput limits, but not by an artificial quiet period or the
    mere existence of another open writer. Its second clause makes it
    subordinate to law 2: loader work yields to a viewer rather than negotiating
-   with one.
+   with one, down to its reserved share and no further.
 4. **Thou Shalt Not Shoot Thyself In The Foot.** No operation, code path or
    subsystem may leave the node - or the client - in a state it cannot recover
    from on its own. It is different in kind from the three above: laws 1-3
@@ -187,10 +210,14 @@ They also define priority, not exclusion. The strict order is:
 control > viewer >> loader > speculative
 ```
 
+Above the reserved shares of law 2, that is: the order decides who takes what
+is left.
+
 Capacity is work-conserving where safe, but a lower class may have only a
 bounded amount of non-pre-emptible work outstanding when a higher class arrives.
-The non-zero loader share must still prove continued progress under sustained
-viewing.
+The loader's share and the background share must each prove continued progress
+under sustained viewing, for every kind of work in the class. A gate that waits
+for the node to be quiet breaks this.
 
 ## Self-healing disciplines
 
@@ -267,6 +294,9 @@ its own, more specific gates beside them (the server's are in its
   media, artwork, ingest, diagnostics or speculative work? (Law 1.)
 - Can playback startup, transport or seek wait for unrelated bookkeeping,
   caching, read-ahead, presentation or another viewer's work? (Law 2.)
+- Can any loader or background work be switched off, given a zero share or
+  starved because the node is busy? Does an idle node give background work
+  everything, and does its share rise with its backlog? (Laws 2 and 4.)
 - Is loader work held back by anything other than a viewer or a genuine hard
   limit? (Law 3.)
 - If this goes wrong where nobody can reach it, does it come back on its own?
