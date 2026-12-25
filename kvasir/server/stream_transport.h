@@ -31,6 +31,7 @@ class StreamTransport : public Transport {
   void close() override;
   void abort() override;
   std::string peer_host() const override;
+  uint16_t peer_port() const override;
   // The node's listener always has certificates: TLS is required (the design).
   bool tls_available() const override { return true; }
 

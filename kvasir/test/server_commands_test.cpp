@@ -825,7 +825,8 @@ TEST(ServerCommands, TheSessionsListFollowsTheCommands) {
   TwoClients c;
   const auto a = [&] { return c.sessions.processes().at(0); };
   const auto b = [&] { return c.sessions.processes().at(1); };
-  for (const char* sql : {"CREATE DATABASE d", "USE d", "CREATE TABLE t (a INT PRIMARY KEY, v INT)", "INSERT INTO t VALUES (1, 1)", "BEGIN"}) TwoClients::ran(c.pa, sql);
+  for (const char* sql : {"CREATE DATABASE d", "USE d", "CREATE TABLE t (a INT PRIMARY KEY, v INT)", "INSERT INTO t VALUES (1, 1)", "BEGIN"})
+    TwoClients::ran(c.pa, sql);
   TwoClients::ran(c.pa, "UPDATE t SET v = 2 WHERE a = 1");
   c.time.advance(std::chrono::seconds(3));
   EXPECT_EQ(a().command, "Sleep");

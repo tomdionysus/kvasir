@@ -25,6 +25,7 @@
 #include "kvasir/server/connection.h"
 #include "kvasir/server/node_settings.h"
 #include "kvasir/server/pool_checker.h"
+#include "kvasir/server/sessions.h"
 #include "kvasir/server/sign_in.h"
 #include "kvasir/server/statistics.h"
 #include "kvasir/server/storage.h"
@@ -98,6 +99,7 @@ class Node {
   dannan::listen::Backoff _sources;
   const SignInBackoff _backoff;
   NodeStatistics _statistics;
+  Sessions _sessions;
   // What each connection is handed: all of the above, and the caller's.
   const NodeServices _services;
   std::atomic<uint32_t> _next_id{1};

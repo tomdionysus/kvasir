@@ -66,6 +66,7 @@ class Transport {
   virtual void abort() = 0;
   // The client's address as an access-denied message names it.
   virtual std::string peer_host() const = 0;
+  virtual uint16_t peer_port() const = 0;
   virtual bool tls_available() const = 0;
 };
 
@@ -93,6 +94,7 @@ struct NodeServices {
   PasswordChecker& checker;
   const SignInBackoff& backoff;
   NodeStatistics& statistics;
+  Sessions& sessions;
   // What innodb_lock_wait_timeout is measured by.
   const dannan::contract::TimeSource& time;
   // What the sessions' NOW() reads.
@@ -135,6 +137,8 @@ class Connection : public std::enable_shared_from_this<Connection> {
   const NodeServices _node;
   SignIn _sign_in;
   protocol::PacketReader _reader;
+  // Its place in the node's list, for as long as it lives.
+  const std::unique_ptr<Sessions::Entry> _entry;
   std::unique_ptr<exec::Session> _session;
   std::unique_ptr<CommandPhase> _commands;
   std::string _buffer;

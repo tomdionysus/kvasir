@@ -73,6 +73,7 @@ class FakeTransport : public Transport {
     hang_up();
   }
   std::string peer_host() const override { return "10.0.0.1"; }
+  uint16_t peer_port() const override { return 4000; }
   bool tls_available() const override { return true; }
 
   void push(const Bytes& bytes) {
@@ -242,14 +243,16 @@ struct Bed {
   dannan::listen::Backoff sources{{20, std::chrono::seconds(1), std::chrono::minutes(15), std::chrono::hours(1)}};
   SignInBackoff backoff{principals, sources, time};
   NodeStatistics statistics{time};
+  Sessions sessions{time};
   std::shared_ptr<Connection> connection;
 
   explicit Bed(const exec::VariableRegistry& variables = registry()) {
     ConnectionSettings settings;
     settings.server_version = "8.4.13-kvasir";
     settings.connection_id = 7;
-    connection = std::make_shared<Connection>(transport, io.get_executor(), settings,
-                                              NodeServices{variables, node, rows, commits, verifiers, checker, backoff, statistics, time, clock, entropy});
+    connection =
+        std::make_shared<Connection>(transport, io.get_executor(), settings,
+                                     NodeServices{variables, node, rows, commits, verifiers, checker, backoff, statistics, sessions, time, clock, entropy});
     connection->start();
     run();
   }
@@ -415,6 +418,36 @@ TEST(ServerConnection, TheResponsesDatabase) {
   EXPECT_EQ(r.rest_string(256), "Unknown database 'nope'");
   EXPECT_TRUE(bed.transport->closed);
   EXPECT_FALSE(bed.connection->signed_in());
+}
+
+// The node's list of its sessions holds a connection from its first moment to
+// its last (MySQL 8.4.13's process list, observed).
+TEST(ServerConnection, ItIsInTheSessionsListWhileItLives) {
+  Bed bed;
+  auto list = bed.sessions.processes();
+  ASSERT_EQ(list.size(), 1u);
+  EXPECT_EQ(list[0].id, 7u);
+  EXPECT_EQ(list[0].user, "unauthenticated user");
+  EXPECT_EQ(list[0].host, "10.0.0.1:4000");
+  EXPECT_EQ(list[0].command, "Connect");
+
+  bed.verifiers.remember("root", sha2::fast_verifier({reinterpret_cast<const uint8_t*>("secret"), 6}));
+  bed.through_tls("secret");
+  ASSERT_TRUE(bed.connection->signed_in());
+  bed.transport->push(framed(query("CREATE DATABASE d"), 0));
+  bed.run();
+  bed.transport->push(framed(query("USE d"), 0));
+  bed.run();
+  list = bed.sessions.processes();
+  ASSERT_EQ(list.size(), 1u);
+  EXPECT_EQ(list[0].user, "root");
+  EXPECT_EQ(list[0].command, "Sleep");
+  EXPECT_EQ(list[0].database, "d");
+
+  bed.transport->hang_up();
+  bed.run();
+  bed.connection.reset();
+  EXPECT_TRUE(bed.sessions.processes().empty());
 }
 
 // A connection waiting for its client is held by its read alone: a node that

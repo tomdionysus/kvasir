@@ -33,4 +33,6 @@ void StreamTransport::abort() { _stream->abort(); }
 
 std::string StreamTransport::peer_host() const { return _stream->peer().address().to_string(); }
 
+uint16_t StreamTransport::peer_port() const { return _stream->peer().port(); }
+
 }  // namespace kvasir::server

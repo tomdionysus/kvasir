@@ -43,7 +43,8 @@ Connection::Connection(std::shared_ptr<Transport> transport, boost::asio::any_io
       _settings(std::move(settings)),
       _node(node),
       _sign_in(sign_in_settings(_settings, *_transport, _node.entropy), _node.verifiers, _node.backoff),
-      _reader(packet_limits(_node.registry)) {
+      _reader(packet_limits(_node.registry)),
+      _entry(_node.sessions.enter(_settings.connection_id, _transport->peer_host() + ":" + std::to_string(_transport->peer_port()))) {
   _reader.restrict(true);
 }
 
@@ -261,7 +262,8 @@ void Connection::sign_in_step(SignInStep step) {
     return;
   }
   if (_session && !_commands) {
-    _commands = std::make_unique<CommandPhase>(*_session, _sign_in.client_capabilities() & _sign_in.server_capabilities(), _node.statistics);
+    _entry->signed_in(_sign_in.user(), _session->database());
+    _commands = std::make_unique<CommandPhase>(*_session, _sign_in.client_capabilities() & _sign_in.server_capabilities(), _node.statistics, *_entry);
     _reader.restrict(false);
   }
   read_header();
