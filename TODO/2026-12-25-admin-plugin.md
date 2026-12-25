@@ -146,7 +146,7 @@ jarring between the different system admins." So:
   `POST /session` and a bearer token held in memory: no cookie, so no origin to compare.
 - The library's components, classes, colours and font only. The standalone page declares Roboto, as
   the library asks. What the library lacks is asked of Tir Admin, not made here.
-- The manifest names the password sign-on (its form: "Routing", below). The Debian package carries the built files.
+- The manifest names the password sign-on (`session`). The Debian package carries the built files.
 - Tests: the screens' route table is reached only through the plugin module; the sources name no
   origin, colour, font or fixed path; the page works under another name, and under a base not `/`.
 
@@ -158,16 +158,29 @@ Answered by the maintainer, 2026-12-25, through the coordinator:
   paths, path base injection (that's what the admin shell is for), refreshes work properly, hard
   linking works properly. No exceptions." So:
   - every screen has a real path (`/databases/app/tables/orders`), none in a hash or a query;
-  - the shell is given its base and hands it on. Our router, links, assets and API calls are built
-    from `host.basePath` and `host.apiBase`; nothing here names `/` or a fixed path;
-  - the listener answers the shell's page for any path under the base but the assets' and the API's,
-    whatever the path holds: a database or table name may have a dot in it. A screen or a name that
-    does not exist is the plugin's not-found screen.
-  The coordinator's gate for it: `tir-admin-ui`'s source check, and three browser tests of the built
-  admin under a base that is not `/`, each red first (a hard link to a deep screen, a refresh on one,
-  a link inside keeping the base). One of our hard links goes to a table with a dot in its name. No
-  admin work merges without them. How the shell is given its base, and the form of the manifest's
-  `entry` and `password`, wait for the one design Tir Admin and the library bring the coordinator.
+  - how the base is given is one design for every service, accepted by the coordinator 2026-12-25:
+    `../tir-admin/build/designs/admin-base.md`. It is the reference; what follows is our part of it.
+  - The base is a setting of the admin listener (`/`, or a path that starts and ends with `/`), checked
+    when the node starts, never read from a request. The server sees the address the browser sees.
+    Serving under a base, and filling it into the page, are Dannan 0.17.0's; until that pin the
+    listener is written on the kit as it is, at its root, and the setting is not offered.
+  - The plugin: the router's basename is `host.basePath`; calls go to `host.apiBase` + `/api/v1/...`;
+    its files are found beside its module (`import.meta.url`); a screen's path is built with the
+    library's helper, a segment at a time, never by joining strings.
+  - The page answers every GET or HEAD under the base except the reserved names, by the first
+    segment as sent: `assets`, `api`, `.well-known`, the module's prefix (`admin`), `session`, `health`,
+    `ready`. An extension decides nothing. No screen of ours has one of those names or `signed-on`
+    as its first segment (`sessions` is not `session`). What does not exist is our not-found screen.
+  - A database or table may be named `.` or `..` in MySQL, quoted, and no address can hold that as a
+    segment. So in our screens' and our API's paths a name that is `.` or `..`, or that begins with `~`,
+    is written with one `~` before it (`~.`, `~~x`), and one leading `~` is taken off when read. No
+    two names share a spelling. One function on each side, tested with the same table of names.
+  - A list's paging, filters and sort may be in the query; the screen never is.
+  - The manifest's `entry` and `password` have no leading slash (`../tir-admin/docs/plugins.md`).
+  The gate: the library's source check, and its `checkRouting` in Playwright Test 1.66.1 on the built
+  admin under a base that is not `/`: a hard link, a refresh and a link inside, each also with a dotted
+  name, a trailing dot and a `%2F` in the path; a trailing slash; an unknown screen; a hard link opened
+  signed out. Ours add the names `.`, `..` and `~x`. Red first; no admin page merges without them.
 - The theme: "Dark and light", in `tir-admin-ui`. No colours here, so nothing to do but the tag.
 
 With Tir Admin, put there by the coordinator (not to be sent again): the standalone host, and a block
@@ -182,7 +195,7 @@ mends keys and tokens that arrive after `stop()`).
 1. `server::Sessions` and its tests, with PROCESSLIST's fields as MySQL 8.4 shows them.
 2. The settings and the listener, with the kit's fixed routes and credentials.
 3. The lists, one at a time, each red first.
-4. The page.
+4. The page, when the library's tag has the shell and Kvasir is on Dannan 0.17.0 (the base).
 5. LLMS.yaml, the guide, the packaging.
 
 ## To settle
