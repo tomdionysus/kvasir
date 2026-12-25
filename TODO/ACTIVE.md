@@ -39,7 +39,21 @@ it. What landed, and how, is in `TODO/COMPLETED.md`; this file is the plan.
      stopping", and that a WorkerPool's stop() waits for its running turn. Build
      it in a private prefix under `/root/kvasir-work`, not in Dagda's shared one.
      First the red tests for `RangeProposer`, `catalog::Opening` and
-     `server::Storage`; then the mend;
+     `server::Storage`; then the mend. Read on 2026-12-25, nothing changed yet;
+     how it goes:
+     - the four `Schedule` aliases become `dannan::contract::Schedule`;
+     - tests by hand (`LedgerCommits`, `RangeProposer`, `Opening`) book on
+       `dannan::test::HandSchedule` and look at `live()`; tests in a world pass
+       `sim::World::schedule_cancel`, which is that shape already;
+     - `server::Storage`'s bed books on the world and counts what is live, since
+       its waits must also pass; its guard by start number then goes;
+     - `NothingOfTheClientsIsKeptOnceItIsAnswered` runs the deadline's task
+       after the answer: with the cancel there is none left to run, so it is to
+       expect none live instead, the rest as it is;
+     - `Opening::stop()` cancels its pauses and starts no more reads; `done` is
+       then never told, and its contract says so (whoever stops it is going);
+     - `Storage::stop()` stops the opening, the commits, the proposers, then the
+       agreement;
   3. then the Tir Admin plugin (below).
 - **Law 2 reworded** (the maintainer's "Carry it as written", relayed
   2026-12-25): in `docs/principles-and-laws.md`, with our background work named.
