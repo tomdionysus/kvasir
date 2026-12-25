@@ -41,25 +41,24 @@ it. What landed, and how, is in `TODO/COMPLETED.md`; this file is the plan.
      DurableStore (stage 1): a node whose opening fails throws from its
      constructor without stopping the storage, harmless while a refused opening
      has no pause booked;
-  3. in hand: DDL that waits, its one-node step (the paper's step 1), on
+  3. done, waiting for the gate: DDL that waits, its one-node step (the paper's step 1), on
      `feature/ddl-waits` (worktree `build/wt-ddl`, off `feature/storage` at
      1fffd6b; the red tests d647676, on the forge). Seen red 2026-12-25 on
      node-b: 15 of 15 new tests failed, 14 because a definition did not wait;
      `WhatDoesNotWaitForADefinition` stopped at a CREATE TABLE ... LIKE, which
      Kvasir does not have, and now uses a plain CREATE TABLE, so its rules
      (what does not wait) have not been seen red. The Store's, the session's
-     and the catalog's sides are in the worktree, uncommitted.
+     and the catalog's sides are written.
      - the green run, 2026-12-25 on node-b (Dannan 92b859af, release): 360 of 361
        of the `TxnStore`, `ExecSession*`, `Catalog*` and `Server*` suites, all 15 new
        tests among them. The one that failed,
        `ExecSessionCommit.ADefinitionComesWithItsCommit`, read a table whose TRUNCATE
        was being decided; that read now waits, as MySQL's does, and the test
        has scenes saying so;
-     - then, one claim: that test once, and `WhatDoesNotWaitForADefinition` once with
-       `open_table`'s `_typing` guard taken out by hand (a copy, `build/ddl-broken`),
-       to see it red;
-     - then: format (`build/fmt-ddl.txt <ip> <commit>`; clang-format is on node-b, c and
-       e), commit, push to the forge. The whole suite and ASan wait for the gate;
+     - since, on 786f860 (formatted, on the forge): `ExecSessionCommit.*` and
+       `ExecSessionTables.*`, 45 of 45, the mended test among them; and
+       `WhatDoesNotWaitForADefinition` seen red with `open_table`'s `_typing` guard taken
+       out by hand. Nothing more until the gate (the whole suite and ASan);
      - to check: whether a first statement that fails under autocommit=0 opens
        the transaction in MySQL's status flags as it now does here. There is no
        KILL in the session or server, so none of a waiting statement either;
@@ -532,8 +531,11 @@ for every service, and Kvasir's page waits for the tag that has it. Settled with
 coordinator the same day: sign-on is by password through Dannan's kit, or by Lugh,
 and never by a pasted token; a route that gives a bearer token and sets no cookie
 takes its own origin or a configured one. Answered later that day:
-"No, drop path. Just domain. But - write in such a way as the resulting SPA does not
-assume it's under the root", and "Dark and light", which is the library's. The paper's "The page" has the whole.
+its own host name, not a path; "Dark and light", which is the library's; and, the last
+word on routing, "Proper grown up RESTful paths, no amateur-hour hash or query routing,
+real paths, path base injection (that's what the admin shell is for), refreshes work
+properly, hard linking works properly. No exceptions." No admin work merges without
+three browser tests of it under a base that is not `/` (the coordinator). The paper's "The page" has the whole.
 
 ### The first release on a disk is a cluster (2026-12-25, the maintainer)
 

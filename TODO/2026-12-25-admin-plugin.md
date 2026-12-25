@@ -140,25 +140,34 @@ jarring between the different system admins." So:
   2026-12-25). The page waits for the library's tag that has it.
 - The library brings the overview. Ours: databases, tables, a table, variables, sessions, statistics.
 - No setting holds the admin's own name or origin, and nothing reads `Host` to choose what to serve.
-  The admin listener serves the admin alone. The page's requests and links are relative to where it
-  was loaded from; the plugin's go to `host.apiBase` and under `host.basePath`.
+  The admin listener serves the admin alone. The plugin's requests go to
+  `host.apiBase` and its links under `host.basePath`.
 - The console is let in by the kit's list of allowed origins, empty by default. The page signs on by
   `POST /session` and a bearer token held in memory: no cookie, so no origin to compare.
 - The library's components, classes, colours and font only. The standalone page declares Roboto, as
   the library asks. What the library lacks is asked of Tir Admin, not made here.
-- The manifest carries `"password": "/session"`. The Debian package carries the built files.
+- The manifest names the password sign-on (its form: "Routing", below). The Debian package carries the built files.
 - Tests: the screens' route table is reached only through the plugin module; the sources name no
-  origin, colour or font; the page works under another name.
+  origin, colour, font or fixed path; the page works under another name, and under a base not `/`.
 
 Answered by the maintainer, 2026-12-25, through the coordinator:
 
-- Where it is served: "No, drop path. Just domain. But - write in such a way as the resulting SPA does
-  not assume it's under the root (relative links etc)". (This replaces an answer earlier that day,
-  any path prefix.) So the admin is at the root of its own host name and no test mounts it under a
-  prefix, but nothing here writes an address from the root: assets resolve against the script's own
-  address, API calls are built from `host.apiBase`, in-app links go through the router's base, and
-  the manifest's `entry` and `password` have no leading slash once the contract and the kit say so.
-  The source test refuses a root-relative address.
+- Where it is served: at the root of its own host name ("No, drop path. Just domain. But - write in
+  such a way as the resulting SPA does not assume it's under the root").
+- Routing, the last word: "Proper grown up RESTful paths, no amateur-hour hash or query routing, real
+  paths, path base injection (that's what the admin shell is for), refreshes work properly, hard
+  linking works properly. No exceptions." So:
+  - every screen has a real path (`/databases/app/tables/orders`), none in a hash or a query;
+  - the shell is given its base and hands it on. Our router, links, assets and API calls are built
+    from `host.basePath` and `host.apiBase`; nothing here names `/` or a fixed path;
+  - the listener answers the shell's page for any path under the base but the assets' and the API's,
+    whatever the path holds: a database or table name may have a dot in it. A screen or a name that
+    does not exist is the plugin's not-found screen.
+  The coordinator's gate for it: `tir-admin-ui`'s source check, and three browser tests of the built
+  admin under a base that is not `/`, each red first (a hard link to a deep screen, a refresh on one,
+  a link inside keeping the base). One of our hard links goes to a table with a dot in its name. No
+  admin work merges without them. How the shell is given its base, and the form of the manifest's
+  `entry` and `password`, wait for the one design Tir Admin and the library bring the coordinator.
 - The theme: "Dark and light", in `tir-admin-ui`. No colours here, so nothing to do but the tag.
 
 With Tir Admin, put there by the coordinator (not to be sent again): the standalone host, and a block
