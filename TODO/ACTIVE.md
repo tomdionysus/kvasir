@@ -49,13 +49,17 @@ it. What landed, and how, is in `TODO/COMPLETED.md`; this file is the plan.
      Kvasir does not have, and now uses a plain CREATE TABLE, so its rules
      (what does not wait) have not been seen red. The Store's, the session's
      and the catalog's sides are in the worktree, uncommitted.
-     - running: the green run, under the claim `ddl` (stopped once to yield, on node-b
-       since 20:02Z): the new tests with
-       the `TxnStore`, `ExecSession*`, `Catalog*` and `Server*` suites, once.
-       Log `build/ddl-build.log`, results `build/ddl-green.log`;
-     - then: mend what it shows (another older test that now waits gets a new
-       scene, none is deleted), format (`build/fmt-ddl.txt <ip> <commit>`),
-       commit, push to the forge;
+     - the green run, 2026-12-25 on node-b (Dannan 92b859af, release): 360 of 361
+       of the `TxnStore`, `ExecSession*`, `Catalog*` and `Server*` suites, all 15 new
+       tests among them. The one that failed,
+       `ExecSessionCommit.ADefinitionComesWithItsCommit`, read a table whose TRUNCATE
+       was being decided; that read now waits, as MySQL's does, and the test
+       has scenes saying so;
+     - then, one claim: that test once, and `WhatDoesNotWaitForADefinition` once with
+       `open_table`'s `_typing` guard taken out by hand (a copy, `build/ddl-broken`),
+       to see it red;
+     - then: format (`build/fmt-ddl.txt <ip> <commit>`; clang-format is on node-b, c and
+       e), commit, push to the forge. The whole suite and ASan wait for the gate;
      - to check: whether a first statement that fails under autocommit=0 opens
        the transaction in MySQL's status flags as it now does here. There is no
        KILL in the session or server, so none of a waiting statement either;
@@ -517,6 +521,18 @@ Breaking a rule by hand once, so that its own test is seen red, is fine; a
 sweep over the code is not: write the forced test instead. The batch of 84
 hand-written storage faults was stopped after seven for it, and does not run
 again as a batch. The coordinator was told what it was.
+
+### The admin page is the plugin in a shared frame (2026-12-25, the maintainer)
+
+"Admin interfaces shouldn't care what they're served under", and "should really be
+just containers for the admin plugin for that system"; "there shouldn't be visual or
+stylistic jarring between the different system admins." So Kvasir writes the plugin
+alone, on `tir-admin-ui`; the standalone page is the one host Tir Admin writes there
+for every service, and Kvasir's page waits for the tag that has it. Settled with the
+coordinator the same day: sign-on is by password through Dannan's kit, or by Lugh,
+and never by a pasted token; a route that gives a bearer token and sets no cookie
+takes its own origin or a configured one. With the maintainer still: a path prefix or
+host names only, and a light theme. The paper's "The page" has the whole.
 
 ### The first release on a disk is a cluster (2026-12-25, the maintainer)
 
