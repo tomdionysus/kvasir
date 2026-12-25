@@ -520,6 +520,15 @@ sweep over the code is not: write the forced test instead. The batch of 84
 hand-written storage faults was stopped after seven for it, and does not run
 again as a batch. The coordinator was told what it was.
 
+### The first release on a disk is a cluster (2026-12-25, the maintainer)
+
+Asked whether it goes out as one node or waits for several: "If I wanted a
+single node MySQL server, I'd use MySQL." So no release is made whose point is
+one durable node. The disk stage of storage is still built and tested on its
+own, as a step towards the cluster. The release needs the audit's points 1 to
+3 below closed: joining and leaving, the range map with splits, and rows read
+on demand. What waits on others: Dagda 0.10.0, Dannan 0.16.0 and 0.17.0.
+
 ### Any number of nodes (2026-12-24, the maintainer, relayed by the coordinator)
 
 "All projects that store data need to be: any number of nodes. nodes can come
@@ -542,10 +551,9 @@ found, on `feature/storage`:
   may be whole on every node; the gap is the tables' rows, which grow.
 - Accounts and settings come from each node's own file.
 
-Recommended to the coordinator: settle the range map's format before the first
-release on a disk, since adding it later means a migration. The maintainer's
-to answer, through the coordinator: does that release go out as one node with
-the map in its format, or wait for several nodes?
+The range map's format is settled before the first release on a disk, since
+adding it later means a migration. That release waits for several nodes: next
+entry.
 
 ### Dannan 0.16.0 waits for its placement design (2026-12-24, the maintainer, relayed)
 
