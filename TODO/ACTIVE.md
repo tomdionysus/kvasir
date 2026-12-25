@@ -27,8 +27,8 @@ it. What landed, and how, is in `TODO/COMPLETED.md`; this file is the plan.
 
 - **Order of work while Dannan 0.16.0 and Dagda 0.10.0 are pending** (the
   coordinator, 2026-12-25, the maintainer wanting every agent working):
-  1. the paper on DDL that waits: written, `TODO/2026-12-25-ddl-waits.md`, for
-     the coordinator to take to the maintainer in a later round. Its probe is
+  1. the paper on DDL that waits: written and answered (Decisions, "DDL waits
+     as MySQL's does"), `TODO/2026-12-25-ddl-waits.md`. Its probe is
      `build/ddl/mdl.py`, its answers `build/ddl/mdl.log`;
   2. in hand: `feature/storage` built ahead on Dannan's develop, so the repin is
      quick (item 2 of "Next, in order" below). The cancellable schedule is not on
@@ -63,7 +63,9 @@ it. What landed, and how, is in `TODO/COMPLETED.md`; this file is the plan.
      applies. The red build waits in the claim line. Red seen: apply it, run the
      named tests and the MySQL client's suite once, format, commit, forge. `build/ahead-queue.txt [filter]` builds on ac311b9f in
      its own prefix and runs the filter; log `build/ahead-build.log`.
-  3. then the Tir Admin plugin (below; design proposed in
+  3. then DDL that waits, its one-node step (the paper's step 1), red first, on
+     a branch off `feature/storage`;
+  4. then the Tir Admin plugin (below; design proposed in
      `TODO/2026-12-25-admin-plugin.md`, nothing coded).
 - **Law 2 reworded** (the maintainer's "Carry it as written", relayed
   2026-12-25): in `docs/principles-and-laws.md`, with our background work named.
@@ -175,9 +177,6 @@ it. What landed, and how, is in `TODO/COMPLETED.md`; this file is the plan.
   impossible memcmp length in `Range`'s `<=>` (`-Wstringop-overread`):
   believed false, not silenced.
   To ask the maintainer after storage, in one round, blocking nothing:
-  - should DDL wait for the transactions using a table, as MySQL's does?
-    `TODO/2026-12-25-ddl-waits.md`, which the coordinator takes to the
-    maintainer (recommended: yes, on one node straight after storage);
   - does the design's rule on another node's just-answered commit stand, given
     the capability principle? (a cure's cost per snapshot is worked out first);
   - 1180 for a commit whose outcome is unknown, and for one too wide
@@ -443,6 +442,15 @@ to the coordinator with its cause and layer before any fix.
 ## Decisions
 
 The maintainer's, on the date given; relayed ones say who relayed them.
+
+### DDL waits as MySQL's does (2026-12-25, relayed by the coordinator)
+
+"Wait as MySQL, both steps." A schema change waits for the readers and writers
+of its table, as in MySQL. The one-node step goes in straight after storage. The
+cluster step comes with the cluster (item 7): a closing mark, the members
+answer, then the commit, an away member waited for only until the roster drops
+it. Red first. Why: MySQL is the reference, and today the transaction loses
+where MySQL makes the DROP wait. Design: `TODO/2026-12-25-ddl-waits.md`.
 
 ### The MySQL listener's classical TLS (2026-12-22, the maintainer, question tool)
 
