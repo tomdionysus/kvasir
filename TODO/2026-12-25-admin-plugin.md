@@ -70,6 +70,8 @@ branch and `feature/cross-range` are on it. It merges after both, on the tag.
   (SELECT ... FOR UPDATE, the SELECT of an INSERT ... SELECT), MySQL reading it while it plans.
 - State of DDL that waits: `Waiting for table metadata lock` for ALTER TABLE and TRUNCATE,
   `Waiting for schema metadata lock` for DROP DATABASE.
+- The view's INFO holds 65535 bytes, cut to whole characters: 70000 one-byte characters
+  show 65535, and as many two-byte ones end at 65534 bytes.
 - The 1287 warning (`build/admin/pl2.log`): none at PREPARE, one at each EXECUTE; one for each
   place the statement names the view (a self join has two); before what evaluating warns of
   (1365 after it); a statement refused for an unknown column has its error alone.

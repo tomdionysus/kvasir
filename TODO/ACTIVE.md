@@ -83,30 +83,16 @@ it. What landed, and how, is in `TODO/COMPLETED.md`; this file is the plan.
      `ServerCommands.TheSessionsListShowsWhatAnExecuteRuns`, and the places in
      `SqlParser.Placeholders`). Known gap: a row read by its whole primary key waits
      as `statistics` in MySQL, here as "executing".
-     Next, tests first: `information_schema.PROCESSLIST` and
-     `SHOW [FULL] PROCESSLIST` (State `init`; Info's first 100 characters without
-     FULL; no LIKE, WHERE or GLOBAL), both warning 1287 with the same text; every
-     type is in the design paper. `Session` takes an `exec::ProcessList&` in its
-     constructor (about 20 places build one, tests mostly);
-     `information_schema_view` takes it too, and PROCESSLIST comes out of what
-     `mysql_views` refuses. Until Kvasir has grants, each shows a user its own
-     user's connections only. The text shown is made valid utf8mb3 there: a byte
-     that is no character, or one past the BMP, is `?`.
-     How it is to be written (read, nothing coded): the `ProcessList&` goes before
-     `SessionInfo` in `Session`'s and `DrivenSession`'s constructors, the tests
-     passing a stateless empty list from `test/driven_session.h`, the connection
-     its node's sessions. `information_schema.{h,cpp}` gets one function giving the
-     processes a user is shown, their text made utf8mb3 (`converted()` in
-     `charset.h`), for the view and SHOW alike. The view's types, held at three
-     bytes a character: USER 96, HOST 783, DB 192, COMMAND 48, STATE 192, INFO BLOB
-     196605; ID LONGLONG 22; TIME LONG 8 with an INT's precision, set after `add()`.
-     SHOW's are `text_type` of 32, 255, 64, 16, 30 and 100 characters with no BINARY
-     flag, as SHOW WARNINGS', FULL's Info LONG_BLOB. The warning is put in on
-     success, ahead of the evaluation's, once per table reference (its address in
-     the statement kept, so a subquery run for each row counts once), and not while
-     `_describing`. In the parser SHOW [FULL] PROCESSLIST goes before SHOW FULL
-     TABLES. `CommandPhase` says `init` for it. To read first: how `prepare` types a
-     SHOW (`session.cpp` ~5790-5840).
+     Written too, the same way: `information_schema.PROCESSLIST` and
+     `SHOW [FULL] PROCESSLIST`, over the `exec::ProcessList&` that `Session` now
+     takes before its `SessionInfo` (tests: `SqlParser.ShowProcesslist`,
+     `ExecSessionProcesses.*` (4),
+     `ServerCommands.ASessionSeesItselfInTheProcessList`). Until Kvasir has
+     grants, each shows a user its own user's connections only. Known gaps: a
+     subquery naming the view that never runs gives no 1287, and joins over
+     information_schema are still refused (1235).
+     Next: the first build, then those by-hand reds, then the settings and the
+     listener (Lir's `../lir/TODO/2026-12-23-admin-plugin.md` read whole first).
      Item 3's green run goes ahead of any run of this.
 - **Law 2 reworded** (the maintainer's "Carry it as written", relayed
   2026-12-25): in `docs/principles-and-laws.md`, with our background work named.
