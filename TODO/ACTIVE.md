@@ -105,8 +105,11 @@ it. What landed, and how, is in `TODO/COMPLETED.md`; this file is the plan.
        (the coordinator, 2026-12-25), so our four `Schedule` types go and it is
        used in their place: `server::Storage` (which hands it to Agreement),
        `LedgerCommits`, `RangeProposer` (its window), `catalog::Opening` (its
-       pause). Each lets go of its wait at its end or at stop(); the last two
-       need their red tests first;
+       pause). Each keeps the cancel and calls it at its end or at stop(). Each
+       has a forced test, red first, that the fake schedule holds no live entry
+       after stop() (the coordinator, 2026-12-25): `LedgerCommits` has its own;
+       `RangeProposer`, `catalog::Opening` and `server::Storage` as a whole
+       need theirs;
      - providers to return a cancel: `storage_parts()` below, and in the tests
        the lambdas and helpers in `ranges_ledger_world.h`,
        `txn_commit_sim_test.cpp`, `txn_ledger_commits_test.cpp`,
