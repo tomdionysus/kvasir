@@ -79,43 +79,15 @@ it. What landed, and how, is in `TODO/COMPLETED.md`; this file is the plan.
   is built on Dagda's `feature/dannan-0160`, pinned, from its shared prefix
   (below).
   Branch `feature/storage` (off feature/cross-range), worktree
-  `build/wt-storage`, WIP on the forge, all pushed. Last built and run
-  whole 2026-12-24, release, node-b, with `Node` on `server::Storage`: 722 of
-  722 and 5035 of 5035 statements. The
-  checks added since pass in their own suites (94 of 94, release); the whole
-  suite has not run with them yet. Written (the design says how each
-  works):
-  - `Store`'s commit split into `prepare` and `finish` (fa35615, 5 tests); a
-    row's version is its commit's stamp (c58b3b5, 1 test added);
-  - the session's wait for its commit: the port `txn/commits.h` and its adapter
-    over the Store (3 tests), the session, `server/commands`,
-    `server/connection`, `server/node`; `ExecSessionCommit` (8), two tests each
-    in `server_commands_test.cpp` and `server_connection_test.cpp`; the other
-    suites run through `kvasir/test/driven_session.h`;
-  - several ranges in a slot (1a3f1a3, 3 simulator tests);
-  - the ranges adapter: names' stamps and `Store::settle()` (c29f646, 4 tests),
-    `LedgerCommits` (af5a214, 8), `txn/row_codec` (d3dd24b, 3), `RangesLedger`
-    (74ecfd7, 8 simulator tests; `test/cross_range_world.h` is shared with the
-    cross-range tests); damaged range bytes answered where they are read
-    (2e20359, 2 simulator tests);
-  - the catalog's rows, `catalog/catalog_codec` (3 tests), and a slot's ranges
-    read strictly from them, `txn/slot_ranges` (94fb7b0, 4 simulator tests);
-  - a range's counters (4f0dc3a, 2 tests), carried by a commit from `Store`
-    through the ledger and read back on settling (532bab7, 2 tests);
-  - for opening: a whole table read from its range, `Ledger::read_table`, and
-    taken in by `Store::open_table` (c84d1ea, 3 tests).
+  `build/wt-storage`, WIP on the forge, all pushed. What is written, and its counts:
+  COMPLETED.md, "Storage stage 1 over memory".
 
   Next, in order:
   1. the storage rules are closed (accepted by the coordinator, 2026-12-24):
      82 of 84 seen red, 63 retired, 75 with nothing to show;
-     `TODO/2026-12-24-storage-rules.md` on the branch. Run once each: the
-     AddressSanitizer build's three tests, clean; the whole suite at cd06527,
-     730 of 734 and 5035 of 5035 statements. Of the four red, two are item 2's,
-     meant to be. The other two were a dropped table told as a deadlock, mended
-     by its own answer (`Commits::Answer::table_gone`), and the 21 suites that
-     touches then ran 253 of 255, only item 2's red. The whole suite is due
-     again at the gate that carries this branch, which must include the
-     AddressSanitizer build (rule 83);
+     `TODO/2026-12-24-storage-rules.md` on the branch. The whole suite and the
+     AddressSanitizer build (rule 83) are due at the gate that carries this
+     branch;
   2. waits left behind until their deadline: Dannan's agreements leave theirs
      (`Agreement::Run::arm_watch`; with Dannan, through the coordinator), and
      so does our `LedgerCommits::send`, whose schedule cannot be cancelled
@@ -145,6 +117,17 @@ it. What landed, and how, is in `TODO/COMPLETED.md`; this file is the plan.
   another node made (the design, "The ranges adapter"). GCC 14 warns of an
   impossible memcmp length in `Range`'s `<=>` (`-Wstringop-overread`):
   believed false, not silenced.
+  To ask the maintainer after storage, in one round, blocking nothing:
+  - the admin plugin before the SQL surface? (recommended: yes);
+  - should DDL wait for the transactions using a table, as MySQL's does? Today
+    DROP TABLE, TRUNCATE and DROP DATABASE go ahead and those transactions are
+    refused at COMMIT (1213), a gap under the capability principle, its cause
+    ours. Recommended: yes; first work out what the wait costs with several
+    nodes and no leader;
+  - does the design's rule on another node's just-answered commit stand, given
+    the capability principle? (a cure's cost per snapshot is worked out first);
+  - 1180 for a commit whose outcome is unknown, and for one too wide
+    (recommended: as built).
 
   **Waits on Dagda** (found by reading, 2026-12-24; told to Dagda and the
   coordinator): its `DurableStore` does not override Dannan 0.16.0's
@@ -763,7 +746,13 @@ DECIMAL, collation and ROUND mends 0.1.1 lacks, gated green everywhere.
   rolled back whole, which 1213 tells a client and its driver to retry; 1412
   does not end a transaction. Rows only locked count too: a SERIALIZABLE
   transaction that read the old table could otherwise commit beside what came
-  after the DROP. Statements of a node run on one thread (`node.cpp`), so no
+  after the DROP. Looked at again 2026-12-25 on MySQL 8.4.13, the
+  coordinator asking whether it should be 1412 (HY000): MySQL has no such
+  COMMIT to copy. The other session's DROP TABLE, TRUNCATE and DROP DATABASE
+  waited, 1205 (HY000) after a lock_wait_timeout of 1, and the DROP went
+  through once the first had committed. 1412 left its transaction RUNNING and
+  its COMMIT kept its rows, so it would say the wrong thing here. 1213 stands,
+  now by `Commits::Answer::table_gone`. Statements of a node run on one thread (`node.cpp`), so no
   DDL runs inside another's statement; step 2b must keep that true by version.
 
 - **NULLIF evaluates its first argument once for its value** (2026-12-11),

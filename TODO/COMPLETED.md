@@ -2,6 +2,42 @@
 
 The record, newest first. Each entry says what landed, with its gate counts.
 
+## 2026-12-25: Storage stage 1 over memory (WIP on feature/storage, not merged)
+
+One node whose commits go through the ranges, over `MemoryStore`. The disk
+waits for Dagda 0.10.0, the merge for Dannan 0.16.0. Tip e3bea18.
+
+- AddressSanitizer build, its three tests once: clean.
+- The whole suite once at cd06527: 730 of 734 and 5035 of 5035 statements. Two
+  red are meant to be (waits left until their deadline, ACTIVE.md item 2). Two
+  were a dropped table told as a deadlock, a fault of bcfd29f, mended in e3bea18
+  by `Commits::Answer::table_gone`.
+- After that, the 21 suites it touches, once: 253 of 255, only the first two
+  red. The whole suite has not run since.
+- The storage rules: 82 of 84 seen red, 63 retired, 75 with nothing to show.
+- Mended: an idle client's connection was never let go when the node went.
+
+Written (the design says how each works):
+- `Store`'s commit split into `prepare` and `finish` (fa35615, 5 tests); a
+  row's version is its commit's stamp (c58b3b5, 1 test added);
+- the session's wait for its commit: the port `txn/commits.h` and its adapter
+  over the Store (3 tests), the session, `server/commands`,
+  `server/connection`, `server/node`; `ExecSessionCommit` (8), two tests each
+  in `server_commands_test.cpp` and `server_connection_test.cpp`; the other
+  suites run through `kvasir/test/driven_session.h`;
+- several ranges in a slot (1a3f1a3, 3 simulator tests);
+- the ranges adapter: names' stamps and `Store::settle()` (c29f646, 4 tests),
+  `LedgerCommits` (af5a214, 8), `txn/row_codec` (d3dd24b, 3), `RangesLedger`
+  (74ecfd7, 8 simulator tests; `test/cross_range_world.h` is shared with the
+  cross-range tests); damaged range bytes answered where they are read
+  (2e20359, 2 simulator tests);
+- the catalog's rows, `catalog/catalog_codec` (3 tests), and a slot's ranges
+  read strictly from them, `txn/slot_ranges` (94fb7b0, 4 simulator tests);
+- a range's counters (4f0dc3a, 2 tests), carried by a commit from `Store`
+  through the ledger and read back on settling (532bab7, 2 tests);
+- for opening: a whole table read from its range, `Ledger::read_table`, and
+  taken in by `Store::open_table` (c84d1ea, 3 tests).
+
 ## 2026-12-24: Release 0.2.1, the post-quantum group is asked for
 
 The maintainer's yes through the question tool. Version 8583f91, mended by
