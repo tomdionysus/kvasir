@@ -41,33 +41,24 @@ it. What landed, and how, is in `TODO/COMPLETED.md`; this file is the plan.
      DurableStore (stage 1): a node whose opening fails throws from its
      constructor without stopping the storage, harmless while a refused opening
      has no pause booked;
-  3. done, waiting for the gate: DDL that waits, its one-node step (the paper's step 1), on
-     `feature/ddl-waits` (worktree `build/wt-ddl`, off `feature/storage` at
-     1fffd6b; the red tests d647676, on the forge). Seen red 2026-12-25 on
-     node-b: 15 of 15 new tests failed, 14 because a definition did not wait;
-     `WhatDoesNotWaitForADefinition` stopped at a CREATE TABLE ... LIKE, which
-     Kvasir does not have, and now uses a plain CREATE TABLE, so its rules
-     (what does not wait) have not been seen red. The Store's, the session's
-     and the catalog's sides are written.
-     - the green run, 2026-12-25 on node-b (Dannan 92b859af, release): 360 of 361
-       of the `TxnStore`, `ExecSession*`, `Catalog*` and `Server*` suites, all 15 new
-       tests among them. The one that failed,
-       `ExecSessionCommit.ADefinitionComesWithItsCommit`, read a table whose TRUNCATE
-       was being decided; that read now waits, as MySQL's does, and the test
-       has scenes saying so;
-     - since, on 786f860 (formatted, on the forge): `ExecSessionCommit.*` and
-       `ExecSessionTables.*`, 45 of 45, the mended test among them; and
-       `WhatDoesNotWaitForADefinition` seen red with `open_table`'s `_typing` guard taken
-       out by hand. Nothing more until the gate (the whole suite and ASan);
-     - to check: whether a first statement that fails under autocommit=0 opens
-       the transaction in MySQL's status flags as it now does here. There is no
-       KILL in the session or server, so none of a waiting statement either;
-  4. then the Tir Admin plugin (below; design proposed in
+  3. done, waiting for the gate: DDL that waits, its one-node step (the paper's
+     step 1), on `feature/ddl-waits` (worktree `build/wt-ddl`, tip 786f860, on the forge).
+     Counts: COMPLETED.md, 2026-12-25. Owed at the gate: the whole suite and ASan. The
+     cluster's step comes with the cluster work. To check: whether a first statement
+     that fails under autocommit=0 opens the transaction in MySQL's status flags, as it
+     now does here;
+  4. in hand: the Tir Admin plugin (below; design proposed in
      `TODO/2026-12-25-admin-plugin.md`), to the end (Decisions, 2026-12-25:
      "Admin first please"). The page is the plugin in a thin shell,
      whatever name it is served under (the maintainer, 2026-12-25; the paper's "The page"). Begun: branch
      `feature/admin-api`, worktree `build/wt-admin`, off `feature/storage` at
-     1fffd6b, on the forge as WIP, formatted, never compiled. Written there:
+     1fffd6b, tip 1c3d063, on the forge as WIP. First build 2026-12-25 on node-b: the
+     library and `kvasir-node` compiled and linked; `server_commands_test.cpp` did not
+     (three places not given their connection's entry), mended in 1c3d063. No test
+     has run yet. The second build is queued by
+     `DDL_TREE=wt-admin sh build/ddl-queue.txt '<filter>'`; its log is copied to
+     `build/admin-1.log` when it ends (red lines there, not its exit code, tell).
+     Written there:
      `exec::ProcessList` (the port a statement reads the connections through),
      `server::Sessions` over it, the command phase telling its entry of each
      command, and each connection's entry (`Node` owns the list, before its io
@@ -92,9 +83,14 @@ it. What landed, and how, is in `TODO/COMPLETED.md`; this file is the plan.
      grants, each shows a user its own user's connections only. Known gaps: a
      subquery naming the view that never runs gives no 1287, and joins over
      information_schema are still refused (1235).
-     Next: the first build, then those by-hand reds, then the settings and the
-     listener (Lir's note is read, and the design agrees with it).
-     Item 3's green run goes ahead of any run of this.
+     Next, in order: read that run; the by-hand reds; format
+     (`build/fmt-admin.txt <ip> <commit>`); merge `feature/storage` in (e94a206, a missing
+     return is an error: it rebuilds everything); the settings and the listener, at its
+     root, tests first; the lists, each red first. The page waits for the
+     `tir-admin-ui` tag that has the shell and for Dannan 0.17.0, which serves under a base,
+     answers screens whose names have dots, and reads the `~` spelling of `.` and `..`.
+     The reference for all of it: `../tir-admin/docs/admin-base.md`. The coordinator has
+     accepted this plan.
 - **Law 2 reworded** (the maintainer's "Carry it as written", relayed
   2026-12-25): in `docs/principles-and-laws.md`, with our background work named.
   Owed when that work is written: its reserved share, a documented option, never
@@ -127,10 +123,8 @@ it. What landed, and how, is in `TODO/COMPLETED.md`; this file is the plan.
   yet, so the root's `txn_sweep` timer and naming `too_many_ranges` to the
   client are part of the cluster (item 7), not of this branch.
 - **The Tir Admin plugin moves up** (the maintainer, relayed by the
-  coordinator 2026-12-23: "Your Tir Admin plugin should be higher priority";
-  how much higher was not said). The coordinator's reading: ahead of work not
-  on the critical path, a run in hand finishing first. Not started; its place
-  was in item 8. Tir Admin and the coordinator are answered (2026-12-23). It
+  coordinator 2026-12-23: "Your Tir Admin plugin should be higher priority"; then
+  "Admin first please", 2026-12-25). Its state is item 4 above. It
   needs an admin API in the node, on Dannan's admin kit (`dannan/admin`, on
   its develop; 0.16.0, untagged), which serves the common routes and
   `/api/v1/dannan/*`, and tir-admin-ui 0.1.7. Lugh is optional: the kit's own

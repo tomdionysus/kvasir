@@ -1,6 +1,7 @@
 # The admin API and its Tir Admin plugin
 
-Status: 2026-12-25: step 1 of the order below is coded on `feature/admin-api` and not yet compiled;
+Status: 2026-12-25: step 1 of the order below is coded on `feature/admin-api`; it compiles but for
+one test file, mended and not yet rebuilt, and none of its tests has run;
 no listener, route or page exists. The contract is
 `../tir-admin/docs/admin-api.md`, version 1, with `plugins.md` beside it; what serves it
 is Dannan's admin kit (`dannan/admin`, 0.16.0, `docs/guide/admin.md` there). Read for this:

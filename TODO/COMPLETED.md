@@ -2,6 +2,20 @@
 
 The record, newest first. Each entry says what landed, with its gate counts.
 
+## 2026-12-25: A definition waits for a table's users (WIP on feature/ddl-waits)
+
+The paper's step 1, one node (`2026-12-25-ddl-waits.md`). Not merged; tip 786f860, off
+`feature/storage`, on Dannan develop 92b859af. All runs on node-b, release.
+
+- Red (d647676): 15 of 15 new tests failed, 14 because a definition did not wait; the
+  other stopped at CREATE TABLE ... LIKE, which Kvasir does not have.
+- Green: 360 of 361 of the `TxnStore`, `ExecSession*`, `Catalog*` and `Server*` suites, the
+  15 among them. The one red, `ExecSessionCommit.ADefinitionComesWithItsCommit`, read a
+  table whose TRUNCATE was being decided; that read waits now, as MySQL's does.
+- The test mended, `ExecSessionCommit.*` and `ExecSessionTables.*`: 45 of 45.
+- `WhatDoesNotWaitForADefinition` seen red with `open_table`'s `_typing` guard out.
+- Not run: the whole suite and AddressSanitizer, both for the gate.
+
 ## 2026-12-25: Every wait on the clock is cancelled at stop (WIP on feature/storage)
 
 Not merged; tip 1fffd6b, on Dannan develop 92b859af with its cancellable
