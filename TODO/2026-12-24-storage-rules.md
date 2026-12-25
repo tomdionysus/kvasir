@@ -19,9 +19,9 @@ Five stand apart, and why:
 - 82: `_ranges_io.restart()` after the opening. An io context stops when
   nothing it was given is left to do, and one that has stopped serves no commit.
   With the line taken out a node on the real clock still served: each agreement
-  leaves its deadline's wait behind when it ends, never cancelled, and a timer
-  counts as something to do. That is the network layer's inside, not a promise
-  of it. A wait on a clock that says when it moves arms no timer, so there the
+  left its deadline's wait behind when it ended, and a timer counts as something
+  to do. That was the network layer's inside, not a promise of it, and 0.16.0
+  takes the wait back. A wait on a clock that says when it moves arms no timer, so there the
   context does stop; the test runs a whole node on such a clock, and without
   the line its first commit is never answered.
 - 78: green when first broken, since the catalog cannot then be read and the
