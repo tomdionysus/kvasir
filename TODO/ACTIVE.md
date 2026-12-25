@@ -523,11 +523,19 @@ again as a batch. The coordinator was told what it was.
 ### The first release on a disk is a cluster (2026-12-25, the maintainer)
 
 Asked whether it goes out as one node or waits for several: "If I wanted a
-single node MySQL server, I'd use MySQL." So no release is made whose point is
-one durable node. The disk stage of storage is still built and tested on its
-own, as a step towards the cluster. The release needs the audit's points 1 to
-3 below closed: joining and leaving, the range map with splits, and rows read
-on demand. What waits on others: Dagda 0.10.0, Dannan 0.16.0 and 0.17.0.
+single node MySQL server, I'd use MySQL." So the release waits until several
+nodes work. The same day: "it needs to be tested on serveral nodes AND one
+node. It needs to work as well on both." So one node is a cluster of one, a
+supported way to run and not a lesser one: the release's gate runs on one node
+and on several, and nothing the cluster brings may make one node worse.
+The release needs the audit's points 1 to 3 below closed: joining and leaving,
+the range map with splits, and rows read on demand. What waits on others:
+Dagda 0.10.0, Dannan 0.16.0 and 0.17.0.
+
+The order, asked at the same time: "Admin first please." After the schema
+changes in hand, the Tir Admin plugin is finished (listener, lists, page), then
+the cluster parts that wait on nobody: the range map's design and format, and
+rows read on demand.
 
 ### Any number of nodes (2026-12-24, the maintainer, relayed by the coordinator)
 
