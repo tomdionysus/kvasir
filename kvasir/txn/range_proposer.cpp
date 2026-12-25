@@ -15,7 +15,7 @@
 
 namespace kvasir::txn {
 
-RangeProposer::RangeProposer(RangeCommitter& committer, boost::asio::any_io_executor executor, Settings settings, Schedule schedule)
+RangeProposer::RangeProposer(RangeCommitter& committer, boost::asio::any_io_executor executor, Settings settings, dannan::contract::Schedule schedule)
     : _committer(committer), _executor(std::move(executor)), _settings(std::move(settings)), _schedule(std::move(schedule)) {}
 
 void RangeProposer::submit(std::vector<RowWrite> writes, Done done) {
@@ -30,7 +30,7 @@ void RangeProposer::submit(std::vector<RowWrite> writes, Done done) {
 void RangeProposer::arm() {
   if (_armed || _in_flight || _stopped) return;
   _armed = true;
-  _schedule(_settings.window, [this] {
+  _window = _schedule(_settings.window, [this] {
     _armed = false;
     if (!_in_flight) send();
   });
@@ -38,6 +38,7 @@ void RangeProposer::arm() {
 
 void RangeProposer::stop() {
   _stopped = true;
+  if (_window) _window();
   for (auto& pending : _pending) boost::asio::post(_executor, [done = std::move(pending.done)] { done(Answer::unknown, 0); });
   _pending.clear();
 }

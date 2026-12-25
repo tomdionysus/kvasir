@@ -7,6 +7,8 @@
 
 #include <gtest/gtest.h>
 
+#include <algorithm>
+#include <chrono>
 #include <functional>
 #include <memory>
 #include <optional>
@@ -87,22 +89,35 @@ class PoweredStore final : public dannan::agree::AcceptorStore {
 struct Bed {
   explicit Bed(bool may_vote = true) : acceptors(std::make_shared<dannan::agree::MemoryStore>(world.io.get_executor(), may_vote)) {}
 
-  // Why it was refused, or nothing.
-  std::optional<std::string> start() {
-    // The last start's waits are not run: its node is gone.
-    if (storage) storage->stop();
-    ++started;
-    world.run_until([] { return false; }, 1000);
-    storage.reset();
+  // One on the acceptors, not yet open. The last goes first.
+  void build() {
+    if (storage) {
+      // It goes once its executor runs nothing more, as a node's does: what the
+      // agreement is still owed ends at its deadline.
+      storage->stop();
+      world.run_until([] { return false; }, 1'000'000);
+      EXPECT_FALSE(world.step()) << "a stopped storage goes on";
+      storage.reset();
+    }
     ++epoch.bytes[0];
     power = std::make_shared<PoweredStore>(acceptors);
     storage = std::make_unique<Storage>(Storage::Parts{self, epoch, power, world.io.get_executor(), time, clock,
                                                        [this](std::chrono::milliseconds after, std::function<void()> then) {
-                                                         world.after(static_cast<uint64_t>(after.count()), [this, mine = started, then = std::move(then)] {
-                                                           if (mine == started) then();
-                                                         });
+                                                         auto held = std::make_shared<const char>();
+                                                         waits.emplace_back(after, held);
+                                                         return world.schedule_cancel(after, [held, then = std::move(then)] { then(); });
                                                        },
                                                        dannan::status::ScopedLogger(log, "storage")});
+  }
+  // How many waits are on the clock, or of them how many `after` long: neither
+  // run nor cancelled, either of which lets go of what they held.
+  size_t live(std::optional<std::chrono::milliseconds> after = {}) const {
+    return static_cast<size_t>(
+        std::count_if(waits.begin(), waits.end(), [&](const auto& one) { return !one.second.expired() && one.first == after.value_or(one.first); }));
+  }
+  // Why it was refused, or nothing.
+  std::optional<std::string> start() {
+    build();
     std::optional<std::string> refused;
     bool told = false;
     storage->open([&](std::optional<std::string> why) {
@@ -141,7 +156,7 @@ struct Bed {
   }
 
   std::shared_ptr<dannan::test::RecordingSink> log = std::make_shared<dannan::test::RecordingSink>();
-  size_t started = 0;
+  std::vector<std::pair<std::chrono::milliseconds, std::weak_ptr<const char>>> waits;
   sim::World world{1};
   sim::Time time{world};
   WorldWallClock clock{world};
@@ -260,6 +275,41 @@ TEST(ServerStorage, AStoppedStorageTellsItsCommits) {
   b.storage->stop();
   b.world.run_until([&] { return told.has_value(); }, 1'000'000);
   EXPECT_EQ(told, Answer::unknown);
+}
+
+// Its commits' deadlines and its proposers' windows end when it is stopped, and
+// the agreement's waits when it goes.
+TEST(ServerStorage, AStoppedStorageLeavesNoWait) {
+  const auto deadline = txn::LedgerCommits::Settings{}.deadline;
+  const auto window = txn::RangeProposer::Settings{}.window;
+  Bed b;
+  ASSERT_EQ(b.start(), std::nullopt);
+  auto writing = std::make_unique<txn::Transaction>(b.storage->rows().begin());
+  uint64_t holder = 0;
+  ASSERT_EQ(b.storage->catalog().create_database(*writing, {"d", "utf8mb4", "utf8mb4_bin"}, holder), Changed::done);
+  b.storage->commits().commit(std::move(writing), b.world.io.get_executor(), [](Answer) {});
+  ASSERT_TRUE(b.world.run_until([&] { return b.live(deadline) == 1 && b.live(window) == 1; }, 1000));
+  b.storage->stop();
+  EXPECT_EQ(b.live(deadline), 0u);
+  EXPECT_EQ(b.live(window), 0u);
+  b.storage.reset();
+  EXPECT_EQ(b.live(), 0u);
+}
+
+TEST(ServerStorage, OneStoppedAsItOpensLeavesNoWait) {
+  const auto pause = catalog::Opening::Settings{}.pause;
+  Bed b;
+  b.build();
+  b.power->cut_after(0);
+  bool told = false;
+  b.storage->open([&](std::optional<std::string>) { told = true; });
+  // Nothing answers: the catalog's read ends at its deadline, to be made again.
+  ASSERT_TRUE(b.world.run_until([&] { return b.live(pause) == 1; }, 1'000'000));
+  b.storage->stop();
+  EXPECT_EQ(b.live(pause), 0u);
+  b.storage.reset();
+  EXPECT_EQ(b.live(), 0u);
+  EXPECT_FALSE(told);
 }
 
 // By its own reason, not as a catalog that could not be read.

@@ -12,13 +12,20 @@
 
 namespace kvasir::catalog {
 
-Opening::Opening(txn::Ledger& ledger, txn::Store& store, const Catalog& catalog, Settings settings, Schedule schedule)
+Opening::Opening(txn::Ledger& ledger, txn::Store& store, const Catalog& catalog, Settings settings, dannan::contract::Schedule schedule)
     : _ledger(ledger), _store(store), _catalog(catalog), _settings(settings), _schedule(std::move(schedule)) {}
 
 void Opening::open(Done done) {
   _done = std::move(done);
   _wanted.push_back({catalog_table, "the catalog"});
   more();
+}
+
+void Opening::stop() {
+  _stopped = true;
+  for (const auto& [_, cancel] : _pauses) cancel();
+  _pauses.clear();
+  _done = nullptr;
 }
 
 void Opening::more() {
@@ -31,7 +38,14 @@ void Opening::more() {
 
 void Opening::read(const Wanted& wanted, size_t tried) {
   _ledger.read_table(wanted.table, [this, wanted, tried](std::optional<txn::Ledger::Agreed> agreed) {
-    if (!agreed && !_refused && tried < _settings.tries) return _schedule(_settings.pause, [this, wanted, tried] { read(wanted, tried + 1); });
+    if (_stopped) return;
+    if (!agreed && !_refused && tried < _settings.tries) {
+      _pauses[wanted.table] = _schedule(_settings.pause, [this, wanted, tried] {
+        _pauses.erase(wanted.table);
+        read(wanted, tried + 1);
+      });
+      return;
+    }
     --_under_way;
     if (agreed && !_refused) {
       _store.open_table(wanted.table, std::move(agreed->rows), std::move(agreed->names), agreed->counters);

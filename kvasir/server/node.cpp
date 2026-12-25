@@ -43,7 +43,12 @@ Storage::Parts storage_parts(boost::asio::io_context& io, const dannan::contract
           time,
           clock,
           [&io, &time](std::chrono::milliseconds after, std::function<void()> then) {
-            dannan::contract::TimeWait::start(io.get_executor(), time, time.now() + after, std::move(then));
+            // A wait keeps itself until it is over.
+            const std::weak_ptr<dannan::contract::TimeWait> wait =
+                dannan::contract::TimeWait::start(io.get_executor(), time, time.now() + after, std::move(then));
+            return dannan::contract::Cancel([wait] {
+              if (const auto held = wait.lock()) held->cancel();
+            });
           },
           std::move(log)};
 }

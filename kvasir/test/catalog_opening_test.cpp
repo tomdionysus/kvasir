@@ -16,6 +16,7 @@
 #include <utility>
 #include <vector>
 
+#include "dannan/test/fixtures/hand_schedule.h"
 #include "kvasir/catalog/catalog_codec.h"
 #include "kvasir/catalog/opening.h"
 
@@ -57,11 +58,16 @@ struct Bed : txn::Ledger {
     rows.push_back({table, key, 7, txn::Row{value}, {}});
   }
 
+  // Every read asked for is answered.
+  void run() {
+    while (!posted.empty()) {
+      const auto next = std::move(posted.front());
+      posted.pop_front();
+      next();
+    }
+  }
   Refused open(Opening::Settings settings = {}) {
-    Opening opening(*this, store, catalog, settings, [this](std::chrono::milliseconds, std::function<void()> then) {
-      ++pauses;
-      posted.push_back(std::move(then));
-    });
+    Opening opening(*this, store, catalog, settings, pauses.schedule());
     size_t told = 0;
     Refused refused;
     opening.open([&](Refused why) {
@@ -70,11 +76,8 @@ struct Bed : txn::Ledger {
       EXPECT_EQ(under_way, 0U);
     });
     EXPECT_EQ(told, 0U) << "told inline";
-    while (!posted.empty()) {
-      const auto next = std::move(posted.front());
-      posted.pop_front();
-      next();
-    }
+    do run();
+    while (pauses.run() > 0);
     EXPECT_EQ(told, 1U);
     return refused;
   }
@@ -85,7 +88,8 @@ struct Bed : txn::Ledger {
   std::map<uint64_t, size_t> fails;
   std::vector<uint64_t> asked;
   std::deque<std::function<void()>> posted;
-  size_t under_way = 0, most = 0, pauses = 0;
+  size_t under_way = 0, most = 0;
+  dannan::test::HandSchedule pauses;
 };
 
 TEST(CatalogOpening, EveryTableIsOpenedWithItsRowsAndCounters) {
@@ -115,8 +119,34 @@ TEST(CatalogOpening, ATableNotToBeHadYetIsAskedForAgain) {
   b.row(3, "k", "v");
   b.fails = {{catalog_table, 1}, {3, 2}};
   EXPECT_EQ(b.open({.tries = 3}), std::nullopt);
-  EXPECT_EQ(b.pauses, 3U);
+  EXPECT_EQ(b.pauses.ever(), 3U);
   EXPECT_TRUE(b.store.latest(3, "k"));
+}
+
+// Stopped with one table's pause booked and another's read still out: neither
+// leaves a wait, and nobody is told.
+TEST(CatalogOpening, StoppingLeavesNoPauseAndReadsNothingMore) {
+  Bed b;
+  b.define("d", "t", 3);
+  b.define("d", "u", 4);
+  b.fails = {{3, 1}, {4, 1}};
+  Opening opening(b, b.store, b.catalog, {.tries = 3}, b.pauses.schedule());
+  size_t told = 0;
+  opening.open([&](Refused) { ++told; });
+  while (b.pauses.live() == 0) {
+    ASSERT_FALSE(b.posted.empty());
+    const auto next = std::move(b.posted.front());
+    b.posted.pop_front();
+    next();
+  }
+  ASSERT_EQ(b.under_way, 1U);
+  const auto asked = b.asked.size();
+  opening.stop();
+  EXPECT_EQ(b.pauses.live(), 0U);
+  b.run();
+  EXPECT_EQ(b.pauses.live(), 0U);
+  EXPECT_EQ(b.asked.size(), asked);
+  EXPECT_EQ(told, 0U);
 }
 
 // Never served as though it were empty.

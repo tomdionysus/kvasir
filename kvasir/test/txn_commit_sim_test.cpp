@@ -262,7 +262,7 @@ class Schedule {
       if (_broken == Broken::sharing) settings.most = 1;
       _proposers[i] = std::make_unique<RangeProposer>(
           committer(i), _world.io.get_executor(), settings,
-          [this](std::chrono::milliseconds after, std::function<void()> task) { _world.after(static_cast<uint64_t>(after.count()), std::move(task)); });
+          [this](std::chrono::milliseconds after, std::function<void()> task) { return _world.schedule_cancel(after, std::move(task)); });
     }
     return *_proposers[i];
   }

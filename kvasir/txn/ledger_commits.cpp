@@ -22,9 +22,12 @@ struct LedgerCommits::Commit {
   Store::Prepared writes;
   // What settling it must read.
   Ledger::Keys keys;
+  // Takes back its one wait: for the deadline until it is decided, then to read
+  // again.
+  dannan::contract::Cancel wait;
 };
 
-LedgerCommits::LedgerCommits(Store& store, Ledger& ledger, boost::asio::any_io_executor executor, Settings settings, Schedule schedule)
+LedgerCommits::LedgerCommits(Store& store, Ledger& ledger, boost::asio::any_io_executor executor, Settings settings, dannan::contract::Schedule schedule)
     : _store(store), _ledger(ledger), _executor(std::move(executor)), _settings(settings), _schedule(std::move(schedule)) {}
 
 void LedgerCommits::commit(std::unique_ptr<Transaction> transaction, boost::asio::any_io_executor executor, Done done) {
@@ -49,13 +52,14 @@ void LedgerCommits::send(const std::shared_ptr<Commit>& commit) {
   }
   for (const auto& name : commit->writes.names) commit->keys.names.emplace(name.table, name.name);
   _open.insert(commit);
-  _schedule(_settings.deadline, [waiting = std::weak_ptr<Commit>(commit)] {
+  commit->wait = _schedule(_settings.deadline, [waiting = std::weak_ptr<Commit>(commit)] {
     if (const auto open = waiting.lock()) tell(open, Answer::unknown);
   });
   _ledger.commit(std::move(commit->writes), [this, commit](Ledger::Answer answer, uint64_t stamp) { decided(commit, answer, stamp); });
 }
 
 void LedgerCommits::decided(const std::shared_ptr<Commit>& commit, Ledger::Answer answer, uint64_t stamp) {
+  unwait(*commit);
   switch (answer) {
     case Ledger::Answer::committed:
       _store.finish(*commit->transaction, stamp);
@@ -81,7 +85,10 @@ void LedgerCommits::settle(const std::shared_ptr<Commit>& commit) {
 
 void LedgerCommits::read(const std::shared_ptr<Commit>& commit, std::optional<Ledger::Agreed> agreed) {
   if (_stopped) return;
-  if (!agreed) return _schedule(_settings.retry, [this, commit] { settle(commit); });
+  if (!agreed) {
+    commit->wait = _schedule(_settings.retry, [this, commit] { settle(commit); });
+    return;
+  }
   // Another node's commit may have given a row a name nobody here knew of: all
   // of it is read again with that name, so that the two agree.
   bool all = true;
@@ -95,7 +102,14 @@ void LedgerCommits::read(const std::shared_ptr<Commit>& commit, std::optional<Le
 
 void LedgerCommits::stop() {
   _stopped = true;
-  for (const auto& commit : _open) tell(commit, Answer::unknown);
+  for (const auto& commit : _open) {
+    unwait(*commit);
+    tell(commit, Answer::unknown);
+  }
+}
+
+void LedgerCommits::unwait(Commit& commit) {
+  if (const auto wait = std::exchange(commit.wait, {})) wait();
 }
 
 void LedgerCommits::tell(const std::shared_ptr<Commit>& commit, Answer answer) {

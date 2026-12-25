@@ -17,6 +17,7 @@
 #include <vector>
 
 #include "dannan/agree/agreement.h"
+#include "dannan/contract/completion.h"
 #include "dannan/contract/time_source.h"
 #include "dannan/status/log.h"
 #include "kvasir/catalog/catalog.h"
@@ -42,8 +43,6 @@ namespace kvasir::server {
 class Storage {
  public:
   using Range = txn::CrossRangeCommitter::Range;
-  // A wait on the caller's clock, which ends on `executor`.
-  using Schedule = std::function<void(std::chrono::milliseconds after, std::function<void()> then)>;
 
   // All of it outlives this.
   struct Parts {
@@ -55,7 +54,8 @@ class Storage {
     boost::asio::any_io_executor executor;
     const dannan::contract::TimeSource& time;
     const dannan::contract::WallClock& clock;
-    Schedule schedule;
+    // Whose tasks run on `executor`.
+    dannan::contract::Schedule schedule;
     dannan::status::ScopedLogger log;
   };
 
@@ -70,8 +70,9 @@ class Storage {
   // that may not vote is refused, never taken for an empty one.
   void open(catalog::Opening::Done done);
 
-  // Every client still waiting for its commit is answered, and nothing more is
-  // sent.
+  // Every client still waiting for its commit is answered, nothing more is sent,
+  // and an opening under way tells nobody. No wait of this is left on the clock
+  // but the agreement's, which end when this goes.
   void stop();
 
   txn::Store& rows() noexcept { return _rows; }

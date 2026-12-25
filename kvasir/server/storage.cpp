@@ -90,6 +90,7 @@ void Storage::open(catalog::Opening::Done done) {
 
 void Storage::stop() {
   _stopped = true;
+  _opening.stop();
   _commits.stop();
   for (auto& [range, one] : _proposers) one.batches->stop();
 }

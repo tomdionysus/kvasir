@@ -14,6 +14,7 @@
 #include <functional>
 #include <vector>
 
+#include "dannan/contract/completion.h"
 #include "kvasir/txn/range_commit.h"
 #include "kvasir/txn/range_committer.h"
 
@@ -36,8 +37,6 @@ class RangeProposer {
   using Answer = RangeCommitter::Answer;
   // `stamp` is a committed one's commit stamp, zero otherwise.
   using Done = std::function<void(Answer, uint64_t stamp)>;
-  // A wait the caller's clock runs: the simulator's schedule, or a timer.
-  using Schedule = std::function<void(std::chrono::milliseconds, std::function<void()>)>;
 
   struct Settings {
     // A batch waits this long for more commits, then goes.
@@ -46,13 +45,14 @@ class RangeProposer {
     size_t most = 64;
   };
 
-  RangeProposer(RangeCommitter& committer, boost::asio::any_io_executor executor, Settings settings, Schedule schedule);
+  RangeProposer(RangeCommitter& committer, boost::asio::any_io_executor executor, Settings settings, dannan::contract::Schedule schedule);
 
   // Adds the commit to the next batch; `done` is called once, never inline.
   // After stop(), it is answered unknown at once (posted).
   void submit(std::vector<RowWrite> writes, Done done);
 
-  // Before the committer it sends to goes: no batch is sent after it, and
+  // Before the committer it sends to goes: no batch is sent after it, no wait
+  // for a window is left on the clock, and
   // each commit not yet sent is answered unknown (it took no effect, but its
   // caller cannot tell that from a lost answer). The batch in flight is
   // answered as the agreement answers it, if it does.
@@ -72,9 +72,11 @@ class RangeProposer {
   RangeCommitter& _committer;
   boost::asio::any_io_executor _executor;
   const Settings _settings;
-  const Schedule _schedule;
+  const dannan::contract::Schedule _schedule;
   std::vector<Pending> _pending;
   bool _armed = false;
+  // Takes back the last window booked.
+  dannan::contract::Cancel _window;
   bool _in_flight = false;
   bool _stopped = false;
   size_t _batches = 0;

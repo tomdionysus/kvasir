@@ -11,10 +11,12 @@
 #include <cstddef>
 #include <cstdint>
 #include <functional>
+#include <map>
 #include <optional>
 #include <string>
 #include <vector>
 
+#include "dannan/contract/completion.h"
 #include "kvasir/catalog/catalog.h"
 #include "kvasir/txn/ledger.h"
 #include "kvasir/txn/store.h"
@@ -25,7 +27,8 @@
 // serves a store that lacks a table or a row it could not read.
 //
 // Thread safety: none of its own. Its calls and completions run on the ledger's
-// one executor. It outlives the opening it was asked for.
+// one executor. It outlives the opening it was asked for,
+// or is stopped, and then the reads still out.
 namespace kvasir::catalog {
 
 class Opening {
@@ -38,15 +41,19 @@ class Opening {
     size_t tries = 30;
     std::chrono::milliseconds pause{1000};
   };
-  using Schedule = std::function<void(std::chrono::milliseconds after, std::function<void()> then)>;
   // Nothing when the store is open, otherwise why it is not.
   using Done = std::function<void(std::optional<std::string> refused)>;
 
   // `catalog` is over `store`, which is empty.
-  Opening(txn::Ledger& ledger, txn::Store& store, const Catalog& catalog, Settings settings, Schedule schedule);
+  Opening(txn::Ledger& ledger, txn::Store& store, const Catalog& catalog, Settings settings, dannan::contract::Schedule schedule);
 
-  // Once. `done` is told once, never inline, with nothing still being read.
+  // Once. `done` is told once, never inline, with nothing still being read;
+  // after stop(), never.
   void open(Done done);
+
+  // Before the ledger goes: nothing more is read, and no pause is left on the
+  // clock. Whoever stops it is going, and waits for no answer.
+  void stop();
 
  private:
   struct Wanted {
@@ -61,11 +68,14 @@ class Opening {
   txn::Store& _store;
   const Catalog& _catalog;
   const Settings _settings;
-  const Schedule _schedule;
+  const dannan::contract::Schedule _schedule;
   Done _done;
   std::vector<Wanted> _wanted;
   size_t _next = 0;
   size_t _under_way = 0;
+  // Takes back a table's pause, by its id, until it has passed.
+  std::map<uint64_t, dannan::contract::Cancel> _pauses;
+  bool _stopped = false;
   std::optional<std::string> _refused;
 };
 

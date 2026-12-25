@@ -19,8 +19,7 @@
 #include <utility>
 #include <vector>
 
-#include "dannan/contract/time_wait.h"
-#include "dannan/test/fixtures/stepped_time.h"
+#include "dannan/test/fixtures/hand_schedule.h"
 #include "kvasir/txn/ledger_commits.h"
 
 namespace kvasir::txn {
@@ -82,11 +81,8 @@ struct Bed {
   FakeLedger ledger;
   boost::asio::io_context ledger_io;
   boost::asio::io_context client_io;
-  std::vector<std::pair<std::chrono::milliseconds, std::function<void()>>> waits;
-  LedgerCommits commits{
-      store, ledger, ledger_io.get_executor(), {.deadline = 10s, .retry = 500ms}, [this](std::chrono::milliseconds after, std::function<void()> then) {
-        waits.emplace_back(after, std::move(then));
-      }};
+  dannan::test::HandSchedule waits;
+  LedgerCommits commits{store, ledger, ledger_io.get_executor(), {.deadline = 10s, .retry = 500ms}, waits.schedule()};
   Answers told;
 };
 
@@ -118,46 +114,35 @@ TEST(LedgerCommits, AnAnswerLeavesNoWaitForTheDeadline) {
   for (const auto answer : {Ledger::Answer::committed, Ledger::Answer::too_many_ranges, Ledger::Answer::refused, Ledger::Answer::unknown}) {
     SCOPED_TRACE(static_cast<int>(answer));
     Bed b;
-    dannan::test::SteppedTime time;
-    LedgerCommits commits(b.store, b.ledger, b.ledger_io.get_executor(), {.deadline = 10s, .retry = 500ms},
-                          [&](std::chrono::milliseconds after, std::function<void()> then) {
-                            dannan::contract::TimeWait::start(b.ledger_io.get_executor(), time, time.now() + after, std::move(then));
-                          });
-    auto t = std::make_unique<Transaction>(b.store.begin());
-    ASSERT_EQ(b.store.insert(*t, 1, "a", {}, Row{"v"}, nullptr), Store::Inserted::inserted);
-    commits.commit(std::move(t), b.client_io.get_executor(), [&](Commits::Answer a) { b.told.push_back(a); });
-    b.run();
-    EXPECT_EQ(time.watchers(), 1u);
+    b.insert("a", "v");
+    EXPECT_TRUE(b.waits.booked(10s));
     b.decide(0, answer, 700);
     EXPECT_EQ(b.told.size(), 1u);
-    EXPECT_EQ(time.watchers(), 0u);
-    // One that is left passes while its io context is there.
-    time.advance(10s);
-    b.run();
+    EXPECT_EQ(b.waits.live(), 0u);
   }
 }
 
-// Nor does stopping: a commit waiting to read its rows again lets that wait go.
+// Nor does stopping, whatever a commit is waiting for: its answer, or to read
+// its rows again.
+TEST(LedgerCommits, StoppingLeavesNoWaitForAnAnswer) {
+  Bed b;
+  b.insert("a", "v");
+  EXPECT_EQ(b.waits.live(), 1u);
+  b.commits.stop();
+  EXPECT_EQ(b.waits.live(), 0u);
+  b.run();
+  EXPECT_EQ(b.told, Answers{Commits::Answer::unknown});
+}
+
 TEST(LedgerCommits, StoppingLeavesNoWaitToReadAgain) {
   Bed b;
-  dannan::test::SteppedTime time;
-  LedgerCommits commits(b.store, b.ledger, b.ledger_io.get_executor(), {.deadline = 10s, .retry = 500ms},
-                        [&](std::chrono::milliseconds after, std::function<void()> then) {
-                          dannan::contract::TimeWait::start(b.ledger_io.get_executor(), time, time.now() + after, std::move(then));
-                        });
-  auto t = std::make_unique<Transaction>(b.store.begin());
-  ASSERT_EQ(b.store.insert(*t, 1, "a", {}, Row{"v"}, nullptr), Store::Inserted::inserted);
-  commits.commit(std::move(t), b.client_io.get_executor(), [&](Commits::Answer a) { b.told.push_back(a); });
-  b.run();
+  b.insert("a", "v");
   b.decide(0, Ledger::Answer::unknown);
   b.tell_read(0, std::nullopt);
-  EXPECT_GE(time.watchers(), 1u);
-  commits.stop();
+  EXPECT_TRUE(b.waits.booked(500ms));
+  b.commits.stop();
   b.run();
-  EXPECT_EQ(time.watchers(), 0u);
-  // One that is left passes while its io context is there.
-  time.advance(10s);
-  b.run();
+  EXPECT_EQ(b.waits.live(), 0u);
 }
 
 // The executor rule: the answer is posted, never given inside a call.
@@ -233,8 +218,8 @@ TEST(LedgerCommits, AnUnknownCommitHoldsItsLocksUntilItsRowsAreRead) {
   b.tell_read(0, std::nullopt);
   EXPECT_EQ(b.ledger.reads.size(), 1u);
   EXPECT_EQ(b.met("a"), Store::Inserted::locked);
-  ASSERT_EQ(b.waits.back().first, 500ms);
-  b.waits.back().second();
+  ASSERT_TRUE(b.waits.booked(500ms));
+  b.waits.run();
   ASSERT_EQ(b.ledger.reads.size(), 2u);
   EXPECT_EQ(b.commits.unsettled(), 1u);
 
@@ -287,9 +272,8 @@ TEST(LedgerCommits, ACommitOfTooManyRangesIsRolledBackAtOnce) {
 TEST(LedgerCommits, AClientIsAnsweredByTheDeadlineAndOnlyOnce) {
   Bed b;
   b.insert("a", "1");
-  ASSERT_EQ(b.waits.size(), 1u);
-  EXPECT_EQ(b.waits[0].first, 10s);
-  b.waits[0].second();
+  EXPECT_EQ(b.waits.delays(), std::vector<std::chrono::milliseconds>{10s});
+  b.waits.run();
   b.run();
   EXPECT_EQ(b.told, Answers{Commits::Answer::unknown});
   EXPECT_EQ(b.met("a"), Store::Inserted::locked);
@@ -298,8 +282,8 @@ TEST(LedgerCommits, AClientIsAnsweredByTheDeadlineAndOnlyOnce) {
   EXPECT_EQ(b.met("a"), Store::Inserted::duplicate);
 }
 
-// The deadline's wait goes on for its ten seconds; the client's io context may be
-// gone by then.
+// A commit may be settled long after its client is answered, whose io context
+// may be gone by then.
 TEST(LedgerCommits, NothingOfTheClientsIsKeptOnceItIsAnswered) {
   Bed b;
   auto t = std::make_unique<Transaction>(b.store.begin());
@@ -314,8 +298,8 @@ TEST(LedgerCommits, NothingOfTheClientsIsKeptOnceItIsAnswered) {
   b.client_io.poll();
   EXPECT_EQ(b.told, Answers{Commits::Answer::committed});
   EXPECT_TRUE(b.client_io.stopped());
-  ASSERT_EQ(b.waits.size(), 1u);
-  b.waits[0].second();
+  // What is left of its waits, if any, tells it nothing more.
+  b.waits.run();
   EXPECT_EQ(b.told.size(), 1u);
 }
 

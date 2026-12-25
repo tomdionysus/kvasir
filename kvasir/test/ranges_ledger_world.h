@@ -59,8 +59,8 @@ struct LedgerBed {
     return *one;
   }
   boost::asio::any_io_executor executor() { return world.sim().io.get_executor(); }
-  RangeProposer::Schedule schedule() {
-    return [this](std::chrono::milliseconds after, std::function<void()> then) { world.sim().after(static_cast<uint64_t>(after.count()), std::move(then)); };
+  dannan::contract::Schedule schedule() {
+    return [this](std::chrono::milliseconds after, std::function<void()> then) { return world.sim().schedule_cancel(after, std::move(then)); };
   }
 
   Told commit(size_t at, Store::Prepared writes) {

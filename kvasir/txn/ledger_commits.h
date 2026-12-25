@@ -13,6 +13,7 @@
 #include <memory>
 #include <set>
 
+#include "dannan/contract/completion.h"
 #include "kvasir/txn/commits.h"
 #include "kvasir/txn/ledger.h"
 #include "kvasir/txn/store.h"
@@ -26,14 +27,11 @@
 //
 // Thread safety: commit() is safe from any thread; everything else runs on the
 // executor it is built with, the ledger's. It outlives the answers the ledger
-// owes it and the waits it scheduled.
+// owes it, and is stopped before it goes.
 namespace kvasir::txn {
 
 class LedgerCommits final : public Commits {
  public:
-  // A wait the caller's clock runs: the simulator's schedule, or a timer.
-  using Schedule = std::function<void(std::chrono::milliseconds, std::function<void()>)>;
-
   struct Settings {
     // A client is answered by then, unknown if nothing else is known.
     std::chrono::milliseconds deadline{10'000};
@@ -41,13 +39,13 @@ class LedgerCommits final : public Commits {
     std::chrono::milliseconds retry{500};
   };
 
-  LedgerCommits(Store& store, Ledger& ledger, boost::asio::any_io_executor executor, Settings settings, Schedule schedule);
+  LedgerCommits(Store& store, Ledger& ledger, boost::asio::any_io_executor executor, Settings settings, dannan::contract::Schedule schedule);
 
   void commit(std::unique_ptr<Transaction> transaction, boost::asio::any_io_executor executor, Done done) override;
 
   // Before the ledger goes: every client still waiting is answered unknown, a
-  // commit not yet sent is refused, and nothing more is read. What was not
-  // settled keeps its locks, and goes with the store.
+  // commit not yet sent is refused, nothing more is read, and no wait is left on
+  // the clock. What was not settled keeps its locks, and goes with the store.
   void stop();
 
   // Commits that hold their locks still, answered or not.
@@ -59,6 +57,8 @@ class LedgerCommits final : public Commits {
   void decided(const std::shared_ptr<Commit>& commit, Ledger::Answer answer, uint64_t stamp);
   void settle(const std::shared_ptr<Commit>& commit);
   void read(const std::shared_ptr<Commit>& commit, std::optional<Ledger::Agreed> agreed);
+  // Takes back what it waits for.
+  static void unwait(Commit& commit);
   // Tells the client, unless it has been told.
   static void tell(const std::shared_ptr<Commit>& commit, Answer answer);
 
@@ -66,7 +66,7 @@ class LedgerCommits final : public Commits {
   Ledger& _ledger;
   boost::asio::any_io_executor _executor;
   const Settings _settings;
-  const Schedule _schedule;
+  const dannan::contract::Schedule _schedule;
   std::set<std::shared_ptr<Commit>> _open;
   bool _stopped = false;
 };
