@@ -100,6 +100,7 @@ add_library(kvasir STATIC
   server/node.cpp
   server/node_settings.cpp
   server/pool_checker.cpp
+  server/sessions.cpp
   server/sign_in.cpp
   server/statistics.cpp
   server/storage.cpp

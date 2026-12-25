@@ -36,6 +36,7 @@ add_executable(kvasir_tests
   server_storage_test.cpp
   server_node_settings_test.cpp
   server_pool_checker_test.cpp
+  server_sessions_test.cpp
   server_sign_in_test.cpp
   sql_lexer_test.cpp
   sql_parser_test.cpp
