@@ -188,6 +188,12 @@ Store::Wait Store::wait(uint64_t waiter, uint64_t holder, std::function<void()> 
   return Wait::waiting;
 }
 
+Store::Used Store::use_table(Transaction&, uint64_t, Use, size_t, uint64_t*) { return Used::used; }
+
+size_t Store::uses(const Transaction&) const { return 0; }
+
+bool Store::close_table(Transaction&, uint64_t, uint64_t*) { return true; }
+
 void Store::stop_waiting(uint64_t waiter) {
   dannan::contract::Lock lock(_mutex);
   _waits.erase(waiter);

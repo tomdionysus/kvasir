@@ -205,6 +205,26 @@ class Store {
   // The waiter gives up (its timeout, its session's end); `wake` is dropped.
   void stop_waiting(uint64_t waiter);
 
+  // The tables a transaction uses, reads included, which a change to a table's
+  // definition waits for (MySQL's metadata locks). Kept until the transaction
+  // ends, whatever becomes of the statement that used them; rollback_to()
+  // gives up those first used since its place. FOR UPDATE is a write, FOR
+  // SHARE a read.
+  enum class Use : uint8_t { read, write };
+  // `closed`: a definition is about to change, and `t` does not use the table
+  // yet; `holder` is set to the transaction changing it. `deadlock`: `t` only
+  // read the table and that change waits for `t`, or `t` was chosen to end a
+  // circle of waits. In both, what `t` came to use since it used `before`
+  // tables is given up: a statement uses all of its tables or none.
+  enum class Used : uint8_t { used, closed, deadlock };
+  Used use_table(Transaction& t, uint64_t table, Use use, size_t before, uint64_t* holder = nullptr);
+  // How many uses `t` has made so far.
+  size_t uses(const Transaction& t) const;
+  // `t` is about to change the table's definition: nobody new may use it until
+  // `t` ends. False, with `holder` set to one of them, while another
+  // transaction uses it or is closing it; the table stays closed meanwhile.
+  bool close_table(Transaction& t, uint64_t table, uint64_t* holder = nullptr);
+
   // UPDATE: the row under `key` becomes `row` under `new_key` (the same key
   // unless its primary key changed), holding the unique names given. Locks
   // both keys and the names; a duplicate is judged as for insert, the row's

@@ -2381,6 +2381,204 @@ TEST(ExecSessionTables, ACommitIsRefusedWhenItsTableIsGone) {
   b.expect_refused("COMMIT", 1213, "40001", "Table definition has changed; try restarting transaction");
 }
 
+// Whether `sql` must wait for another transaction, and for a definition.
+bool waits_for_definition(DrivenSession& s, const std::string& sql) {
+  try {
+    run(s, sql);
+  } catch (const LockWaitNeeded& wait) {
+    return wait.what_for() == LockWaitNeeded::For::definition;
+  }
+  return false;
+}
+
+// The manual's "Metadata Locking", observed on MySQL 8.4.13 (2026-12-25): a
+// change to a table's definition waits for every open transaction that read or
+// wrote the table, having changed nothing meanwhile, and goes through once they
+// end.
+TEST(ExecSessionTables, ADefinitionWaitsForTheTransactionsUsingItsTable) {
+  for (const char* use : {"SELECT v FROM t WHERE id = 1", "SELECT COUNT(*) FROM t", "SELECT 1 FROM u, t", "SELECT 1 FROM u WHERE v IN (SELECT v FROM t)",
+                          "SELECT v FROM t FOR SHARE", "INSERT INTO t VALUES (9, 9)", "UPDATE t SET v = 5 WHERE id = 1", "DELETE FROM t WHERE id = 1",
+                          "UPDATE t, u SET t.v = 5", "INSERT INTO u SELECT id + 10, v FROM t"})
+    for (const char* ddl : {"DROP TABLE t", "DROP TABLE u, t", "TRUNCATE TABLE t", "DROP DATABASE pt", "ALTER DATABASE pt COLLATE utf8mb4_bin"}) {
+      SCOPED_TRACE(std::string(use) + " / " + ddl);
+      TableBed b;
+      auto other = b.other();
+      run(b.s, "CREATE TABLE t (id INT PRIMARY KEY, v INT)");
+      run(b.s, "CREATE TABLE u (id INT PRIMARY KEY, v INT)");
+      run(b.s, "INSERT INTO t VALUES (1, 1), (2, 2)");
+      run(b.s, "INSERT INTO u VALUES (1, 1)");
+      run(b.s, "BEGIN");
+      run(b.s, use);
+      EXPECT_TRUE(waits_for_definition(other, ddl));
+      EXPECT_FALSE(run(b.s, "SELECT v FROM t").result->rows.empty());
+      run(b.s, "COMMIT");
+      run(other, ddl);
+    }
+}
+
+// Observed: these neither wait nor hold anything up.
+TEST(ExecSessionTables, WhatDoesNotWaitForADefinition) {
+  TableBed b;
+  auto other = b.other();
+  run(b.s, "CREATE TABLE t (id INT PRIMARY KEY, v INT)");
+  run(b.s, "CREATE TABLE u (id INT)");
+  run(b.s, "BEGIN");
+  run(b.s, "SELECT v FROM t");
+  b.expect_refused("SELECT * FROM nosuch", 1146, "42S02", "Table 'pt.nosuch' doesn't exist");
+  EXPECT_EQ(refusal(other, "CREATE TABLE t (id INT)").code, 1050);
+  run(other, "CREATE TABLE IF NOT EXISTS t (id INT)");
+  run(other, "CREATE TABLE n LIKE t");
+  // A look at a definition, or in information_schema, holds nothing.
+  run(b.s, "SHOW CREATE TABLE u");
+  run(b.s, "SELECT table_name FROM information_schema.tables WHERE table_name = 'u'");
+  run(b.s, "PREPARE p FROM 'SELECT * FROM u'");
+  run(other, "DROP TABLE u");
+  // A transaction's own change commits it first.
+  run(b.s, "DROP TABLE t");
+}
+
+// Observed: a waiting change holds up those that come after it, on its table
+// alone; a refused or given up one lets them on.
+TEST(ExecSessionTables, NewUsersWaitBehindAWaitingDefinition) {
+  TableBed b;
+  auto ddl = b.other();
+  auto late = b.other();
+  run(b.s, "CREATE TABLE t (id INT PRIMARY KEY, v INT)");
+  run(b.s, "CREATE TABLE u (id INT)");
+  run(b.s, "INSERT INTO t VALUES (1, 1)");
+  run(b.s, "BEGIN");
+  run(b.s, "SELECT v FROM t");
+  std::optional<LockWaitNeeded> waiting;
+  try {
+    run(ddl, "DROP TABLE t");
+  } catch (const LockWaitNeeded& wait) {
+    waiting = wait;
+  }
+  ASSERT_TRUE(waiting);
+  EXPECT_TRUE(ddl.wait_for_lock(*waiting, [] {}));
+  for (const char* sql : {"SELECT v FROM t", "INSERT INTO t VALUES (2, 2)", "SELECT 1 FROM u, t", "TRUNCATE t"}) {
+    SCOPED_TRACE(sql);
+    EXPECT_TRUE(waits_for_definition(late, sql));
+  }
+  run(late, "SELECT * FROM u");
+  // The one waited for reads on.
+  EXPECT_EQ(column_of(run(b.s, "SELECT v FROM t")), (std::vector<std::string>{"1"}));
+  ddl.give_up_waiting(*waiting);
+  EXPECT_EQ(column_of(run(late, "SELECT v FROM t")), (std::vector<std::string>{"1"}));
+  // Its table gone, one that waited is told so.
+  EXPECT_TRUE(waits_for_definition(ddl, "DROP TABLE t"));
+  EXPECT_TRUE(waits_for_definition(late, "SELECT v FROM t"));
+  run(b.s, "COMMIT");
+  run(ddl, "DROP TABLE t");
+  EXPECT_EQ(refusal(late, "SELECT v FROM t").code, 1146);
+}
+
+// Observed: a session that waited and went away, or ran something else, holds
+// nobody up.
+TEST(ExecSessionTables, AWaitingDefinitionEndsWithItsSession) {
+  TableBed b;
+  auto late = b.other();
+  run(b.s, "CREATE TABLE t (id INT)");
+  run(b.s, "BEGIN");
+  run(b.s, "SELECT * FROM t");
+  {
+    auto ddl = b.other();
+    EXPECT_TRUE(waits_for_definition(ddl, "DROP TABLE t"));
+    EXPECT_TRUE(waits_for_definition(late, "SELECT * FROM t"));
+  }
+  run(late, "SELECT * FROM t");
+  auto ddl = b.other();
+  EXPECT_TRUE(waits_for_definition(ddl, "DROP TABLE t"));
+  run(ddl, "SELECT 1");
+  run(late, "SELECT * FROM t");
+}
+
+// Observed: 1213 at once for a transaction that only read the table and would
+// now write it, FOR UPDATE being a write; the change then goes through. One
+// that wrote it already goes on.
+TEST(ExecSessionTables, AReaderADefinitionWaitsForCannotTurnWriter) {
+  for (const char* write : {"UPDATE t SET v = 9 WHERE id = 2", "SELECT v FROM t WHERE id = 2 FOR UPDATE", "INSERT INTO t VALUES (3, 3)"}) {
+    SCOPED_TRACE(write);
+    TableBed b;
+    auto other = b.other();
+    run(b.s, "CREATE TABLE t (id INT PRIMARY KEY, v INT)");
+    run(b.s, "INSERT INTO t VALUES (1, 1), (2, 2)");
+    run(b.s, "BEGIN");
+    run(b.s, "SELECT v FROM t WHERE id = 1 FOR UPDATE");
+    EXPECT_TRUE(waits_for_definition(other, "DROP TABLE t"));
+    run(b.s, write);
+    run(b.s, "ROLLBACK");
+    run(b.s, "BEGIN");
+    EXPECT_TRUE(waits_for_definition(b.s, "SELECT v FROM t WHERE id = 1"));
+    run(other, "SELECT 1");
+    run(b.s, "SELECT v FROM t WHERE id = 1");
+    EXPECT_TRUE(waits_for_definition(other, "DROP TABLE t"));
+    run(b.s, "SELECT v FROM t WHERE id = 2 FOR SHARE");
+    b.expect_refused(write, 1213, "40001", "Deadlock found when trying to get lock; try restarting transaction");
+    EXPECT_FALSE(b.s.in_transaction());
+    run(other, "DROP TABLE t");
+  }
+}
+
+// Observed: a first statement that fails (1062, 1054) still uses its table;
+// one that had to wait gives up the tables it had opened.
+TEST(ExecSessionTables, AFailedStatementUsesItsTables) {
+  TableBed b;
+  auto other = b.other();
+  run(b.s, "CREATE TABLE t (id INT PRIMARY KEY)");
+  run(b.s, "CREATE TABLE u (id INT PRIMARY KEY)");
+  run(b.s, "INSERT INTO t VALUES (1)");
+  for (const auto& [sql, code] : std::vector<std::pair<const char*, int>>{{"INSERT INTO t VALUES (1)", 1062}, {"SELECT nosuch FROM t", 1054}}) {
+    SCOPED_TRACE(sql);
+    run(b.s, "BEGIN");
+    EXPECT_EQ(refusal(b.s, sql).code, code);
+    EXPECT_TRUE(waits_for_definition(other, "DROP TABLE t"));
+    run(other, "SELECT 1");
+    run(b.s, "COMMIT");
+  }
+  auto third = b.other();
+  run(b.s, "BEGIN");
+  run(b.s, "SELECT * FROM t");
+  EXPECT_TRUE(waits_for_definition(other, "DROP TABLE t"));
+  run(third, "BEGIN");
+  EXPECT_TRUE(waits_for_definition(third, "SELECT 1 FROM u, t"));
+  auto fourth = b.other();
+  run(fourth, "DROP TABLE u");
+}
+
+// Observed: ROLLBACK TO SAVEPOINT gives up the tables first used after it.
+TEST(ExecSessionTables, ASavepointGivesUpItsTables) {
+  TableBed b;
+  auto other = b.other();
+  run(b.s, "CREATE TABLE t (id INT)");
+  run(b.s, "CREATE TABLE u (id INT)");
+  run(b.s, "BEGIN");
+  run(b.s, "SELECT * FROM t");
+  run(b.s, "SAVEPOINT s");
+  run(b.s, "SELECT * FROM u");
+  EXPECT_TRUE(waits_for_definition(other, "DROP TABLE u"));
+  run(b.s, "ROLLBACK TO s");
+  run(other, "DROP TABLE u");
+  EXPECT_TRUE(waits_for_definition(other, "DROP TABLE t"));
+}
+
+// Observed: two changes naming the same tables in opposite orders queue, and
+// the second finds them gone.
+TEST(ExecSessionTables, TwoDefinitionsInOppositeOrders) {
+  TableBed b;
+  auto first = b.other();
+  auto second = b.other();
+  run(b.s, "CREATE TABLE t (id INT)");
+  run(b.s, "CREATE TABLE u (id INT)");
+  run(b.s, "BEGIN");
+  run(b.s, "SELECT 1 FROM t, u");
+  EXPECT_TRUE(waits_for_definition(first, "DROP TABLE t, u"));
+  EXPECT_TRUE(waits_for_definition(second, "DROP TABLE u, t"));
+  run(b.s, "COMMIT");
+  run(first, "DROP TABLE t, u");
+  EXPECT_EQ(refusal(second, "DROP TABLE u, t").code, 1051);
+}
+
 // A snapshot older than a table cannot read it (observed: 1412, locking reads
 // and UPDATE too); INSERT can write it, and READ COMMITTED reads it.
 TEST(ExecSessionTables, ASnapshotOlderThanATableCannotReadIt) {

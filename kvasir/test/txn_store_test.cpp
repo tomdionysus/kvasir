@@ -376,6 +376,161 @@ TEST(TxnStore, AFailedStatementRestoresWhatItChanged) {
   EXPECT_EQ(s.insert(other, 1, "k9", {"u:a"}, row("o"), nullptr), Store::Inserted::locked);
 }
 
+// The manual's "Metadata Locking", and MySQL 8.4.13 as observed: a change to a
+// table's definition waits for the transactions that use the table, and those
+// that come after it wait behind it.
+TEST(TxnStore, AClosedTableWaitsForThoseThatUseIt) {
+  Store s;
+  auto reader = s.begin();
+  auto writer = s.begin();
+  EXPECT_EQ(s.use_table(reader, 1, Store::Use::read, 0), Store::Used::used);
+  EXPECT_EQ(s.use_table(writer, 1, Store::Use::write, 0), Store::Used::used);
+  auto ddl = s.begin();
+  uint64_t holder = 0;
+  int woken = 0;
+  EXPECT_FALSE(s.close_table(ddl, 1, &holder));
+  EXPECT_TRUE(holder == reader.id() || holder == writer.id());
+  // A use is something held: the wait is for it.
+  EXPECT_EQ(s.wait(ddl.id(), reader.id(), [&] { ++woken; }), Store::Wait::waiting);
+  // Those that use it go on; one that comes now waits for the change.
+  EXPECT_EQ(s.use_table(reader, 1, Store::Use::read, s.uses(reader)), Store::Used::used);
+  EXPECT_EQ(s.use_table(writer, 1, Store::Use::write, s.uses(writer)), Store::Used::used);
+  EXPECT_EQ(s.use_table(writer, 1, Store::Use::read, s.uses(writer)), Store::Used::used);
+  auto late = s.begin();
+  EXPECT_EQ(s.use_table(late, 1, Store::Use::read, 0, &holder), Store::Used::closed);
+  EXPECT_EQ(holder, ddl.id());
+  int late_woken = 0;
+  EXPECT_EQ(s.wait(late.id(), holder, [&] { ++late_woken; }), Store::Wait::waiting);
+  // Another table is nobody's business.
+  EXPECT_EQ(s.use_table(late, 2, Store::Use::write, 0), Store::Used::used);
+  EXPECT_TRUE(s.commit(reader));
+  EXPECT_EQ(woken, 1);
+  EXPECT_FALSE(s.close_table(ddl, 1, &holder));
+  EXPECT_EQ(holder, writer.id());
+  EXPECT_EQ(s.wait(ddl.id(), holder, [&] { ++woken; }), Store::Wait::waiting);
+  s.rollback(writer);
+  EXPECT_EQ(woken, 2);
+  EXPECT_TRUE(s.close_table(ddl, 1));
+  // Still closed until the change ends.
+  EXPECT_EQ(s.use_table(late, 1, Store::Use::read, s.uses(late)), Store::Used::closed);
+  EXPECT_EQ(late_woken, 0);
+  s.rollback(ddl);
+  EXPECT_EQ(late_woken, 1);
+  EXPECT_EQ(s.use_table(late, 1, Store::Use::read, s.uses(late)), Store::Used::used);
+}
+
+// Observed: a transaction that only read the table and would now write it gets
+// 1213 at once while a change waits for it.
+TEST(TxnStore, AReaderOfAClosedTableCannotTurnWriter) {
+  Store s;
+  auto t = s.begin();
+  auto ddl = s.begin();
+  EXPECT_EQ(s.use_table(t, 1, Store::Use::read, 0), Store::Used::used);
+  EXPECT_FALSE(s.close_table(ddl, 1));
+  EXPECT_EQ(s.use_table(t, 1, Store::Use::write, s.uses(t)), Store::Used::deadlock);
+  EXPECT_EQ(s.use_table(t, 1, Store::Use::read, s.uses(t)), Store::Used::used);
+}
+
+// Observed: a statement that cannot open one of its tables gives up the others
+// it opened, and keeps what the transaction used before it.
+TEST(TxnStore, AStatementUsesAllOfItsTablesOrNone) {
+  Store s;
+  auto t = s.begin();
+  auto user = s.begin();
+  auto ddl = s.begin();
+  EXPECT_EQ(s.use_table(user, 3, Store::Use::read, 0), Store::Used::used);
+  EXPECT_FALSE(s.close_table(ddl, 3));
+  EXPECT_EQ(s.use_table(t, 1, Store::Use::read, 0), Store::Used::used);
+  const auto before = s.uses(t);
+  EXPECT_EQ(s.use_table(t, 2, Store::Use::read, before), Store::Used::used);
+  auto other = s.begin();
+  EXPECT_FALSE(s.close_table(other, 2));
+  int woken = 0;
+  EXPECT_EQ(s.wait(other.id(), t.id(), [&] { ++woken; }), Store::Wait::waiting);
+  EXPECT_EQ(s.use_table(t, 3, Store::Use::read, before), Store::Used::closed);
+  EXPECT_EQ(woken, 1);
+  EXPECT_TRUE(s.close_table(other, 2));
+  EXPECT_FALSE(s.close_table(other, 1));
+}
+
+// Observed: ROLLBACK TO SAVEPOINT frees the tables first used after it, though
+// nothing was written, and not those used before.
+TEST(TxnStore, ASavepointGivesUpTheTablesUsedAfterIt) {
+  Store s;
+  auto t = s.begin();
+  EXPECT_EQ(s.use_table(t, 1, Store::Use::read, 0), Store::Used::used);
+  const auto place = s.savepoint(t);
+  EXPECT_EQ(s.use_table(t, 1, Store::Use::read, s.uses(t)), Store::Used::used);
+  EXPECT_EQ(s.use_table(t, 2, Store::Use::read, s.uses(t)), Store::Used::used);
+  auto ddl = s.begin();
+  uint64_t holder = 0;
+  EXPECT_FALSE(s.close_table(ddl, 2, &holder));
+  int woken = 0;
+  EXPECT_EQ(s.wait(ddl.id(), holder, [&] { ++woken; }), Store::Wait::waiting);
+  s.rollback_to(t, place);
+  EXPECT_EQ(woken, 1);
+  EXPECT_TRUE(s.close_table(ddl, 2));
+  EXPECT_FALSE(s.close_table(ddl, 1));
+}
+
+// A statement undone keeps its tables (observed: a first INSERT refused with
+// 1062 still holds up a DROP).
+TEST(TxnStore, AStatementUndoneKeepsItsTables) {
+  Store s;
+  auto t = s.begin();
+  s.begin_statement(t);
+  EXPECT_EQ(s.use_table(t, 1, Store::Use::write, 0), Store::Used::used);
+  s.undo_statement(t);
+  auto ddl = s.begin();
+  EXPECT_FALSE(s.close_table(ddl, 1));
+}
+
+// A circle is found through any of those a change waits for, not only the one
+// it was told of.
+TEST(TxnStore, ACircleThroughAnyUserOfAClosedTable) {
+  Store s;
+  auto a = s.begin();
+  auto b = s.begin();
+  auto ddl = s.begin();
+  EXPECT_EQ(s.use_table(a, 1, Store::Use::read, 0), Store::Used::used);
+  EXPECT_EQ(s.use_table(b, 1, Store::Use::read, 0), Store::Used::used);
+  EXPECT_TRUE(s.close_table(ddl, 2));
+  uint64_t holder = 0;
+  EXPECT_FALSE(s.close_table(ddl, 1, &holder));
+  EXPECT_EQ(s.wait(ddl.id(), holder, [] {}), Store::Wait::waiting);
+  auto& unnamed = holder == a.id() ? b : a;
+  EXPECT_EQ(s.use_table(unnamed, 2, Store::Use::read, s.uses(unnamed), &holder), Store::Used::closed);
+  EXPECT_EQ(s.wait(unnamed.id(), holder, [] {}), Store::Wait::deadlock);
+}
+
+// Observed: where the change's own wait closes the circle, it is the
+// transaction waiting for it that gets 1213, and the change goes through.
+TEST(TxnStore, ACircleAChangeClosesEndsWithTheOther) {
+  Store s;
+  auto a = s.begin();
+  auto c = s.begin();
+  auto ddl = s.begin();
+  EXPECT_EQ(s.use_table(a, 1, Store::Use::read, 0), Store::Used::used);
+  EXPECT_EQ(s.use_table(c, 2, Store::Use::read, 0), Store::Used::used);
+  uint64_t holder = 0;
+  EXPECT_FALSE(s.close_table(ddl, 1, &holder));
+  EXPECT_EQ(s.wait(ddl.id(), holder, [] {}), Store::Wait::waiting);
+  EXPECT_EQ(s.use_table(c, 1, Store::Use::read, s.uses(c), &holder), Store::Used::closed);
+  int c_woken = 0;
+  EXPECT_EQ(s.wait(c.id(), holder, [&] { ++c_woken; }), Store::Wait::waiting);
+  EXPECT_TRUE(s.commit(a));
+  EXPECT_TRUE(s.close_table(ddl, 1));
+  EXPECT_FALSE(s.close_table(ddl, 2, &holder));
+  EXPECT_EQ(holder, c.id());
+  int woken = 0;
+  EXPECT_EQ(s.wait(ddl.id(), holder, [&] { ++woken; }), Store::Wait::waiting);
+  EXPECT_EQ(c_woken, 1);
+  EXPECT_EQ(s.use_table(c, 1, Store::Use::read, s.uses(c)), Store::Used::deadlock);
+  s.rollback(c);
+  EXPECT_EQ(woken, 1);
+  EXPECT_TRUE(s.close_table(ddl, 2));
+}
+
 // InnoDB's lock waits ("InnoDB Locking", "Deadlocks in InnoDB"): a writer
 // meeting another's lock waits until that transaction ends; a wait that
 // would close a cycle is a deadlock.
