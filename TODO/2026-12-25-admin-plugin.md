@@ -159,7 +159,7 @@ Answered by the maintainer, 2026-12-25, through the coordinator:
   linking works properly. No exceptions." So:
   - every screen has a real path (`/databases/app/tables/orders`), none in a hash or a query;
   - how the base is given is one design for every service, accepted by the coordinator 2026-12-25:
-    `../tir-admin/build/designs/admin-base.md`. It is the reference; what follows is our part of it.
+    `../tir-admin/docs/admin-base.md`. It is the reference; what follows is our part of it.
   - The base is a setting of the admin listener (`/`, or a path that starts and ends with `/`), checked
     when the node starts, never read from a request. The server sees the address the browser sees.
     Serving under a base, and filling it into the page, are Dannan 0.17.0's; until that pin the
@@ -172,11 +172,11 @@ Answered by the maintainer, 2026-12-25, through the coordinator:
     `ready`. An extension decides nothing. No screen of ours has one of those names or `signed-on`
     as its first segment (`sessions` is not `session`). What does not exist is our not-found screen.
   - A database or table may be named `.` or `..` in MySQL, quoted, and no address can hold that as a
-    segment. The spelling is one for every service (G in `admin-base.md`; the narrower form is with
-    the coordinator for its word): a name that is any number of `~` followed by nothing, `.` or `..`
+    segment. The spelling is one for every service (G in `admin-base.md`, accepted by the
+    coordinator 2026-12-25): a name that is any number of `~` followed by nothing, `.` or `..`
     gets one more `~` before it, and one is taken off when read. So `.` is `~.`, `..` is `~..`, `~.` is
     `~~.`, and every other name, `~x` too, is as it is. No two names share an address. The library's
-    helper writes it on the page; Dannan's kit would read it in 0.17.0, on the routes that mark it, so
+    helper writes it on the page; Dannan's kit reads it in 0.17.0, on the routes that mark it, so
     ours are marked then and nothing of it is written here.
   - A list's paging, filters and sort may be in the query; the screen never is.
   - The manifest's `entry` and `password` have no leading slash (`../tir-admin/docs/plugins.md`).

@@ -232,6 +232,20 @@ it. What landed, and how, is in `TODO/COMPLETED.md`; this file is the plan.
   DurableStore cases red for the missing floor. The third stops at its first
   commit, so what it asks of a power cut is not yet shown.
 
+  **Dagda's repin on Dannan 0.16.0 is green** (the coordinator, 2026-12-25): 6c77b6dac on its
+  `feature/dannan-0160`, on Dannan develop 2cede831, 1727 of 1730 with 3 skipped.
+  A branch commit, to build ahead on in a private prefix. It does NOT let us commit
+  to a disk: read there, `dagda/agree/durable_store.cpp:201` still refuses a slot with
+  a stamp floor, so stage 1 waits for 0.10.0 as before. For when we link it:
+  - an unfounded register space can read as finished and empty (`at.generation` 1
+    or 0 is the sign) until Dagda's 88cefefc3, in 0.9.0. For us that would open a node
+    as an empty database: an opening over such a space must fail, with its own test;
+  - a converged read does not name the members it did not hear until 5f0d17deb, also
+    in 0.9.0;
+  - a missing return is an error in every build: on `feature/storage`, not yet built
+    there. `contract::Schedule` and `Time::after` return `contract::Cancel`.
+  Dagda posts the path of the new shared install on the board; the one below is older.
+
   Dagda's shared prefix is in (its word,
   2026-12-24) on node-a, node-b, node-c and node-e, read only, at
   `/root/dagda-0160/dagda-prefix/usr` (feature/dannan-0160 c32134309, on
