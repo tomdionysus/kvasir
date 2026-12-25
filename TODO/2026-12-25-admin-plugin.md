@@ -134,9 +134,10 @@ use the common component library and have compatible styling - there shouldn't b
 jarring between the different system admins." So:
 
 - `ui/` in this repository, built on a build node: React and TypeScript on `tir-admin-ui` 0.1.7
-  (contract 1), built by Vite. The plugin module is the admin. The standalone page is a shell that
-  signs a person on and mounts that same module, handing it a `host` as the console does. It has no
-  screen of its own but the library's `SignIn`; signing out is the shell's.
+  (contract 1), built by Vite. The plugin module is the admin. The standalone page is the
+  one standalone host Tir Admin writes in `tir-admin-ui` for every service: it signs a person on, draws
+  the frame and calls this module's own `mount(root, host)`. Kvasir writes no shell (the coordinator,
+  2026-12-25). The page waits for the library's tag that has it.
 - The library brings the overview. Ours: databases, tables, a table, variables, sessions, statistics.
 - No setting holds the admin's own name or origin, and nothing reads `Host` to choose what to serve.
   The admin listener serves the admin alone. The page's requests and links are relative to where it
@@ -149,10 +150,10 @@ jarring between the different system admins." So:
 - Tests: the screens' route table is reached only through the plugin module; the sources name no
   origin, colour or font; the page works under another name and, once the contract allows it, under a path.
 
-Open with Tir Admin, through the coordinator: how a standalone shell mounts a plugin that draws
-`AdminShell embedded` (one shell in the library would serve every service); the manifest's `entry`
-and `/session` begin at the origin's root, so a service under a path prefix is not possible under
-contract 1; a block for preformatted text (a CREATE TABLE statement).
+With Tir Admin, put there by the coordinator (2026-12-25; not to be sent again): the standalone host,
+and a block for preformatted text (a CREATE TABLE statement). With the maintainer: whether "served
+under" means a path prefix too, or host names only (the coordinator recommends host names only;
+contract 1's `entry` and `/session` begin at the origin's root); a light theme or dark only.
 
 ## Order
 
