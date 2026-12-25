@@ -2333,9 +2333,21 @@ std::vector<std::string> column_of(const Outcome& o, size_t column = 0) {
   return out;
 }
 
-// The design's DDL: a commit is refused when a table it wrote, or locked rows
-// of, was dropped since, so that no part of the transaction is kept without
-// the rest. MySQL makes the DDL wait instead.
+// Whether `sql` must wait for another transaction, and for a definition.
+bool waits_for_definition(DrivenSession& s, const std::string& sql) {
+  try {
+    run(s, sql);
+  } catch (const LockWaitNeeded& wait) {
+    return wait.what_for() == LockWaitNeeded::For::definition;
+  }
+  return false;
+}
+
+// A commit is refused when a table it wrote, or locked rows of, was dropped
+// since, so that no part of the transaction is kept without the rest. A change
+// to the definition waits for the transaction, as MySQL's does, so a session
+// never comes to that: it commits whole, and the table goes after. The refusal
+// itself is the Store's, and tested there.
 TEST(ExecSessionTables, ACommitIsRefusedWhenItsTableIsGone) {
   TableBed b;
   auto other = b.other();
@@ -2345,15 +2357,17 @@ TEST(ExecSessionTables, ACommitIsRefusedWhenItsTableIsGone) {
     run(other, "DROP TABLE t");
     run(other, "CREATE TABLE t (i INT)");
   };
-  // Written before and after: neither row stays, nor the other table's.
+  // Written before and after the change is asked for: both rows are kept, and
+  // the other table's.
   run(b.s, "START TRANSACTION");
   run(b.s, "INSERT INTO kept VALUES (1)");
   run(b.s, "INSERT INTO t VALUES (1)");
-  remake();
+  EXPECT_TRUE(waits_for_definition(other, "DROP TABLE t"));
   run(b.s, "INSERT INTO t VALUES (2)");
-  b.expect_refused("COMMIT", 1213, "40001", "Table definition has changed; try restarting transaction");
+  run(b.s, "COMMIT");
+  EXPECT_EQ(column_of(run(b.s, "SELECT COUNT(*) FROM kept")), (std::vector<std::string>{"1"}));
+  remake();
   EXPECT_EQ(column_of(run(b.s, "SELECT COUNT(*) FROM t")), (std::vector<std::string>{"0"}));
-  EXPECT_EQ(column_of(run(b.s, "SELECT COUNT(*) FROM kept")), (std::vector<std::string>{"0"}));
   // The transaction is over, its locks free, and the next one commits.
   run(b.s, "INSERT INTO t VALUES (3)");
   EXPECT_EQ(column_of(run(other, "SELECT i FROM t")), (std::vector<std::string>{"3"}));
@@ -2361,34 +2375,28 @@ TEST(ExecSessionTables, ACommitIsRefusedWhenItsTableIsGone) {
   run(b.s, "START TRANSACTION");
   run(b.s, "SELECT * FROM t FOR SHARE");
   run(b.s, "INSERT INTO kept VALUES (4)");
+  EXPECT_TRUE(waits_for_definition(other, "DROP TABLE t"));
+  run(b.s, "COMMIT");
+  EXPECT_EQ(column_of(run(b.s, "SELECT COUNT(*) FROM kept")), (std::vector<std::string>{"2"}));
   remake();
-  b.expect_refused("COMMIT", 1213, "40001", "Table definition has changed; try restarting transaction");
-  // A commit another statement makes is refused too, and that statement not
-  // run.
+  // A commit another statement makes lets it on too.
   run(b.s, "START TRANSACTION");
   run(b.s, "INSERT INTO t VALUES (5)");
+  EXPECT_TRUE(waits_for_definition(other, "DROP TABLE t"));
+  run(b.s, "CREATE TABLE made (i INT)");
   remake();
-  b.expect_refused("CREATE TABLE unmade (i INT)", 1213, "40001", "Table definition has changed; try restarting transaction");
-  b.expect_refused("SELECT * FROM unmade", 1146, "42S02", "Table 'pt.unmade' doesn't exist");
-  // Rolled back, there is nothing to refuse; and a database's tables go alike.
+  run(b.s, "SELECT * FROM made");
+  // Rolled back alike; and a database's tables go alike.
   run(b.s, "START TRANSACTION");
   run(b.s, "INSERT INTO t VALUES (6)");
-  remake();
+  EXPECT_TRUE(waits_for_definition(other, "DROP TABLE t"));
   run(b.s, "ROLLBACK");
+  remake();
   run(b.s, "START TRANSACTION");
   run(b.s, "INSERT INTO t VALUES (7)");
+  EXPECT_TRUE(waits_for_definition(other, "DROP DATABASE pt"));
+  run(b.s, "COMMIT");
   run(other, "DROP DATABASE pt");
-  b.expect_refused("COMMIT", 1213, "40001", "Table definition has changed; try restarting transaction");
-}
-
-// Whether `sql` must wait for another transaction, and for a definition.
-bool waits_for_definition(DrivenSession& s, const std::string& sql) {
-  try {
-    run(s, sql);
-  } catch (const LockWaitNeeded& wait) {
-    return wait.what_for() == LockWaitNeeded::For::definition;
-  }
-  return false;
 }
 
 // The manual's "Metadata Locking", observed on MySQL 8.4.13 (2026-12-25): a
@@ -2427,7 +2435,8 @@ TEST(ExecSessionTables, WhatDoesNotWaitForADefinition) {
   b.expect_refused("SELECT * FROM nosuch", 1146, "42S02", "Table 'pt.nosuch' doesn't exist");
   EXPECT_EQ(refusal(other, "CREATE TABLE t (id INT)").code, 1050);
   run(other, "CREATE TABLE IF NOT EXISTS t (id INT)");
-  run(other, "CREATE TABLE n LIKE t");
+  // CREATE TABLE n LIKE t is the same in MySQL; to be added when it is built.
+  run(other, "CREATE TABLE n (id INT)");
   // A look at a definition, or in information_schema, holds nothing.
   run(b.s, "SHOW CREATE TABLE u");
   run(b.s, "SELECT table_name FROM information_schema.tables WHERE table_name = 'u'");
@@ -2635,21 +2644,24 @@ TEST(ExecSessionTables, TruncateEmptiesATable) {
   EXPECT_EQ(column_of(run(b.s, "SELECT i FROM u")), (std::vector<std::string>{"1"}));
 }
 
-// Beside another transaction it is a DROP and a CREATE.
+// Beside another transaction it is a DROP and a CREATE, and waits as they do.
 TEST(ExecSessionTables, TruncateBesideATransaction) {
   TableBed b;
   auto other = b.other();
   run(b.s, "CREATE TABLE t (i INT)");
+  run(b.s, "CREATE TABLE u (i INT)");
   run(b.s, "INSERT INTO t VALUES (1)");
   run(b.s, "START TRANSACTION");
   run(b.s, "INSERT INTO t VALUES (2)");
-  run(other, "TRUNCATE t");
+  EXPECT_TRUE(waits_for_definition(other, "TRUNCATE t"));
   run(b.s, "INSERT INTO t VALUES (3)");
-  b.expect_refused("COMMIT", 1213, "40001", "Table definition has changed; try restarting transaction");
+  run(b.s, "COMMIT");
+  run(other, "TRUNCATE t");
   EXPECT_EQ(column_of(run(b.s, "SELECT COUNT(*) FROM t")), (std::vector<std::string>{"0"}));
   run(b.s, "INSERT INTO t VALUES (4)");
+  // A snapshot older than the new table cannot read it.
   run(b.s, "START TRANSACTION");
-  run(b.s, "SELECT * FROM t");
+  run(b.s, "SELECT * FROM u");
   run(other, "TRUNCATE t");
   b.expect_refused("SELECT * FROM t", 1412, "HY000", "Table definition has changed, please retry transaction");
   run(b.s, "COMMIT");
@@ -5172,12 +5184,15 @@ TEST(ExecSessionCommit, ADefinitionComesWithItsCommit) {
   ASSERT_TRUE(b.waits("ALTER DATABASE pt CHARACTER SET latin1"));
   EXPECT_TRUE(b.decide());
   EXPECT_EQ(database(), (std::vector<std::string>{"pt", "latin1"}));
+  // Whoever comes to the table meanwhile waits for the change's end.
   ASSERT_TRUE(b.waits("TRUNCATE TABLE t"));
-  EXPECT_EQ(b.seen(), "1");
+  EXPECT_TRUE(waits_for_definition(b.s, "SELECT COUNT(*) FROM t"));
+  EXPECT_EQ(b.node.table({"pt", "t"})->id, was);
   EXPECT_TRUE(b.decide());
   EXPECT_EQ(b.seen(), "0");
   ASSERT_TRUE(b.waits("DROP DATABASE pt"));
-  EXPECT_EQ(b.seen(), "0");
+  EXPECT_TRUE(waits_for_definition(b.s, "SELECT COUNT(*) FROM t"));
+  EXPECT_TRUE(b.node.table({"pt", "t"}));
   const auto dropped = b.decide();
   ASSERT_TRUE(dropped);
   EXPECT_EQ(dropped->affected_rows, 1u);

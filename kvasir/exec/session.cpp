@@ -406,6 +406,7 @@ Session::~Session() {
   if (_waiting) _rows.stop_waiting(*_waiting);
   if (_transaction) _rows.rollback(*_transaction);
   if (_deciding) _rows.rollback(*_deciding);
+  drop_definition();
 }
 
 bool Session::wait_for_lock(const LockWaitNeeded& wait, std::function<void()> wake) {
@@ -430,6 +431,7 @@ bool Session::wait_for_lock(const LockWaitNeeded& wait, std::function<void()> wa
 void Session::give_up_waiting(const LockWaitNeeded& wait) {
   _rows.stop_waiting(wait.waiter());
   _waiting.reset();
+  drop_definition();
   // The statement is over: what it would have used up is gone with it.
   if (!_in_transaction) _next = {};
   record_error(er_lock_wait_timeout, "Lock wait timeout exceeded; try restarting transaction");
@@ -457,6 +459,7 @@ txn::Transaction& Session::transaction() {
   if (!_transaction) {
     if (!_in_transaction) open_characteristics();
     _transaction = std::make_unique<txn::Transaction>(_rows.begin());
+    _uses_before = 0;
     // Without autocommit the first statement opens the transaction.
     if (!_variables.number("autocommit")) _in_transaction = true;
   }
@@ -556,8 +559,38 @@ void Session::begin_definition() {
   refuse_read_only();
 }
 
+void Session::drop_definition() {
+  if (_defining) _rows.rollback(*_defining);
+  _defining.reset();
+}
+
+std::optional<catalog::Table> Session::open_table(const catalog::TableName& name, txn::Store::Use use) {
+  using Used = txn::Store::Used;
+  for (;;) {
+    auto found = _catalog.table(name);
+    // To prepare a statement is not to use its tables (observed).
+    if (!found || _typing) return found;
+    auto& t = transaction();
+    uint64_t holder = 0;
+    switch (_rows.use_table(t, found->id, use, _uses_before, &holder)) {
+      case Used::used:
+        break;
+      case Used::closed:
+        throw LockWaitNeeded(t.id(), holder, LockWaitNeeded::For::definition);
+      case Used::deadlock:
+        // Rolled back whole once the statement has let go of it.
+        _deadlocked = true;
+        throw commit_refused();
+    }
+    // It may have been dropped or made anew before it was used.
+    const auto now = _catalog.table(name);
+    if (now && now->id == found->id) return now;
+  }
+}
+
 Outcome Session::define(const std::function<Outcome(txn::Transaction&)>& change) {
-  auto t = std::make_unique<txn::Transaction>(_rows.begin());
+  // One that waited goes on with the locks and closed tables it has.
+  auto t = _defining ? std::move(_defining) : std::make_unique<txn::Transaction>(_rows.begin());
   try {
     auto outcome = change(*t);
     // IF EXISTS and IF NOT EXISTS may leave nothing to commit.
@@ -566,6 +599,10 @@ Outcome Session::define(const std::function<Outcome(txn::Transaction&)>& change)
     else
       _rows.rollback(*t);
     return outcome;
+  } catch (const LockWaitNeeded&) {
+    // It has written nothing yet: the catalog's changes take every lock first.
+    _defining = std::move(t);
+    throw;
   } catch (...) {
     _rows.rollback(*t);
     throw;
@@ -575,6 +612,7 @@ Outcome Session::define(const std::function<Outcome(txn::Transaction&)>& change)
 void Session::rollback() {
   if (_transaction) _rows.rollback(*_transaction);
   _transaction.reset();
+  drop_definition();
   _savepoints.clear();
   _in_transaction = false;
   _current = {};
@@ -1225,6 +1263,8 @@ Outcome Session::execute_whole(const sql::Statement& statement) {
   // error among them.
   if (_deciding || !std::holds_alternative<std::monostate>(_kept)) throw std::logic_error("a statement was run before the last one's commit was answered");
   _waiting.reset();
+  _uses_before = _transaction ? _rows.uses(*_transaction) : 0;
+  _deadlocked = false;
   _previous = std::move(_warnings);
   _warnings.clear();
   const auto literals = std::exchange(_literals, {}).all();
@@ -1235,6 +1275,7 @@ Outcome Session::execute_whole(const sql::Statement& statement) {
     auto outcome = run(statement);
     // One a subquery opened, in a statement with no table of its own.
     end_statement(false);
+    drop_definition();
     if (outcome.result) {
       _row_count = -1;
       _found_rows = outcome.result->rows.size();
@@ -1248,6 +1289,8 @@ Outcome Session::execute_whole(const sql::Statement& statement) {
     _kept = std::move(outcome);
   } catch (const SqlError& e) {
     end_statement(true);
+    drop_definition();
+    if (std::exchange(_deadlocked, false)) rollback();
     _warnings.insert(_warnings.begin(), literals.begin(), literals.end());
     _warnings.insert(_warnings.end(), e.before().begin(), e.before().end());
     _warnings.push_back({"Error", e.code(), e.what()});
@@ -2607,6 +2650,19 @@ std::vector<std::vector<Value>> Session::Queries::query_rows(const sql::Select& 
   return rows;
 }
 
+namespace {
+
+// How a SELECT uses a table of its FROM: FOR UPDATE's are written.
+txn::Store::Use use_of(const sql::Select& select, const sql::TableRef& ref) {
+  const auto& name = ref.alias.empty() ? ref.name.back() : ref.alias;
+  const bool written = std::any_of(select.locking.begin(), select.locking.end(), [&](const auto& clause) {
+    return clause.exclusive && (clause.of.empty() || std::find(clause.of.begin(), clause.of.end(), name) != clause.of.end());
+  });
+  return written ? txn::Store::Use::write : txn::Store::Use::read;
+}
+
+}  // namespace
+
 Outcome Session::select_from_table(const sql::Select& select) {
   if (std::any_of(select.locking.begin(), select.locking.end(), [](const auto& clause) { return clause.exclusive; })) refuse_read_only(select.from);
   if (select.from.size() > 1 || select.from.front().is_join()) return select_joined(select);
@@ -2625,7 +2681,7 @@ Outcome Session::select_from_table(const sql::Select& select) {
     // It uses up SET TRANSACTION's, with no transaction to open (observed).
     if (table && !_describing) _next = {};
   } else {
-    table = _catalog.table({database, from.name.back()});
+    table = open_table({database, from.name.back()}, use_of(select, from));
   }
   if (!table) {
     if (!_catalog.database(database)) throw SqlError(er_bad_db_error, "42000", "Unknown database '" + database + "'");
@@ -3006,13 +3062,14 @@ struct JoinFrom {
 namespace {
 
 using DatabaseOf = std::function<std::string(const std::vector<std::string>&)>;
+using TableOf = std::function<std::optional<catalog::Table>(const std::string& database, const sql::TableRef&)>;
 
 // The joined tables of a FROM clause: each table found (1146, 1049), named
 // once (1066); USING's and NATURAL's columns paired and merged (1054 'from
 // clause'); each ON typed over its own join's tables (1054, 1052 'on
 // clause'); an outer join's inner side marked as possibly NULL.
-std::unique_ptr<JoinFrom> join_from(const std::vector<sql::TableRef>& references, const catalog::Catalog& catalog, const DatabaseOf& database_of,
-                                    const EvalSettings& settings, const std::function<View(const sql::TableRef&)>& derived) {
+std::unique_ptr<JoinFrom> join_from(const std::vector<sql::TableRef>& references, const catalog::Catalog& catalog, const TableOf& table_of,
+                                    const DatabaseOf& database_of, const EvalSettings& settings, const std::function<View(const sql::TableRef&)>& derived) {
   using Join = sql::TableRef::Join;
   auto from = std::make_unique<JoinFrom>();
   auto& leaves = from->leaves;
@@ -3034,7 +3091,7 @@ std::unique_ptr<JoinFrom> join_from(const std::vector<sql::TableRef>& references
         database = database_of(ref.name);
         if (is_information_schema(database))
           throw SqlError(er_not_supported_yet, "42000", "This version of Kvasir doesn't yet support 'joins over information_schema'");
-        auto table = catalog.table({database, ref.name.back()});
+        auto table = table_of(database, ref);
         if (!table) {
           if (!catalog.database(database)) throw SqlError(er_bad_db_error, "42000", "Unknown database '" + database + "'");
           throw SqlError(1146, "42S02", "Table '" + database + "." + ref.name.back() + "' doesn't exist");
@@ -3500,8 +3557,9 @@ void Session::lock_join(JoinFrom& from, const std::vector<const sql::Select::Loc
 Outcome Session::select_joined(const sql::Select& select) {
   auto settings = eval_settings();
   auto from = join_from(
-      select.from, _catalog, [&](const std::vector<std::string>& name) { return database_of(name); }, settings,
-      [&](const sql::TableRef& ref) { return derived_view(ref); });
+      select.from, _catalog,
+      [&](const std::string& database, const sql::TableRef& ref) { return open_table({database, ref.name.back()}, use_of(select, ref)); },
+      [&](const std::vector<std::string>& name) { return database_of(name); }, settings, [&](const sql::TableRef& ref) { return derived_view(ref); });
   if (is_grouped(select)) return select_groups(select, nullptr, "", from.get());
   auto& leaves = from->leaves;
   const auto& root = from->root;
@@ -4262,7 +4320,7 @@ Outcome Session::insert(const sql::Statement& statement) {
   const auto database = database_of(in.table);
   refuse_information_schema(database);
   refuse_read_only();
-  const auto table = _catalog.table({database, in.table.back()});
+  const auto table = open_table({database, in.table.back()}, txn::Store::Use::write);
   if (!table) {
     if (!_catalog.database(database)) throw SqlError(er_bad_db_error, "42000", "Unknown database '" + database + "'");
     throw SqlError(1146, "42S02", "Table '" + database + "." + in.table.back() + "' doesn't exist");
@@ -4617,8 +4675,8 @@ Outcome Session::change_joined(const sql::Statement& statement) {
   const auto& c = statement.change;
   auto settings = eval_settings();
   auto from = join_from(
-      c.from, _catalog, [&](const std::vector<std::string>& name) { return database_of(name); }, settings,
-      [&](const sql::TableRef& ref) { return derived_view(ref); });
+      c.from, _catalog, [&](const std::string& database, const sql::TableRef& ref) { return open_table({database, ref.name.back()}, txn::Store::Use::read); },
+      [&](const std::vector<std::string>& name) { return database_of(name); }, settings, [&](const sql::TableRef& ref) { return derived_view(ref); });
   auto& leaves = from->leaves;
   for (const auto& leaf : leaves) refuse_information_schema(leaf->database);
   const JoinedColumns& columns = *from->columns;
@@ -4666,6 +4724,11 @@ Outcome Session::change_joined(const sql::Statement& statement) {
     if (leaves[l]->view)
       throw SqlError(1288, "HY000",
                      "The target table " + leaves[l]->columns->qualifier() + " of the " + (deleting ? "DELETE" : "UPDATE") + " is not updatable");
+  for (const auto l : changed) {
+    const auto& leaf = *leaves[l];
+    const auto now = open_table({leaf.database, leaf.table.name}, txn::Store::Use::write);
+    if (!now || now->id != leaf.table.id) throw definition_changed();
+  }
   if (c.where) in_clause("where clause", [&] { evaluator.type(*c.where); });
 
   // Changed tables locked as UPDATE locks them, the others shared; a
@@ -4777,7 +4840,7 @@ Outcome Session::change_rows(const sql::Statement& statement) {
   if (c.multiple()) return change_joined(statement);
   const auto database = database_of(c.table.name);
   refuse_information_schema(database);
-  const auto table = _catalog.table({database, c.table.name.back()});
+  const auto table = open_table({database, c.table.name.back()}, txn::Store::Use::write);
   if (!table) {
     if (!_catalog.database(database)) throw SqlError(er_bad_db_error, "42000", "Unknown database '" + database + "'");
     throw SqlError(1146, "42S02", "Table '" + database + "." + c.table.name.back() + "' doesn't exist");
@@ -5699,8 +5762,8 @@ void Session::settle_parameters(const sql::Statement& s) {
     if (change.multiple()) {
       attempt([&] {
         const auto from = join_from(
-            change.from, _catalog, [&](const std::vector<std::string>& name) { return database_of(name); }, settings,
-            [&](const sql::TableRef& ref) { return derived_view(ref); });
+            change.from, _catalog, [&](const std::string& database, const sql::TableRef& ref) { return _catalog.table({database, ref.name.back()}); },
+            [&](const std::vector<std::string>& name) { return database_of(name); }, settings, [&](const sql::TableRef& ref) { return derived_view(ref); });
         const auto evaluator = over(*from->columns);
         for (const auto& [path, value] : change.set)
           attempt([&] {

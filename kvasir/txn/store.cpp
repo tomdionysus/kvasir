@@ -121,13 +121,36 @@ void Store::release(Transaction& t) {
   t._statement_locks.clear();
   t._statement_ranges.clear();
   t._snapshot.reset();
+  give_up_uses(t, 0);
+  for (const auto table : t._closed) {
+    const auto it = _users.find(table);
+    it->second.closed_by = 0;
+    if (it->second.users.empty()) _users.erase(it);
+  }
+  t._closed.clear();
+  _victims.erase(t._id);
   _snapshots.erase(t._id);
   _refused.erase(t._id);
+}
+
+bool Store::give_up_uses(Transaction& t, size_t count) {
+  const bool any = t._uses.size() > count;
+  while (t._uses.size() > count) {
+    const auto table = t._uses.back().table;
+    t._uses.pop_back();
+    if (std::any_of(t._uses.begin(), t._uses.end(), [&](const auto& u) { return u.table == table; })) continue;
+    const auto it = _users.find(table);
+    it->second.users.erase(t._id);
+    if (it->second.users.empty() && it->second.closed_by == 0) _users.erase(it);
+  }
+  return any;
 }
 
 bool Store::holds_anything(uint64_t holder) const {
   for (const auto& [name, h] : _locks)
     if (h.exclusive == holder || h.shared.contains(holder)) return true;
+  for (const auto& [table, u] : _users)
+    if (u.closed_by == holder || u.users.contains(holder)) return true;
   return std::any_of(_ranges.begin(), _ranges.end(), [&](const RangeLock& r) { return r.holder == holder; });
 }
 
@@ -174,25 +197,114 @@ std::vector<std::function<void()>> Store::waking(uint64_t holder) {
   return wakes;
 }
 
-Store::Wait Store::wait(uint64_t waiter, uint64_t holder, std::function<void()> wake) {
-  dannan::contract::Lock lock(_mutex);
-  if (!holds_anything(holder)) return Wait::free;
-  // Follow what the holder waits for: back at the waiter is a cycle.
-  for (uint64_t at = holder;;) {
-    if (at == waiter) return Wait::deadlock;
-    const auto next = _waits.find(at);
-    if (next == _waits.end()) break;
-    at = next->second.holder;
+std::vector<uint64_t> Store::waited_for(uint64_t waiter, uint64_t holder) const {
+  std::vector<uint64_t> all{holder};
+  for (const auto& [table, u] : _users)
+    if (u.closed_by == waiter)
+      for (const auto user : u.users)
+        if (user != waiter && user != holder) all.push_back(user);
+  return all;
+}
+
+std::optional<uint64_t> Store::circle(uint64_t waiter, uint64_t holder) const {
+  std::vector<uint64_t> next = waited_for(waiter, holder);
+  std::set<uint64_t> seen;
+  while (!next.empty()) {
+    const auto at = next.back();
+    next.pop_back();
+    if (!seen.insert(at).second) continue;
+    const auto wait = _waits.find(at);
+    if (wait == _waits.end()) continue;
+    for (const auto after : waited_for(at, wait->second.holder)) {
+      if (after == waiter) return at;
+      next.push_back(after);
+    }
   }
-  _waits[waiter] = {holder, std::move(wake)};
+  return std::nullopt;
+}
+
+Store::Wait Store::wait(uint64_t waiter, uint64_t holder, std::function<void()> wake) {
+  std::vector<std::function<void()>> wakes;
+  {
+    dannan::contract::Lock lock(_mutex);
+    if (!holds_anything(holder)) return Wait::free;
+    if (holder == waiter) return Wait::deadlock;
+    const auto uses_any = [&](uint64_t id) { return std::any_of(_users.begin(), _users.end(), [&](const auto& u) { return u.second.users.contains(id); }); };
+    const bool closing = std::any_of(_users.begin(), _users.end(), [&](const auto& u) { return u.second.closed_by == waiter; });
+    std::vector<std::pair<uint64_t, Waiting>> victims;
+    while (const auto last = circle(waiter, holder)) {
+      // One that uses tables and waits for a change to a definition waits to
+      // use one more, and will ask for it again.
+      const auto wait = _waits.find(*last);
+      if (!closing || wait->second.holder != waiter || !uses_any(*last)) {
+        // Ending the others would not help: they wait on.
+        for (auto& [id, waiting] : victims) _waits[id] = std::move(waiting);
+        return Wait::deadlock;
+      }
+      victims.emplace_back(*last, std::move(wait->second));
+      _waits.erase(wait);
+    }
+    for (auto& [id, waiting] : victims) {
+      _victims.insert(id);
+      wakes.push_back(std::move(waiting.wake));
+    }
+    _waits[waiter] = {holder, std::move(wake)};
+  }
+  for (auto& w : wakes) w();
   return Wait::waiting;
 }
 
-Store::Used Store::use_table(Transaction&, uint64_t, Use, size_t, uint64_t*) { return Used::used; }
+Store::Used Store::use_table(Transaction& t, uint64_t table, Use use, size_t before, uint64_t* holder) {
+  std::vector<std::function<void()>> wakes;
+  auto answer = Used::used;
+  {
+    dannan::contract::Lock lock(_mutex);
+    bool reads = false, writes = false, read_before = false;
+    for (size_t i = 0; i < t._uses.size(); ++i) {
+      if (t._uses[i].table != table) continue;
+      reads = true;
+      writes = writes || t._uses[i].write;
+      read_before = read_before || i < before;
+    }
+    const auto it = _users.find(table);
+    const uint64_t closed_by = it == _users.end() ? 0 : it->second.closed_by;
+    const bool covered = use == Use::read ? reads : writes;
+    if (covered) return Used::used;
+    if (closed_by != 0 && closed_by != t._id) {
+      answer = read_before || _victims.contains(t._id) ? Used::deadlock : Used::closed;
+      if (holder) *holder = closed_by;
+      if (give_up_uses(t, before)) wakes = waking(t._id);
+    } else {
+      _victims.erase(t._id);
+      t._uses.push_back({table, use == Use::write});
+      _users[table].users.insert(t._id);
+    }
+  }
+  for (auto& wake : wakes) wake();
+  return answer;
+}
 
-size_t Store::uses(const Transaction&) const { return 0; }
+size_t Store::uses(const Transaction& t) const {
+  dannan::contract::Lock lock(_mutex);
+  return t._uses.size();
+}
 
-bool Store::close_table(Transaction&, uint64_t, uint64_t*) { return true; }
+bool Store::close_table(Transaction& t, uint64_t table, uint64_t* holder) {
+  dannan::contract::Lock lock(_mutex);
+  auto& u = _users[table];
+  if (u.closed_by != 0 && u.closed_by != t._id) {
+    if (holder) *holder = u.closed_by;
+    return false;
+  }
+  u.closed_by = t._id;
+  t._closed.insert(table);
+  for (const auto user : u.users)
+    if (user != t._id) {
+      if (holder) *holder = user;
+      return false;
+    }
+  return true;
+}
 
 void Store::stop_waiting(uint64_t waiter) {
   dannan::contract::Lock lock(_mutex);
@@ -388,7 +500,7 @@ void Store::undo_writes(Transaction& t, size_t place) {
   }
 }
 
-size_t Store::savepoint(Transaction& t) {
+Store::Place Store::savepoint(Transaction& t) {
   dannan::contract::Lock lock(_mutex);
   // The undo of the statement before the first savepoint is of no more use.
   if (!t._savepoints) t._undo.clear();
@@ -396,15 +508,20 @@ size_t Store::savepoint(Transaction& t) {
   t._statement_start = t._undo.size();
   t._statement_locks.clear();
   t._statement_ranges.clear();
-  return t._undo.size();
+  return {t._undo.size(), t._uses.size()};
 }
 
-void Store::rollback_to(Transaction& t, size_t place) {
-  dannan::contract::Lock lock(_mutex);
-  undo_writes(t, place);
-  t._statement_start = t._undo.size();
-  t._statement_locks.clear();
-  t._statement_ranges.clear();
+void Store::rollback_to(Transaction& t, Place place) {
+  std::vector<std::function<void()>> wakes;
+  {
+    dannan::contract::Lock lock(_mutex);
+    undo_writes(t, place.undo);
+    t._statement_start = t._undo.size();
+    t._statement_locks.clear();
+    t._statement_ranges.clear();
+    if (give_up_uses(t, place.uses)) wakes = waking(t._id);
+  }
+  for (auto& wake : wakes) wake();
 }
 
 void Store::forget_savepoints(Transaction& t) {

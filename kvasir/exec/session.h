@@ -268,8 +268,16 @@ class Session : private VariableSource {
   // hands it over.
   bool hand_over();
   // A DDL statement's change of the catalog, in a transaction of its own that
-  // is handed over when it wrote something, and dropped when it throws.
+  // is handed over when it wrote something, and dropped when it throws; one
+  // that has to wait keeps it for its next run, so that nobody comes to use
+  // the tables it has closed.
   Outcome define(const std::function<Outcome(txn::Transaction&)>& change);
+  void drop_definition();
+  // The table of that name, for the statement at hand to use, nothing when
+  // there is none. Its transaction uses it from here until it ends, so its
+  // definition stays (MySQL's metadata lock): LockWaitNeeded while a change to
+  // that is under way, or SqlError 1213 when that waits for this transaction.
+  std::optional<catalog::Table> open_table(const catalog::TableName& name, txn::Store::Use use);
   Outcome create_database(const sql::Statement& statement);
   Outcome alter_database(const sql::Statement& statement);
   Outcome drop_database(const sql::Statement& statement);
@@ -406,6 +414,12 @@ class Session : private VariableSource {
   const dannan::contract::WallClock& _clock;
   // The transaction under way, if any: an explicit one, or a statement's.
   std::unique_ptr<txn::Transaction> _transaction;
+  // How many uses of tables it had made when the statement at hand began, and
+  // whether that statement was refused as a deadlock's victim.
+  size_t _uses_before = 0;
+  bool _deadlocked = false;
+  // A DDL statement's, while it waits to be run again.
+  std::unique_ptr<txn::Transaction> _defining;
   // Between CommitNeeded and commit_answered(): the transaction handed over,
   // until it is taken, and how its statement ended, nothing for one that is to
   // be run again.
@@ -528,7 +542,7 @@ class Session : private VariableSource {
   // had not used a table yet and so had none.
   struct Savepoint {
     std::string name;
-    std::optional<size_t> place;
+    std::optional<txn::Store::Place> place;
   };
   std::vector<Savepoint> _savepoints;
   void set_savepoint(const std::string& name);

@@ -93,6 +93,15 @@ class Transaction {
   std::vector<std::pair<std::string, bool>> _statement_locks;
   // Range locks the statement took, by their ids.
   std::vector<uint64_t> _statement_ranges;
+  // The tables it uses, in the order it came to use them; one read first and
+  // written later is there twice.
+  struct TableUse {
+    uint64_t table = 0;
+    bool write = false;
+  };
+  std::vector<TableUse> _uses;
+  // The tables whose definitions it is changing.
+  std::set<uint64_t> _closed;
 };
 
 class Store {
@@ -179,10 +188,15 @@ class Store {
   void begin_statement(Transaction& t);
   void undo_statement(Transaction& t);
   // A place in the transaction, between statements, that rollback_to() can
-  // undo its writes back to. It keeps its locks and its snapshot. Places after
-  // the one rolled back to no longer stand.
-  size_t savepoint(Transaction& t);
-  void rollback_to(Transaction& t, size_t place);
+  // undo its writes back to. It keeps its locks and its snapshot, and gives up
+  // the tables it came to use since. Places after the one rolled back to no
+  // longer stand.
+  struct Place {
+    size_t undo = 0;
+    size_t uses = 0;
+  };
+  Place savepoint(Transaction& t);
+  void rollback_to(Transaction& t, Place place);
   // No place given so far is needed again: what they kept is dropped.
   void forget_savepoints(Transaction& t);
 
@@ -199,7 +213,11 @@ class Store {
   // called once, on the thread that releases them (commit, rollback, or a
   // statement undone), and must only post. A wait that would close a cycle
   // of waits is a deadlock and is not made; a holder that holds nothing now
-  // is free, and nothing is waited for.
+  // is free, and nothing is waited for. A waiter that has closed a table waits
+  // for everyone who uses it, whichever of them is named; and where it is its
+  // wait that would close the cycle, it is made, and the transaction waiting
+  // for the closed table is woken instead, to be told of a deadlock by
+  // use_table().
   enum class Wait : uint8_t { waiting, deadlock, free };
   Wait wait(uint64_t waiter, uint64_t holder, std::function<void()> wake);
   // The waiter gives up (its timeout, its session's end); `wake` is dropped.
@@ -354,6 +372,11 @@ class Store {
     uint64_t exclusive = 0;
     std::set<uint64_t> shared;
   };
+  // Who uses a table, and who is changing its definition (0: nobody).
+  struct TableUsers {
+    std::set<uint64_t> users;
+    uint64_t closed_by = 0;
+  };
   struct RangeLock {
     uint64_t id = 0;
     uint64_t holder = 0;
@@ -372,7 +395,15 @@ class Store {
   void fold_written(const std::vector<std::pair<uint64_t, std::string>>& written) DANNAN_REQUIRES(_mutex);
   // Another transaction holding a range lock over `key`, if any.
   std::optional<uint64_t> range_holder(const Transaction& t, uint64_t table, const std::string& key) const DANNAN_REQUIRES(_mutex);
-  // Whether `holder` holds any lock or range now.
+  // Gives up what `t` came to use after its first `count` uses; whether that
+  // was anything.
+  bool give_up_uses(Transaction& t, size_t count) DANNAN_REQUIRES(_mutex);
+  // Everyone `waiter` waits for.
+  std::vector<uint64_t> waited_for(uint64_t waiter, uint64_t holder) const DANNAN_REQUIRES(_mutex);
+  // On the way from `holder` along the waits back to `waiter`, the last before
+  // it; nothing when they do not lead there.
+  std::optional<uint64_t> circle(uint64_t waiter, uint64_t holder) const DANNAN_REQUIRES(_mutex);
+  // Whether `holder` holds any lock or range, or uses or closes a table, now.
   bool holds_anything(uint64_t holder) const DANNAN_REQUIRES(_mutex);
   // The names locked for `t` in `mode`, recording each for the statement's
   // undo.
@@ -415,6 +446,9 @@ class Store {
   std::map<std::string, Holders> _locks DANNAN_GUARDED_BY(_mutex);
   std::vector<RangeLock> _ranges DANNAN_GUARDED_BY(_mutex);
   uint64_t _next_range DANNAN_GUARDED_BY(_mutex) = 1;
+  std::map<uint64_t, TableUsers> _users DANNAN_GUARDED_BY(_mutex);
+  // Transactions chosen to end a circle, until they are told.
+  std::set<uint64_t> _victims DANNAN_GUARDED_BY(_mutex);
   uint64_t _last_commit DANNAN_GUARDED_BY(_mutex) = 0;
   // Transactions that held a lock in a table dropped since, and those tables.
   std::map<uint64_t, std::set<uint64_t>> _refused DANNAN_GUARDED_BY(_mutex);

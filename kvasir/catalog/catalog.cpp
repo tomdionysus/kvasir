@@ -7,6 +7,7 @@
 
 #include "kvasir/catalog/catalog.h"
 
+#include <algorithm>
 #include <utility>
 
 #include "kvasir/catalog/catalog_codec.h"
@@ -47,6 +48,9 @@ Catalog::Changed Catalog::alter_database(txn::Transaction& t, const Database& da
   const auto key = database_key(database.name);
   if (lock_database(t, database.name, holder) == Changed::locked) return Changed::locked;
   if (!_store.latest(catalog_table, key)) return Changed::missing;
+  if (const auto names = table_names(database.name))
+    for (const auto& each : *names)
+      if (const auto found = table({database.name, each}); found && !_store.close_table(t, found->id, &holder)) return Changed::locked;
   std::string duplicate;
   if (_store.update(t, catalog_table, key, key, {}, row_of(encode_database(database)), &duplicate, &holder) != Inserted::inserted) return Changed::locked;
   return Changed::done;
@@ -62,6 +66,9 @@ Catalog::Changed Catalog::drop_database(txn::Transaction& t, const std::string& 
   std::vector<std::string> keys;
   for (const auto& each : *names) keys.push_back(table_key({name, each}));
   if (!_store.lock_rows(t, catalog_table, keys, LockMode::exclusive, &holder)) return Changed::locked;
+  // All closed before any is removed: a wait leaves nothing half done.
+  for (const auto& each : *names)
+    if (const auto found = table({name, each}); found && !_store.close_table(t, found->id, &holder)) return Changed::locked;
   for (const auto& each : *names) {
     const auto found = table({name, each});
     // Dropped before its row was locked.
@@ -89,6 +96,7 @@ Catalog::Changed Catalog::drop_tables(txn::Transaction& t, const std::vector<Tab
   missing.clear();
   std::vector<std::string> keys;
   for (const auto& name : names) keys.push_back(table_key(name));
+  std::sort(keys.begin(), keys.end());
   if (!_store.lock_rows(t, catalog_table, keys, LockMode::exclusive, &holder)) return Changed::locked;
   std::vector<std::pair<TableName, uint64_t>> found;
   for (const auto& name : names) {
@@ -97,6 +105,12 @@ Catalog::Changed Catalog::drop_tables(txn::Transaction& t, const std::vector<Tab
     else
       missing.push_back(name);
   }
+  // One at a time in the order of their names, whatever order they were given
+  // in, and before one that is missing is told of (observed).
+  auto closing = found;
+  std::sort(closing.begin(), closing.end(), [](const auto& a, const auto& b) { return table_key(a.first) < table_key(b.first); });
+  for (const auto& [name, id] : closing)
+    if (!_store.close_table(t, id, &holder)) return Changed::locked;
   if (!missing.empty() && !if_exists) return Changed::missing;
   for (const auto& [name, id] : found)
     if (!remove_table(t, name, id, holder)) return Changed::locked;
@@ -108,6 +122,7 @@ Catalog::Changed Catalog::truncate_table(txn::Transaction& t, const TableName& n
   if (!_store.lock_rows(t, catalog_table, {key}, LockMode::exclusive, &holder)) return Changed::locked;
   auto held = table(name);
   if (!held) return Changed::missing;
+  if (!_store.close_table(t, held->id, &holder)) return Changed::locked;
   _store.unmake_table(t, held->id, catalog_table, id_name(held->id));
   held->auto_increment = 1;
   return write_new(t, key, std::move(*held), true, holder) ? Changed::done : Changed::locked;
