@@ -148,14 +148,17 @@ jarring between the different system admins." So:
   the library asks. What the library lacks is asked of Tir Admin, not made here.
 - The manifest carries `"password": "/session"`. The Debian package carries the built files.
 - Tests: the screens' route table is reached only through the plugin module; the sources name no
-  origin, colour or font; the page works under another name and under a path.
+  origin, colour or font; the page works under another name.
 
 Answered by the maintainer, 2026-12-25, through the coordinator:
 
-- A path prefix: "run-time base path handling and that should be in the common lib". The admin works
-  under any path prefix as at the root of a host name. `tir-admin-ui` finds the base path at run
-  time; here every asset, manifest entry, API call and link is relative or built from the library's
-  base path. Done when the library's tag that carries it exists, with a test under a prefix.
+- Where it is served: "No, drop path. Just domain. But - write in such a way as the resulting SPA does
+  not assume it's under the root (relative links etc)". (This replaces an answer earlier that day,
+  any path prefix.) So the admin is at the root of its own host name and no test mounts it under a
+  prefix, but nothing here writes an address from the root: assets resolve against the script's own
+  address, API calls are built from `host.apiBase`, in-app links go through the router's base, and
+  the manifest's `entry` and `password` have no leading slash once the contract and the kit say so.
+  The source test refuses a root-relative address.
 - The theme: "Dark and light", in `tir-admin-ui`. No colours here, so nothing to do but the tag.
 
 With Tir Admin, put there by the coordinator (not to be sent again): the standalone host, and a block

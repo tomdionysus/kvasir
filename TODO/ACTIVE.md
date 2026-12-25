@@ -532,8 +532,8 @@ for every service, and Kvasir's page waits for the tag that has it. Settled with
 coordinator the same day: sign-on is by password through Dannan's kit, or by Lugh,
 and never by a pasted token; a route that gives a bearer token and sets no cookie
 takes its own origin or a configured one. Answered later that day:
-any path prefix as well as any host name ("run-time base path handling and that
-should be in the common lib"), and "Dark and light", both in the library. The paper's "The page" has the whole.
+"No, drop path. Just domain. But - write in such a way as the resulting SPA does not
+assume it's under the root", and "Dark and light", which is the library's. The paper's "The page" has the whole.
 
 ### The first release on a disk is a cluster (2026-12-25, the maintainer)
 
