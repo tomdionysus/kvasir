@@ -78,7 +78,7 @@ class DrivenPhase : public CommandPhase {
   CommandStep drive(CommandStep step) {
     while (step.committing) {
       const auto t = take_commit();
-      step = commit_answered(_rows.commit(*t) ? txn::Commits::Answer::committed : txn::Commits::Answer::refused);
+      step = commit_answered(_rows.commit(*t) ? txn::Commits::Answer::committed : txn::Commits::Answer::table_gone);
     }
     return step;
   }

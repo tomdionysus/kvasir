@@ -469,7 +469,7 @@ namespace {
 // it is rolled back, and 1213 is what tells a client to run it again.
 SqlError definition_changed() { return SqlError(er_lock_deadlock, "40001", "Table definition has changed; try restarting transaction"); }
 
-// Another node's transaction came first to what this one wrote.
+// Another transaction's commit came first to what this one wrote.
 SqlError commit_refused() { return SqlError(er_lock_deadlock, "40001", "Deadlock found when trying to get lock; try restarting transaction"); }
 
 // Not that it failed: the client is to look before it runs it again.
@@ -486,6 +486,8 @@ SqlError commit_error(txn::Commits::Answer answer) {
   switch (answer) {
     case txn::Commits::Answer::refused:
       return commit_refused();
+    case txn::Commits::Answer::table_gone:
+      return definition_changed();
     case txn::Commits::Answer::too_many_ranges:
       return commit_too_wide();
     default:

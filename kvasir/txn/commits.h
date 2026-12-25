@@ -24,11 +24,12 @@ class Commits {
  public:
   // How it ended: committed, its rows visible and its locks gone; refused, none
   // of it having taken effect, its locks gone or going as soon as the rows it
-  // wrote are read again; unknown, when it may or may not have taken effect and
+  // wrote are read again; table_gone, refused likewise, because a table it wrote
+  // or locked rows of was dropped here since; unknown, when it may or may not have taken effect and
   // its locks are held until that is settled; or too_many_ranges, refused
   // likewise and sure to be again, because it writes more ranges than one
   // commit can (CrossRangeCommitter::Answer says why, and until when).
-  enum class Answer : uint8_t { committed, refused, unknown, too_many_ranges };
+  enum class Answer : uint8_t { committed, refused, table_gone, unknown, too_many_ranges };
   using Done = std::function<void(Answer)>;
 
   virtual ~Commits() = default;

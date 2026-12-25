@@ -33,7 +33,7 @@ void LedgerCommits::commit(std::unique_ptr<Transaction> transaction, boost::asio
   commit->client = std::move(executor);
   commit->done = std::move(done);
   auto prepared = _store.prepare(*commit->transaction);
-  if (!prepared) return tell(commit, Answer::refused);
+  if (!prepared) return tell(commit, Answer::table_gone);
   commit->writes = std::move(*prepared);
   boost::asio::post(_executor, [this, commit] { send(commit); });
 }

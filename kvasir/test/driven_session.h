@@ -40,7 +40,7 @@ class DrivenSession : public Session {
       } catch (const CommitNeeded&) {
       }
       const auto transaction = take_commit();
-      const auto answer = _store.commit(*transaction) ? txn::Commits::Answer::committed : txn::Commits::Answer::refused;
+      const auto answer = _store.commit(*transaction) ? txn::Commits::Answer::committed : txn::Commits::Answer::table_gone;
       if (auto outcome = commit_answered(answer)) return std::move(*outcome);
     }
   }

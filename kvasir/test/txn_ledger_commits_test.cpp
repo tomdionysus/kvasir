@@ -199,7 +199,7 @@ TEST(LedgerCommits, ACommitThatLostATableIsRefusedWhole) {
   b.store.drop_table(1);
   b.commits.commit(std::move(t), b.client_io.get_executor(), [&](Commits::Answer a) { b.told.push_back(a); });
   b.run();
-  EXPECT_EQ(b.told, Answers{Commits::Answer::refused});
+  EXPECT_EQ(b.told, Answers{Commits::Answer::table_gone});
   auto next = b.store.begin();
   EXPECT_EQ(b.store.insert(next, 2, "b", {}, Row{"w"}, nullptr), Store::Inserted::inserted);
   b.store.rollback(next);
@@ -213,7 +213,7 @@ TEST(LedgerCommits, ATableDroppedBeforeItRefusesItAndNothingIsSent) {
   b.commits.commit(std::move(t), b.client_io.get_executor(), [&](Commits::Answer a) { b.told.push_back(a); });
   EXPECT_TRUE(b.told.empty());
   b.run();
-  EXPECT_EQ(b.told, Answers{Commits::Answer::refused});
+  EXPECT_EQ(b.told, Answers{Commits::Answer::table_gone});
   EXPECT_TRUE(b.ledger.commits.empty());
 }
 
