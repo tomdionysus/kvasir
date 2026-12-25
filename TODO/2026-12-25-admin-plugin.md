@@ -22,7 +22,7 @@ branch and `feature/cross-range` are on it. It merges after both, on the tag.
 3. **No Dannan `Context`.** `admin::DannanRoutes` takes the node's `Nodes`, its HLC and the
    roster's votes, and a Kvasir node of one has none of them until it is a cluster. The contract
    says every service on Dannan serves `/api/v1/dannan/*`. Until then these answer 404, and the
-   plugin leaves the library's Dannan screens out. Tir Admin to be told, not yet done.
+   plugin leaves the library's Dannan screens out.
 
 ## The routes, read-only first
 
@@ -69,7 +69,7 @@ goes. `/ready` and `/health` answer from one source.
 
 ## The page
 
-`admin/` in this repository: React and TypeScript on `tir-admin-ui` 0.1.7 (contract 1), one
+`ui/` in this repository, as Lir has it, built on a build node: React and TypeScript on `tir-admin-ui` 0.1.7 (contract 1), one
 route table with two entries, the standalone page and the plugin's module, built by Vite. The
 library brings the overview. Ours: databases, tables, a table, variables, sessions, statistics.
 The manifest carries `"password": "/session"`. The Debian package carries the built files.
@@ -84,7 +84,7 @@ The manifest carries `"password": "/session"`. The Debian package carries the bu
 
 ## To settle
 
-- With Lir, whose `feature/admin-api` is ahead: the page's layout in the repository and how its
-  build reaches the package, so the stack's are alike. Its note is
-  `../lir/TODO/2026-12-23-admin-plugin.md`, not read yet.
-- With Tir Admin: what the console shows for a service that has no Dannan routes yet.
+- Lir's `feature/admin-api` is ahead: its note, `../lir/TODO/2026-12-23-admin-plugin.md`, is to
+  be read whole before the listener is written, so the stack's are alike.
+- With Tir Admin, asked 2026-12-25: whether the console and the overview take a 404 from
+  `/api/v1/dannan/*`, and whether the contract should allow it.
