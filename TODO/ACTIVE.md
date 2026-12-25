@@ -30,7 +30,7 @@ it. What landed, and how, is in `TODO/COMPLETED.md`; this file is the plan.
   1. the paper on DDL that waits: written and answered (Decisions, "DDL waits
      as MySQL's does"), `TODO/2026-12-25-ddl-waits.md`. Its probe is
      `build/ddl/mdl.py`, its answers `build/ddl/mdl.log`;
-  2. in hand: `feature/storage` built ahead on Dannan's develop, so the repin is
+  2. done, waiting for the tag: `feature/storage` built ahead on Dannan's develop, so the repin is
      quick (item 2 of "Next, in order" below). The cancellable schedule is on
      Dannan's develop since 2026-12-25 (92b859af, its gate 3240 of 3240, the
      shape final), and we build against that, with a fixture for our tests,
@@ -52,9 +52,31 @@ it. What landed, and how, is in `TODO/COMPLETED.md`; this file is the plan.
      from its constructor without stopping the storage, harmless while a refused
      opening has no pause booked.
      `build/ahead-queue.txt [filter]` waits for a core, builds on the pin and
-     runs the filter; log `build/ahead-build.log`.
-  3. then DDL that waits, its one-node step (the paper's step 1), red first, on
-     a branch off `feature/storage`;
+     runs the filter; log `build/ahead-build.log`. The coordinator accepted the
+     report (2026-12-25): the whole suite and AddressSanitizer come at the gate,
+     and neither has run since the mend;
+  3. in hand: DDL that waits, its one-node step (the paper's step 1), red first,
+     on `feature/ddl-waits` (worktree `build/wt-ddl`, off `feature/storage` at
+     1fffd6b). The code is read; no test or code is written, nothing is pushed.
+     What the reading showed:
+     - `txn::Store::_waits` holds one holder for each waiter, and `wait()` says
+       `free` when `holds_anything(holder)` is false, which looks at row and
+       range locks only: a table's use has to count there;
+     - `rollback_to()` wakes nobody and keeps locks: it has to free the uses
+       made after the savepoint, and wake;
+     - a use is a read or a write: a transaction that only read a closed table
+       and now writes it is 1213 at once, one that wrote it goes on;
+     - statements take their transaction (`Session::transaction()`) in six
+       places of `session.cpp`: a table is used there, never while a statement
+       is only described (a prepare holds nothing);
+     - the DDL side is `create_table`, `drop_table`, `truncate_table`,
+       `drop_database` and `alter_database`, each inside `define()`, which
+       already throws `LockWaitNeeded` with `For::definition`, timed by
+       `lock_wait_timeout`. The driving of waits (`server/commands.cpp`) looks
+       usable as it is.
+     Tests go in `txn_store_test.cpp`, `exec_session_test.cpp` and
+     `catalog_ddl_sim_test.cpp`, a row of the paper's MySQL table each. The
+     build scripts still name `build/wt-storage`: make copies for this tree;
   4. then the Tir Admin plugin (below; design proposed in
      `TODO/2026-12-25-admin-plugin.md`, nothing coded).
 - **Law 2 reworded** (the maintainer's "Carry it as written", relayed
@@ -63,7 +85,7 @@ it. What landed, and how, is in `TODO/COMPLETED.md`; this file is the plan.
   zero. Nothing of ours schedules background work yet.
 - **Release 0.2.1 is tagged and staged** (2026-12-24, COMPLETED.md). It waits
   on the maintainer to sign and publish; nothing is deployed without their
-  word. In hand now: storage stage 1 (below). Kvasir has one place in
+  word. Kvasir has one place in
   line: only one script of ours waits for cores at a time.
 - **Standing:** tags, version bumps, releases, package staging and deploys
   each wait for the maintainer's fresh yes. Push every commit to the forge,
