@@ -41,30 +41,26 @@ it. What landed, and how, is in `TODO/COMPLETED.md`; this file is the plan.
      DurableStore (stage 1): a node whose opening fails throws from its
      constructor without stopping the storage, harmless while a refused opening
      has no pause booked;
-  3. in hand: DDL that waits, its one-node step (the paper's step 1), red first,
-     on `feature/ddl-waits` (worktree `build/wt-ddl`, off `feature/storage` at
-     1fffd6b). The red tests are committed there and on the forge (d647676: 7 in
-     `txn_store_test.cpp`, 9 in `exec_session_test.cpp`). The Store's, the
-     session's and the catalog's sides are written over them in the worktree
-     (`store`, `session`, `catalog.cpp`), and are neither built nor committed.
-     Next, in this order:
-     - read the red run, `build/ddl-red.log`. It waits for a core through
-       `build/ddl-queue.txt [filter]`, which builds the frozen copy
-       `build/ddl-red-tree`, so the worktree is free to change. The new tests
-       should fail on behaviour, not on compiling;
-     - done: `ACommitIsRefusedWhenItsTableIsGone` and
-       `TruncateBesideATransaction` have their new scenes, in the worktree. If the
-       green run shows another older test waiting, give it one too, deleting none.
-       The refusal at commit stays tested in the Store;
-     - the green run, `DDL_TREE=wt-ddl`: the new tests with the Store's,
-       session's, catalog's and server commands' suites, once; then format
-       (`build/fmt-ddl.txt <ip> <commit>`), commit, and push to the forge;
-     - to check: KILL QUERY of a statement that waits (a search found no KILL in
-       the session or server, so probably nothing to do), and whether a first
-       statement that fails under autocommit=0 opens the transaction in MySQL's
-       status flags as it now does here;
+  3. in hand: DDL that waits, its one-node step (the paper's step 1), on
+     `feature/ddl-waits` (worktree `build/wt-ddl`, off `feature/storage` at
+     1fffd6b; the red tests d647676, on the forge). Seen red 2026-12-25 on
+     node-b: 15 of 15 new tests failed, 14 because a definition did not wait;
+     `WhatDoesNotWaitForADefinition` stopped at a CREATE TABLE ... LIKE, which
+     Kvasir does not have, and now uses a plain CREATE TABLE, so its rules
+     (what does not wait) have not been seen red. The Store's, the session's
+     and the catalog's sides are in the worktree, uncommitted.
+     - running: the green run, on node-c under the claim `ddl`: the new tests with
+       the `TxnStore`, `ExecSession*`, `Catalog*` and `Server*` suites, once.
+       Log `build/ddl-build.log`, results `build/ddl-green.log`;
+     - then: mend what it shows (another older test that now waits gets a new
+       scene, none is deleted), format (`build/fmt-ddl.txt <ip> <commit>`),
+       commit, push to the forge;
+     - to check: whether a first statement that fails under autocommit=0 opens
+       the transaction in MySQL's status flags as it now does here. There is no
+       KILL in the session or server, so none of a waiting statement either;
   4. then the Tir Admin plugin (below; design proposed in
-     `TODO/2026-12-25-admin-plugin.md`). Begun while item 3 waits for a core: branch
+     `TODO/2026-12-25-admin-plugin.md`), to the end (Decisions, 2026-12-25:
+     "Admin first please"). Begun: branch
      `feature/admin-api`, worktree `build/wt-admin`, off `feature/storage` at
      1fffd6b, on the forge as WIP, formatted, never compiled. Written there:
      `exec::ProcessList` (the port a statement reads the connections through),
