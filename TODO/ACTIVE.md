@@ -66,15 +66,21 @@ it. What landed, and how, is in `TODO/COMPLETED.md`; this file is the plan.
   4. then the Tir Admin plugin (below; design proposed in
      `TODO/2026-12-25-admin-plugin.md`). Begun while item 3 waits for a core: branch
      `feature/admin-api`, worktree `build/wt-admin`, off `feature/storage` at
-     1fffd6b. Written there, uncommitted, never compiled, not formatted:
-     `exec::ProcessList` (`exec/process_list.h`, the port a statement reads the
-     connections through), `server::Sessions` over it (`server/sessions.*`) and
-     its five tests (`ServerSessions.*`). Tests and code were written together,
-     so none was seen red: break each rule by hand once when they first run.
-     Next, tests first: the connection enters itself, signs in, tells of its
-     commands and waits (`Transport` gives the port too, Host being
-     address:port; `NodeServices` carries the list; `Node` owns it, before the
-     io context); then `information_schema.PROCESSLIST` (warns 1287) and
+     1fffd6b, on the forge as WIP, formatted, never compiled. Written there:
+     `exec::ProcessList` (the port a statement reads the connections through),
+     `server::Sessions` over it, the command phase telling its entry of each
+     command, and each connection's entry (`Node` owns the list, before its io
+     context). Tests: `ServerSessions.*` (5),
+     `ServerCommands.TheSessionsListFollowsTheCommands`,
+     `ServerConnection.ItIsInTheSessionsListWhileItLives`. They were written
+     with the code, so none was seen red: break each rule by hand once when they
+     first run.
+     Next, tests first: an execute's Info is the prepared text with its values
+     put in, by name and by COM_STMT_EXECUTE (the session keeps neither the text
+     nor where its placeholders stand; Info is NULL for it today), and a waiting
+     one's State is its own statement's (it is "executing" today). A row read by
+     its whole primary key waits as `statistics` in MySQL, here as "executing".
+     Then `information_schema.PROCESSLIST` (warns 1287) and
      `SHOW [FULL] PROCESSLIST` (Info's first 100 characters without FULL), each
      showing a user without PROCESS its own user's connections only.
      Item 3's green run goes ahead of any run of this.
