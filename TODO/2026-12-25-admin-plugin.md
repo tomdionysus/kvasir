@@ -86,5 +86,15 @@ The manifest carries `"password": "/session"`. The Debian package carries the bu
 
 - Lir's `feature/admin-api` is ahead: its note, `../lir/TODO/2026-12-23-admin-plugin.md`, is to
   be read whole before the listener is written, so the stack's are alike.
-- With Tir Admin, asked 2026-12-25: whether the console and the overview take a 404 from
-  `/api/v1/dannan/*`, and whether the contract should allow it.
+
+## Answered by Tir Admin, 2026-12-25
+
+No Dannan routes until Kvasir is a cluster, and none in `openapi.json` either; routes and screens
+then go in together. It proposes the rule for the contract to the coordinator; not waited for.
+
+- The page has `<Overview service="kvasir" copy={copyText} />`, without the `dannan` prop (it
+  would show a 404 as a failed reading), `dannanRoutes()` or `dannanSections()`.
+- `/api/v1/cluster` answers its own `id`, `next: null` and one member with `id`, `address`,
+  `state` ("up") and `version`, all text and none null. The member's `id` is `/api/v1/node`'s,
+  by which the page marks "this node". A test holds this shape. The address is therefore a
+  setting or the bound one, never left out.
