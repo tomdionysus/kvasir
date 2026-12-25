@@ -1,6 +1,6 @@
 # Kvasir - Active Work
 
-Last updated: 2026-12-24, written for a session starting with no memory of
+Last updated: 2026-12-25, written for a session starting with no memory of
 it. What landed, and how, is in `TODO/COMPLETED.md`; this file is the plan.
 
 ## Read, in this order
@@ -23,8 +23,28 @@ it. What landed, and how, is in `TODO/COMPLETED.md`; this file is the plan.
    `TODO/2026-12-11-syntax-gaps-notes.md`,
    `TODO/2026-12-11-parameter-types-notes.md`.
 
-## Resume here (2026-12-24)
+## Resume here (2026-12-25)
 
+- **Order of work while Dannan 0.16.0 and Dagda 0.10.0 are pending** (the
+  coordinator, 2026-12-25, the maintainer wanting every agent working):
+  1. the paper on DDL that waits: written, `TODO/2026-12-25-ddl-waits.md`, for
+     the coordinator to take to the maintainer in a later round. Its probe is
+     `build/ddl/mdl.py`, its answers `build/ddl/mdl.log`;
+  2. in hand: `feature/storage` built ahead on Dannan's develop, so the repin is
+     quick (item 2 of "Next, in order" below). The cancellable schedule is not on
+     Dannan's develop yet: it is `feature/cancel-schedule` (ac311b9f, its step
+     (g3), sanitizer runs under way), with a fixture for our tests,
+     `dannan/test/fixtures/hand_schedule.h`, and its docs/upgrading.md. It says
+     too that a call in flight when its Agreement goes ends at once, "the node is
+     stopping", and that a WorkerPool's stop() waits for its running turn. Build
+     it in a private prefix under `/root/kvasir-work`, not in Dagda's shared one.
+     First the red tests for `RangeProposer`, `catalog::Opening` and
+     `server::Storage`; then the mend;
+  3. then the Tir Admin plugin (below).
+- **Law 2 reworded** (the maintainer's "Carry it as written", relayed
+  2026-12-25): in `docs/principles-and-laws.md`, with our background work named.
+  Owed when that work is written: its reserved share, a documented option, never
+  zero. Nothing of ours schedules background work yet.
 - **Release 0.2.1 is tagged and staged** (2026-12-24, COMPLETED.md). It waits
   on the maintainer to sign and publish; nothing is deployed without their
   word. In hand now: storage stage 1 (below). Kvasir has one place in
@@ -71,8 +91,8 @@ it. What landed, and how, is in `TODO/COMPLETED.md`; this file is the plan.
   the Api's verifier), `admin::UserStore` and `users_from` over `admin.users`,
   `admin::FirstOf` for several verifiers, `dannan-admin user`; the guide is its
   `docs/guide/admin.md`. The plugin takes it from the start. It
-  follows storage. To ask the maintainer after storage: does it go before the
-  SQL surface (recommended: yes)?
+  follows what of storage can be built now, ahead of the SQL surface (the
+  coordinator, 2026-12-25).
 - **Next, before the admin plugin and the SQL surface: step 2b, storage**
   (the maintainer, 2026-12-24; Decisions, "Storage next").
   The design is written (proposed): `TODO/2026-12-24-storage-design.md`. It
@@ -131,14 +151,9 @@ it. What landed, and how, is in `TODO/COMPLETED.md`; this file is the plan.
   impossible memcmp length in `Range`'s `<=>` (`-Wstringop-overread`):
   believed false, not silenced.
   To ask the maintainer after storage, in one round, blocking nothing:
-  - the admin plugin before the SQL surface? (recommended: yes);
-  - should DDL wait for the transactions using a table, as MySQL's does? Today
-    DROP TABLE, TRUNCATE and DROP DATABASE go ahead and those transactions are
-    refused at COMMIT (1213), a gap under the capability principle, its cause
-    ours. Recommended: yes. After storage, not sooner (the coordinator,
-    2026-12-25), a short paper first: how DDL waits with several nodes and no
-    leader, at what cost, and what a waiting DDL does when a member is away.
-    The coordinator takes it to the maintainer in its own round;
+  - should DDL wait for the transactions using a table, as MySQL's does?
+    `TODO/2026-12-25-ddl-waits.md`, which the coordinator takes to the
+    maintainer (recommended: yes, on one node straight after storage);
   - does the design's rule on another node's just-answered commit stand, given
     the capability principle? (a cure's cost per snapshot is worked out first);
   - 1180 for a commit whose outcome is unknown, and for one too wide
