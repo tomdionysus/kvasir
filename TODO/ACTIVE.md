@@ -38,30 +38,23 @@ it. What landed, and how, is in `TODO/COMPLETED.md`; this file is the plan.
      too that a call in flight when its Agreement goes ends at once, "the node is
      stopping", and that a WorkerPool's stop() waits for its running turn. Build
      it in a private prefix under `/root/kvasir-work`, not in Dagda's shared one.
-     State (2026-12-25, all uncommitted in `build/wt-storage`):
-     - red seen, on the pin: 7 of 32 named tests, each for a wait left on the
-       clock (`LedgerCommits` 3, `ServerStorage` 2, `RangeProposer` 1,
-       `CatalogOpening` 1), the other 25 green;
-     - the mend is applied in the worktree and not yet compiled: every owner
-       keeps its cancel and calls it at stop(); `Storage::stop()` stops the
-       opening, the commits and the proposers. The agreement has no stop(): its
-       waits end when the Storage goes;
-     - `ServerStorage.ACommitOfTwoRangesCutOffIsWholeOrNotAtAll` died of a bus
-       error before the mend. Believed, from the code: the bed never let the last
-       start's waits run, then destroyed the Storage with calls in flight, which
-       the new Agreement ends on its executor, and the bed ran that on. `Node`
-       does not: nothing runs on that executor once its Storage has gone. The
-       bed now lets a stopped Storage go quiet, and checks it, before it goes. To
-       be proven by a backtrace of the pre-mend binary, which is on node-a and
-       node-e (`/root/kvasir-work/storage/build-92b859af`).
-     Next: that backtrace; the named tests, `CatalogDdlSim`, `TxnCommitSim`,
-     `TxnRangesLedgerSim`, the MySQL client's suites and `IocCheck` once; format
-     (`build/fmt-storage.txt <ip> HEAD`); commit; push to the forge only.
-     `build/ahead-queue.txt [filter]` waits for a core, builds on the pin and
-     runs the filter; log `build/ahead-build.log`.
+     State (2026-12-25): the mend is in (c2f429c, forge only). Seven of 32
+     named tests red before it, each for a wait left on the clock; after it 91 of
+     91 (those, the ranges' and commits' simulations, the MySQL client's suites,
+     `IocCheck`). Every owner keeps its cancel and calls it at stop(); the
+     agreement has no stop(), so its waits end when the Storage goes.
+     Open: `ServerStorage.ACommitOfTwoRangesCutOffIsWholeOrNotAtAll` died of a
+     bus error before the mend and passes after it. Believed: the bed destroyed a
+     Storage with calls in flight, which the new Agreement ends on its executor,
+     and ran that executor on; `Node` runs nothing on it once its Storage has
+     gone. Under gdb the old binary passed, so this is not proven:
+     `build/vg-queue.txt` runs the test under valgrind, before and after (the
+     binaries are in `build/vg/`, the log `build/vg.log`).
      To force with the DurableStore (stage 1): a node whose opening fails throws
      from its constructor without stopping the storage, harmless while a refused
      opening has no pause booked.
+     `build/ahead-queue.txt [filter]` waits for a core, builds on the pin and
+     runs the filter; log `build/ahead-build.log`.
   3. then DDL that waits, its one-node step (the paper's step 1), red first, on
      a branch off `feature/storage`;
   4. then the Tir Admin plugin (below; design proposed in
