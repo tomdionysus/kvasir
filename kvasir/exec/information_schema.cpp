@@ -10,6 +10,7 @@
 #include <algorithm>
 #include <array>
 
+#include "kvasir/exec/charset.h"
 #include "kvasir/protocol/types.h"
 #include "kvasir/sql/keywords.h"
 
@@ -26,6 +27,7 @@ using catalog::TypeKind;
 // keeping BINARY, at three bytes a character).
 constexpr uint16_t name_collation = 83;
 constexpr uint16_t text_collation = 33;
+constexpr size_t most_info = 65535;
 
 constexpr uint16_t nn = c::not_null, uk = c::unique_key, mk = c::multiple_key, bin = c::binary, en = c::enum_, nd = c::no_default_value, pk = c::part_key,
                    num = c::num, uns = c::unsigned_, blb = c::blob;
@@ -129,6 +131,31 @@ std::string column_key(const catalog::Table& table, size_t column) {
     best = "MUL";
   }
   return best;
+}
+
+View process_list(const ProcessList& processes, const std::string& user) {
+  View v;
+  v.table.name = "PROCESSLIST";
+  add(v, {"ID", f::longlong, protocol::collation::binary, 22, 0, nn | uns | num});
+  add(v, {"USER", f::var_string, text_collation, 96, 0, nn});
+  add(v, {"HOST", f::var_string, text_collation, 783, 0, nn});
+  add(v, {"DB", f::var_string, text_collation, 192, 0, 0});
+  add(v, {"COMMAND", f::var_string, text_collation, 48, 0, nn});
+  add(v, {"TIME", f::long_, protocol::collation::binary, 8, 0, nn | num});
+  // An INT's digits, whatever the length it is told with (observed).
+  v.types.back().precision = v.ordered.back().precision = 10;
+  add(v, {"STATE", f::var_string, text_collation, 192, 0, 0});
+  add(v, {"INFO", f::blob, text_collation, 196605, 0, blb});
+  for (auto& p : shown_processes(processes, user)) {
+    // The bytes INFO holds, whole characters of them (observed).
+    if (p.info && p.info->size() > most_info) {
+      size_t end = most_info;
+      while (end > 0 && (static_cast<uint8_t>((*p.info)[end]) & 0xc0) == 0x80) --end;
+      p.info->resize(end);
+    }
+    v.rows.push_back({std::to_string(p.id), p.user, p.host, p.database, p.command, std::to_string(p.seconds), p.state, p.info});
+  }
+  return v;
 }
 
 View schemata(const catalog::Catalog& catalog) {
@@ -320,7 +347,6 @@ constexpr std::array<std::string_view, 79> mysql_views = {
     "PARAMETERS",
     "PARTITIONS",
     "PLUGINS",
-    "PROCESSLIST",
     "PROFILING",
     "REFERENTIAL_CONSTRAINTS",
     "RESOURCE_GROUPS",
@@ -395,7 +421,22 @@ std::string column_type(const catalog::ColumnType& t) {
 
 bool is_information_schema(std::string_view database) { return sql::same_word(database, information_schema_name); }
 
-View information_schema_view(const std::string& name, const catalog::Catalog& catalog) {
+bool is_process_list(std::string_view view) { return sql::same_word(view, "PROCESSLIST"); }
+
+std::vector<Process> shown_processes(const ProcessList& processes, const std::string& user) {
+  auto all = processes.processes();
+  std::erase_if(all, [&](const Process& p) { return p.user != user; });
+  const auto shown = [](std::string& text) { text = converted("utf8mb4", "utf8mb3", text); };
+  for (auto& p : all) {
+    shown(p.user);
+    if (p.database) shown(*p.database);
+    if (p.info) shown(*p.info);
+  }
+  return all;
+}
+
+View information_schema_view(const std::string& name, const catalog::Catalog& catalog, const ProcessList& processes, const std::string& user) {
+  if (is_process_list(name)) return process_list(processes, user);
   if (sql::same_word(name, "SCHEMATA")) return schemata(catalog);
   if (sql::same_word(name, "TABLES")) return tables(catalog);
   if (sql::same_word(name, "COLUMNS")) return columns(catalog);

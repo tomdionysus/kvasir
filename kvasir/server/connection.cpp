@@ -210,7 +210,7 @@ void Connection::sign_in_step(SignInStep step) {
   if (_finished) return;
   if (_sign_in.signed_in() && !_session) {
     _session =
-        std::make_unique<exec::Session>(_node.registry, _node.catalog, _node.rows, _node.clock,
+        std::make_unique<exec::Session>(_node.registry, _node.catalog, _node.rows, _node.clock, _node.sessions,
                                         exec::SessionInfo{_sign_in.user(), _transport->peer_host(), _settings.connection_id, _sign_in.client_collation()});
     if (const auto& database = _sign_in.database()) {
       // The database the response named; one that is not there is refused

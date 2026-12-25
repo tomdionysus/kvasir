@@ -150,7 +150,7 @@ void run(const std::string& name) {
   txn::Store rows;
   catalog::Catalog node{rows};
   const dannan::contract::SystemWallClock clock;
-  exec::DrivenSession session(registry, node, rows, clock, exec::SessionInfo{"root", "localhost", 1});
+  exec::DrivenSession session(registry, node, rows, clock, exec::no_processes, exec::SessionInfo{"root", "localhost", 1});
   const auto cases = load(name);
   ASSERT_FALSE(cases.empty());
   size_t matched = 0;

@@ -14,11 +14,12 @@
 
 #include "kvasir/catalog/catalog.h"
 #include "kvasir/exec/expression.h"
+#include "kvasir/exec/process_list.h"
 #include "kvasir/txn/store.h"
 
 // information_schema, read only, as MySQL 8.4.13 shows it (observed): the
-// SCHEMATA, TABLES and COLUMNS views, built from the catalog when a statement
-// names them. Each column has the type MySQL holds it in (names
+// SCHEMATA, TABLES and COLUMNS views, built from the catalog, and PROCESSLIST,
+// from the node's connections, when a statement names them. Each column has the type MySQL holds it in (names
 // utf8mb3_bin, other text utf8mb3_general_ci, so a client is told them in
 // its results' collation with their BINARY flags kept), and each value is
 // the text MySQL shows. MySQL's other views are refused as not yet supported;
@@ -67,9 +68,17 @@ struct View {
   bool merged = false;
 };
 
-// The view `name` names (in any case), built from `catalog` now. Throws
+// Whether a view's name is PROCESSLIST, which MySQL warns is deprecated.
+bool is_process_list(std::string_view view);
+
+// The connections `user` is shown, its own, by id: their text in utf8mb3, a
+// question mark for whatever that does not hold (observed).
+std::vector<Process> shown_processes(const ProcessList& processes, const std::string& user);
+
+// The view `name` names (in any case), built from `catalog` now, or from
+// `processes` for `user`. Throws
 // SqlError: 1109 for a name MySQL does not have, 1235 for one of MySQL's
 // views Kvasir does not build yet.
-View information_schema_view(const std::string& name, const catalog::Catalog& catalog);
+View information_schema_view(const std::string& name, const catalog::Catalog& catalog, const ProcessList& processes, const std::string& user);
 
 }  // namespace kvasir::exec

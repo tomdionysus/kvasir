@@ -55,7 +55,7 @@ const dannan::contract::WallClock& wall() {
 }
 
 DrivenSession make(catalog::Catalog& c = node_catalog(), txn::Store& rows = node_store()) {
-  return DrivenSession(registry(), c, rows, wall(), SessionInfo{"root", "10.0.0.1", 7});
+  return DrivenSession(registry(), c, rows, wall(), no_processes, SessionInfo{"root", "10.0.0.1", 7});
 }
 
 // Runs every statement in `sql`; the last one's outcome.
@@ -466,7 +466,7 @@ TEST(ExecSession, TheDatabaseCharacterSet) {
 TEST(ExecSession, TheHandshakesCollation) {
   using V = std::vector<std::string>;
   const auto with = [](uint16_t collation) {
-    return DrivenSession(registry(), node_catalog(), node_store(), wall(), SessionInfo{"root", "10.0.0.1", 7, collation});
+    return DrivenSession(registry(), node_catalog(), node_store(), wall(), no_processes, SessionInfo{"root", "10.0.0.1", 7, collation});
   };
   const std::string sql = "SELECT @@character_set_client, @@character_set_connection, @@character_set_results, @@collation_connection, 'a'";
   auto s = with(45);
@@ -554,7 +554,7 @@ struct PreparedBed {
   txn::Store rows;
   catalog::Catalog node{rows};
   DrivenSession s;
-  explicit PreparedBed(uint16_t collation = 255) : s(registry(), node, rows, wall(), SessionInfo{"root", "10.0.0.1", 7, collation}) {
+  explicit PreparedBed(uint16_t collation = 255) : s(registry(), node, rows, wall(), no_processes, SessionInfo{"root", "10.0.0.1", 7, collation}) {
     for (const char* sql :
          {"CREATE DATABASE kv_prep", "USE kv_prep", "CREATE TABLE t (a INT PRIMARY KEY, b VARCHAR(10))", "INSERT INTO t VALUES (1, 'x'), (2, 'y')"})
       run(s, sql);
@@ -1621,7 +1621,7 @@ TEST(ExecSession, TheClock) {
   } clock;
   clock.ms = 1709210096789;  // 2024-02-29 12:34:56.789 UTC
   clock.micro = 123;         // and 123 microseconds (Dannan 0.12.0's unix_us)
-  DrivenSession s(registry(), node_catalog(), node_store(), clock, SessionInfo{"root", "localhost", 1});
+  DrivenSession s(registry(), node_catalog(), node_store(), clock, no_processes, SessionInfo{"root", "localhost", 1});
   EXPECT_EQ(row(run(s, "SELECT NOW(), NOW(3), CURDATE(), CURTIME(), UTC_TIMESTAMP(6), CURRENT_TIMESTAMP, SYSDATE(1), CURTIME(2)")),
             (std::vector<std::string>{"2024-02-29 12:34:56", "2024-02-29 12:34:56.789", "2024-02-29", "12:34:56", "2024-02-29 12:34:56.789123",
                                       "2024-02-29 12:34:56", "2024-02-29 12:34:56.7", "12:34:56.78"}));
@@ -1650,7 +1650,7 @@ TEST(ExecSession, Intervals) {
     uint64_t unix_ms() const noexcept override { return ms; }
   } clock;
   clock.ms = 1709210096789;  // 2024-02-29 12:34:56.789 UTC
-  DrivenSession s(registry(), node_catalog(), node_store(), clock, SessionInfo{"root", "localhost", 1});
+  DrivenSession s(registry(), node_catalog(), node_store(), clock, no_processes, SessionInfo{"root", "localhost", 1});
   EXPECT_EQ(row(run(s,
                     "SELECT TIME '10:00:00' + INTERVAL 1 DAY, ADDDATE(TIME '10:00:00', 1), TIMESTAMPDIFF(HOUR, TIME '10:00:00', '2024-02-29 12:00'), "
                     "EXTRACT(DAY FROM TIME '30:00:00'), EXTRACT(DAY_HOUR FROM TIME '30:00:00')")),
@@ -1701,7 +1701,7 @@ TEST(ExecSession, ClockDefaults) {
   clock.ms = 1709210096789;  // 2024-02-29 12:34:56.789 UTC
   txn::Store rows;
   catalog::Catalog node{rows};
-  DrivenSession s(registry(), node, rows, clock, SessionInfo{"root", "localhost", 1});
+  DrivenSession s(registry(), node, rows, clock, no_processes, SessionInfo{"root", "localhost", 1});
   run(s, "CREATE DATABASE c; USE c");
   run(s,
       "CREATE TABLE t (id INT PRIMARY KEY, a DATETIME DEFAULT CURRENT_TIMESTAMP, b TIMESTAMP(3) NOT NULL DEFAULT NOW(3) ON UPDATE "
@@ -4703,6 +4703,122 @@ TEST(ExecSessionInformationSchema, ViewsNotBuiltAreRefused) {
   b.expect_refused("SELECT * FROM information_schema.NOPE", 1109, "42S02", "Unknown table 'NOPE' in information_schema");
 }
 
+// The process list, by SHOW and by its view, observed on MySQL 8.4.13,
+// 2026-12-25 (TODO/2026-12-25-admin-plugin.md).
+struct ProcessBed {
+  struct Listed : ProcessList {
+    std::vector<Process> all;
+    std::vector<Process> processes() const override { return all; }
+  };
+  Listed list;
+  txn::Store rows;
+  catalog::Catalog node{rows};
+  DrivenSession s{registry(), node, rows, wall(), list, SessionInfo{"root", "10.0.0.1", 7}};
+  ProcessBed() {
+    list.all = {{3, "root", "10.0.0.9:1", "d", "Sleep", 12, "", std::nullopt},
+                {5, "ann", "10.0.0.8:2", std::nullopt, "Query", 1, "updating", "UPDATE t SET a = 1"},
+                {7, "root", "10.0.0.1:3", std::nullopt, "Query", 0, "executing", "SELECT 1"}};
+  }
+};
+
+const std::string process_list_warning =
+    "'INFORMATION_SCHEMA.PROCESSLIST' is deprecated and will be removed in a future release. Please use performance_schema.processlist instead";
+
+// How many times the statement warns that the list is deprecated.
+size_t deprecations(const DrivenSession& s) {
+  const auto& all = s.warnings();
+  return static_cast<size_t>(std::count_if(all.begin(), all.end(), [](const Warning& w) { return w.code == 1287 && w.message == process_list_warning; }));
+}
+
+TEST(ExecSessionProcesses, ShowListsTheUsersOwn) {
+  ProcessBed b;
+  auto o = run(b.s, "SHOW PROCESSLIST");
+  EXPECT_EQ(rows_of(o),
+            (Rows{{"3", "root", "10.0.0.9:1", "d", "Sleep", "12", "", "NULL"}, {"7", "root", "10.0.0.1:3", "NULL", "Query", "0", "executing", "SELECT 1"}}));
+  std::vector<std::string> names;
+  for (const auto& column : o.result->columns) names.push_back(column.name);
+  EXPECT_EQ(names, (std::vector<std::string>{"Id", "User", "Host", "db", "Command", "Time", "State", "Info"}));
+  const Shapes brief{{f::longlong, 63, 22, 0, c::not_null | c::binary | c::num},
+                     {f::var_string, 255, 128, 31, c::not_null},
+                     {f::var_string, 255, 1020, 31, c::not_null},
+                     {f::var_string, 255, 256, 31, 0},
+                     {f::var_string, 255, 64, 31, c::not_null},
+                     {f::long_, 63, 8, 0, c::not_null | c::binary | c::num},
+                     {f::var_string, 255, 120, 31, 0},
+                     {f::var_string, 255, 400, 31, 0}};
+  EXPECT_EQ(shapes(o), brief);
+  EXPECT_EQ(b.s.warnings().size(), 1u);
+  EXPECT_EQ(deprecations(b.s), 1u);
+  auto full = brief;
+  full.back() = {f::long_blob, 255, 805306368, 31, 0};
+  EXPECT_EQ(shapes(run(b.s, "SHOW FULL PROCESSLIST")), full);
+  EXPECT_EQ(deprecations(b.s), 1u);
+}
+
+// Without FULL, a statement's first hundred characters; whatever utf8mb3 does
+// not hold is a question mark.
+TEST(ExecSessionProcesses, WhatItShowsOfAStatement) {
+  ProcessBed b;
+  std::string accents;
+  for (int i = 0; i < 120; ++i) accents += "\xc3\xa9";
+  b.list.all[2].info = accents;
+  EXPECT_EQ(rows_of(run(b.s, "SHOW PROCESSLIST")).at(1).at(7), accents.substr(0, 200));
+  EXPECT_EQ(rows_of(run(b.s, "SHOW FULL PROCESSLIST")).at(1).at(7), accents);
+  b.list.all[2].info =
+      "a\xf0\x9f\x98\x80"
+      "b\xff"
+      "c";
+  EXPECT_EQ(rows_of(run(b.s, "SHOW PROCESSLIST")).at(1).at(7), "a?b?c");
+  EXPECT_EQ(rows_of(run(b.s, "SELECT INFO FROM information_schema.PROCESSLIST WHERE ID = 7")), (Rows{{"a?b?c"}}));
+}
+
+TEST(ExecSessionProcesses, TheView) {
+  ProcessBed b;
+  const Shapes types{{f::longlong, 63, 22, 0, c::not_null | c::unsigned_ | c::num},
+                     {f::var_string, 255, 128, 0, c::not_null},
+                     {f::var_string, 255, 1044, 0, c::not_null},
+                     {f::var_string, 255, 256, 0, 0},
+                     {f::var_string, 255, 64, 0, c::not_null},
+                     {f::long_, 63, 8, 0, c::not_null | c::num},
+                     {f::var_string, 255, 256, 0, 0},
+                     {f::blob, 255, 786420, 0, c::blob}};
+  auto o = run(b.s, "SELECT * FROM information_schema.processlist");
+  EXPECT_EQ(rows_of(o),
+            (Rows{{"3", "root", "10.0.0.9:1", "d", "Sleep", "12", "", "NULL"}, {"7", "root", "10.0.0.1:3", "NULL", "Query", "0", "executing", "SELECT 1"}}));
+  EXPECT_EQ(shapes(o), types);
+  EXPECT_EQ(deprecations(b.s), 1u);
+  o = run(b.s, "SELECT * FROM information_schema.PROCESSLIST ORDER BY TIME");
+  EXPECT_EQ(rows_of(o).at(0).at(0), "7");
+  EXPECT_EQ(shapes(o), types);
+  o = run(b.s, "SELECT TIME + 1 FROM information_schema.PROCESSLIST WHERE ID = CONNECTION_ID()");
+  EXPECT_EQ(rows_of(o), (Rows{{"1"}}));
+  EXPECT_EQ(shapes(o), (Shapes{{f::longlong, 63, 12, 0, c::not_null | c::binary | c::num}}));
+}
+
+// Once for each place that names it, ahead of what evaluating warns of; none as
+// it is prepared, nor where the statement is refused.
+TEST(ExecSessionProcesses, NamingItWarns) {
+  ProcessBed b;
+  run(b.s, "SELECT (SELECT COUNT(*) FROM information_schema.PROCESSLIST WHERE ID = x.a) FROM (SELECT 1 AS a UNION SELECT 2) AS x");
+  EXPECT_EQ(deprecations(b.s), 1u);
+  run(b.s, "SELECT ID FROM information_schema.PROCESSLIST UNION SELECT ID FROM information_schema.PROCESSLIST");
+  EXPECT_EQ(deprecations(b.s), 2u);
+  run(b.s, "SELECT 1/0 FROM information_schema.PROCESSLIST WHERE ID = 7");
+  ASSERT_EQ(b.s.warnings().size(), 2u);
+  EXPECT_EQ(b.s.warnings()[0].code, 1287);
+  EXPECT_EQ(b.s.warnings()[1].code, 1365);
+  EXPECT_EQ(refusal(b.s, "SELECT nope FROM information_schema.PROCESSLIST").code, 1054);
+  EXPECT_EQ(b.s.warnings().size(), 1u);
+  for (const char* sql : {"SELECT ID FROM information_schema.PROCESSLIST", "SHOW PROCESSLIST"}) {
+    run(b.s, "PREPARE p FROM '" + std::string(sql) + "'");
+    EXPECT_TRUE(b.s.warnings().empty()) << sql;
+    for (int i = 0; i < 2; ++i) {
+      EXPECT_EQ(rows_of(run(b.s, "EXECUTE p")).size(), 2u) << sql;
+      EXPECT_EQ(deprecations(b.s), 1u) << sql;
+    }
+  }
+}
+
 // A type Kvasir does not build yet is refused as not yet supported, where
 // MySQL would create the table.
 TEST(ExecSessionDdl, TypesNotBuiltAreRefused) {
@@ -4844,7 +4960,7 @@ TEST(ExecSession, SubqueriesNestDeeply) {
 // runs its own to their end (TODO/2026-12-24-storage-design.md, "The session's
 // wait for a commit").
 struct CommitBed : TableBed {
-  Session raw{registry(), node, rows, wall(), SessionInfo{"root", "10.0.0.3", 9}};
+  Session raw{registry(), node, rows, wall(), no_processes, SessionInfo{"root", "10.0.0.3", 9}};
   CommitBed() {
     run(s, "CREATE TABLE t (a INT PRIMARY KEY)");
     ask("USE pt");
@@ -5095,7 +5211,7 @@ TEST(ExecSessionCommit, ASessionThatEndsWithItsCommitUntakenFreesItsLocks) {
   TableBed b;
   run(b.s, "CREATE TABLE t (a INT PRIMARY KEY)");
   {
-    Session gone(registry(), b.node, b.rows, wall(), SessionInfo{"root", "10.0.0.3", 9});
+    Session gone(registry(), b.node, b.rows, wall(), no_processes, SessionInfo{"root", "10.0.0.3", 9});
     EXPECT_THROW(gone.execute(gone.parse("INSERT INTO pt.t VALUES (1)")), CommitNeeded);
     EXPECT_THROW(run(b.s, "INSERT INTO t VALUES (1)"), LockWaitNeeded);
   }

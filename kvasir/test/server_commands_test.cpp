@@ -90,7 +90,7 @@ class DrivenPhase : public CommandPhase {
 };
 
 struct Fixture : TestNode {
-  exec::Session session{registry(), node, rows, clock, exec::SessionInfo{"root", "10.0.0.1", 7}};
+  exec::Session session{registry(), node, rows, clock, sessions, exec::SessionInfo{"root", "10.0.0.1", 7}};
   DrivenPhase phase;
   explicit Fixture(uint32_t capabilities = capability::protocol_41 | capability::deprecate_eof) : phase(rows, session, capabilities, stats, *entry) {}
   std::vector<Packet> query(std::string_view sql) { return packets(phase.received(command(command::query, sql)).out); }
@@ -200,8 +200,8 @@ TEST(ServerCommands, ADroppedDatabaseIsFlagged) {
 
 // Two clients of one node, for lock waits.
 struct TwoClients : TestNode {
-  exec::Session a{registry(), node, rows, clock, exec::SessionInfo{"root", "10.0.0.1", 7}};
-  exec::Session b{registry(), node, rows, clock, exec::SessionInfo{"root", "10.0.0.2", 8}};
+  exec::Session a{registry(), node, rows, clock, sessions, exec::SessionInfo{"root", "10.0.0.1", 7}};
+  exec::Session b{registry(), node, rows, clock, sessions, exec::SessionInfo{"root", "10.0.0.2", 8}};
   DrivenPhase pa{rows, a, capability::protocol_41 | capability::deprecate_eof, stats, *entry};
   DrivenPhase pb{rows, b, capability::protocol_41 | capability::deprecate_eof, stats, *other};
   static CommandStep send(DrivenPhase& p, std::string_view sql) { return p.received(command(command::query, sql)); }
@@ -511,7 +511,7 @@ Bytes hex(std::string_view text) {
 }
 
 struct PreparedBed : TestNode {
-  exec::Session session{registry(), node, rows, clock, exec::SessionInfo{"root", "10.0.0.1", 7}};
+  exec::Session session{registry(), node, rows, clock, sessions, exec::SessionInfo{"root", "10.0.0.1", 7}};
   DrivenPhase phase;
   explicit PreparedBed(uint32_t capabilities = capability::protocol_41) : phase(rows, session, capabilities, stats) {
     for (const char* sql :
@@ -654,7 +654,7 @@ TEST(ServerCommands, LongDataAndWhatIsRefused) {
 TEST(ServerCommands, LongDataIsBoundedForEachParameter) {
   const exec::VariableRegistry small("ephemeral", "8.4.13-kvasir", "Kvasir", 1024);
   TestNode n;
-  exec::Session session{small, n.node, n.rows, n.clock, exec::SessionInfo{"root", "10.0.0.1", 7}};
+  exec::Session session{small, n.node, n.rows, n.clock, n.sessions, exec::SessionInfo{"root", "10.0.0.1", 7}};
   CommandPhase phase(session, capability::protocol_41, n.stats, *n.entry);
   const auto send = [&](uint8_t code, const Bytes& body) {
     return packets(phase.received(command(code, std::string_view(reinterpret_cast<const char*>(body.data()), body.size()))).out);
@@ -745,7 +745,7 @@ TEST(ServerCommands, StatisticsAnswersWithOneString) {
   TestNode n;
   auto& time = n.time;
   auto& stats = n.stats;
-  exec::Session session{registry(), n.node, n.rows, n.clock, exec::SessionInfo{"root", "10.0.0.1", 7}};
+  exec::Session session{registry(), n.node, n.rows, n.clock, n.sessions, exec::SessionInfo{"root", "10.0.0.1", 7}};
   {
     // The sign-in counts.
     CommandPhase phase(session, capability::protocol_41 | capability::deprecate_eof, stats, *n.entry);
@@ -772,8 +772,8 @@ TEST(ServerCommands, StatisticsAnswersWithOneString) {
 TEST(ServerCommands, AWaitingStatementIsRunning) {
   TestNode n;
   auto& stats = n.stats;
-  exec::Session a{registry(), n.node, n.rows, n.clock, exec::SessionInfo{"root", "10.0.0.1", 7}};
-  exec::Session b{registry(), n.node, n.rows, n.clock, exec::SessionInfo{"root", "10.0.0.2", 8}};
+  exec::Session a{registry(), n.node, n.rows, n.clock, n.sessions, exec::SessionInfo{"root", "10.0.0.1", 7}};
+  exec::Session b{registry(), n.node, n.rows, n.clock, n.sessions, exec::SessionInfo{"root", "10.0.0.2", 8}};
   DrivenPhase pa{n.rows, a, capability::protocol_41 | capability::deprecate_eof, stats, *n.entry};
   {
     DrivenPhase pb{n.rows, b, capability::protocol_41 | capability::deprecate_eof, stats, *n.other};
@@ -806,7 +806,7 @@ TEST(ServerCommands, PreparedStatementsAndQuestions) {
   // nor COM_STMT_RESET; COM_STMT_EXECUTE counts.
   TestNode n;
   auto& stats = n.stats;
-  exec::Session session{registry(), n.node, n.rows, n.clock, exec::SessionInfo{"root", "10.0.0.1", 7}};
+  exec::Session session{registry(), n.node, n.rows, n.clock, n.sessions, exec::SessionInfo{"root", "10.0.0.1", 7}};
   CommandPhase phase(session, capability::protocol_41, stats, *n.entry);
   phase.received(command(command::stmt_prepare, "SELECT ?"));
   const Bytes reset = hex("01000000");
@@ -900,6 +900,24 @@ TEST(ServerCommands, TheSessionsListShowsWhatAnExecuteRuns) {
   EXPECT_EQ(b().info, std::nullopt);
 }
 
+// A session sees itself in the list: `init` for the SHOW, by itself or
+// executed, and `executing` for a SELECT of the view (observed).
+TEST(ServerCommands, ASessionSeesItselfInTheProcessList) {
+  Fixture f;
+  f.entry->signed_in("root", std::nullopt);
+  const auto shows = [&](const std::string& sql, const std::string& state, const std::string& info) {
+    const auto sent = f.phase.received(command(command::query, sql)).out;
+    const std::string bytes(sent.begin(), sent.end());
+    const auto field = [](const std::string& text) { return std::string(1, static_cast<char>(text.size())) + text; };
+    EXPECT_NE(bytes.find(field(state) + field(info)), std::string::npos) << sql;
+  };
+  shows("SHOW PROCESSLIST", "init", "SHOW PROCESSLIST");
+  const std::string view = "SELECT STATE, INFO FROM information_schema.PROCESSLIST";
+  shows(view, "executing", view);
+  f.query("PREPARE p FROM 'SHOW PROCESSLIST'");
+  shows("EXECUTE p", "init", "SHOW PROCESSLIST");
+}
+
 // COM_INIT_DB of a database that exists answers OK and makes it current
 // (the manual, COM_INIT_DB).
 TEST(ServerCommands, InitDbMakesADatabaseCurrent) {
@@ -977,7 +995,7 @@ TEST(ServerCommands, APreparedWriterWaitsForAnothersLock) {
 TEST(ServerCommands, AStatementWaitsForItsCommit) {
   TwoClients c;
   for (const char* sql : {"CREATE DATABASE d", "USE d", "CREATE TABLE t (a INT PRIMARY KEY)"}) TwoClients::ran(c.pa, sql);
-  exec::Session session{registry(), c.node, c.rows, c.clock, exec::SessionInfo{"root", "10.0.0.3", 9}};
+  exec::Session session{registry(), c.node, c.rows, c.clock, c.sessions, exec::SessionInfo{"root", "10.0.0.3", 9}};
   CommandPhase phase(session, capability::protocol_41 | capability::deprecate_eof, c.stats, *n.entry);
   const auto send = [&](std::string_view sql) { return phase.received(command(command::query, sql)); };
   const auto committed = [&] {
@@ -1039,7 +1057,7 @@ TEST(ServerCommands, AStatementWaitsForItsCommit) {
 TEST(ServerCommands, ACommitThatDidNotHappenIsAnError) {
   TwoClients c;
   for (const char* sql : {"CREATE DATABASE d", "USE d", "CREATE TABLE t (a INT PRIMARY KEY)"}) TwoClients::ran(c.pa, sql);
-  exec::Session session{registry(), c.node, c.rows, c.clock, exec::SessionInfo{"root", "10.0.0.3", 9}};
+  exec::Session session{registry(), c.node, c.rows, c.clock, c.sessions, exec::SessionInfo{"root", "10.0.0.3", 9}};
   CommandPhase phase(session, capability::protocol_41 | capability::deprecate_eof, c.stats, *n.entry);
   for (const auto& [answer, code] : {std::pair{txn::Commits::Answer::refused, 1213}, std::pair{txn::Commits::Answer::unknown, 1180}}) {
     EXPECT_TRUE(phase.received(command(command::query, "INSERT INTO d.t VALUES (1)")).committing);

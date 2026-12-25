@@ -333,6 +333,7 @@ struct Statement {
     drop_table,
     truncate_table,
     show_tables,
+    show_processlist,
     show_create_database,
     show_create_table,
     insert,
@@ -350,7 +351,7 @@ struct Statement {
   Change change;
   // DROP TABLE's tables, or SHOW CREATE TABLE's one, each [schema.]table.
   std::vector<std::vector<std::string>> tables;
-  // SHOW FULL TABLES.
+  // SHOW FULL TABLES, SHOW FULL PROCESSLIST.
   bool full = false;
   // Valid MySQL that Kvasir does not yet carry out, as its 1235 refusal names
   // it ("CREATE TABLE ... LIKE"); the rest of the statement is not read.

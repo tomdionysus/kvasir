@@ -17,12 +17,20 @@
 
 namespace kvasir::exec {
 
+// For the tests that ask nothing of the node's connections.
+class NoProcesses : public ProcessList {
+ public:
+  std::vector<Process> processes() const override { return {}; }
+};
+inline const NoProcesses no_processes;
+
 // A session whose commits are decided at once on its own store, for the tests
 // that are not about the wait for them: a statement runs to its end.
 class DrivenSession : public Session {
  public:
-  DrivenSession(const VariableRegistry& registry, catalog::Catalog& catalog, txn::Store& rows, const dannan::contract::WallClock& clock, SessionInfo info)
-      : Session(registry, catalog, rows, clock, std::move(info)), _store(rows) {}
+  DrivenSession(const VariableRegistry& registry, catalog::Catalog& catalog, txn::Store& rows, const dannan::contract::WallClock& clock,
+                const ProcessList& processes, SessionInfo info)
+      : Session(registry, catalog, rows, clock, processes, std::move(info)), _store(rows) {}
 
   Outcome execute(const sql::Statement& statement) {
     return drive([&] { return Session::execute(statement); });

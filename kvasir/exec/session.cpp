@@ -419,8 +419,9 @@ uint64_t Session::limit_of(const sql::Expr& e) const {
   return negative ? 0 - n : n;
 }
 
-Session::Session(const VariableRegistry& registry, catalog::Catalog& catalog, txn::Store& rows, const dannan::contract::WallClock& clock, SessionInfo info)
-    : _registry(registry), _catalog(catalog), _rows(rows), _clock(clock), _info(std::move(info)), _variables(registry) {
+Session::Session(const VariableRegistry& registry, catalog::Catalog& catalog, txn::Store& rows, const dannan::contract::WallClock& clock,
+                 const ProcessList& processes, SessionInfo info)
+    : _registry(registry), _catalog(catalog), _rows(rows), _clock(clock), _processes(processes), _info(std::move(info)), _variables(registry) {
   take_client_collation();
 }
 
@@ -1187,6 +1188,12 @@ void show_reals(ResultSet& result) {
   }
 }
 
+// What naming the process list warns of, by SHOW or by its view (observed).
+Warning process_list_deprecated() {
+  return {"Warning", 1287,
+          "'INFORMATION_SCHEMA.PROCESSLIST' is deprecated and will be removed in a future release. Please use performance_schema.processlist instead"};
+}
+
 size_t characters(const std::string& s) {
   size_t n = 0;
   for (const char ch : s)
@@ -1284,6 +1291,7 @@ Outcome Session::execute_whole(const sql::Statement& statement) {
   _waiting.reset();
   _previous = std::move(_warnings);
   _warnings.clear();
+  _process_lists.clear();
   const auto literals = std::exchange(_literals, {}).all();
   // NOW() and its kin read the statement's start, fixed for its length.
   _statement_us = static_cast<int64_t>(_clock.unix_us());
@@ -1300,6 +1308,9 @@ Outcome Session::execute_whole(const sql::Statement& statement) {
     } else {
       _row_count = static_cast<int64_t>(outcome.affected_rows);
     }
+    // Before what evaluating it warned of, and none where it is refused
+    // (observed).
+    _warnings.insert(_warnings.begin(), _process_lists.size(), process_list_deprecated());
     _warnings.insert(_warnings.begin(), literals.begin(), literals.end());
     if (!_deciding) return outcome;
     _kept = std::move(outcome);
@@ -1411,6 +1422,8 @@ Outcome Session::run(const sql::Statement& statement) {
       return truncate_table(statement);
     case Kind::show_tables:
       return show_tables(statement);
+    case Kind::show_processlist:
+      return show_processlist(statement);
     case Kind::show_create_database:
       return show_create_database(statement);
     case Kind::show_create_table:
@@ -2677,7 +2690,8 @@ Outcome Session::select_from_table(const sql::Select& select) {
     view = derived_view(from);
     table = view->table;
   } else if (is_information_schema(database)) {
-    view = information_schema_view(from.name.back(), _catalog);
+    view = information_schema_view(from.name.back(), _catalog, _processes, _info.user);
+    if (is_process_list(from.name.back()) && !_describing) _process_lists.insert(&from);
     table = view->table;
     // It uses up SET TRANSACTION's, with no transaction to open (observed).
     if (table && !_describing) _next = {};
@@ -6062,6 +6076,46 @@ Outcome Session::show_tables(const sql::Statement& statement) {
   return outcome;
 }
 
+Outcome Session::show_processlist(const sql::Statement& statement) {
+  // It uses up SET TRANSACTION's, as every SHOW of the node does.
+  _next = {};
+  _warnings.push_back(process_list_deprecated());
+  const auto e = eval_settings();
+  // Never BINARY, whatever the collation, as SHOW WARNINGS' (observed).
+  const auto text = [&](uint32_t characters, bool not_null) {
+    auto t = text_type(e, characters, not_null);
+    t.flags = not_null ? c::not_null : 0;
+    return t;
+  };
+  const auto number = [](uint8_t field_type, uint32_t length) {
+    ResultType t;
+    t.field_type = field_type;
+    t.collation = protocol::collation::binary;
+    t.length = length;
+    t.flags = c::not_null | c::binary | c::num;
+    return t;
+  };
+  // Without FULL, a statement's first hundred characters.
+  constexpr uint32_t brief = 100;
+  auto info = text(statement.full ? static_cast<uint32_t>(_variables.number("max_allowed_packet")) : brief, false);
+  if (statement.full) info.field_type = f::long_blob;
+  ResultSet result;
+  result.columns = {{"Id", number(f::longlong, 22)}, {"User", text(32, true)},      {"Host", text(255, true)},  {"db", text(64, false)},
+                    {"Command", text(16, true)},     {"Time", number(f::long_, 8)}, {"State", text(30, false)}, {"Info", info}};
+  for (auto& p : shown_processes(_processes, _info.user)) {
+    if (p.info && !statement.full) {
+      size_t end = 0;
+      for (uint32_t taken = 0; end < p.info->size(); ++end)
+        if ((static_cast<uint8_t>((*p.info)[end]) & 0xc0) != 0x80 && taken++ == brief) break;
+      p.info->resize(end);
+    }
+    result.rows.push_back({std::to_string(p.id), p.user, p.host, p.database, p.command, std::to_string(p.seconds), p.state, p.info});
+  }
+  Outcome outcome;
+  outcome.result = std::move(result);
+  return outcome;
+}
+
 Outcome Session::created_by(const std::string& what, std::string name, std::string text) const {
   const auto e = eval_settings();
   const auto type = [&](uint32_t characters) {
@@ -6092,7 +6146,7 @@ Outcome Session::show_create_table(const sql::Statement& statement) {
   const auto database = database_of(written);
   if (is_information_schema(database)) {
     // 1109 for a view MySQL does not have.
-    information_schema_view(written.back(), _catalog);
+    information_schema_view(written.back(), _catalog, _processes, _info.user);
     throw SqlError(er_not_supported_yet, "42000", "This version of Kvasir doesn't yet support 'SHOW CREATE TABLE of a view'");
   }
   const auto table = _catalog.table({database, written.back()});

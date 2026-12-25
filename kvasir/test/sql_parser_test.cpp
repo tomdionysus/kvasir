@@ -1348,6 +1348,19 @@ TEST(SqlParser, DropAndShowTables) {
   EXPECT_EQ(error_at("SHOW FULL"), 9u);
 }
 
+// The manual's SHOW [FULL] PROCESSLIST: nothing may follow it (observed).
+TEST(SqlParser, ShowProcesslist) {
+  auto s = one("SHOW PROCESSLIST");
+  EXPECT_EQ(s.kind, Kind::show_processlist);
+  EXPECT_FALSE(s.full);
+  s = one("show full processlist");
+  EXPECT_EQ(s.kind, Kind::show_processlist);
+  EXPECT_TRUE(s.full);
+  EXPECT_EQ(error_at("SHOW PROCESSLIST LIKE 'a'"), 17u);
+  EXPECT_EQ(error_at("SHOW FULL PROCESSLIST WHERE 1"), 22u);
+  EXPECT_EQ(error_at("SHOW GLOBAL PROCESSLIST"), 5u);
+}
+
 TEST(SqlParser, TruncateTable) {
   auto s = one("TRUNCATE TABLE d.t");
   EXPECT_EQ(s.kind, Kind::truncate_table);

@@ -13,6 +13,7 @@
 #include <map>
 #include <memory>
 #include <optional>
+#include <set>
 #include <string>
 #include <string_view>
 #include <utility>
@@ -24,6 +25,7 @@
 #include "kvasir/exec/expression.h"
 #include "kvasir/exec/information_schema.h"
 #include "kvasir/exec/literal.h"
+#include "kvasir/exec/process_list.h"
 #include "kvasir/exec/variables.h"
 #include "kvasir/protocol/statements.h"
 #include "kvasir/sql/ast.h"
@@ -139,9 +141,10 @@ struct SessionInfo {
 
 class Session : private VariableSource {
  public:
-  // `registry`, `catalog`, `rows` and `clock` are the node's, and outlive the
-  // session. `clock` is the wall clock NOW() and its kin read.
-  Session(const VariableRegistry& registry, catalog::Catalog& catalog, txn::Store& rows, const dannan::contract::WallClock& clock, SessionInfo info);
+  // `registry`, `catalog`, `rows`, `clock` and `processes` are the node's, and
+  // outlive the session. `clock` is the wall clock NOW() and its kin read.
+  Session(const VariableRegistry& registry, catalog::Catalog& catalog, txn::Store& rows, const dannan::contract::WallClock& clock, const ProcessList& processes,
+          SessionInfo info);
   // A session that ends rolls back its transaction, freeing its locks.
   ~Session();
   Session(Session&&) = default;
@@ -291,6 +294,7 @@ class Session : private VariableSource {
   Outcome drop_table(const sql::Statement& statement);
   Outcome truncate_table(const sql::Statement& statement);
   Outcome show_tables(const sql::Statement& statement);
+  Outcome show_processlist(const sql::Statement& statement);
   Outcome show_create_database(const sql::Statement& statement);
   Outcome show_create_table(const sql::Statement& statement);
   // SHOW CREATE's one row: what is named, and the statement that makes it.
@@ -417,6 +421,7 @@ class Session : private VariableSource {
   catalog::Catalog& _catalog;
   txn::Store& _rows;
   const dannan::contract::WallClock& _clock;
+  const ProcessList& _processes;
   // The transaction under way, if any: an explicit one, or a statement's.
   std::unique_ptr<txn::Transaction> _transaction;
   // Between CommitNeeded and commit_answered(): the transaction handed over,
@@ -567,6 +572,9 @@ class Session : private VariableSource {
   // The diagnostics of the statement before the one running: what SHOW
   // WARNINGS lists and @@warning_count counts.
   std::vector<Warning> _previous;
+  // Where the statement running names information_schema.PROCESSLIST: warned of
+  // once each, however often it is read there.
+  std::set<const sql::TableRef*> _process_lists;
   // ROW_COUNT() and FOUND_ROWS(): of the statement before.
   int64_t _row_count = -1;
   uint64_t _found_rows = 0;

@@ -316,6 +316,11 @@ class Parser {
         s.if_exists = true;
       }
       s.database = name();
+    } else if (word("SHOW") && (word("PROCESSLIST", 1) || (word("FULL", 1) && word("PROCESSLIST", 2)))) {
+      take();
+      s.kind = Statement::Kind::show_processlist;
+      s.full = accept_word("FULL");
+      take();
     } else if (word("SHOW") && (word("TABLES", 1) || word("FULL", 1))) {
       take();
       s.kind = Statement::Kind::show_tables;

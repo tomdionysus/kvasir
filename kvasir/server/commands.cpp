@@ -59,6 +59,9 @@ std::string_view waiting_state(const sql::Statement& statement) {
   return "executing";
 }
 
+// And of one as it runs (observed).
+std::string_view running_state(const sql::Statement& statement) { return statement.kind == sql::Statement::Kind::show_processlist ? "init" : "executing"; }
+
 }  // namespace
 
 CommandPhase::CommandPhase(exec::Session& session, uint32_t capabilities, NodeStatistics& statistics, Sessions::Entry& entry)
@@ -279,6 +282,7 @@ CommandStep CommandPhase::execute(std::span<const uint8_t> body) {
     std::string_view waiting = "executing";
     if (const auto run = _session.execution(id, parameters)) {
       _entry.runs(run->text);
+      _entry.now(running_state(run->statement));
       waiting = waiting_state(run->statement);
     }
     return run_prepared(id, std::move(parameters), waiting);
@@ -359,8 +363,10 @@ CommandStep CommandPhase::query(std::string_view text) {
   try {
     const auto statement = _session.parse(text);
     waiting = waiting_state(statement);
+    _entry.now(running_state(statement));
     if (const auto run = _session.execution(statement)) {
       _entry.runs(run->text);
+      _entry.now(running_state(run->statement));
       waiting = waiting_state(run->statement);
     }
     respond(step.out, _session.execute(statement), false);

@@ -188,7 +188,7 @@ TEST(IocCheck, OursAreNotTheirs) {
   EXPECT_FALSE(find("::now()").matches("const auto t = _time.now();"));
   EXPECT_FALSE(find("POSIX file call").matches("boost::asio::write(stream, buffer);"));
   EXPECT_FALSE(find("unchecked lock").matches("dannan::contract::Lock lock(_mutex);"));
-  EXPECT_FALSE(find("fork/exec/popen").matches("exec::Session session(registry, node, rows, clock, info);"));
+  EXPECT_FALSE(find("fork/exec/popen").matches("exec::Session session(registry, node, rows, clock, processes, info);"));
   EXPECT_FALSE(find("static mutable state").matches("  static const std::vector<int> table = {1, 2};"));
   EXPECT_FALSE(find("static mutable state").matches("  static constexpr size_t most = 4;"));
   EXPECT_FALSE(find("static mutable state").matches("  static std::string text(int value = 0);"));

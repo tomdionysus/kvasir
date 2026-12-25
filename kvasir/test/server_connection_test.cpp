@@ -392,7 +392,7 @@ TEST(ServerConnection, TheResponsesDatabase) {
   };
   {
     Bed bed;
-    exec::DrivenSession admin(registry(), bed.node, bed.rows, bed.clock, exec::SessionInfo{"root", "10.0.0.2", 8});
+    exec::DrivenSession admin(registry(), bed.node, bed.rows, bed.clock, exec::no_processes, exec::SessionInfo{"root", "10.0.0.2", 8});
     admin.execute(sql::parse("CREATE DATABASE kv_db").at(0));
     sign_in(bed, "kv_db");
     ASSERT_TRUE(bed.connection->signed_in());
@@ -473,7 +473,7 @@ TEST(ServerConnection, AStatementWaitsForALockAndKeepsItsConnection) {
   bed.verifiers.remember("root", sha2::fast_verifier({reinterpret_cast<const uint8_t*>("secret"), 6}));
   bed.through_tls("secret");
   ASSERT_TRUE(bed.connection->signed_in());
-  exec::DrivenSession other(registry(), bed.node, bed.rows, bed.clock, exec::SessionInfo{"root", "10.0.0.2", 8});
+  exec::DrivenSession other(registry(), bed.node, bed.rows, bed.clock, exec::no_processes, exec::SessionInfo{"root", "10.0.0.2", 8});
   const auto run_other = [&](const std::string& sql) {
     for (const auto& s : sql::parse(sql, other.parser_options())) other.execute(s);
   };
@@ -506,7 +506,7 @@ TEST(ServerConnection, ALockWaitIsGivenUpAtItsTimeout) {
   bed.verifiers.remember("root", sha2::fast_verifier({reinterpret_cast<const uint8_t*>("secret"), 6}));
   bed.through_tls("secret");
   ASSERT_TRUE(bed.connection->signed_in());
-  exec::DrivenSession other(registry(), bed.node, bed.rows, bed.clock, exec::SessionInfo{"root", "10.0.0.2", 8});
+  exec::DrivenSession other(registry(), bed.node, bed.rows, bed.clock, exec::no_processes, exec::SessionInfo{"root", "10.0.0.2", 8});
   const auto run_other = [&](const std::string& sql) {
     for (const auto& s : sql::parse(sql, other.parser_options())) other.execute(s);
   };
@@ -540,7 +540,7 @@ TEST(ServerConnection, AnEndedWaitsTimeoutIsNotTheNextOnes) {
   bed.verifiers.remember("root", sha2::fast_verifier({reinterpret_cast<const uint8_t*>("secret"), 6}));
   bed.through_tls("secret");
   ASSERT_TRUE(bed.connection->signed_in());
-  exec::DrivenSession other(registry(), bed.node, bed.rows, bed.clock, exec::SessionInfo{"root", "10.0.0.2", 8});
+  exec::DrivenSession other(registry(), bed.node, bed.rows, bed.clock, exec::no_processes, exec::SessionInfo{"root", "10.0.0.2", 8});
   const auto run_other = [&](const std::string& sql) {
     for (const auto& s : sql::parse(sql, other.parser_options())) other.execute(s);
   };
@@ -702,7 +702,7 @@ TEST(ServerConnection, AStatementIsAnsweredWhenItsCommitIsDecided) {
   bed.verifiers.remember("root", sha2::fast_verifier({reinterpret_cast<const uint8_t*>("secret"), 6}));
   bed.through_tls("secret");
   ASSERT_TRUE(bed.connection->signed_in());
-  exec::DrivenSession other(registry(), bed.node, bed.rows, bed.clock, exec::SessionInfo{"root", "10.0.0.2", 8});
+  exec::DrivenSession other(registry(), bed.node, bed.rows, bed.clock, exec::no_processes, exec::SessionInfo{"root", "10.0.0.2", 8});
   for (const auto& s : sql::parse("CREATE DATABASE d; CREATE TABLE d.t (a INT PRIMARY KEY)", other.parser_options())) other.execute(s);
   bed.commits.hold = true;
   std::weak_ptr<Connection> weak = bed.connection;
@@ -732,7 +732,7 @@ TEST(ServerConnection, AClientThatLeavesInItsCommitStrandsNoLock) {
   bed.verifiers.remember("root", sha2::fast_verifier({reinterpret_cast<const uint8_t*>("secret"), 6}));
   bed.through_tls("secret");
   ASSERT_TRUE(bed.connection->signed_in());
-  exec::DrivenSession other(registry(), bed.node, bed.rows, bed.clock, exec::SessionInfo{"root", "10.0.0.2", 8});
+  exec::DrivenSession other(registry(), bed.node, bed.rows, bed.clock, exec::no_processes, exec::SessionInfo{"root", "10.0.0.2", 8});
   const auto run_other = [&](const std::string& sql) {
     uint64_t affected = 0;
     for (const auto& s : sql::parse(sql, other.parser_options())) affected = other.execute(s).affected_rows;
