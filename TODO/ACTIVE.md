@@ -98,6 +98,12 @@ it. What landed, and how, is in `TODO/COMPLETED.md`; this file is the plan.
   2026-12-25): in `docs/principles-and-laws.md`, with our background work named.
   Owed when that work is written: its reserved share, a documented option, never
   zero. Nothing of ours schedules background work yet.
+- **Outgoing TLS names its trust** (Dannan since 0.15.0, 87575b7; its
+  `docs/upgrading.md`): a client whose `ClientTls::trust` is empty is refused.
+  Checked 2026-12-25: Kvasir has no outgoing client, on any branch. Owed with
+  the first one (the Lugh plugin, or a cluster's address lookup or ACME): one
+  shared `ClientTrust` made in the composition root, and a test that makes a
+  real outgoing call.
 - **Release 0.2.1 is tagged and staged** (2026-12-24, COMPLETED.md). It waits
   on the maintainer to sign and publish; nothing is deployed without their
   word. Kvasir has one place in
