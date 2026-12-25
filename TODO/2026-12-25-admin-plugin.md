@@ -141,8 +141,11 @@ The manifest carries `"password": "/session"`. The Debian package carries the bu
 
 ## To settle
 
-- Lir's `feature/admin-api` is ahead: its note, `../lir/TODO/2026-12-23-admin-plugin.md`, is to
-  be read whole before the listener is written, so the stack's are alike.
+- Nothing. Lir's note, `../lir/TODO/2026-12-23-admin-plugin.md`, was read whole on 2026-12-25 and
+  this design agrees with it: the kit's `Api`, `ListSpec` and verifier port, routes given the
+  ports they read, percent-encoded names in paths, the server started after the store and stopped
+  first. When Kvasir is a cluster, the sessions list follows its clients list: every node asked,
+  and one that does not answer named in `unanswered`, never left out in silence.
 
 ## Answered by Tir Admin, 2026-12-25
 

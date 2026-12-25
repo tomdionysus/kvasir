@@ -92,7 +92,7 @@ it. What landed, and how, is in `TODO/COMPLETED.md`; this file is the plan.
      subquery naming the view that never runs gives no 1287, and joins over
      information_schema are still refused (1235).
      Next: the first build, then those by-hand reds, then the settings and the
-     listener (Lir's `../lir/TODO/2026-12-23-admin-plugin.md` read whole first).
+     listener (Lir's note is read, and the design agrees with it).
      Item 3's green run goes ahead of any run of this.
 - **Law 2 reworded** (the maintainer's "Carry it as written", relayed
   2026-12-25): in `docs/principles-and-laws.md`, with our background work named.
