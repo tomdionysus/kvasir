@@ -101,10 +101,17 @@ it. What landed, and how, is in `TODO/COMPLETED.md`; this file is the plan.
      the task and all it holds, never runs it, and is safe from any thread,
      after the task ran, or twice; an empty return is not allowed. Agreement
      cancels a run's wait at its finish and all of them at stop(). Ours:
-     - one shape for every `Schedule` of ours, since `server::Storage` hands on
-       the one it is given: `LedgerCommits`, `RangeProposer` (its window) and
-       `catalog::Opening` (its pause) too, each letting go of its wait at its
-       end or at stop(); the last two need their red tests first;
+     - the shape is Dannan's `contract::Schedule`, returning `contract::Cancel`
+       (the coordinator, 2026-12-25), so our four `Schedule` types go and it is
+       used in their place: `server::Storage` (which hands it to Agreement),
+       `LedgerCommits`, `RangeProposer` (its window), `catalog::Opening` (its
+       pause). Each lets go of its wait at its end or at stop(); the last two
+       need their red tests first;
+     - providers to return a cancel: `storage_parts()` below, and in the tests
+       the lambdas and helpers in `ranges_ledger_world.h`,
+       `txn_commit_sim_test.cpp`, `txn_ledger_commits_test.cpp`,
+       `catalog_opening_test.cpp` and `server_storage_test.cpp`. Our
+       WorkerPoolConfig uses set no schedule: nothing to change;
      - `storage_parts()` in `node.cpp` builds it on `TimeWait`, returning its
        `cancel()`. Today that does not stop a task already posted when its time
        came; Dannan closes it in 0.16.0 with its own test, so no cover here;
