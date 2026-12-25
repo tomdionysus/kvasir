@@ -75,14 +75,23 @@ it. What landed, and how, is in `TODO/COMPLETED.md`; this file is the plan.
      `ServerConnection.ItIsInTheSessionsListWhileItLives`. They were written
      with the code, so none was seen red: break each rule by hand once when they
      first run.
-     Next, tests first: an execute's Info is the prepared text with its values
-     put in, by name and by COM_STMT_EXECUTE (the session keeps neither the text
-     nor where its placeholders stand; Info is NULL for it today), and a waiting
-     one's State is its own statement's (it is "executing" today). A row read by
-     its whole primary key waits as `statistics` in MySQL, here as "executing".
-     Then `information_schema.PROCESSLIST` (warns 1287) and
-     `SHOW [FULL] PROCESSLIST` (Info's first 100 characters without FULL), each
-     showing a user without PROCESS its own user's connections only.
+     Written since, the same way (tests with the code, unbuilt): an execute's Info is
+     the prepared text with its values put in, and its waiting State its own
+     statement's (`Session::execution`, `Statement::text` and the placeholders'
+     places from the parser, `Entry::runs`; tests
+     `ExecSessionPrepared.AnExecutesTextHasItsValues`,
+     `ServerCommands.TheSessionsListShowsWhatAnExecuteRuns`, and the places in
+     `SqlParser.Placeholders`). Known gap: a row read by its whole primary key waits
+     as `statistics` in MySQL, here as "executing".
+     Next, tests first: `information_schema.PROCESSLIST` and
+     `SHOW [FULL] PROCESSLIST` (State `init`; Info's first 100 characters without
+     FULL; no LIKE, WHERE or GLOBAL), both warning 1287 with the same text; every
+     type is in the design paper. `Session` takes an `exec::ProcessList&` in its
+     constructor (about 20 places build one, tests mostly);
+     `information_schema_view` takes it too, and PROCESSLIST comes out of what
+     `mysql_views` refuses. Until Kvasir has grants, each shows a user its own
+     user's connections only. The text shown is made valid utf8mb3 there: a byte
+     that is no character, or one past the BMP, is `?`.
      Item 3's green run goes ahead of any run of this.
 - **Law 2 reworded** (the maintainer's "Carry it as written", relayed
   2026-12-25): in `docs/principles-and-laws.md`, with our background work named.

@@ -27,7 +27,7 @@ branch and `feature/cross-range` are on it. It merges after both, on the tag.
 ### What MySQL 8.4.13 shows of a session (observed 2026-12-25, `build/admin/`: `pl.log`, `tcp.log`)
 
 - `SHOW [FULL] PROCESSLIST` lists by Id: Id, User, Host, db, Command, Time, State, Info. It
-  takes no LIKE and no WHERE (1064). Info is the first 100 characters, whole with FULL.
+  takes no LIKE, no WHERE and no GLOBAL (1064). Info is the first 100 characters, whole with FULL.
 - An idle session is Command `Sleep`, State empty and not NULL, Info NULL, Time the seconds
   since its last command *began* (a two-second Execute that ended a second ago shows 3); any
   command begins it again, a ping and a reset too. One with no database has db NULL.
@@ -54,14 +54,15 @@ branch and `feature/cross-range` are on it. It merges after both, on the tag.
 - `information_schema.PROCESSLIST` has the same rows, Info whole, in no set order. Its ID is
   unsigned, TIME signed. Reading it warns 1287: `'INFORMATION_SCHEMA.PROCESSLIST' is
   deprecated and will be removed in a future release. Please use performance_schema.processlist
-  instead`. SHOW PROCESSLIST's own warning is not probed.
+  instead`. SHOW [FULL] PROCESSLIST warns the very same, naming the view.
 - KILL, for later: an unknown id is 1094 `Unknown thread id: N`, text and NULL being 0; KILL
   QUERY takes an expression (`KILL QUERY @k`), and ends SLEEP() with 1 and no error.
 - The columns' types: `SHOW PROCESSLIST` Id LONGLONG 22 NOT_NULL BINARY NUM, User VAR_STRING
   128, Host 1020, db 256 nullable, Command 64, Time LONG 8 NOT_NULL BINARY NUM, State 120
   nullable, Info 400 nullable (LONG_BLOB 805306368 with FULL), text decimals 31. The view: ID
   LONGLONG 22 NOT_NULL UNSIGNED, USER 128, HOST 1044, DB 256, COMMAND 64, TIME LONG 8 NOT_NULL,
-  STATE 256, INFO BLOB 786420; text decimals 0 (lengths in bytes, at utf8mb4).
+  STATE 256, INFO BLOB 786420; text decimals 0 (lengths in bytes, at utf8mb4). The view's
+  types are the same under ORDER BY, and its numbers carry no BINARY flag, unlike SHOW's.
 - State of a statement that waits for a row, by statement: `updating` for a one-table UPDATE
   or DELETE; `update` for INSERT ... VALUES (ON DUPLICATE KEY UPDATE too) and REPLACE;
   `executing` for INSERT ... SELECT that waits to write, an UPDATE or DELETE of a join, and a
