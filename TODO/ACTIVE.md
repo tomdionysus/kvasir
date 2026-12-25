@@ -52,14 +52,13 @@ it. What landed, and how, is in `TODO/COMPLETED.md`; this file is the plan.
        `build/ddl-queue.txt [filter]`, which builds the frozen copy
        `build/ddl-red-tree`, so the worktree is free to change. The new tests
        should fail on behaviour, not on compiling;
-     - give the older tests whose scenes now wait their new ones, deleting none:
-       `ACommitIsRefusedWhenItsTableIsGone` and `TruncateBesideATransaction` in
-       `exec_session_test.cpp`; look too at `catalog_ddl_sim_test.cpp`,
-       `server_commands_test.cpp` and `catalog_catalog_test.cpp`. The refusal at
-       commit stays tested in the Store;
+     - done: `ACommitIsRefusedWhenItsTableIsGone` and
+       `TruncateBesideATransaction` have their new scenes, in the worktree. If the
+       green run shows another older test waiting, give it one too, deleting none.
+       The refusal at commit stays tested in the Store;
      - the green run, `DDL_TREE=wt-ddl`: the new tests with the Store's,
-       session's, catalog's and server commands' suites, once; then format,
-       commit, and push to the forge;
+       session's, catalog's and server commands' suites, once; then format
+       (`build/fmt-ddl.txt <ip> <commit>`), commit, and push to the forge;
      - to check: KILL QUERY of a statement that waits (a search found no KILL in
        the session or server, so probably nothing to do), and whether a first
        statement that fails under autocommit=0 opens the transaction in MySQL's
