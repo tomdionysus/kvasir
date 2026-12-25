@@ -60,6 +60,9 @@ target_compile_options(kvasir_warnings INTERFACE -Wall -Wextra -Wpedantic -Wshad
 if(CMAKE_CXX_COMPILER_ID MATCHES "Clang")
   target_compile_options(kvasir_warnings INTERFACE -Wthread-safety)
 endif()
+# A function or lambda that ends without returning its value compiles with a
+# warning and crashes when run, so it is an error in every build.
+target_compile_options(kvasir_warnings INTERFACE -Werror=return-type)
 if(KVASIR_WARNINGS_AS_ERRORS)
   target_compile_options(kvasir_warnings INTERFACE -Werror)
 endif()
