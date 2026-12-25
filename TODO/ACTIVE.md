@@ -108,10 +108,14 @@ it. What landed, and how, is in `TODO/COMPLETED.md`; this file is the plan.
   Next, in order:
   1. the storage rules are closed (accepted by the coordinator, 2026-12-24):
      82 of 84 seen red, 63 retired, 75 with nothing to show;
-     `TODO/2026-12-24-storage-rules.md` on the branch. In hand, once each:
-     `sh build/asan-node.txt`, to end clean, and the whole suite. The gate that
-     carries this branch must include the AddressSanitizer build (rule 83), and
-     its counts go to the coordinator;
+     `TODO/2026-12-24-storage-rules.md` on the branch. Run once each: the
+     AddressSanitizer build's three tests, clean; the whole suite at cd06527,
+     730 of 734 and 5035 of 5035 statements. Of the four red, two are item 2's,
+     meant to be. The other two were a dropped table told as a deadlock, mended
+     by its own answer (`Commits::Answer::table_gone`), and the 21 suites that
+     touches then ran 253 of 255, only item 2's red. The whole suite is due
+     again at the gate that carries this branch, which must include the
+     AddressSanitizer build (rule 83);
   2. waits left behind until their deadline: Dannan's agreements leave theirs
      (`Agreement::Run::arm_watch`; with Dannan, through the coordinator), and
      so does our `LedgerCommits::send`, whose schedule cannot be cancelled
