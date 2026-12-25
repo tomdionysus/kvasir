@@ -39,8 +39,7 @@ it. What landed, and how, is in `TODO/COMPLETED.md`; this file is the plan.
      stopping", and that a WorkerPool's stop() waits for its running turn. Build
      it in a private prefix under `/root/kvasir-work`, not in Dagda's shared one.
      First the red tests for `RangeProposer`, `catalog::Opening` and
-     `server::Storage`; then the mend. Read on 2026-12-25, nothing changed yet;
-     how it goes:
+     `server::Storage`; then the mend. How it goes (2026-12-25):
      - the four `Schedule` aliases become `dannan::contract::Schedule`;
      - tests by hand (`LedgerCommits`, `RangeProposer`, `Opening`) book on
        `dannan::test::HandSchedule` and look at `live()`; tests in a world pass
@@ -52,8 +51,16 @@ it. What landed, and how, is in `TODO/COMPLETED.md`; this file is the plan.
        expect none live instead, the rest as it is;
      - `Opening::stop()` cancels its pauses and starts no more reads; `done` is
        then never told, and its contract says so (whoever stops it is going);
-     - `Storage::stop()` stops the opening, the commits, the proposers, then the
-       agreement;
+     - `Storage::stop()` stops the opening, the commits and the proposers. The
+       agreement has no stop(): it takes its waits back when it is destroyed, so
+       "none live" is looked for of ours after stop() and of all once the
+       Storage has gone;
+     - a node whose opening fails throws from its constructor without stopping
+       the storage: harmless while a refused opening has no pause booked; to be
+       forced, and mended if it is not, with the DurableStore (stage 1).
+     The red tests are written in the worktree, uncommitted; the mend waits in
+     `build/edit_b.py`. `build/ahead-queue.txt [filter]` builds on ac311b9f in
+     its own prefix and runs the filter; log `build/ahead-build.log`.
   3. then the Tir Admin plugin (below).
 - **Law 2 reworded** (the maintainer's "Carry it as written", relayed
   2026-12-25): in `docs/principles-and-laws.md`, with our background work named.
