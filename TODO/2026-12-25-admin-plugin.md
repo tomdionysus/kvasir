@@ -172,18 +172,18 @@ Answered by the maintainer, 2026-12-25, through the coordinator:
     `ready`. An extension decides nothing. No screen of ours has one of those names or `signed-on`
     as its first segment (`sessions` is not `session`). What does not exist is our not-found screen.
   - A database or table may be named `.` or `..` in MySQL, quoted, and no address can hold that as a
-    segment. So in our screens' and our API's paths a name that is `.` or `..`, or that begins with `~`,
-    is written with one `~` before it (`~.`, `~~x`), and one leading `~` is taken off when read. No
-    two names share a spelling. Tir Admin has put this to the coordinator for every service (G in
-    `admin-base.md`), with an empty name spelt `~`, and asks Dannan whether the kit can take the `~`
-    off path parameters. Not built here until that is ruled; then the library's helper writes it,
-    and the server side is the kit's or one function of ours.
+    segment. The spelling is one for every service (G in `admin-base.md`; the narrower form is with
+    the coordinator for its word): a name that is any number of `~` followed by nothing, `.` or `..`
+    gets one more `~` before it, and one is taken off when read. So `.` is `~.`, `..` is `~..`, `~.` is
+    `~~.`, and every other name, `~x` too, is as it is. No two names share an address. The library's
+    helper writes it on the page; Dannan's kit would read it in 0.17.0, on the routes that mark it, so
+    ours are marked then and nothing of it is written here.
   - A list's paging, filters and sort may be in the query; the screen never is.
   - The manifest's `entry` and `password` have no leading slash (`../tir-admin/docs/plugins.md`).
   The gate: the library's source check, and its `checkRouting` in Playwright Test 1.66.1 on the built
   admin under a base that is not `/`: a hard link, a refresh and a link inside, each also with a dotted
   name, a trailing dot and a `%2F` in the path; a trailing slash; an unknown screen; a hard link opened
-  signed out. Ours add the names `.`, `..` and `~x`. Red first; no admin page merges without them.
+  signed out. Ours add the names `.`, `..`, `~.` and `~x`. Red first; no admin page merges without them.
 - The theme: "Dark and light", in `tir-admin-ui`. No colours here, so nothing to do but the tag.
 
 With Tir Admin, put there by the coordinator (not to be sent again): the standalone host, and a block
