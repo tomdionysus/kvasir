@@ -30,54 +30,40 @@ it. What landed, and how, is in `TODO/COMPLETED.md`; this file is the plan.
   1. the paper on DDL that waits: written and answered (Decisions, "DDL waits
      as MySQL's does"), `TODO/2026-12-25-ddl-waits.md`. Its probe is
      `build/ddl/mdl.py`, its answers `build/ddl/mdl.log`;
-  2. done, waiting for the tag: `feature/storage` built ahead on Dannan's develop, so the repin is
-     quick (item 2 of "Next, in order" below). The cancellable schedule is on
-     Dannan's develop since 2026-12-25 (92b859af, its gate 3240 of 3240, the
-     shape final), and we build against that, with a fixture for our tests,
-     `dannan/test/fixtures/hand_schedule.h`, and its docs/upgrading.md. It says
-     too that a call in flight when its Agreement goes ends at once, "the node is
-     stopping", and that a WorkerPool's stop() waits for its running turn. Build
-     it in a private prefix under `/root/kvasir-work`, not in Dagda's shared one.
-     State (2026-12-25): the mend is in (c2f429c, forge only). Seven of 32
-     named tests red before it, each for a wait left on the clock; after it 91 of
-     91 (those, the ranges' and commits' simulations, the MySQL client's suites,
-     `IocCheck`). Every owner keeps its cancel and calls it at stop(); the
-     agreement has no stop(), so its waits end when the Storage goes.
-     `ServerStorage.ACommitOfTwoRangesCutOffIsWholeOrNotAtAll` died of a bus
-     error before the mend: a fault of the test's bed, proven under valgrind (62
-     bad reads before, none after). It destroyed a Storage with calls in flight,
-     which the new Agreement ends on its executor, and ran that executor on.
-     `Node` runs nothing on it once its Storage has gone, as `~Storage` asks.
-     To force with the DurableStore (stage 1): a node whose opening fails throws
-     from its constructor without stopping the storage, harmless while a refused
-     opening has no pause booked.
+  2. done, waiting for the tag: `feature/storage`, built ahead on Dannan's
+     develop at 92b859af (its cancellable schedule, final in shape), tip 1fffd6b,
+     forge only. What the mend was, and its counts: COMPLETED.md, 2026-12-25.
+     Owed at its gate, before the merge: the whole suite and AddressSanitizer,
+     neither run since the mend, and the hosted x86-64 jobs read. Build Dannan in
+     a private prefix under `/root/kvasir-work`, not in Dagda's shared one.
      `build/ahead-queue.txt [filter]` waits for a core, builds on the pin and
-     runs the filter; log `build/ahead-build.log`. The coordinator accepted the
-     report (2026-12-25): the whole suite and AddressSanitizer come at the gate,
-     and neither has run since the mend;
+     runs the filter; log `build/ahead-build.log`. To force with the
+     DurableStore (stage 1): a node whose opening fails throws from its
+     constructor without stopping the storage, harmless while a refused opening
+     has no pause booked;
   3. in hand: DDL that waits, its one-node step (the paper's step 1), red first,
      on `feature/ddl-waits` (worktree `build/wt-ddl`, off `feature/storage` at
-     1fffd6b). The design is settled (the paper, "How the Store and the session
-     do it"). The red tests are committed there and on the forge (d647676: 7 in
-     `txn_store_test.cpp`, 9 in `exec_session_test.cpp`). Their red run waits for
-     a core through `build/ddl-queue.txt [filter]`, which builds the frozen copy
-     `build/ddl-red-tree` (answer in `build/ddl-red.log`); so the worktree is
-     free to change. For the green run set `DDL_TREE=wt-ddl`. The Store's side
-     is written over them, neither built nor committed. Next, in this order:
-     - read the red run;
-     - `Session::define()` keeping its transaction through a wait (dropped by
-       `give_up_waiting`, 1213, `rollback`, `reset`, another statement, the
-       session's end), then the statements. A base table is found for running in
-       `session.cpp` at 2628 (one table), 4265 (INSERT), 4780 (UPDATE, DELETE),
-       and through `join_from` at 3502 and 4619; the transaction is taken at
-       2783, 3650, 4095, 4306, 4680 and 4815, after names and types are
-       checked, and a 1054 has to count as a use, so the use comes with the
-       name. The DDL side is `catalog.cpp`'s `drop_tables`, `truncate_table`,
-       `drop_database` and `alter_database`, rows locked in name order;
-     - four older tests have scenes that will now wait:
-       `ACommitIsRefusedWhenItsTableIsGone`, `TruncateBesideATransaction` and
-       their like. Give each its new scene, delete none;
-     - to check: KILL QUERY of a statement that waits (`server/commands.cpp`);
+     1fffd6b). The red tests are committed there and on the forge (d647676: 7 in
+     `txn_store_test.cpp`, 9 in `exec_session_test.cpp`). The Store's, the
+     session's and the catalog's sides are written over them in the worktree
+     (`store`, `session`, `catalog.cpp`), and are neither built nor committed.
+     Next, in this order:
+     - read the red run, `build/ddl-red.log`. It waits for a core through
+       `build/ddl-queue.txt [filter]`, which builds the frozen copy
+       `build/ddl-red-tree`, so the worktree is free to change. The new tests
+       should fail on behaviour, not on compiling;
+     - give the older tests whose scenes now wait their new ones, deleting none:
+       `ACommitIsRefusedWhenItsTableIsGone` and `TruncateBesideATransaction` in
+       `exec_session_test.cpp`; look too at `catalog_ddl_sim_test.cpp`,
+       `server_commands_test.cpp` and `catalog_catalog_test.cpp`. The refusal at
+       commit stays tested in the Store;
+     - the green run, `DDL_TREE=wt-ddl`: the new tests with the Store's,
+       session's, catalog's and server commands' suites, once; then format,
+       commit, and push to the forge;
+     - to check: KILL QUERY of a statement that waits (a search found no KILL in
+       the session or server, so probably nothing to do), and whether a first
+       statement that fails under autocommit=0 opens the transaction in MySQL's
+       status flags as it now does here;
   4. then the Tir Admin plugin (below; design proposed in
      `TODO/2026-12-25-admin-plugin.md`, nothing coded).
 - **Law 2 reworded** (the maintainer's "Carry it as written", relayed
@@ -471,7 +457,9 @@ catalog rows are locked in name order, since they are held meanwhile; and a
 waiter may wait for several holders, so that a circle through any is found.
 Its tables are closed one at a time in name order, not all at once as the paper
 first had it, and in a circle the user is refused, not the change: both are what
-MySQL 8.4.13 was seen to do.
+MySQL 8.4.13 was seen to do. A deadlock's victim is rolled back once its
+statement has ended, not where the refusal is thrown, since the statement's own
+undoing still needs the transaction.
 
 ### The MySQL listener's classical TLS (2026-12-22, the maintainer, question tool)
 

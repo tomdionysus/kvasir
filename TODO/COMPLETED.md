@@ -2,6 +2,22 @@
 
 The record, newest first. Each entry says what landed, with its gate counts.
 
+## 2026-12-25: Every wait on the clock is cancelled at stop (WIP on feature/storage)
+
+Not merged; tip 1fffd6b, on Dannan develop 92b859af with its cancellable
+schedule.
+
+- Before the mend (c2f429c) 25 of 32 named tests passed, 7 red as intended, each
+  for a wait left on the clock. After it 91 of 91, once: those, the ranges' and
+  commits' simulations, the MySQL client's suites and `IocCheck`. The whole
+  suite and AddressSanitizer have not run since; both are for the gate.
+- Every owner keeps its cancel and calls it at stop(). The agreement has no
+  stop(), so its waits end when the Storage goes.
+- `ServerStorage.ACommitOfTwoRangesCutOffIsWholeOrNotAtAll` had died of a bus
+  error: the test bed's fault, which destroyed a Storage with calls in flight
+  and ran its executor on. Under valgrind, 62 bad reads before, none after.
+  `Node` runs nothing on it once its Storage has gone, as `~Storage` asks.
+
 ## 2026-12-25: Storage stage 1 over memory (WIP on feature/storage, not merged)
 
 One node whose commits go through the ranges, over `MemoryStore`. The disk
