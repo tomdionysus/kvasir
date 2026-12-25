@@ -38,32 +38,30 @@ it. What landed, and how, is in `TODO/COMPLETED.md`; this file is the plan.
      too that a call in flight when its Agreement goes ends at once, "the node is
      stopping", and that a WorkerPool's stop() waits for its running turn. Build
      it in a private prefix under `/root/kvasir-work`, not in Dagda's shared one.
-     First the red tests for `RangeProposer`, `catalog::Opening` and
-     `server::Storage`; then the mend. How it goes (2026-12-25):
-     - the four `Schedule` aliases become `dannan::contract::Schedule`;
-     - tests by hand (`LedgerCommits`, `RangeProposer`, `Opening`) book on
-       `dannan::test::HandSchedule` and look at `live()`; tests in a world pass
-       `sim::World::schedule_cancel`, which is that shape already;
-     - `server::Storage`'s bed books on the world and counts what is live, since
-       its waits must also pass; its guard by start number then goes;
-     - `NothingOfTheClientsIsKeptOnceItIsAnswered` runs the deadline's task
-       after the answer: with the cancel there is none left to run, so it is to
-       expect none live instead, the rest as it is;
-     - `Opening::stop()` cancels its pauses and starts no more reads; `done` is
-       then never told, and its contract says so (whoever stops it is going);
-     - `Storage::stop()` stops the opening, the commits and the proposers. The
-       agreement has no stop(): it takes its waits back when it is destroyed, so
-       "none live" is looked for of ours after stop() and of all once the
-       Storage has gone;
-     - a node whose opening fails throws from its constructor without stopping
-       the storage: harmless while a refused opening has no pause booked; to be
-       forced, and mended if it is not, with the DurableStore (stage 1).
-     The red tests are written in the worktree, uncommitted; the mend waits in
-     `build/edit_b.py`, run from the worktree, and was tried on a copy: it
-     applies. The red build waits in the claim line. Red seen: apply it, run the
-     named tests and the MySQL client's suite once, format, commit, forge.
-     `build/ahead-queue.txt [filter]` builds on 92b859af in
-     its own prefix and runs the filter; log `build/ahead-build.log`.
+     State (2026-12-25, all uncommitted in `build/wt-storage`):
+     - red seen, on the pin: 7 of 32 named tests, each for a wait left on the
+       clock (`LedgerCommits` 3, `ServerStorage` 2, `RangeProposer` 1,
+       `CatalogOpening` 1), the other 25 green;
+     - the mend is applied in the worktree and not yet compiled: every owner
+       keeps its cancel and calls it at stop(); `Storage::stop()` stops the
+       opening, the commits and the proposers. The agreement has no stop(): its
+       waits end when the Storage goes;
+     - `ServerStorage.ACommitOfTwoRangesCutOffIsWholeOrNotAtAll` died of a bus
+       error before the mend. Believed, from the code: the bed never let the last
+       start's waits run, then destroyed the Storage with calls in flight, which
+       the new Agreement ends on its executor, and the bed ran that on. `Node`
+       does not: nothing runs on that executor once its Storage has gone. The
+       bed now lets a stopped Storage go quiet, and checks it, before it goes. To
+       be proven by a backtrace of the pre-mend binary, which is on node-a and
+       node-e (`/root/kvasir-work/storage/build-92b859af`).
+     Next: that backtrace; the named tests, `CatalogDdlSim`, `TxnCommitSim`,
+     `TxnRangesLedgerSim`, the MySQL client's suites and `IocCheck` once; format
+     (`build/fmt-storage.txt <ip> HEAD`); commit; push to the forge only.
+     `build/ahead-queue.txt [filter]` waits for a core, builds on the pin and
+     runs the filter; log `build/ahead-build.log`.
+     To force with the DurableStore (stage 1): a node whose opening fails throws
+     from its constructor without stopping the storage, harmless while a refused
+     opening has no pause booked.
   3. then DDL that waits, its one-node step (the paper's step 1), red first, on
      a branch off `feature/storage`;
   4. then the Tir Admin plugin (below; design proposed in
