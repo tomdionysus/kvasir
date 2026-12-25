@@ -57,26 +57,22 @@ it. What landed, and how, is in `TODO/COMPLETED.md`; this file is the plan.
      and neither has run since the mend;
   3. in hand: DDL that waits, its one-node step (the paper's step 1), red first,
      on `feature/ddl-waits` (worktree `build/wt-ddl`, off `feature/storage` at
-     1fffd6b). The code is read; no test or code is written, nothing is pushed.
-     What the reading showed:
-     - `txn::Store::_waits` holds one holder for each waiter, and `wait()` says
-       `free` when `holds_anything(holder)` is false, which looks at row and
-       range locks only: a table's use has to count there;
-     - `rollback_to()` wakes nobody and keeps locks: it has to free the uses
-       made after the savepoint, and wake;
-     - a use is a read or a write: a transaction that only read a closed table
-       and now writes it is 1213 at once, one that wrote it goes on;
-     - statements take their transaction (`Session::transaction()`) in six
-       places of `session.cpp`: a table is used there, never while a statement
-       is only described (a prepare holds nothing);
-     - the DDL side is `create_table`, `drop_table`, `truncate_table`,
-       `drop_database` and `alter_database`, each inside `define()`, which
-       already throws `LockWaitNeeded` with `For::definition`, timed by
-       `lock_wait_timeout`. The driving of waits (`server/commands.cpp`) looks
-       usable as it is.
-     Tests go in `txn_store_test.cpp`, `exec_session_test.cpp` and
-     `catalog_ddl_sim_test.cpp`, a row of the paper's MySQL table each. The
-     build scripts still name `build/wt-storage`: make copies for this tree;
+     1fffd6b). All the code it touches is read and the design settled (the
+     paper, "How the Store and the session do it"); no test or code is written,
+     nothing is pushed. Next, in this order:
+     - copies of the build scripts for this tree (they name `build/wt-storage`);
+     - the red tests, a row of the paper's MySQL table each, in
+       `txn_store_test.cpp`, `exec_session_test.cpp` and
+       `catalog_ddl_sim_test.cpp`. The "definition has changed" cases in
+       `exec_session_test.cpp` (2354-2456) have scenes that will now wait: look
+       at each, delete none;
+     - the Store, then `Session::define()` and the statements. A base table is
+       found for running in `session.cpp` at 2628 (one table), 4265 (INSERT),
+       4780 (UPDATE, DELETE), and through `join_from` at 3502 and 4619; the
+       transaction is taken at 2783, 3650, 4095, 4306, 4680 and 4815. The DDL
+       side is `catalog.cpp`'s `drop_tables`, `truncate_table`, `drop_database`
+       and `alter_database`;
+     - to check: KILL QUERY of a statement that waits (`server/commands.cpp`);
   4. then the Tir Admin plugin (below; design proposed in
      `TODO/2026-12-25-admin-plugin.md`, nothing coded).
 - **Law 2 reworded** (the maintainer's "Carry it as written", relayed
@@ -463,6 +459,11 @@ cluster step comes with the cluster (item 7): a closing mark, the members
 answer, then the commit, an away member waited for only until the roster drops
 it. Red first. Why: MySQL is the reference, and today the transaction loses
 where MySQL makes the DROP wait. Design: `TODO/2026-12-25-ddl-waits.md`.
+
+Kvasir's own, under it (2026-12-25): the waiting DDL keeps its transaction, so
+that its closing mark outlives the wait and new users queue behind it; its
+catalog rows are locked in name order, since they are held meanwhile; and a
+waiter may wait for several holders, so that a circle through any is found.
 
 ### The MySQL listener's classical TLS (2026-12-22, the maintainer, question tool)
 
