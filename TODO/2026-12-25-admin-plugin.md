@@ -35,6 +35,15 @@ branch and `feature/cross-range` are on it. It merges after both, on the tag.
   the spaces before it and the semicolon and spaces after it, a comment before it kept. An EXECUTE by
   name shows the prepared text with its values put in (`SELECT SLEEP(2), 1`);
   COM_STMT_EXECUTE the same, a string quoted and escaped (`'it\'s'`), its Command `Execute`.
+- The values put in, by name and by COM_STMT_EXECUTE alike (`build/admin/exec.log`): NULL as
+  `NULL`; an integer, a decimal and a double bare (`-7`, `1.50`, `1.5`, `1e100`); a string, a
+  binary string, JSON and a DATE or DATETIME in single quotes, a fraction only where there is
+  one. In a string `\\`, `'`, `"`, newline, return, NUL and 1A are escaped (`\\`, `\'`, `\"`,
+  `\n`, `\r`, `\0`, `\Z`); a tab, `%` and `_` are not. A `?` in a string, a quoted name or a
+  comment stays. The prepared text loses its outer spaces and last semicolon too. INFO is
+  utf8mb3: a character past the BMP is `?`. (Not matched: MySQL shows a latin1 variable's own
+  byte, which breaks the text off.) COM_STMT_EXECUTE's TIME was not seen, the probe's client
+  sending none.
 - A connection that has not signed in is User `unauthenticated user`, Command `Connect`, State
   `Receiving from client`, Info NULL. Host is `address:port` over TCP.
 - A user without PROCESS sees every session of its own user, and no other.
