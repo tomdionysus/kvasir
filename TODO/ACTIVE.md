@@ -175,13 +175,14 @@ Nothing is built or run against it yet. In order, waiting on nobody:
    own count, not before (Decisions, "The directory's stop waits for tables of their own
    count").
 5. Then out with the single-member wiring in `server::Storage`: the replica set
-   of itself, and adverts kept in a local map. In progress in `build/wt-alone`, off
-   `wt-hold` 8b2d5ad (Decisions, "What a node of one has in a cluster's place"). After
-   it: two `Storage`s over one `FakeRegisters`, so that several nodes are tested before
+   of itself, and adverts kept in a local map. Written in `build/wt-alone` 1b21b10,
+   off `wt-hold`, never compiled, last in line (`alone-queue.txt`; green alone, for it
+   changes no behaviour) (Decisions, "What a node of one has in a cluster's place"). Next:
+   two `Storage`s over one `FakeRegisters`, so that several nodes are tested before
    there is a cluster to link.
 
-**Asked, open:** of Dannan, through the coordinator (`build/to-ldc-2026-12-26-pass8.md`;
-delivery not confirmed, to be sent again): whether the hold below also covers the
+**Asked, open:** of Dannan, through the coordinator (`build/to-ldc-2026-12-26-pass8.md`,
+in its inbox since 2026-12-26 evening): whether the hold below also covers the
 host-laid transaction record. With it, Kvasir's answer on 4g's entries 120 to 125: no
 objection but two conditions on 124 (a founder that stops before or during the seeding
 must find at its next start that it is owed, by a mark written last; a seeding run again
