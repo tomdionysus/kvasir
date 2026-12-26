@@ -78,12 +78,16 @@ Nothing is built or run against it yet. In order, waiting on nobody:
    Limits: a DROP that meets another node's laid commit is 1213, where MySQL waits; a
    table dropped while a node opens refuses that opening; an ended range's register
    stays, empty.
-   State, 2026-12-26: written, red step (710b556, worktree `build/wt-absent-red`) and
-   code (8bfaa78, formatted in 22c57b7, worktree `build/wt-absent`). Neither has been
-   built. `build/absent-queue.txt` waits for one core behind the mend's queue, then
-   builds and runs the named tests once on each; logs `build/absent-red.log` and
-   `absent-green.log`. Change no code in either worktree until both are copied over.
-   Next: read both; mend; put it on the feature branch after the mend; remove both
+   State, 2026-12-26: red step (710b556, worktree `build/wt-absent-red`) built and run on
+   node-c, 21 of 190 failed: 18 of the 20 new tests, the two changed ones below and
+   `TxnRangeCommit.StateAndVerdictsRoundTrip`. Two new ones passed there:
+   `RangeProposer.ACommitThatMakesOrEndsTheRangeGoesAlone` and
+   `TxnRangeCommit.AnAbortedEndLeavesAllAsItWas`: break each one's rule by hand once and
+   see it fail before the merge. The code (8bfaa78, formatted in 22c57b7, worktree
+   `build/wt-absent`) is building in the same queue, `build/absent-queue.txt`; logs
+   `build/absent-red.log` and `absent-green.log`. Change no code in either worktree until
+   both are copied over.
+   Next: read the green log; mend; put it on the feature branch after the mend; remove both
    worktrees. Two existing tests changed with the requirement, neither removed:
    `TxnSlotRangesSim.ASlotsRangesAreWhatTheCatalogHoldsNow` (a dropped table's range
    is listed while a version of its row is kept) and
@@ -189,26 +193,25 @@ Nothing is built or run against it yet. In order, waiting on nobody:
    (the cluster parts' "Rows read on demand"): a node already open does not see another's
    commit, or its new table, until a refused commit or an opening brings it. One node's DROP met by
    another's write is among them.
-6. **Values from several nodes (found 2026-12-26 writing the tests of 5; half written).**
+6. **Values from several nodes (found 2026-12-26 writing the tests of 5; written).**
    Two nodes that insert into one AUTO_INCREMENT table give out the same value, and one
    client is refused with 1213, which concurrent inserts never are in MySQL. The hidden
    row ids of a table with no primary key collide the same way, so there nearly every
    concurrent insert is refused. No duplicate is ever committed: the row's key refuses it.
    Shape: Decisions, "Values are drawn in blocks when several nodes write".
-   In hand in `build/wt-blocks` (detached, off `wt-nodes` 197d1f0), WIP commit ed8262b: the
-   product code is in place, its calls declared everywhere, never compiled; no test of it is
-   written. Every table a draw can meet has its range: there are no temporary tables, and
-   CREATE TABLE ... SELECT is refused (1235); whichever adds one of them draws nothing for
-   a table that has none. What is short of values is answered wherever `TableUnread` is
-   already, so the server needs nothing new. Next, in order:
-   - `draw` in the fake ledger of `txn_ledger_tables_test.cpp`; `Bed` in
-     `server_storage_nodes_test.cpp` setting `FakeEvents::several` for more than one node.
-   - The tests: two nodes inserting at once into each kind of table both commit; a node of
-     one gives the values it gives today, through a restart; the store's blocks (left over,
-     explicit values, the option's start, the numbers' end); one draw shared, asked again,
-     and its table absent; the range's change; a long INSERT ... SELECT short of values once.
-   - The red tree, `build/wt-blocks-red`: the same tree with `Store::draw_values()` doing
-     nothing and `draw_change()` finding every range absent. Then `blocks-queue.txt` behind `nodes-queue.txt`, made from `hold-queue.txt`.
+   In `build/wt-blocks` (22e728c and a design commit on it, detached, off `wt-nodes` 197d1f0) with its tests,
+   formatted; its red tree `build/wt-blocks-red` (9d0a953) is the same with
+   `Store::draw_values()` doing nothing and `draw_change()` finding every range absent.
+   Neither has been compiled. `blocks-queue.txt` waits behind `nodes-queue.txt`; logs
+   `build/blocks-red.log` and `blocks-green.log`. Change no code in either until both are
+   copied over. New tests: six in `TxnStore`, four in `LedgerTables`, two in
+   `TxnRangeCommit`, `TxnRangesLedgerSim.NoValueIsDrawnTwice`,
+   `ExecSessionUnread.AStatementIsShortOfValuesOnce`,
+   `ServerStorageNodes.TwoNodesThatInsertAtOnceBothCommit`; all must fail in the red.
+   `ServerStorageNodes.ANodeAloneSkipsNoValue` passes in both: it holds what a node of one
+   does today. Every table a draw can meet has its range: there are no temporary tables,
+   and CREATE TABLE ... SELECT is refused (1235); whichever adds one of them draws nothing
+   for a table that has none.
 
 **Asked, open:** nothing. Draft 4g is answered to entry 131 (text f3dba9e4e561105e), no
 objection; 128 and 130 meet Kvasir's conditions on 124 and 127. All 14 projects have now
