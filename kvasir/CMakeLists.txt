@@ -107,6 +107,7 @@ add_library(kvasir STATIC
   sql/keywords.cpp
   sql/lexer.cpp
   sql/parser.cpp
+  txn/agreement_registers.cpp
   txn/range_commit.cpp
   txn/range_committer.cpp
   txn/cross_range_committer.cpp
