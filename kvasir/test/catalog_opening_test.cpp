@@ -96,7 +96,10 @@ struct Bed : txn::Ledger {
     }
   }
   Opening::Cluster cluster() {
-    return {[this] { return waiting; }, [this] { return lost; }, [this](const std::string& why) { waits.push_back(why); }, [this] { return cut_off; },
+    return {[this] { return waiting; },
+            [this] { return lost; },
+            [this](const std::string& why) { waits.push_back(why); },
+            [this] { return cut_off; },
             [this](const std::string& why) { old.push_back(why); },
             [this](std::function<void(Refused)> held) {
               ++holds;
