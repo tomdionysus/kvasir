@@ -34,19 +34,23 @@ until the coordinator says work starts again. What was stopped, and how to go on
   identities' red step (4e0c152) was let finish on node-e and did not compile, so no
   test ran: in `txn_ledger_commits_test.cpp` line 42, `FakeLedger::read_table(uint64_t,
   ...)` no longer overrides the port's, whose table id has changed type
-  (`build/ids-red.log`). It is the only error. Its green was not started. Where the text below says a queue waits or is started, it is not: none of
-  refusals, start, reformed, events, found, cut, hold, alone, nodes, blocks or sweep
+  (`build/ids-red.log`). It is the only error. Its green was not started. Where the
+  text below says a queue waits or is started, it is not: none of refusals, start, reformed, events, found, cut, hold, alone, nodes, blocks or sweep
   has been compiled.
-- The code of items 3 to 7 is committed in detached worktrees under `build/`, on this
-  machine only. Never remove one before its commits are on a branch.
+- The code of items 3 to 7 is on eight branches, unfinished and mostly never compiled,
+  so that both remotes hold it (the maintainer, 2026-12-26, question tool: everything
+  to both): `feature/wip-sweep` (the green line, items 3 to 7), `feature/wip-hold`, and
+  the reds `feature/wip-start-red`, `-events-red`, `-found-red`, `-hold-red`,
+  `-blocks-red` and `-sweep-red`; every other worktree's commit is an ancestor of one of
+  these. The worktrees under `build/` stay detached. These go once merged.
 - To go on: (1) the mend below, red first; (2) mend that fake
   in the identities' red tree, and look for the same in the green and in every later
   tree; (3) start
   the queue scripts again in the order of the items, each once, from the main tree by
   absolute path;
   (4) read, mend and put each on `feature/cluster-conform` in order.
-- The forge refused pushes on 2026-12-26 (its control store was full). Do not retry
-  until the coordinator says it is mended; then push once. It holds develop to 50d93e6.
+- The forge takes pushes again since its 0.1.2, but each push is costly to it until its
+  0.1.3: push there only when the coordinator says so.
 
 **The fault to mend first: two transactions begun in one millisecond get one id.**
 Found 2026-12-26 by reading, after the absent range's green run (22c57b7, node-e) gave
