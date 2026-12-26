@@ -55,7 +55,7 @@ Nothing is built or run against it yet. In order, waiting on nobody:
    (`build/wt-mend`, detached). `build/mend2-queue.txt` waits for one core, then runs
    the named tests once on each; logs `build/mend-red.log` and `mend-green.log`.
    Next: read both, mend, format, fast-forward the branch to the mend, push it to
-   the forge, remove `wt-mend`. Then the refusals by name with `change_pending`
+   the forge, remove `wt-mend`. Then the refusals by name
    tried again.
    `Registers::holds(slot)` keeps the rule that a slot nobody serves is refused
    before anything is begun. The
@@ -116,11 +116,14 @@ Nothing is built or run against it yet. In order, waiting on nobody:
    `CatalogDdlSim.TablesMadeOnTwoNodesAtOnceAreBothMade` and the codec's database
    round trip. Next: read both, mend, put it on the feature branch after the absent
    range, remove both worktrees.
-   Then refusals by name with `change_pending` (the map's item 3).
+   Then refusals by name (the map's item 3), in hand in `build/wt-refusals`
+   (detached, on 044c733; the map corrected in 869ec18, no code yet): the reason a
+   register gives (`Registers::Told::why`) is carried through the committers, the
+   ledger and `Commits` to the session, whose 1180 says it. Red first, over
+   `test/fake_registers.h`.
 4. Red tests from the paper's text over the fake: not founded; cut off, and a
-   cut-off member that restarts must serve; `change_pending` tried again until
-   the statement's own deadline; `directory_recovering` stopping only what needs a
-   birth or an ending; `set_reformed` before the first answer; the standing hold
+   cut-off member that restarts must serve; `directory_recovering` stopping only
+   what needs a birth or an ending; `set_reformed` before the first answer; the standing hold
    and its end for one member.
 5. Then out with the single-member wiring in `server::Storage`: the replica set
    of itself, and adverts kept in a local map.
@@ -619,7 +622,13 @@ later; no needless round trip; nothing needs all members. What they mean here:
   upgraded from 0.2.x waits for it; the release notes and guide must say so.
 - One standing hold for the whole system. No leases. Clusters founded apart are
   not merged: export and import between them is Kvasir's to build and test.
-- `change_pending` is tried again until the statement's own deadline, documented.
+- `change_pending` gets no retry in Kvasir (2026-12-26, in place of
+  trying it again until the statement's deadline). Why: only a register that
+  holds an intent of Dannan's own change over several sets tells it, and Kvasir's
+  wide commits lay theirs in their own values. To be looked at again if Kvasir ever
+  asks Dannan for such a change. A refusal's reason goes to the client in 1180's text;
+  no kinds of reason are told apart until something acts on them (a space ended, not
+  founded: the map's items 4 and 5).
 
 ### A commit the cluster could not take (2026-12-26, Kvasir's own)
 
@@ -637,7 +646,6 @@ later; no needless round trip; nothing needs all members. What they mean here:
   not committed and not unknown is `unavailable`. An id absent from a strict read
   after an unknown stamped change is `unavailable`; damaged stays unknown. A stopped
   node goes on answering `refused`.
-- `change_pending` is tried again first, until the deadline (above).
 - Red first, over the fake; which of Dannan's answers is which name is the
   adapter's alone, so its new contract changes one file.
 
@@ -664,7 +672,7 @@ later; no needless round trip; nothing needs all members. What they mean here:
 - 1297 for a refusal that passes by itself, 1296 for one that needs a person; to be
   checked in the 8.4 error reference before either is written.
 
-### Random identities, their shape (2026-12-26, Kvasir's own; the types written, the rule not)
+### Random identities, their shape (2026-12-26, Kvasir's own; written, not run)
 
 - A table's identity is a 128-bit value type in `kvasir/txn` (ordered, made from a
   small number too, so the catalog stays 0 and tests keep their literals), in place
