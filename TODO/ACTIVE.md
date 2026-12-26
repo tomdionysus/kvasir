@@ -147,16 +147,13 @@ Nothing is built or run against it yet. In order, waiting on nobody:
    In hand, in `build/wt-events` (detached, on 21c6954): the port the events come
    through, with its fake, and the catalog's own set with `founded_over` (Decisions,
    same heading, "The events' port" and "The catalog read again"). State, 2026-12-26:
-   the red step is written (ec62ebc), not formatted or compiled: the port, the
-   reader's opener, `open_catalog` and the event member of `Storage::Parts` with bodies
-   that keep today's behaviour, and the tests (`TxnStore` 2, `LedgerTables` 2,
-   `CatalogOpening` 5, `ServerStorage` 6, `ExecSessionUnread` 2, `ServerCommands` 1,
-   `ServerConnection` 1). Next, in order: a worktree `build/wt-events-red` on it; the
-   code (the store's rule for a table still being made; `open_catalog` whole and
-   `Opening` reading again; the reader telling what is damaged; `Storage` subscribing
-   before it opens, forgetting by slot, unsubscribing at its stop; the session, the
-   commands and the sign-in waiting for the catalog); format both;
-   `build/events-queue.txt` behind the reform's queue; the map's event text.
+   written whole, never compiled, not formatted: red 25c070c (worktree
+   `build/wt-events-red`; `TxnStore` 2 new, `LedgerTables` 2, `CatalogOpening` 5,
+   `ServerStorage` 6, `ExecSessionUnread` 2, `ServerCommands` 1, `ServerConnection` 1),
+   code 241eec1. Next, in order: format both; start `build/events-queue.txt`, which
+   waits for the reform's queue to end (written, not started; logs
+   `build/events-red.log` and `events-green.log`); the map's event text.
+   `LedgerTables.ATableIsOpenedUnderTheMarkingItWasAskedFor` may pass in the red.
    Then the other red tests from the paper's text over the fake: not founded; cut off, and a
    cut-off member that restarts must serve; `directory_recovering` stopping only
    what needs a birth or an ending; the standing hold
@@ -166,6 +163,9 @@ Nothing is built or run against it yet. In order, waiting on nobody:
 
 **Asked, open:** nothing. The reader's push of a pending transaction record is in draft
 4g as Kvasir meant it (its section 5, entry 111; Decisions, "Kvasir on draft 4g").
+Owed: the coordinator has not had Kvasir's answer on entries 89 to 114 (no objection;
+yes to administrators as cluster data; one fixed domain, `no_entry` means waiting):
+three sends on 2026-12-26 failed. Send it again.
 
 **Not built until its model passes:** the change over several keys of one set
 (the paper's 4.7), which is Dannan's engine-laid `transact()`. Kvasir does not call it.
@@ -928,6 +928,12 @@ that `LedgerTables` must not read the catalog and `Opening` runs again):
 - `Opening` no longer needs the `Catalog`: `open_catalog` decodes what was read. An
   absence read under an old marking makes no catalog; it is read again. A read that was
   forgotten uses up none of the opening's tries, as nothing failed.
+- A connection is signed in once the client has been told so, not while the database
+  it named waits to be looked for: nothing of that step is sent before the catalog is
+  read, since an OK could not be taken back.
+- A made table that is unread or was refused to its maker stays unread at the commit's
+  end, decided where the change is applied and not where the writes are left out: a
+  table read not to have been made must leave no mark behind.
 - A table that cannot be read while the catalog cannot either is named by its number:
   its name is in the catalog, and the error must not itself wait for it.
 - `ClusterEvents` for a node of one, which tells nothing, is a member of `server::Node`
