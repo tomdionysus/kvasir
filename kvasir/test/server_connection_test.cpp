@@ -830,11 +830,8 @@ TEST(ServerConnection, ASignInThatNamesADatabaseWaitsForTheCatalog) {
     bed.transport->push(framed(response_with_database(bed.nonce(), "secret", then == Then::no_such_database ? "nowhere" : "d"), 2));
     bed.run();
     ASSERT_EQ(bed.tables.asked, std::vector<txn::TableId>{catalog::catalog_table});
-    const auto held = bed.sent_after(before);
-    for (const auto& packet : held) {
-      EXPECT_NE(packet.payload.at(0), 0x00);
-      EXPECT_NE(packet.payload.at(0), 0xff);
-    }
+    EXPECT_TRUE(bed.sent_after(before).empty());
+    EXPECT_FALSE(bed.connection->signed_in());
     if (then == Then::hung_up) {
       std::weak_ptr<Connection> weak = bed.connection;
       bed.connection.reset();
@@ -853,10 +850,11 @@ TEST(ServerConnection, ASignInThatNamesADatabaseWaitsForTheCatalog) {
     }
     bed.run();
     const auto sent = bed.sent_after(before);
-    // The one packet left, numbered on from what was sent before it.
-    ASSERT_EQ(sent.size(), held.size() + 1);
-    const auto& last = sent.back();
-    EXPECT_EQ(last.first_sequence, held.empty() ? 3u : held.back().last_sequence + 1u);
+    // The fast path's answer, then the OK or the refusal in its place.
+    ASSERT_EQ(sent.size(), 2u);
+    EXPECT_EQ(sent[0].payload, (Bytes{0x01, sha2::fast_auth_success}));
+    const auto& last = sent[1];
+    EXPECT_EQ(last.first_sequence, 4u);
     if (then == Then::read) {
       EXPECT_EQ(last.payload.at(0), 0x00);
       ASSERT_TRUE(bed.connection->signed_in());
