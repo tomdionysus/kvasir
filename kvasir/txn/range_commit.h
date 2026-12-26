@@ -44,7 +44,16 @@ struct RowWrite {
   // Stated, `key` is not a row but one of the range's counters, raised to at
   // least this; the two members above say nothing. It never refuses a commit.
   std::optional<uint64_t> at_least{};
+  // Not `none`, it is the range's header that is meant, and the members above say
+  // nothing. A range is there from the commit that makes it to the one that ends it:
+  // `made` writes nothing and wants it there; `make` wants no such range, and makes
+  // it; `end` wants it there with no other transaction's intent in it, and once
+  // committed takes its rows and counters with it.
+  enum class Header : uint8_t { none, made, make, end };
+  Header header = Header::none;
 };
+// The header's own row: no table's row, name or counter bears this key (row_codec.h).
+inline constexpr const char* header_key = "m";
 
 // A commit on this range alone. Its id is the coordinating node's
 // (Agreement::operation_id), and the time it was issued is that node's wall
@@ -91,6 +100,9 @@ enum class Verdict : uint8_t {
   // A commit too old for the applied window to say whether it was applied:
   // its caller is told unknown, never failed.
   unknown = 6,
+  // A commit or a lay refused whole because the range is not there: never made, or
+  // ended. No rival won a row, and tried again it is told the same.
+  absent = 7,
 };
 
 // What became of an operation: its verdict, and for a committed commit the

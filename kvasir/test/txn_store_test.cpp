@@ -907,6 +907,27 @@ TEST(TxnStore, ATableIsMadeWithTheCommitThatMakesIt) {
   EXPECT_TRUE(s.readable(after, 1));
 }
 
+// The table's range is made and ended by the commit that makes and drops the
+// table, so the commit says which. One that only writes rows names none.
+TEST(TxnStore, APreparedCommitTellsTheTablesItMakesAndDrops) {
+  Store s;
+  one_table(s);
+  auto rows = s.begin();
+  EXPECT_EQ(s.insert(rows, 1, "b", {}, row("b"), nullptr), Store::Inserted::inserted);
+  const auto plain = s.prepare(rows);
+  ASSERT_TRUE(plain);
+  EXPECT_TRUE(plain->tables.empty());
+  s.finish(rows, 700);
+
+  // As TRUNCATE TABLE: the old one goes and another comes, in one commit.
+  auto t = s.begin();
+  drops(s, t, 1, "t");
+  makes(s, t, 2, "t2");
+  const auto both = s.prepare(t);
+  ASSERT_TRUE(both);
+  EXPECT_EQ(both->tables, (std::vector<Store::TableWrite>{{1, false}, {2, true}}));
+}
+
 TEST(TxnStore, ATableIsDroppedOnlyWithTheCommitThatDropsIt) {
   Store s;
   one_table(s);

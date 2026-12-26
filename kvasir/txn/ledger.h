@@ -30,9 +30,10 @@ class Ledger {
  public:
   // Committed; refused, a row or a name not being at the stamp expected, or a
   // rival's intent being met; unknown; unavailable, no rival having won but the
-  // cluster or this node not able to take it; or too_many_ranges, before anything
+  // cluster or this node not able to take it; absent, a table it writes not being
+  // there; or too_many_ranges, before anything
   // was begun. All but committed and unknown took no effect.
-  enum class Answer : uint8_t { committed, refused, unknown, unavailable, too_many_ranges };
+  enum class Answer : uint8_t { committed, refused, unknown, unavailable, absent, too_many_ranges };
   // `stamp` is a committed one's commit stamp, zero otherwise.
   using Committed = std::function<void(Answer, uint64_t stamp)>;
 
@@ -42,11 +43,14 @@ class Ledger {
     std::set<std::pair<uint64_t, std::string>> names;
   };
   // One entry for every row and name asked for, there or not, and the counters
-  // of every table asked about that has any.
+  // of every table asked about that has any. But of a table that is not there, never
+  // made or dropped, only its number in `absent`: a row is not told as missing for
+  // want of its table.
   struct Agreed {
     std::vector<Store::AgreedRow> rows;
     std::vector<Store::AgreedName> names;
     std::vector<Store::Counters> counters = {};
+    std::vector<uint64_t> absent = {};
   };
   // None: not to be had now, so try again.
   using Read = std::function<void(std::optional<Agreed>)>;
@@ -66,7 +70,8 @@ class Ledger {
   virtual void read(Keys keys, Read done) = 0;
 
   // The same of all a table holds: every row and name in it, deleted ones it
-  // still keeps among them, and its counters if it has any.
+  // still keeps among them, and its counters if it has any. A table there with
+  // nothing in it is empty; one not there is absent.
   virtual void read_table(uint64_t table, Read done) = 0;
 };
 

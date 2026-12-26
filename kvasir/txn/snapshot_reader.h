@@ -55,11 +55,18 @@ class SnapshotReader {
     std::optional<std::string> end;
   };
   using Rows = std::map<std::string, std::string>;
-  // The rows that existed at the snapshot, by key; none when the range could
-  // not be read at it (a majority or a record did not answer in time, a
+  // The rows that existed at the snapshot, by key. Absent, the range was not there
+  // at it, or has been ended since and its rows are gone: no row can be told, which
+  // is never the same as there being none.
+  struct Found {
+    bool absent = false;
+    Rows rows;
+    friend bool operator==(const Found&, const Found&) = default;
+  };
+  // None when the range could not be read at the snapshot (a majority or a record did not answer in time, a
   // replica's store keeps no stamp floor, or its bytes are damaged), never a
   // guess.
-  using Done = std::function<void(std::optional<Rows>)>;
+  using Done = std::function<void(std::optional<Found>)>;
 
   SnapshotReader(Registers& registers, boost::asio::any_io_executor executor, Settings settings, Damaged damaged);
 
@@ -73,7 +80,7 @@ class SnapshotReader {
   void fetch(const std::shared_ptr<Reading>& reading);
   void settle(const std::shared_ptr<Reading>& reading);
   void asked(const std::shared_ptr<Reading>& reading);
-  void answer(const std::shared_ptr<Reading>& reading, std::optional<Rows> rows);
+  void answer(const std::shared_ptr<Reading>& reading, std::optional<Found> found);
 
   Registers& _registers;
   boost::asio::any_io_executor _executor;

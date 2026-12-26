@@ -65,6 +65,14 @@ struct LedgerBed {
     world.sim().run_until([&] { return told.has_value(); }, 1'000'000);
     return told.value_or(Told(Ledger::Answer::unknown, 1));
   }
+  // Makes tables, as node 0.
+  bool make(const std::vector<uint64_t>& tables) {
+    Store::Prepared writes;
+    for (const auto table : tables) writes.tables.push_back({table, true});
+    const bool made = commit(0, std::move(writes)).first == Ledger::Answer::committed;
+    world.settle();
+    return made;
+  }
   std::optional<Ledger::Agreed> read(size_t at, Ledger::Keys keys) {
     return answer([&](Ledger::Read done) { ledger(at).read(std::move(keys), std::move(done)); });
   }

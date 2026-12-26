@@ -46,6 +46,9 @@ struct Bed {
   };
   using Change = std::function<Changed(Catalog&, txn::Transaction&, uint64_t&)>;
 
+  // A slot for each table made: a table's home is the slot of its id.
+  Bed() { ranges.world.with_slots(32); }
+
   // Its store filled from the ranges when it is first asked for, as a node's is
   // when it opens.
   Node& node(size_t at) {
@@ -123,6 +126,31 @@ TEST(CatalogDdlSim, ANodeOpensWithWhatAnotherDefined) {
   EXPECT_EQ(there.table({"d", "t"})->id, b.node(0).catalog.table({"d", "t"})->id);
 }
 
+// A node that still has the table its peer dropped: its client's row is refused,
+// for good, and goes nowhere.
+TEST(CatalogDdlSim, ARowForATableAnotherNodeDroppedIsRefused) {
+  Bed b;
+  ASSERT_EQ(b.commit(0, Bed::create_database("d")), Answer::committed);
+  ASSERT_EQ(b.commit(0, Bed::create_table("d", table("t"))), Answer::committed);
+  auto& behind = b.node(1);
+  const auto held = behind.catalog.table({"d", "t"});
+  ASSERT_TRUE(held);
+  const auto insert = [&](std::optional<Answer>& told) {
+    auto t = std::make_unique<txn::Transaction>(behind.store.begin());
+    ASSERT_EQ(behind.store.insert(*t, held->id, "k", {}, txn::Row{std::string("v")}, nullptr), txn::Store::Inserted::inserted);
+    behind.commits.commit(std::move(t), b.ranges.executor(), [&told](Answer answer) { told = answer; });
+    EXPECT_TRUE(b.run_until([&] { return told && behind.commits.unsettled() == 0; }));
+  };
+  ASSERT_EQ(b.commit(0, Bed::drop_database("d")), Answer::committed);
+  b.ranges.world.settle();
+  std::optional<Answer> told;
+  insert(told);
+  EXPECT_EQ(told, Answer::table_gone);
+  const auto range = b.ranges.read_table(2, held->id);
+  ASSERT_TRUE(range);
+  EXPECT_EQ(range->absent, std::vector<uint64_t>{held->id});
+}
+
 // Two nodes, one name: one table, and the node refused is left with the other's.
 TEST(CatalogDdlSim, ANameMadeOnTwoNodesAtOnceIsMadeOnce) {
   Bed b;
@@ -176,8 +204,6 @@ TEST(CatalogDdlSim, ATableIsNotMadeInADatabaseDroppedAtThatMoment) {
 // the range does.
 TEST(CatalogDdlSim, AnUnknownCreateIsSettledToWhatTheRangeHolds) {
   Bed b;
-  // A slot for each table made: a table's home is the slot of its id.
-  b.ranges.world.with_slots(32);
   ASSERT_EQ(b.commit(0, Bed::create_database("d")), Answer::committed);
   size_t unknown = 0;
   for (uint64_t ms = 0; ms < 16; ++ms) {

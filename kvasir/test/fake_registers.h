@@ -69,8 +69,9 @@ class FakeRegisters final : public Registers {
     boost::asio::post(_executor, [done = std::move(done)] { done(std::nullopt); });
   }
 
-  // Takes a change or a read, the oldest first by its place.
-  void take(size_t which) {
+  // Takes a change or a read, the oldest first by its place. Not heard, it took
+  // effect and its caller is told that nobody can say.
+  void take(size_t which, bool heard = true) {
     auto& call = calls.at(which);
     Told told;
     told.committed = true;
@@ -82,6 +83,7 @@ class FakeRegisters final : public Registers {
       if (now.at(0)) values[call.range] = *now[0];
     }
     told.value = now.at(0);
+    if (!heard) return lose(which, true);
     end(which, std::move(told));
   }
   // It took no effect, or nobody can say.

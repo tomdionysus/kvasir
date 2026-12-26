@@ -27,7 +27,17 @@ namespace {
 using Refused = std::optional<std::string>;
 
 struct Bed : txn::Ledger {
-  void commit(txn::Store::Prepared, Committed) override { FAIL() << "opening writes nothing"; }
+  // Opening makes the catalog where there is none, and writes nothing else.
+  void commit(txn::Store::Prepared writes, Committed done) override {
+    EXPECT_EQ(writes.tables, (std::vector<txn::Store::TableWrite>{{catalog_table, true}}));
+    EXPECT_TRUE(writes.rows.empty() && writes.names.empty() && writes.counters.empty());
+    EXPECT_FALSE(tables.contains(catalog_table));
+    ++births;
+    posted.push_back([this, done = std::move(done)] {
+      if (birth) birth();
+      done(born, born == Answer::committed ? 7 : 0);
+    });
+  }
   void read(Keys, Read) override { FAIL() << "opening reads whole tables"; }
   void read_table(uint64_t table, Read done) override {
     asked.push_back(table);
@@ -39,7 +49,13 @@ struct Bed : txn::Ledger {
         --failing;
         return done(std::nullopt);
       }
-      done(tables[table]);
+      const auto held = tables.find(table);
+      if (held == tables.end()) {
+        Agreed none;
+        none.absent.push_back(table);
+        return done(std::move(none));
+      }
+      done(held->second);
     });
   }
 
@@ -51,6 +67,7 @@ struct Bed : txn::Ledger {
     table.columns[0].name = "a";
     row(catalog_table, database_key(database), encode_database({database, "utf8mb4", "utf8mb4_bin"}));
     row(catalog_table, table_key({database, name}), encode_table(table));
+    tables[id];
   }
   void row(uint64_t table, const std::string& key, const std::string& value) {
     auto& rows = tables[table].rows;
@@ -84,7 +101,12 @@ struct Bed : txn::Ledger {
 
   txn::Store store;
   Catalog catalog{store};
+  // Those that are there, and what each holds.
   std::map<uint64_t, Agreed> tables;
+  // What making the catalog does, and is answered.
+  std::function<void()> birth = [this] { tables[catalog_table]; };
+  Answer born = Answer::committed;
+  size_t births = 0;
   std::map<uint64_t, size_t> fails;
   std::vector<uint64_t> asked;
   std::deque<std::function<void()>> posted;
@@ -109,8 +131,49 @@ TEST(CatalogOpening, EveryTableIsOpenedWithItsRowsAndCounters) {
 
 TEST(CatalogOpening, AnEmptyCatalogOpensWithNothing) {
   Bed b;
+  b.tables[catalog_table];
   EXPECT_EQ(b.open(), std::nullopt);
   EXPECT_TRUE(b.catalog.database_names().empty());
+  EXPECT_EQ(b.births, 0U);
+}
+
+// The first node of a cluster finds no catalog, makes it, and opens with what is
+// then there: nothing, or what a node that made it first has put in it.
+TEST(CatalogOpening, ACatalogNotThereIsMade) {
+  Bed b;
+  EXPECT_EQ(b.open(), std::nullopt);
+  EXPECT_EQ(b.births, 1U);
+  EXPECT_EQ(b.asked, (std::vector<uint64_t>{catalog_table, catalog_table}));
+
+  Bed second;
+  second.birth = [&second] { second.define("d", "t", 3); };
+  second.born = txn::Ledger::Answer::refused;
+  EXPECT_EQ(second.open(), std::nullopt);
+  EXPECT_TRUE(second.catalog.table({"d", "t"}));
+
+  // Made, and the answer lost.
+  Bed unheard;
+  unheard.born = txn::Ledger::Answer::unknown;
+  EXPECT_EQ(unheard.open(), std::nullopt);
+  EXPECT_EQ(unheard.births, 1U);
+}
+
+TEST(CatalogOpening, ACatalogThatCannotBeMadeRefusesTheOpening) {
+  Bed b;
+  b.birth = nullptr;
+  b.born = txn::Ledger::Answer::unavailable;
+  EXPECT_EQ(b.open({.tries = 3}), "cannot read the catalog: tried 3 times");
+}
+
+// A table the catalog names and nothing holds has lost its rows. It is not opened
+// empty, nor made again, nor waited for.
+TEST(CatalogOpening, ATableTheCatalogNamesThatIsNotThereRefusesTheOpening) {
+  Bed b;
+  b.define("d", "t", 3);
+  b.tables.erase(3);
+  EXPECT_EQ(b.open(), "cannot read table 'd.t': the catalog names it, but its rows are lost");
+  EXPECT_EQ(b.births, 0U);
+  EXPECT_EQ(b.asked, (std::vector<uint64_t>{catalog_table, 3}));
 }
 
 TEST(CatalogOpening, ATableNotToBeHadYetIsAskedForAgain) {

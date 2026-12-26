@@ -109,11 +109,11 @@ void SnapshotReader::asked(const std::shared_ptr<Reading>& reading) {
     auto& value = seen.intent && reading->within.at(seen.intent->id) ? seen.intent->value : seen.value;
     if (value) rows.emplace(key, std::move(*value));
   }
-  answer(reading, std::move(rows));
+  answer(reading, Found{false, std::move(rows)});
 }
 
-void SnapshotReader::answer(const std::shared_ptr<Reading>& reading, std::optional<Rows> rows) {
-  boost::asio::post(_executor, [reading, rows = std::move(rows)] { reading->done(rows); });
+void SnapshotReader::answer(const std::shared_ptr<Reading>& reading, std::optional<Found> found) {
+  boost::asio::post(_executor, [reading, found = std::move(found)] { reading->done(found); });
 }
 
 }  // namespace kvasir::txn

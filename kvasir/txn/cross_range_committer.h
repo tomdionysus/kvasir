@@ -41,11 +41,13 @@ class CrossRangeCommitter {
   // How a commit ended: committed; refused (a row's version or a rival's intent
   // refused a lay, or another aborted the record before it committed: it took no
   // effect); unknown (it may or may not have taken effect); unavailable (no rival
-  // won, but the cluster or this node could not take it: it took no effect); or too_many_ranges,
+  // won, but the cluster or this node could not take it: it took no effect); absent
+  // (a range it writes is not there, whatever the others said: it took no effect,
+  // and run again it is told the same); or too_many_ranges,
   // refused before anything was begun, because it writes more ranges than one
   // Dannan transaction holds (`dannan::agree::max_txn_parts` until Dannan 0.17.0
   // lifts it: a temporary difference from MySQL, which has no such bound).
-  enum class Answer : uint8_t { committed, refused, unknown, unavailable, too_many_ranges };
+  enum class Answer : uint8_t { committed, refused, unknown, unavailable, absent, too_many_ranges };
   // `stamp` is a committed one's commit stamp, zero otherwise: a session's next
   // snapshot is taken no lower, so that it sees its own commits whatever its
   // node's clock says.

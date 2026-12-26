@@ -77,6 +77,7 @@ void LedgerCommits::decided(const std::shared_ptr<Commit>& commit, Ledger::Answe
     case Ledger::Answer::refused:
       tell(commit, Answer::refused);
       return settle(commit);
+    case Ledger::Answer::absent:
     case Ledger::Answer::unknown:
       tell(commit, Answer::unknown);
       return settle(commit);

@@ -134,12 +134,19 @@ class Store {
     uint64_t next_auto = 0;
     uint64_t next_row_id = 0;
   };
+  // A table the commit makes, or drops: its range is made or ended with it.
+  struct TableWrite {
+    uint64_t table = 0;
+    bool made = false;
+    bool operator==(const TableWrite&) const = default;
+  };
   struct Prepared {
     std::vector<Write> rows;
     std::vector<NameWrite> names;
     // Of each table it writes, once any value was taken: kept with the rows, so
     // that no value one of them holds is given again.
     std::vector<Counters> counters = {};
+    std::vector<TableWrite> tables = {};
   };
   // What `t` writes, by table and key. It keeps its locks, and nobody sees
   // its writes; it runs nothing more, and ends by finish(), settle() or

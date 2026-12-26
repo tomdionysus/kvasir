@@ -33,6 +33,7 @@ void put(Store::Prepared& writes, uint64_t table, const std::string& key, const 
 // and what is not there as not there. Then they are deleted.
 TEST(TxnRangesLedgerSim, ACommitInOneTableIsReadBackAtItsStamp) {
   Bed b;
+  ASSERT_TRUE(b.make({1}));
   Store::Prepared writes;
   put(writes, 1, "a", "x", "n");
   const auto [answer, stamp] = b.commit(0, writes);
@@ -68,6 +69,7 @@ TEST(TxnRangesLedgerSim, ACommitInOneTableIsReadBackAtItsStamp) {
 // Over two tables: both at one stamp, or, one row having moved on, neither.
 TEST(TxnRangesLedgerSim, ACommitOverTwoTablesIsWholeOrNotAtAll) {
   Bed b;
+  ASSERT_TRUE(b.make({1, 2}));
   Store::Prepared both;
   put(both, 1, "a", "x", "n");
   put(both, 2, "a", "y", "n");
@@ -88,10 +90,11 @@ TEST(TxnRangesLedgerSim, ACommitOverTwoTablesIsWholeOrNotAtAll) {
 }
 
 // All of one table and nothing of another; its counters too, though it holds no
-// row; a table never written is empty.
+// row; a table made and never written is empty, and one never made is absent.
 TEST(TxnRangesLedgerSim, AWholeTableIsRead) {
   Bed b;
   b.world.with_slots(8);
+  ASSERT_TRUE(b.make({1, 2, 3, 4}));
   Store::Prepared writes;
   put(writes, 1, "a", "x", "n");
   put(writes, 1, "b", "y", "m");
@@ -124,6 +127,90 @@ TEST(TxnRangesLedgerSim, AWholeTableIsRead) {
   agreed = b.read_table(1, 4);
   ASSERT_TRUE(agreed);
   EXPECT_TRUE(agreed->rows.empty() && agreed->names.empty() && agreed->counters.empty());
+  EXPECT_TRUE(agreed->absent.empty());
+
+  agreed = b.read_table(1, 5);
+  ASSERT_TRUE(agreed);
+  EXPECT_EQ(agreed->absent, std::vector<uint64_t>{5});
+}
+
+// A table is there from the commit that makes it to the one that drops it, and a
+// write to it before or after is told so, whole: nothing goes to the table beside
+// it. Read, it is named absent, and no row of it is told as missing.
+TEST(TxnRangesLedgerSim, ATableIsThereFromItsMakingToItsDropping) {
+  Bed b;
+  ASSERT_TRUE(b.make({1}));
+  Store::Prepared one, both;
+  put(one, 2, "a", "x", "n");
+  put(both, 1, "a", "x", "n");
+  put(both, 2, "a", "x", "n");
+  const Ledger::Keys keys{{{1, "a"}, {2, "a"}}, {{2, "n"}}};
+  const auto refused = [&] {
+    EXPECT_EQ(b.commit(1, one), Told(Ledger::Answer::absent, 0));
+    EXPECT_EQ(b.commit(1, both), Told(Ledger::Answer::absent, 0));
+    const auto agreed = b.read(2, keys);
+    ASSERT_TRUE(agreed);
+    EXPECT_EQ(agreed->absent, std::vector<uint64_t>{2});
+    ASSERT_EQ(agreed->rows.size(), 1u);
+    EXPECT_EQ(agreed->rows[0].table, 1u);
+    EXPECT_FALSE(agreed->rows[0].row);
+    EXPECT_TRUE(agreed->names.empty());
+  };
+  refused();
+
+  // Made, and dropped, in one commit with a row of the table that names it, as the
+  // catalog's does.
+  Store::Prepared made;
+  put(made, 1, "t", "2", "i2");
+  made.tables = {{2, true}};
+  const auto [answer, stamp] = b.commit(0, made);
+  ASSERT_EQ(answer, Ledger::Answer::committed);
+  Store::Prepared again;
+  again.tables = {{2, true}};
+  EXPECT_EQ(b.commit(1, again).first, Ledger::Answer::refused);
+  ASSERT_EQ(b.commit(1, one).first, Ledger::Answer::committed);
+  Store::Prepared dropped;
+  dropped.rows.push_back(Store::Write{1, "t", stamp, std::nullopt, {}});
+  dropped.names.push_back(Store::NameWrite{1, "i2", stamp, std::nullopt});
+  dropped.tables = {{2, false}};
+  ASSERT_EQ(b.commit(0, dropped).first, Ledger::Answer::committed);
+  b.world.settle();
+  refused();
+}
+
+// A row written while another node drops its table: either it was committed before
+// the drop, or its client is told that it was not. None is taken after it.
+TEST(TxnRangesLedgerSim, ARowIsNotTakenByATableBeingDropped) {
+  size_t before = 0, late = 0;
+  for (uint64_t ms = 0; ms < 16; ++ms) {
+    SCOPED_TRACE(ms);
+    Bed b;
+    ASSERT_TRUE(b.make({1, 2}));
+    Store::Prepared dropped, row;
+    put(dropped, 1, "gone", "2", "i2");
+    dropped.tables = {{2, false}};
+    put(row, 2, "a", "x", "n");
+    std::optional<Told> drop, insert;
+    b.world.sim().after(8, [&] { b.ledger(0).commit(dropped, [&](Ledger::Answer answer, uint64_t stamp) { drop = Told(answer, stamp); }); });
+    b.world.sim().after(ms, [&] { b.ledger(1).commit(row, [&](Ledger::Answer answer, uint64_t stamp) { insert = Told(answer, stamp); }); });
+    b.world.sim().run_until([&] { return drop && insert; }, 1'000'000);
+    ASSERT_TRUE(drop && insert);
+    b.world.settle();
+    ASSERT_EQ(drop->first, Ledger::Answer::committed);
+    if (insert->first == Ledger::Answer::committed) {
+      ++before;
+      EXPECT_LT(insert->second, drop->second);
+    } else {
+      ++late;
+      EXPECT_TRUE(insert->first == Ledger::Answer::absent || insert->first == Ledger::Answer::refused);
+    }
+    const auto agreed = b.read_table(2, 2);
+    ASSERT_TRUE(agreed);
+    EXPECT_EQ(agreed->absent, std::vector<uint64_t>{2});
+  }
+  // Both happened, or the test showed nothing.
+  EXPECT_GT(before, 0u);
+  EXPECT_GT(late, 0u);
 }
 
 // A dead node's commit is finished before the table is given.
@@ -142,6 +229,7 @@ TEST(TxnRangesLedgerSim, AWholeTableIsReadPastADeadNodesCommit) {
 // commit, and the greater of each counter is kept. A table with none has none.
 TEST(TxnRangesLedgerSim, CountersRiseAndRefuseNobody) {
   Bed b;
+  ASSERT_TRUE(b.make({1, 2}));
   Store::Prepared first, second;
   put(first, 1, "a", "x", "n");
   first.counters.push_back({1, 9, 3});
@@ -208,6 +296,7 @@ TEST(TxnRangesLedgerSim, ARowThatIsNotOneIsToldAndNotGiven) {
 // for every node.
 TEST(TxnRangesLedgerSim, WhatACommitIsToldIsWhatIsRead) {
   Bed b;
+  ASSERT_TRUE(b.make({1, 2}));
   size_t unknown = 0;
   for (const bool wide : {false, true}) {
     for (uint64_t ms = 0; ms < 16; ++ms) {
@@ -273,6 +362,7 @@ TEST(TxnRangesLedgerSim, ACommitWithNoMajorityIsUnavailable) {
 // the other node's row.
 TEST(TxnRangesLedgerSim, ARefusedCommitLeavesTheStoreWithWhatTheRangesHold) {
   Bed b;
+  ASSERT_TRUE(b.make({1}));
   Store::Prepared theirs;
   put(theirs, 1, "a", "theirs", "n");
   theirs.counters.push_back({1, 8, 1});

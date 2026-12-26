@@ -160,6 +160,77 @@ TEST(RangeCommitters, AStepwiseDecideIsToldByHowItEnded) {
   }
 }
 
+// The range of a table nobody made, or that was dropped: no rival won, and run
+// again it would be told the same.
+RowWrite made() {
+  RowWrite write;
+  write.key = header_key;
+  write.header = RowWrite::Header::made;
+  return write;
+}
+
+TEST(RangeCommitters, ACommitToARangeNotThereIsToldSo) {
+  const std::vector<std::vector<RowWrite>> commits{{made(), {"a", 0, "v"}}, {{"b", 0, "v"}}};
+  const auto send = [&commits](Bed& b, RangeCommitter& committer) {
+    committer.commit(commits, [&b](std::vector<RangeCommitter::Told> all) {
+      for (const auto& each : all) b.told.push_back(each.answer);
+    });
+    b.run();
+  };
+  Bed b;
+  send(b, b.stamped);
+  b.registers.take(0);
+  b.run();
+  EXPECT_EQ(b.told, (Answers{Answer::absent, Answer::committed}));
+
+  // Its answer lost, the range is read, and says so.
+  Bed c;
+  send(c, c.stamped);
+  c.registers.take(0, false);
+  c.run();
+  EXPECT_TRUE(c.told.empty());
+  c.registers.take(1);
+  c.run();
+  EXPECT_EQ(c.told, (Answers{Answer::absent, Answer::committed}));
+
+  // By steps, the other commit of the batch is decided without it.
+  Bed d;
+  send(d, d.stepwise);
+  d.registers.began(0, true);
+  d.run();
+  d.registers.take(0);
+  d.run();
+  ASSERT_EQ(d.registers.decides.size(), 1u);
+  dannan::agree::TxnOutcome committed;
+  committed.committed = true;
+  committed.commit_stamp = 200;
+  d.registers.decided(0, committed);
+  d.run();
+  EXPECT_EQ(d.told, (Answers{Answer::absent, Answer::committed}));
+}
+
+TEST(RangeCommitters, ACommitOverRangesOneNotThereIsToldSo) {
+  // The other part is laid, met a rival's row, or was lost.
+  for (const char* other : {"laid", "rival", "lost"}) {
+    SCOPED_TRACE(other);
+    Bed b;
+    b.wide.commit({{one, {made(), {"a", 0, "v"}}}, {two, {{"b", other == std::string("rival") ? 7u : 0u, "v"}}}},
+                  [&b](Wide answer, uint64_t) { b.wide_told.push_back(answer); });
+    b.registers.began(0, true);
+    b.run();
+    ASSERT_EQ(b.registers.calls.size(), 2u);
+    b.registers.take(0);
+    if (other == std::string("lost"))
+      b.registers.lose(1);
+    else
+      b.registers.take(1);
+    b.run();
+    EXPECT_EQ(b.wide_told, std::vector{Wide::absent});
+    EXPECT_EQ(b.registers.aborted.size(), 1u);
+    EXPECT_TRUE(b.registers.decides.empty());
+  }
+}
+
 TEST(RangeCommitters, ASlotNobodyHoldsIsUnavailableAndNothingIsBegun) {
   Bed b;
   b.registers.not_held = {2};

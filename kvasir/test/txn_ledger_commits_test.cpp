@@ -112,7 +112,7 @@ TEST(LedgerCommits, ACommitIsAnsweredOnceItsRowsAreSeen) {
 // on the clock, and names the ledger's executor, until the deadline passes.
 TEST(LedgerCommits, AnAnswerLeavesNoWaitForTheDeadline) {
   for (const auto answer :
-       {Ledger::Answer::committed, Ledger::Answer::too_many_ranges, Ledger::Answer::unavailable, Ledger::Answer::refused, Ledger::Answer::unknown}) {
+       {Ledger::Answer::committed, Ledger::Answer::too_many_ranges, Ledger::Answer::absent, Ledger::Answer::unavailable, Ledger::Answer::refused, Ledger::Answer::unknown}) {
     SCOPED_TRACE(static_cast<int>(answer));
     Bed b;
     b.insert("a", "v");
@@ -274,6 +274,17 @@ TEST(LedgerCommits, ACommitTheClusterCouldNotTakeIsRolledBackAtOnce) {
   b.insert("a", "1");
   b.decide(0, Ledger::Answer::unavailable);
   EXPECT_EQ(b.told, Answers{Commits::Answer::unavailable});
+  EXPECT_TRUE(b.ledger.reads.empty());
+  EXPECT_EQ(b.commits.unsettled(), 0u);
+  EXPECT_EQ(b.met("a"), Store::Inserted::inserted);
+}
+
+// Dropped on another node: there is nothing of it to read or to bring up to date.
+TEST(LedgerCommits, ACommitToATableThatIsGoneIsRolledBackAtOnce) {
+  Bed b;
+  b.insert("a", "1");
+  b.decide(0, Ledger::Answer::absent);
+  EXPECT_EQ(b.told, Answers{Commits::Answer::table_gone});
   EXPECT_TRUE(b.ledger.reads.empty());
   EXPECT_EQ(b.commits.unsettled(), 0u);
   EXPECT_EQ(b.met("a"), Store::Inserted::inserted);

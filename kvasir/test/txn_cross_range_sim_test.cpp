@@ -312,12 +312,35 @@ TEST(TxnCrossRangeSim, ASnapshotHoldsAnUnresolvedCommitOnlyAboveItsStamp) {
   }
 }
 
+// A snapshot of a range that is not there says so and is never empty rows: not yet
+// made, made above the snapshot, or ended since, when its rows are gone whatever
+// the snapshot. Made and never written, it is there and empty.
+TEST(TxnCrossRangeSim, ASnapshotOfARangeNotThereIsNotAnEmptyOne) {
+  const SnapshotReader::Found absent{true, {}};
+  World world;
+  const auto early = world.stamp(1);
+  EXPECT_EQ(world.found(1, 1, early), absent);
+  ASSERT_TRUE(world.make());
+  EXPECT_EQ(world.found(1, 1, early), absent);
+  const auto made = world.stamp(1) + 1000;
+  EXPECT_EQ(world.found(1, 1, made), (SnapshotReader::Found{false, {}}));
+  ASSERT_EQ(world.commit(0, {{1, {{"k", 0, "old"}}}}), Answer::committed);
+  world.settle();
+  const auto held = world.told();
+  EXPECT_EQ(world.found(1, 1, held), (SnapshotReader::Found{false, {{"k", "old"}}}));
+  ASSERT_EQ(world.commit(0, {{1, {of_header(RowWrite::Header::end)}}}), Answer::committed);
+  world.settle();
+  EXPECT_EQ(world.found(1, 1, world.told()), absent);
+  EXPECT_EQ(world.found(1, 1, held), absent);
+}
+
 // What a snapshot read of a range settles it for good: a commit begun after it,
 // by a node whose clock is far behind the snapshot, goes above it, in the range
 // that was read and in the one that was not yet.
 TEST(TxnCrossRangeSim, ACommitAfterASnapshotReadGoesAboveItWhateverTheClocks) {
   const SnapshotReader::Rows old{{"k", "old"}};
   World world;
+  ASSERT_TRUE(world.make());
   ASSERT_EQ(world.commit(0, {{1, {{"k", 0, "old"}}}, {2, {{"k", 0, "old"}}}}), Answer::committed);
   world.settle();
   const auto before = world.read(1, 1);
@@ -446,10 +469,11 @@ class ListClients {
     if (statement.kind == sim::Statement::Kind::append) return lock(me, 0);
     if (_level == sim::Isolation::read_committed) me->snapshot = now(me);
     _world.reader(me->at).read({slot_of(statement.key), range_name}, {statement.key, statement.key + '\0'}, me->snapshot,
-                               [this, me](std::optional<SnapshotReader::Rows> rows) {
-                                 if (!rows) return cancel(me);
+                               [this, me](std::optional<SnapshotReader::Found> found) {
+                                 if (!found) return cancel(me);
+                                 if (found->absent) ADD_FAILURE() << "its range was made before any client began";
                                  auto& asked = me->statements[me->next++];
-                                 if (const auto row = rows->find(asked.key); row != rows->end()) asked.list = parse(row->second);
+                                 if (const auto row = found->rows.find(asked.key); row != found->rows.end()) asked.list = parse(row->second);
                                  later([this, me] { step(me); });
                                });
   }
@@ -510,6 +534,7 @@ TEST_P(TxnCrossRangeIsolation, NoAnomalyOverTwoRangesFromEveryNode) {
   World world(7, faults);
   world.skew(0, 40);
   world.skew(1, -40);
+  ASSERT_TRUE(world.make());
   ListClients clients(world, GetParam());
   clients.run(6, 40);
   ASSERT_TRUE(clients.finished());
@@ -527,13 +552,14 @@ INSTANTIATE_TEST_SUITE_P(Levels, TxnCrossRangeIsolation, testing::Values(sim::Is
 // Damaged bytes: a snapshot is not to be had, and somebody is told which range.
 TEST(TxnCrossRangeSim, ADamagedRangeIsToldAndNotRead) {
   World w;
+  ASSERT_TRUE(w.make());
   ASSERT_EQ(w.commit(0, {{1, {{"a", 0, "x"}}}, {2, {{"a", 0, "x"}}}}), Answer::committed);
   w.settle();
   std::optional<bool> damaged;
   w.damage(1, 1, [&](bool done) { damaged = done; });
   w.sim().run_until([&] { return damaged.has_value(); }, 100'000);
   ASSERT_EQ(damaged, true);
-  EXPECT_FALSE(w.snapshot(2, 1, w.stamp(2)));
+  EXPECT_FALSE(w.found(2, 1, w.stamp(2)));
   EXPECT_EQ(w.damaged, std::vector<dannan::agree::Slot>{1});
   EXPECT_TRUE(w.snapshot(2, 2, w.stamp(2)));
   EXPECT_EQ(w.damaged.size(), 1u);

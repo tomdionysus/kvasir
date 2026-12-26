@@ -85,7 +85,9 @@ struct Bed {
   std::vector<Range> damaged;
 };
 
-// What another node has just defined is found, and what it dropped is not. The
+// What another node has just defined is found. What it dropped is listed for as long
+// as the catalog keeps the row's older version: a drop finished in the catalog first
+// has its intent in the table's range still, which only the list leads to. The
 // catalog's own range is in its slot from the first.
 TEST(TxnSlotRangesSim, ASlotsRangesAreWhatTheCatalogHoldsNow) {
   Bed b;
@@ -100,7 +102,7 @@ TEST(TxnSlotRangesSim, ASlotsRangesAreWhatTheCatalogHoldsNow) {
   EXPECT_EQ(b.in(1, 1), (Names{catalog_name, home(1).name, home(3).name}));
   EXPECT_EQ(b.in(1, 2), Names{home(2).name});
   b.define(0, "a", std::nullopt, one);
-  EXPECT_EQ(b.in(1, 1), (Names{catalog_name, home(3).name}));
+  EXPECT_EQ(b.in(1, 1), (Names{catalog_name, home(1).name, home(3).name}));
 }
 
 // A table's definition laid and not yet decided: its range may hold what the

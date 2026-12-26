@@ -29,8 +29,9 @@ struct HeldCommitter final : RangeCommitter {
 };
 
 struct Bed {
-  void submit(const std::string& key) {
-    proposer.submit({{key, 0, "v"}}, [this](RangeProposer::Answer answer, uint64_t) { told.push_back(answer); });
+  void submit(const std::string& key) { submit(std::vector<RowWrite>{{key, 0, "v"}}); }
+  void submit(std::vector<RowWrite> writes) {
+    proposer.submit(std::move(writes), [this](RangeProposer::Answer answer, uint64_t) { told.push_back(answer); });
   }
   void run() {
     io.restart();
@@ -67,6 +68,38 @@ TEST(RangeProposer, ABatchAnsweredAfterStoppingLeavesNoWait) {
   EXPECT_EQ(b.waits.live(), 0u);
   b.run();
   EXPECT_EQ(b.told, (std::vector{RangeProposer::Answer::unknown, RangeProposer::Answer::committed}));
+}
+
+RowWrite header(RowWrite::Header what) {
+  RowWrite write;
+  write.key = header_key;
+  write.header = what;
+  return write;
+}
+
+// Every commit to a table looks at its header: that alone keeps none apart.
+TEST(RangeProposer, CommitsThatOnlyLookAtTheHeaderGoTogether) {
+  Bed b;
+  b.submit({header(RowWrite::Header::made), {"a", 0, "v"}});
+  b.submit({header(RowWrite::Header::made), {"b", 0, "v"}});
+  b.waits.run();
+  ASSERT_EQ(b.committer.sent.size(), 1u);
+  EXPECT_EQ(b.committer.sent[0].size(), 2u);
+}
+
+// One that makes or ends the range goes with none that looks, before it or after.
+TEST(RangeProposer, ACommitThatMakesOrEndsTheRangeGoesAlone) {
+  for (const auto what : {RowWrite::Header::make, RowWrite::Header::end}) {
+    for (const bool first : {true, false}) {
+      SCOPED_TRACE(testing::Message() << static_cast<int>(what) << first);
+      Bed b;
+      b.submit({header(first ? what : RowWrite::Header::made)});
+      b.submit({header(first ? RowWrite::Header::made : what)});
+      b.waits.run();
+      ASSERT_EQ(b.committer.sent.size(), 1u);
+      EXPECT_EQ(b.committer.sent[0].size(), 1u);
+    }
+  }
 }
 
 }  // namespace

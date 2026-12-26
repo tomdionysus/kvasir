@@ -67,6 +67,15 @@ std::vector<Verdict> apply(RangeState& state, const Batch& batch, const RangeBou
 
 RowWrite raise(std::string counter, uint64_t at_least) { return {std::move(counter), 0, std::nullopt, at_least}; }
 
+RowWrite head(RowWrite::Header header) {
+  RowWrite write;
+  write.header = header;
+  return write;
+}
+RowWrite made() { return head(RowWrite::Header::made); }
+RowWrite make() { return head(RowWrite::Header::make); }
+RowWrite end() { return head(RowWrite::Header::end); }
+
 TEST(TxnRangeCommit, AWriteFromTheCurrentVersionCommits) {
   RangeState state;
   EXPECT_EQ(apply(state, at(10, {txn(1, {{"a", 0, "x"}, {"b", 0, "y"}})})), v({Verdict::committed}));
@@ -134,7 +143,8 @@ TEST(TxnRangeCommit, StateAndVerdictsRoundTrip) {
   EXPECT_EQ(decode_range(encode_range(state)), state);
   EXPECT_EQ(decode_range({}), RangeState{});
   const std::vector<Applied> applied{{Verdict::committed, 70}, {Verdict::refused},     {Verdict::laid},
-                                     {Verdict::resolved},      {Verdict::not_applied}, {Verdict::unknown}};
+                                     {Verdict::resolved},      {Verdict::not_applied}, {Verdict::unknown},
+                                     {Verdict::absent}};
   EXPECT_EQ(decode_applied(encode_applied(applied)), applied);
   // Bytes cut short, a verdict that is not one, or another format are
   // refused, never guessed.
@@ -142,7 +152,7 @@ TEST(TxnRangeCommit, StateAndVerdictsRoundTrip) {
   auto cut = bytes;
   cut.pop_back();
   EXPECT_THROW(decode_range(cut), dannan::net::DecodeError);
-  EXPECT_THROW(decode_applied(dannan::net::Bytes{0, 0, 0, 1, 7, 0, 0, 0, 0, 0, 0, 0, 0}), dannan::net::DecodeError);
+  EXPECT_THROW(decode_applied(dannan::net::Bytes{0, 0, 0, 1, 8, 0, 0, 0, 0, 0, 0, 0, 0}), dannan::net::DecodeError);
   bytes[0] = 2;
   EXPECT_THROW(decode_range(bytes), dannan::net::DecodeError);
 }
@@ -360,6 +370,120 @@ TEST(TxnRangeCommit, AReleaseMakesRoomAndKeepsWhatIsOpen) {
   EXPECT_EQ(find_applied(state, op(1), bounds), std::nullopt);
   EXPECT_EQ(apply(state, at(40, {txn(1, {{"a", 10, "twice"}})}), bounds), v({Verdict::unknown}));
   EXPECT_EQ(read_at(state, "a", 40).value, "x");
+}
+
+// A range nobody made is absent and never empty: what is written to it on the
+// word that it is there changes nothing, its counters included.
+TEST(TxnRangeCommit, ARangeNeverMadeIsAbsent) {
+  RangeState state;
+  EXPECT_EQ(apply(state, at(10, {txn(1, {made(), {"a", 0, "x"}, raise("n", 3)})})), v({Verdict::absent}));
+  EXPECT_EQ(apply(state, at(0, {Lay{tx(15), 3, {made(), {"a", 0, "x"}, raise("n", 3)}}})), v({Verdict::absent}));
+  EXPECT_EQ(apply(state, at(20, {txn(2, {end()})})), v({Verdict::absent}));
+  EXPECT_EQ(apply(state, at(0, {Lay{tx(25), 3, {end()}}})), v({Verdict::absent}));
+  EXPECT_TRUE(state.rows.empty());
+  EXPECT_TRUE(state.counters.empty());
+  // Absent, whatever else would refuse it, and wherever the condition stands.
+  EXPECT_EQ(apply(state, at(30, {txn(3, {{"a", 7, "stale"}, made()})})), v({Verdict::absent}));
+}
+
+// A commit told absent is told so again, though the range was made since.
+TEST(TxnRangeCommit, AnAbsentCommitMetAgainIsToldTheSame) {
+  RangeState state;
+  const auto commit = txn(1, {made(), {"a", 0, "x"}});
+  ASSERT_EQ(apply(state, at(10, {commit})), v({Verdict::absent}));
+  ASSERT_EQ(apply(state, at(20, {txn(2, {make()})})), v({Verdict::committed}));
+  EXPECT_EQ(apply(state, at(30, {commit})), v({Verdict::absent}));
+  EXPECT_EQ(find_applied(state, op(1)), (Applied{Verdict::absent}));
+  EXPECT_FALSE(state.rows.contains("a"));
+}
+
+TEST(TxnRangeCommit, ARangeIsMadeOnceAndThenWritten) {
+  RangeState state;
+  EXPECT_EQ(apply(state, at(10, {txn(1, {make(), {"a", 0, "x"}, raise("n", 2)})})), v({Verdict::committed}));
+  EXPECT_EQ(state.rows.at(header_key).version(), 10u);
+  EXPECT_EQ(state.counters.at("n"), 2u);
+  EXPECT_EQ(apply(state, at(20, {txn(2, {make(), {"b", 0, "y"}})})), v({Verdict::refused}));
+  EXPECT_FALSE(state.rows.contains("b"));
+  const auto header = state.rows.at(header_key);
+  // Two writers at once: looking takes nothing from the other.
+  EXPECT_EQ(apply(state, at(30, {txn(3, {made(), {"b", 0, "y"}}), txn(4, {made(), {"c", 0, "z"}})})), v({Verdict::committed, Verdict::committed}));
+  EXPECT_EQ(state.rows.at(header_key), header);
+}
+
+// Made by a transaction over several ranges: until it is decided the range is
+// neither there nor absent, and an abort leaves none.
+TEST(TxnRangeCommit, ARangeOnlyLaidIsNobodyElsesYet) {
+  for (const bool committed : {true, false}) {
+    SCOPED_TRACE(committed);
+    RangeState state;
+    const Lay lay{tx(16), 3, {make(), {"a", 0, "x"}}};
+    EXPECT_EQ(apply(state, at(0, {lay})), v({Verdict::laid}));
+    EXPECT_EQ(apply(state, at(0, {lay})), v({Verdict::laid}));
+    EXPECT_EQ(apply(state, at(20, {txn(1, {made(), {"b", 0, "y"}})})), v({Verdict::refused}));
+    EXPECT_EQ(apply(state, at(0, {Lay{tx(17), 3, {make()}}})), v({Verdict::refused}));
+    EXPECT_EQ(apply(state, at(0, {Resolve{tx(16), committed, committed ? 40u : 0u}})), v({Verdict::resolved}));
+    EXPECT_EQ(state.rows.contains("a"), committed);
+    EXPECT_EQ(apply(state, at(50, {txn(2, {made(), {"b", 0, "y"}})})), v({committed ? Verdict::committed : Verdict::absent}));
+  }
+}
+
+// Ended, in one change or by a transaction, its rows and counters go with it,
+// those the ending commit never read among them; it is absent from then on.
+TEST(TxnRangeCommit, AnEndedRangeHoldsNothing) {
+  for (const bool laid : {false, true}) {
+    SCOPED_TRACE(laid);
+    RangeState state;
+    apply(state, at(10, {txn(1, {make(), {"a", 0, "x"}, {"b", 0, "y"}, raise("n", 2)})}));
+    apply(state, at(20, {txn(2, {made(), {"a", 10, "x2"}})}));
+    if (laid) {
+      const Lay lay{tx(25), 3, {end()}};
+      EXPECT_EQ(apply(state, at(0, {lay})), v({Verdict::laid}));
+      EXPECT_EQ(apply(state, at(0, {lay})), v({Verdict::laid}));
+      // All of it is there until the end is decided, and nobody adds to it.
+      EXPECT_EQ(read_at(state, "a", 25).value, "x2");
+      EXPECT_EQ(state.counters.at("n"), 2u);
+      EXPECT_EQ(apply(state, at(26, {txn(3, {made(), {"c", 0, "z"}})})), v({Verdict::refused}));
+      EXPECT_EQ(apply(state, at(0, {Lay{tx(27), 3, {made(), {"c", 0, "z"}}}})), v({Verdict::refused}));
+      EXPECT_EQ(apply(state, at(0, {Resolve{tx(25), true, 30}})), v({Verdict::resolved}));
+    } else {
+      EXPECT_EQ(apply(state, at(30, {txn(3, {end()})})), v({Verdict::committed}));
+    }
+    EXPECT_FALSE(state.rows.contains("a"));
+    EXPECT_FALSE(state.rows.contains("b"));
+    EXPECT_TRUE(state.counters.empty());
+    EXPECT_EQ(apply(state, at(40, {txn(4, {made(), {"a", 20, "late"}, raise("n", 9)})})), v({Verdict::absent}));
+    EXPECT_TRUE(state.counters.empty());
+    // Past every snapshot the header goes too, and it is absent still.
+    auto trim = at(0, {});
+    trim.horizon = 50;
+    apply(state, trim);
+    EXPECT_TRUE(state.rows.empty());
+    EXPECT_EQ(apply(state, at(60, {txn(5, {made(), {"a", 0, "x"}})})), v({Verdict::absent}));
+  }
+}
+
+TEST(TxnRangeCommit, AnAbortedEndLeavesAllAsItWas) {
+  RangeState state;
+  apply(state, at(10, {txn(1, {make(), {"a", 0, "x"}, raise("n", 2)})}));
+  auto expected = state;
+  apply(state, at(0, {Lay{tx(25), 3, {end()}}}));
+  apply(state, at(0, {Resolve{tx(25), false, 0}}));
+  EXPECT_EQ(state.rows, expected.rows);
+  EXPECT_EQ(state.counters, expected.counters);
+  EXPECT_EQ(apply(state, at(30, {txn(2, {made(), {"a", 10, "x2"}})})), v({Verdict::committed}));
+}
+
+// A transaction laid here may commit yet: its range is not ended under it.
+TEST(TxnRangeCommit, ARangeIsNotEndedUnderALaidCommit) {
+  RangeState state;
+  apply(state, at(10, {txn(1, {make(), {"a", 0, "x"}})}));
+  ASSERT_EQ(apply(state, at(0, {Lay{tx(15), 3, {made(), {"b", 0, "y"}}}})), v({Verdict::laid}));
+  EXPECT_EQ(apply(state, at(20, {txn(2, {end()})})), v({Verdict::refused}));
+  EXPECT_EQ(apply(state, at(0, {Lay{tx(25), 3, {end()}}})), v({Verdict::refused}));
+  EXPECT_FALSE(state.rows.at(header_key).intent);
+  apply(state, at(0, {Resolve{tx(15), true, 30}}));
+  EXPECT_EQ(read_at(state, "b", 30).value, "y");
+  EXPECT_EQ(apply(state, at(40, {txn(3, {end()})})), v({Verdict::committed}));
 }
 
 }  // namespace

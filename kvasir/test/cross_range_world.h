@@ -47,6 +47,13 @@ inline std::map<Range, std::vector<RowWrite>> in_slots(std::map<dannan::agree::S
   return out;
 }
 
+inline RowWrite of_header(RowWrite::Header what) {
+  RowWrite write;
+  write.key = header_key;
+  write.header = what;
+  return write;
+}
+
 class World {
  public:
   explicit World(uint64_t seed = 1, sim::NetworkFaults misbehaving = faults()) : _world(seed), _cluster(_world, 3, misbehaving, true) {}
@@ -127,16 +134,22 @@ class World {
     }
     return *slot.one;
   }
-  // A range's rows at a snapshot, read from node `at`; none if not answered.
+  // A range's rows at a snapshot, read from node `at`; none if not answered, or if
+  // the range was not there.
   std::optional<SnapshotReader::Rows> snapshot(size_t at, dannan::agree::Slot slot, uint64_t stamp) {
+    auto seen = found(at, slot, stamp);
+    if (!seen || seen->absent) return std::nullopt;
+    return std::move(seen->rows);
+  }
+  std::optional<SnapshotReader::Found> found(size_t at, dannan::agree::Slot slot, uint64_t stamp) {
     bool answered = false;
-    std::optional<SnapshotReader::Rows> rows;
-    reader(at).read({slot, range_name}, {}, stamp, [&](std::optional<SnapshotReader::Rows> r) {
+    std::optional<SnapshotReader::Found> found;
+    reader(at).read({slot, range_name}, {}, stamp, [&](std::optional<SnapshotReader::Found> f) {
       answered = true;
-      rows = std::move(r);
+      found = std::move(f);
     });
     _world.run_until([&] { return answered; }, 1'000'000);
-    return rows;
+    return found;
   }
 
   // The commit's answer, once the world has run to it; its stamp is `told()`.
@@ -154,6 +167,15 @@ class World {
   }
 
   uint64_t told() const { return _told; }
+
+  // Makes the range named `range_name` in each slot, as node 0.
+  bool make(const std::vector<dannan::agree::Slot>& slots = {1, 2}) {
+    std::map<Range, std::vector<RowWrite>> writes;
+    for (const auto slot : slots) writes[{slot, range_name}] = {of_header(RowWrite::Header::make)};
+    if (commit_ranges(0, std::move(writes)) != Answer::committed) return false;
+    settle();
+    return true;
+  }
 
   // Bytes that are no range's written over the range in `slot` by node `at`.
   void damage(size_t at, dannan::agree::Slot slot, std::function<void(bool)> done) {
@@ -239,7 +261,7 @@ class World {
   // finish_pending().
   enum class Death { after_the_first_lay, after_every_lay, after_the_commit, not_yet };
   // Node 0 writes "new" to row "k" of ranges 1 and 2, over what node 1 committed
-  // there ("old"), step by step as CrossRangeCommitter does, and stops for good
+  // there ("old") as it made them, step by step as CrossRangeCommitter does, and stops for good
   // at `death`. A resolver that does nothing stands for the resolves it never
   // reaches, so the point of its death is exact. Whether it got that far.
   // Whose ranges it writes, `beside` adds the second range of slot 1.
@@ -247,7 +269,7 @@ class World {
     std::vector<Range> ranges{{1, range_name}, {2, range_name}};
     if (beside) ranges.push_back({1, beside_name});
     std::map<Range, std::vector<RowWrite>> old;
-    for (const auto& range : ranges) old[range] = {{dead_key, 0, "old"}};
+    for (const auto& range : ranges) old[range] = {of_header(RowWrite::Header::make), {dead_key, 0, "old"}};
     if (commit_ranges(1, std::move(old)) != Answer::committed) return false;
     settle();
     _between = stamp(0);
