@@ -216,7 +216,7 @@ std::optional<Store::Prepared> Store::prepare(Transaction& t) {
     dannan::contract::Lock lock(_mutex);
     if (!_refused.contains(t._id)) {
       Prepared out;
-      for (const auto& [table, change] : t._table_changes) out.tables.push_back({table, change.made});
+      for (const auto& [table, made] : t._table_changes) out.tables.push_back({table, made});
       for (const auto& [table, writes] : t._writes) {
         const auto& rows = _tables[table];
         // Each name whose holder changes, to its new one.
@@ -258,7 +258,7 @@ void Store::finish(Transaction& t, uint64_t stamp) {
 }
 
 void Store::settle(Transaction& t, std::vector<AgreedRow> rows, std::vector<AgreedName> names, const std::vector<Counters>& counters,
-                   const std::vector<TableId>&) {
+                   const std::vector<TableId>& absent) {
   std::vector<std::function<void()>> wakes;
   {
     dannan::contract::Lock lock(_mutex);
@@ -288,12 +288,10 @@ void Store::settle(Transaction& t, std::vector<AgreedRow> rows, std::vector<Agre
       table.next_auto = std::max(table.next_auto, agreed.next_auto);
       table.next_row_id = std::max(table.next_row_id, agreed.next_row_id);
     }
-    // A table is made if its name was read as held, dropped if as free, and
-    // otherwise stays as it was.
+    // What was read not to have happened is left as it was.
     std::erase_if(t._table_changes, [&](const auto& change) {
-      const auto read =
-          std::find_if(names.begin(), names.end(), [&](const AgreedName& n) { return n.table == change.second.held_in && n.name == change.second.name; });
-      return read == names.end() || read->key.has_value() != change.second.made;
+      const bool there = std::find(absent.begin(), absent.end(), change.first) == absent.end();
+      return there != change.second;
     });
     change_tables(t, at);
     release(t);
@@ -340,8 +338,8 @@ void Store::apply(Transaction& t, std::optional<uint64_t> stamp) {
 }
 
 void Store::change_tables(Transaction& t, uint64_t at) {
-  for (const auto& [table, change] : t._table_changes) {
-    if (change.made) {
+  for (const auto& [table, made] : t._table_changes) {
+    if (made) {
       _tables[table].created = at;
     } else {
       drop(table);
@@ -675,14 +673,14 @@ uint64_t Store::next_row_id(TableId table) {
   return _tables[table].next_row_id++;
 }
 
-void Store::make_table(Transaction& t, TableId table, TableId held_in, std::string name) {
+void Store::make_table(Transaction& t, TableId table) {
   dannan::contract::Lock lock(_mutex);
-  t._table_changes[table] = {true, held_in, std::move(name)};
+  t._table_changes[table] = true;
 }
 
-void Store::unmake_table(Transaction& t, TableId table, TableId held_in, std::string name) {
+void Store::unmake_table(Transaction& t, TableId table) {
   dannan::contract::Lock lock(_mutex);
-  t._table_changes[table] = {false, held_in, std::move(name)};
+  t._table_changes[table] = false;
 }
 
 void Store::create_table(TableId table) {

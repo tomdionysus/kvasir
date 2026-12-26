@@ -349,7 +349,7 @@ TEST(CatalogCatalog, ADefinitionChangedByAnotherCommitIsReadAnew) {
   auto t = b.store.begin();
   const auto key = table_key({"d", "t"});
   std::string duplicate;
-  ASSERT_EQ(b.store.update(t, catalog_table, key, key, {id_name(changed.id)}, {encode_table(changed)}, &duplicate), txn::Store::Inserted::inserted);
+  ASSERT_EQ(b.store.update(t, catalog_table, key, key, {}, {encode_table(changed)}, &duplicate), txn::Store::Inserted::inserted);
   EXPECT_EQ(b.c.table({"d", "t"})->comment, "");
   ASSERT_TRUE(b.store.commit(t));
   EXPECT_EQ(b.c.table({"d", "t"})->comment, "changed");

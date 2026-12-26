@@ -55,6 +55,18 @@ Enum read_enum(dannan::net::Reader& r, Enum last) {
   return static_cast<Enum>(read_up_to(r, static_cast<uint8_t>(last)));
 }
 
+void write_id(dannan::net::Writer& w, txn::TableId id) {
+  w.u64(id.high);
+  w.u64(id.low);
+}
+
+txn::TableId read_id(dannan::net::Reader& r) {
+  txn::TableId id;
+  id.high = r.u64();
+  id.low = r.u64();
+  return id;
+}
+
 void write_column(dannan::net::Writer& w, const Column& column) {
   w.string(column.name);
   w.u8(static_cast<uint8_t>(column.type.kind));
@@ -128,8 +140,6 @@ std::string database_key(const std::string& name) { return "d" + name; }
 
 std::string table_key(const TableName& name) { return "t" + name.database + '\0' + name.name; }
 
-std::string id_name(txn::TableId id) { return "i" + id.text(); }
-
 bool is_table_key(const std::string& key) noexcept { return key.starts_with('t'); }
 
 std::string encode_database(const Database& database) {
@@ -138,6 +148,7 @@ std::string encode_database(const Database& database) {
   w.string(database.name);
   w.string(database.charset);
   w.string(database.collation);
+  write_id(w, database.id);
   return taken(w);
 }
 
@@ -147,6 +158,7 @@ Database decode_database(const std::string& bytes) {
   database.name = read_string(r);
   database.charset = read_string(r);
   database.collation = read_string(r);
+  database.id = read_id(r);
   r.finish();
   return database;
 }
@@ -154,8 +166,7 @@ Database decode_database(const std::string& bytes) {
 std::string encode_table(const Table& table) {
   dannan::net::Writer w;
   w.u8(table_format);
-  w.u64(table.id.high);
-  w.u64(table.id.low);
+  write_id(w, table.id);
   w.string(table.name);
   w.u32(static_cast<uint32_t>(table.columns.size()));
   for (const auto& column : table.columns) write_column(w, column);
@@ -172,8 +183,7 @@ std::string encode_table(const Table& table) {
 Table decode_table(const std::string& bytes) {
   auto r = reader_of(bytes, table_format);
   Table table;
-  table.id.high = r.u64();
-  table.id.low = r.u64();
+  table.id = read_id(r);
   table.name = read_string(r);
   const auto columns = read_count(r);
   for (uint32_t i = 0; i < columns; ++i) table.columns.push_back(read_column(r));

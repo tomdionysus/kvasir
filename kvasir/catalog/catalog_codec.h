@@ -21,9 +21,6 @@ namespace kvasir::catalog {
 std::string database_key(const std::string& name);
 // No name holds a NUL, so one ends the database's.
 std::string table_key(const TableName& name);
-// The unique name a table's row holds for its id, so that two nodes creating at
-// once never commit two tables with one.
-std::string id_name(txn::TableId id);
 bool is_table_key(const std::string& key) noexcept;
 
 std::string encode_database(const Database& database);

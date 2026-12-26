@@ -59,7 +59,7 @@ struct Bed {
     catalog::Table table;
     table.name = name;
     table.id = id;
-    return encode_row({{catalog::encode_table(table)}, {catalog::id_name(id)}});
+    return encode_row({{catalog::encode_table(table)}, {}});
   }
   // A transaction of node 0's, its record in slot 1.
   std::shared_ptr<dannan::agree::Agreement::Transaction> begin() {

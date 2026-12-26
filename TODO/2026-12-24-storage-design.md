@@ -71,13 +71,13 @@ must be seen to fail first. The design it serves is
    phase already answers `waiting` and is resumed by a posted wake. How is in
    "The session's wait for a commit", below.
 4. **The catalog is rows in a range of its own** (databases, table
-   definitions, the next table id), so DDL is a commit like any other, atomic
-   across a crash: DROP DATABASE of many tables is one change.
+   definitions), so DDL is a commit like any other, atomic across a crash:
+   DROP DATABASE of many tables is one change.
    `catalog::Catalog` becomes its copy in memory. The rows are laid by
    `catalog/catalog_codec` (94fb7b0): a database under its name, a table under
-   its database's and its own. To write: the next table id's row; CREATE TABLE
-   writes its database's row again, as it was, so that a DROP DATABASE at the
-   same moment on another node refuses one of the two.
+   its database's and its own. CREATE TABLE writes its database's row again,
+   as it was, so that a DROP DATABASE at the same moment on another node
+   refuses one of the two.
 5. **AUTO_INCREMENT and hidden row ids**: the counter's new value is written
    in the commit that used it, so a value a committed row holds is never given
    again after a restart. A value taken by a transaction that never committed
@@ -144,8 +144,8 @@ must be seen to fail first. The design it serves is
    `Store`, `Catalog`, `LedgerCommits` and `Opening`. `open(done)` refuses, by
    what the store says, where it may not vote. `stop()` stops the commits, then
    the proposers, and it is destroyed when its executor runs nothing more.
-   `Home`: table `t` is in slot `t % slots`, its range named "t" and the id as
-   a decimal; the catalog is table 0 by the same rule. Tests, first: DDL and
+   `Home`: table `t` is in the slot of its low bits (`low % slots`), its
+   range named "t" and the id as 32 hex digits; the catalog is table 0 by the same rule. Tests, first: DDL and
    rows committed, the composition destroyed and made again over the same
    acceptors, and everything there; a store that may not vote is refused; a
    second table in a slot keeps apart from the first.
@@ -186,15 +186,15 @@ catalog's keys and rows as `row_codec` lays them. Not written: `Home` for table
 - **What each writes**: CREATE DATABASE and ALTER DATABASE the database's row;
   CREATE TABLE the table's row, and its database's again as it was; DROP TABLE
   removes each table's row, all in one commit; DROP DATABASE locks its row before it
-  lists its tables, then removes both; TRUNCATE writes the table's row with a new id.
+  lists its tables, then removes both; TRUNCATE writes the table's row with a new identity.
 - **DROP DATABASE against CREATE TABLE**: both write the database's row, so on
   one node one waits for the other's lock, and across nodes one is refused.
-- **A table's id is never given twice.** A counter in the catalog's range
-  proposes the next, but a counter only rises and refuses nobody: two nodes
-  creating at once could both take one id, and two tables would share a range.
-  So each table's row also holds its id as a unique name, which refuses the
-  second commit. An id whose table was dropped is below the counter, which the
-  creating commit raised.
+- **A table's identity is random** (`txn::TableId`, 128 bits), drawn by the node
+  that makes it, as a database's is, so nodes creating at once share nothing and
+  refuse nothing of one another's. ALTER DATABASE keeps the database's. A commit of
+  unknown end is settled by the ranges of the tables it makes and drops, which its
+  settling read asks for: one there was made, or not dropped; one absent was
+  dropped, or not made. Nothing else makes a range of that identity.
 - **A table's range is made and ended by the commit that makes and drops its
   row**: CREATE TABLE writes the new range's header beside the catalog's rows
   (`RowWrite::Header`), DROP TABLE and TRUNCATE end the old one, so each is a

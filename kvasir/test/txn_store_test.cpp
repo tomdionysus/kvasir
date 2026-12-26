@@ -872,12 +872,12 @@ TEST(TxnStore, ASettledCommitDoesNotBringBackADroppedTable) {
 // table (here 9). The table's rows in memory come and go with that commit.
 void makes(Store& s, Transaction& t, uint64_t table, const std::string& key) {
   EXPECT_EQ(s.insert(t, 9, key, {}, row(key), nullptr), Store::Inserted::inserted);
-  s.make_table(t, table, 9, "");
+  s.make_table(t, table);
 }
 
 void drops(Store& s, Transaction& t, uint64_t table, const std::string& key) {
   EXPECT_TRUE(s.remove(t, 9, key));
-  s.unmake_table(t, table, 9, "");
+  s.unmake_table(t, table);
 }
 
 // Table 1, made as "t", with one row in it.

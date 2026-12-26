@@ -69,12 +69,14 @@ struct RangesLedger::Reading {
   struct Asked {
     std::vector<std::pair<TableId, std::string>> rows;
     std::vector<std::pair<TableId, std::string>> names;
+    // Asked only whether they are there.
+    std::set<TableId> there;
     // This table whole: `rows` and `names` are then what the range is read to hold.
     std::optional<TableId> table;
     RangeState state;
 
     std::set<TableId> tables() const {
-      std::set<TableId> out;
+      auto out = there;
       for (const auto& row : rows) out.insert(row.first);
       for (const auto& name : names) out.insert(name.first);
       if (table) out.insert(*table);
@@ -139,6 +141,7 @@ void RangesLedger::read(Keys keys, Read done) {
   auto reading = std::make_shared<Reading>();
   for (const auto& row : keys.rows) reading->ranges[_home(row.first)].rows.push_back(row);
   for (const auto& name : keys.names) reading->ranges[_home(name.first)].names.push_back(name);
+  for (const auto table : keys.tables) reading->ranges[_home(table)].there.insert(table);
   reading->done = std::move(done);
   fetch(reading);
 }

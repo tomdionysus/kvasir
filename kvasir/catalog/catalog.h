@@ -51,7 +51,7 @@ struct TableName {
   friend auto operator<=>(const TableName&, const TableName&) = default;
 };
 
-// The store's table that holds the catalog; other tables' ids start at 1.
+// The store's table that holds the catalog. No other is given this identity.
 inline constexpr txn::TableId catalog_table = 0;
 
 class Catalog {
@@ -69,19 +69,20 @@ class Catalog {
   Changed lock_table(txn::Transaction& t, const TableName& name, uint64_t& holder);
   // Each change is written by `t`, a transaction of its own, and is seen by
   // nobody before its commit.
-  Changed create_database(txn::Transaction& t, const Database& database, uint64_t& holder);
-  // Gives the database of that name these defaults; its tables keep theirs.
-  Changed alter_database(txn::Transaction& t, const Database& database, uint64_t& holder);
+  Changed create_database(txn::Transaction& t, Database database, uint64_t& holder);
+  // Gives the database of that name these defaults; it keeps its identity, and its
+  // tables their defaults.
+  Changed alter_database(txn::Transaction& t, Database database, uint64_t& holder);
   // Its tables go with it; `tables` is set to how many.
   Changed drop_database(txn::Transaction& t, const std::string& name, size_t& tables, uint64_t& holder);
-  // Adds the table to the database, giving it its id. The database's row is
+  // Adds the table to the database, giving it its identity. The database's row is
   // written too, as it was: a DROP DATABASE elsewhere cannot commit beside it.
   Changed create_table(txn::Transaction& t, const std::string& database, Table table, uint64_t& holder);
   // Drops the tables named, all or none; `missing` is set to those not found,
   // in the order given. With `if_exists` the ones found are dropped all the
   // same.
   Changed drop_tables(txn::Transaction& t, const std::vector<TableName>& names, bool if_exists, std::vector<TableName>& missing, uint64_t& holder);
-  // Makes the table anew, as another of the same definition: a new id, and
+  // Makes the table anew, as another of the same definition: a new identity, and
   // AUTO_INCREMENT from 1.
   Changed truncate_table(txn::Transaction& t, const TableName& name, uint64_t& holder);
 
@@ -99,7 +100,7 @@ class Catalog {
     uint64_t stamp = 0;
     Table table;
   };
-  // Writes the table under an id no other table has, and makes its rows.
+  // Writes the table under a new identity, and makes its rows.
   bool write_new(txn::Transaction& t, const std::string& key, Table table, bool replaces, uint64_t& holder);
   bool remove_table(txn::Transaction& t, const TableName& name, txn::TableId id, uint64_t& holder);
 

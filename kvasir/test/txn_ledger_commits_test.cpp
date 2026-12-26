@@ -250,7 +250,7 @@ TEST(LedgerCommits, ATableAnUnknownCommitMadeIsThereIfItsRangeIs) {
     b.store.take_snapshot(before, false);
     auto t = std::make_unique<Transaction>(b.store.begin());
     ASSERT_EQ(b.store.insert(*t, 9, "t", {}, Row{"t"}, nullptr), Store::Inserted::inserted);
-    b.store.make_table(*t, 1, 9, "");
+    b.store.make_table(*t, 1);
     b.commits.commit(std::move(t), b.client_io.get_executor(), [&](Commits::Answer a) { b.told.push_back(a); });
     b.run();
     b.decide(0, Ledger::Answer::unknown);
@@ -276,7 +276,7 @@ TEST(LedgerCommits, ATableAnUnknownCommitDroppedIsGoneIfItsRangeIs) {
     ASSERT_TRUE(b.store.commit(rows));
     auto t = std::make_unique<Transaction>(b.store.begin());
     ASSERT_TRUE(b.store.remove(*t, 9, "t"));
-    b.store.unmake_table(*t, 1, 9, "");
+    b.store.unmake_table(*t, 1);
     b.commits.commit(std::move(t), b.client_io.get_executor(), [&](Commits::Answer a) { b.told.push_back(a); });
     b.run();
     b.decide(0, Ledger::Answer::unknown);

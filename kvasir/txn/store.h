@@ -75,14 +75,8 @@ class Transaction {
   std::map<TableId, std::map<std::string, Pending>> _writes;
   // Lock names it holds.
   std::set<std::string> _locks;
-  // A table it makes, or drops: which, and the unique name another table holds
-  // for as long as the table is there.
-  struct TableChange {
-    bool made = false;
-    TableId held_in = 0;
-    std::string name;
-  };
-  std::map<TableId, TableChange> _table_changes;
+  // The tables it makes (true) and drops.
+  std::map<TableId, bool> _table_changes;
   // What it changed, oldest first, undone in reverse: the statement's under way
   // from `_statement_start` on, and what came before it while `_savepoints`.
   std::vector<Undo> _undo;
@@ -178,8 +172,10 @@ class Store {
   // visible as one commit, and its locks go. They are read since: every row it
   // wrote, and every name it wrote, its rows were to hold, or those rows hold
   // as read; a name one of its rows kept may have been given up elsewhere. The
-  // counters of its tables rise to those read, and never fall. A table dropped
-  // since stays gone.
+  // counters of its tables rise to those read, and never fall. Of the tables it
+  // was to make or drop, those in `absent` were read not to be there and the rest
+  // to be: nothing but `t` makes a table of that identity, so it was made, or
+  // dropped, accordingly. A table dropped since stays gone.
   void settle(Transaction& t, std::vector<AgreedRow> rows, std::vector<AgreedName> names, const std::vector<Counters>& counters = {},
               const std::vector<TableId>& absent = {});
   // Drops its writes and frees its locks.
@@ -285,11 +281,9 @@ class Store {
 
   // `t` makes the table `table`, or drops it, as part of its commit: nothing
   // changes before, and the rows in memory come or go with the commit's other
-  // writes, whoever finishes it. `name`, a unique name in the table `held_in`
-  // that `t` also takes or gives up, is held for as long as the table is there:
-  // it tells settle() whether the table is. Undone by rollback() alone.
-  void make_table(Transaction& t, TableId table, TableId held_in, std::string name);
-  void unmake_table(Transaction& t, TableId table, TableId held_in, std::string name);
+  // writes, whoever finishes it. Undone by rollback() alone.
+  void make_table(Transaction& t, TableId table);
+  void unmake_table(Transaction& t, TableId table);
   // A table is made: snapshots taken before now cannot read it.
   void create_table(TableId table);
   // A table is made as the agreement was read to hold all of it, when the node

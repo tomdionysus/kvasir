@@ -30,7 +30,8 @@ Catalog::Changed Catalog::lock_table(txn::Transaction& t, const TableName& name,
   return _store.lock_rows(t, catalog_table, {database_key(name.database), table_key(name)}, LockMode::exclusive, &holder) ? Changed::done : Changed::locked;
 }
 
-Catalog::Changed Catalog::create_database(txn::Transaction& t, const Database& database, uint64_t& holder) {
+Catalog::Changed Catalog::create_database(txn::Transaction& t, Database database, uint64_t& holder) {
+  database.id = _new_id();
   std::string duplicate;
   switch (_store.insert(t, catalog_table, database_key(database.name), {}, row_of(encode_database(database)), &duplicate, &holder)) {
     case Inserted::inserted:
@@ -43,10 +44,12 @@ Catalog::Changed Catalog::create_database(txn::Transaction& t, const Database& d
   return Changed::locked;
 }
 
-Catalog::Changed Catalog::alter_database(txn::Transaction& t, const Database& database, uint64_t& holder) {
+Catalog::Changed Catalog::alter_database(txn::Transaction& t, Database database, uint64_t& holder) {
   const auto key = database_key(database.name);
   if (lock_database(t, database.name, holder) == Changed::locked) return Changed::locked;
-  if (!_store.latest(catalog_table, key)) return Changed::missing;
+  const auto held = this->database(database.name);
+  if (!held) return Changed::missing;
+  database.id = held->id;
   std::string duplicate;
   if (_store.update(t, catalog_table, key, key, {}, row_of(encode_database(database)), &duplicate, &holder) != Inserted::inserted) return Changed::locked;
   return Changed::done;
@@ -108,31 +111,25 @@ Catalog::Changed Catalog::truncate_table(txn::Transaction& t, const TableName& n
   if (!_store.lock_rows(t, catalog_table, {key}, LockMode::exclusive, &holder)) return Changed::locked;
   auto held = table(name);
   if (!held) return Changed::missing;
-  _store.unmake_table(t, held->id, catalog_table, id_name(held->id));
+  _store.unmake_table(t, held->id);
   held->auto_increment = 1;
   return write_new(t, key, std::move(*held), true, holder) ? Changed::done : Changed::locked;
 }
 
 bool Catalog::write_new(txn::Transaction& t, const std::string& key, Table table, bool replaces, uint64_t& holder) {
-  for (;;) {
-    table.id = _store.reserve_auto(catalog_table, 1, 1);
-    const auto name = id_name(table.id);
-    std::string duplicate;
-    auto row = row_of(encode_table(table));
-    const auto wrote = replaces ? _store.update(t, catalog_table, key, key, {name}, std::move(row), &duplicate, &holder)
-                                : _store.insert(t, catalog_table, key, {name}, std::move(row), &duplicate, &holder);
-    if (wrote == Inserted::locked) return false;
-    // The id is another node's table's, whose commit reached here before its
-    // counter did: the next.
-    if (wrote == Inserted::duplicate) continue;
-    _store.make_table(t, table.id, catalog_table, name);
-    return true;
-  }
+  table.id = _new_id();
+  std::string duplicate;
+  auto row = row_of(encode_table(table));
+  const auto wrote = replaces ? _store.update(t, catalog_table, key, key, {}, std::move(row), &duplicate, &holder)
+                              : _store.insert(t, catalog_table, key, {}, std::move(row), &duplicate, &holder);
+  if (wrote != Inserted::inserted) return false;
+  _store.make_table(t, table.id);
+  return true;
 }
 
 bool Catalog::remove_table(txn::Transaction& t, const TableName& name, txn::TableId id, uint64_t& holder) {
   if (!_store.remove(t, catalog_table, table_key(name), &holder)) return false;
-  _store.unmake_table(t, id, catalog_table, id_name(id));
+  _store.unmake_table(t, id);
   return true;
 }
 
