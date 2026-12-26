@@ -101,6 +101,8 @@ Nothing is built or run against it yet. In order, waiting on nobody:
    Beds: `LedgerBed::make` and `World::make` make tables and bare ranges;
    `coordinator_dies` makes its own two, so its callers must not make them first.
    Then random identities for databases, tables and views in place of numbered ids.
+   Shape settled (Decisions, "Random identities, their shape"); to be written red
+   first in `build/wt-ids`, which stands on the absent range (16994bf).
 4. Red tests from the paper's text over the fake: not founded; cut off, and a
    cut-off member that restarts must serve; `change_pending` tried again until
    the statement's own deadline; `directory_recovering` stopping only what needs a
@@ -647,6 +649,29 @@ later; no needless round trip; nothing needs all members. What they mean here:
   the node holds (ruling 25).
 - 1297 for a refusal that passes by itself, 1296 for one that needs a person; to be
   checked in the 8.4 error reference before either is written.
+
+### Random identities, their shape (2026-12-26, Kvasir's own; nothing written yet)
+
+- A table's identity is a 128-bit value type in `kvasir/txn` (ordered, made from a
+  small number too, so the catalog stays 0 and tests keep their literals), in place
+  of `uint64_t` in the Store, Ledger, `Home`, the codec, `Opening` and the session.
+- `Catalog` is given a function that gives a new identity, through its constructor;
+  the root wires Dannan's random bytes, tests a counting fake. Why: the IoC check
+  forbids randomness outside the root.
+- The id counter and the unique name for an id (`id_name`) go. Settling a commit of
+  unknown end learnt from that name whether its table was made or dropped; it learns
+  it from the table's range header instead: made if the range is there, dropped if
+  absent. So the settling read names the tables a commit makes and drops, and
+  `Agreed::absent` is handed to `Store::settle`. Why: only that commit can make a
+  range under a random identity, so the header is the truth itself, and works when
+  the table has no rows.
+- A range is named by its table's identity in hex; its slot comes from the
+  identity's low bits. A range's own identity is added with splits.
+- A database's row holds its identity from now, given at CREATE and kept by ALTER,
+  before anything is on a disk, though nothing reads it yet.
+- `CatalogCatalog.AnIdAlreadyHeldIsPassedOver` tests the counter that goes: it is
+  rewritten for what replaces it (two tables made at once have two identities), not
+  removed.
 
 ### Dannan's contract 2, first headers (2026-12-26)
 
