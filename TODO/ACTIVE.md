@@ -147,12 +147,11 @@ Nothing is built or run against it yet. In order, waiting on nobody:
    In hand, in `build/wt-events` (detached, on 21c6954): the port the events come
    through, with its fake, and the catalog's own set with `founded_over` (Decisions,
    same heading, "The events' port" and "The catalog read again"). State, 2026-12-26:
-   written whole, never compiled, not formatted: red 25c070c (worktree
+   written whole and formatted, never compiled: red 9532204 (worktree
    `build/wt-events-red`; `TxnStore` 2 new, `LedgerTables` 2, `CatalogOpening` 5,
    `ServerStorage` 6, `ExecSessionUnread` 2, `ServerCommands` 1, `ServerConnection` 1),
-   code 241eec1. Next, in order: format both; start `build/events-queue.txt`, which
-   waits for the reform's queue to end (written, not started; logs
-   `build/events-red.log` and `events-green.log`); the map's event text.
+   code ea0e5b1. `build/events-queue.txt` is started and waits for the reform's queue
+   to end (logs `build/events-red.log` and `events-green.log`).
    `LedgerTables.ATableIsOpenedUnderTheMarkingItWasAskedFor` may pass in the red.
    Then the other red tests from the paper's text over the fake: not founded; cut off, and a
    cut-off member that restarts must serve; `directory_recovering` stopping only
@@ -838,7 +837,7 @@ later; no needless round trip; nothing needs all members. What they mean here:
 - A catalog that cannot be read still refuses the start, until a cut-off member can
   read it from its own disk (Dannan's and Dagda's 4f line).
 
-### A set re-formed, its shape (2026-12-26, Kvasir's own; the first part written, the second settled)
+### A set re-formed, its shape (2026-12-26, Kvasir's own; written, not run)
 
 What Kvasir does at `set_reformed`: the rows it holds from that set may include some
 the cluster has lost, so none of them may be served or built on.
@@ -869,7 +868,7 @@ the cluster has lost, so none of them may be served or built on.
   before the first decided answer of the new formation, so nothing newer is dropped.
 - The tables concerned are those whose range is in the slot the event names.
 
-The events' port (settled 2026-12-26, not written):
+The events' port (2026-12-26; written, not run):
 
 - One call, `subscribe(told)`, returning what ends it; an event is a slot whose set was
   re-formed (`std::optional<Slot>`), or none for "any of them may have changed", which is what `founded_over`
@@ -879,7 +878,7 @@ The events' port (settled 2026-12-26, not written):
 - `server::Storage` subscribes before it opens and ends it in `stop()`. It forgets each
   of `Store::tables()` whose `home()` is in the slot, or all of them. No class for it.
 
-The catalog read again (settled 2026-12-26, not written; it replaces what stood here,
+The catalog read again (2026-12-26; written, not run; it replaces what stood here,
 that `LedgerTables` must not read the catalog and `Opening` runs again):
 
 - `LedgerTables` is handed a function that is shown what was read of a table before the
