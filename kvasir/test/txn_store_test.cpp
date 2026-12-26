@@ -15,6 +15,9 @@
 
 #include <gtest/gtest.h>
 
+#include <cstdint>
+#include <limits>
+#include <optional>
 #include <string>
 #include <vector>
 
@@ -224,6 +227,118 @@ TEST(TxnStore, CountersAndDrops) {
   auto u = s.begin();
   EXPECT_TRUE(values(s, u, 1).empty());
   EXPECT_EQ(s.reserve_auto(1, 1, 1), 1u);
+}
+
+// What table 1 is short of now; nothing wanted is all zeros.
+Store::Draw short_of(const Store& s) { return s.wanted(1).value_or(Store::Draw{}); }
+
+// Another node may write: a value is given only once it was drawn, and one refused has
+// taken nothing. Hidden row ids are drawn as AUTO_INCREMENT values are.
+TEST(TxnStore, ValuesAreGivenOnlyFromWhatWasDrawn) {
+  Store s;
+  s.draw_values();
+  EXPECT_FALSE(s.wanted(1));
+  // From the table option's start on.
+  EXPECT_THROW(s.reserve_auto(1, 5, 1), TableUnread);
+  EXPECT_EQ(short_of(s).at_least.next_auto, 5u);
+  EXPECT_EQ(short_of(s).autos, 9u);
+  EXPECT_EQ(short_of(s).row_ids, 0u);
+  EXPECT_THROW(s.next_row_id(1), TableUnread);
+  EXPECT_EQ(short_of(s).row_ids, 9u);
+  s.drawn(1, short_of(s), {1, 20, 40});
+  EXPECT_FALSE(s.wanted(1));
+  EXPECT_EQ(s.next_auto(1, 5), 20u);
+  EXPECT_EQ(s.reserve_auto(1, 5, 1), 20u);
+  EXPECT_EQ(s.reserve_auto(1, 5, 8), 21u);
+  EXPECT_THROW(s.reserve_auto(1, 5, 1), TableUnread);
+  EXPECT_EQ(s.next_row_id(1), 40u);
+  EXPECT_EQ(s.next_row_id(1), 41u);
+}
+
+// Another node's commits raise the counter past the block, which is this node's still.
+// What is drawn next goes on from what is left, or leaves it as a gap.
+TEST(TxnStore, WhatIsLeftOfADrawIsKept) {
+  Store s;
+  s.draw_values();
+  EXPECT_THROW(s.reserve_auto(1, 1, 1), TableUnread);
+  s.drawn(1, short_of(s), {1, 1, 0});
+  EXPECT_EQ(s.reserve_auto(1, 1, 7), 1u);
+  auto t = s.begin();
+  s.insert(t, 1, "a", {}, row("a"), nullptr);
+  ASSERT_TRUE(s.prepare(t));
+  s.settle(t, {}, {}, {{1, 500, 0}});
+  EXPECT_EQ(s.next_auto(1, 1), 8u);
+  EXPECT_THROW(s.reserve_auto(1, 1, 3), TableUnread);
+  s.drawn(1, short_of(s), {1, 10, 0});
+  EXPECT_EQ(s.reserve_auto(1, 1, 3), 8u);
+  // 11 to 28 are left.
+  EXPECT_THROW(s.reserve_auto(1, 1, 30), TableUnread);
+  s.drawn(1, short_of(s), {1, 600, 0});
+  EXPECT_EQ(s.reserve_auto(1, 1, 30), 600u);
+}
+
+TEST(TxnStore, NoValueIsGivenBelowOneGivenExplicitly) {
+  Store s;
+  s.draw_values();
+  EXPECT_THROW(s.reserve_auto(1, 1, 1), TableUnread);
+  s.drawn(1, short_of(s), {1, 10, 0});
+  s.saw_auto(1, 1, 12);
+  EXPECT_EQ(s.reserve_auto(1, 1, 1), 13u);
+  s.saw_auto(1, 1, 5);
+  EXPECT_EQ(s.reserve_auto(1, 1, 1), 14u);
+  s.saw_auto(1, 1, 100);
+  EXPECT_THROW(s.reserve_auto(1, 1, 1), TableUnread);
+  EXPECT_EQ(short_of(s).at_least.next_auto, 101u);
+  // One that comes while they are drawn counts too.
+  const auto draw = short_of(s);
+  s.saw_auto(1, 1, 103);
+  s.drawn(1, draw, {1, 101, 0});
+  EXPECT_EQ(s.reserve_auto(1, 1, 1), 104u);
+}
+
+// All a statement may need is drawn at once, and more beyond it each time, to a bound.
+TEST(TxnStore, WhatIsDrawnGrowsWithUseToABound) {
+  Store s;
+  s.draw_values();
+  EXPECT_THROW(s.reserve_auto(1, 1, 1, 50), TableUnread);
+  EXPECT_EQ(short_of(s).autos, 58u);
+  uint64_t next = 1;
+  for (const uint64_t ahead : {8, 16, 32, 64, 128, 256, 512, 1024, 1024, 1024}) {
+    SCOPED_TRACE(next);
+    const uint64_t whole = next == 1 ? 50 : 1;
+    EXPECT_EQ(short_of(s).autos, whole + ahead);
+    const auto draw = short_of(s);
+    s.drawn(1, draw, {1, next, 0});
+    ASSERT_EQ(s.reserve_auto(1, 1, whole + ahead), next);
+    next += whole + ahead;
+    ASSERT_THROW(s.reserve_auto(1, 1, 1), TableUnread);
+  }
+}
+
+// Drawing would give nothing there: the key alone says whether the last is free.
+TEST(TxnStore, NothingIsDrawnWhereTheNumbersEnd) {
+  constexpr uint64_t last = std::numeric_limits<uint64_t>::max();
+  Store s;
+  s.draw_values();
+  EXPECT_THROW(s.reserve_auto(1, last - 3, 1), TableUnread);
+  s.drawn(1, short_of(s), {1, last - 3, 0});
+  EXPECT_EQ(s.reserve_auto(1, 1, 3), last - 3);
+  EXPECT_EQ(s.reserve_auto(1, 1, 1), last);
+}
+
+// Its set was formed again: its counter may have gone back, and the block with it.
+TEST(TxnStore, WhatWasDrawnOfATableForgottenIsNotGiven) {
+  Store s;
+  s.draw_values();
+  EXPECT_THROW(s.reserve_auto(1, 1, 1), TableUnread);
+  const auto draw = short_of(s);
+  s.drawn(1, draw, {1, 1, 0});
+  s.forget_table(1);
+  EXPECT_FALSE(s.wanted(1));
+  s.drawn(1, draw, {1, 1, 0});
+  ASSERT_TRUE(s.open_table(1, s.marking(1).value_or(0), {}, {}, {{1, 7, 1}}));
+  EXPECT_THROW(s.reserve_auto(1, 1, 1), TableUnread);
+  EXPECT_EQ(short_of(s).at_least.next_auto, 7u);
 }
 
 // A commit carries the counters of the tables it writes, and settling raises

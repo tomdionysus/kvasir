@@ -9,6 +9,7 @@
 
 #include <memory>
 #include <optional>
+#include <set>
 #include <string>
 #include <utility>
 #include <vector>
@@ -399,6 +400,37 @@ TEST(TxnRangesLedgerSim, ARefusedCommitLeavesTheStoreWithWhatTheRangesHold) {
   EXPECT_EQ(duplicate, "n");
   EXPECT_EQ(store.insert(after, 1, "b", {"m"}, Row{"x"}, nullptr), Store::Inserted::inserted);
   store.rollback(after);
+}
+
+// Two nodes that draw at once are never given one value; a table not there says so.
+TEST(TxnRangesLedgerSim, NoValueIsDrawnTwice) {
+  Bed b;
+  ASSERT_TRUE(b.make({1}));
+  Store::Draw draw;
+  draw.at_least = {1, 5, 1};
+  draw.autos = 9;
+  draw.row_ids = 3;
+  std::vector<std::optional<Ledger::Drawn>> told;
+  const auto keep = [&told](std::optional<Ledger::Drawn> drawn) { told.push_back(std::move(drawn)); };
+  b.ledger(0).draw(1, draw, keep);
+  b.ledger(1).draw(1, draw, keep);
+  b.world.sim().run_until([&] { return told.size() == 2; }, 1'000'000);
+  ASSERT_EQ(told.size(), 2u);
+  std::set<uint64_t> autos, row_ids;
+  for (const auto& one : told) {
+    ASSERT_TRUE(one && one->first);
+    autos.insert(one->first->next_auto);
+    row_ids.insert(one->first->next_row_id);
+  }
+  EXPECT_EQ(autos, (std::set<uint64_t>{5, 14}));
+  EXPECT_EQ(row_ids, (std::set<uint64_t>{1, 4}));
+  told.clear();
+  b.ledger(0).draw(2, draw, keep);
+  b.world.sim().run_until([&] { return told.size() == 1; }, 1'000'000);
+  ASSERT_EQ(told.size(), 1u);
+  ASSERT_TRUE(told[0]);
+  EXPECT_FALSE(told[0]->first);
+  EXPECT_TRUE(b.damaged.empty());
 }
 
 }  // namespace

@@ -12,6 +12,8 @@
 
 #include <gtest/gtest.h>
 
+#include <algorithm>
+#include <map>
 #include <optional>
 #include <ostream>
 #include <stdexcept>
@@ -4868,6 +4870,55 @@ TEST(ExecSessionUnread, EveryStatementThatNeedsTheRowsWaitsForThem) {
                           "SELECT (SELECT COUNT(*) FROM t)", "INSERT INTO t VALUES (1)", "REPLACE INTO t VALUES (1)", "INSERT INTO other SELECT a FROM t",
                           "UPDATE t SET a = 5", "DELETE FROM t", "SHOW CREATE TABLE t"})
     EXPECT_TRUE(b.unread(sql)) << sql;
+}
+
+// Another node may write: what a statement is short of is drawn, and it runs again.
+struct DrawBed : CommitBed {
+  DrawBed() {
+    run(s, "CREATE TABLE g (id INT PRIMARY KEY AUTO_INCREMENT, v INT)");
+    run(s, "CREATE TABLE h (v INT)");
+    std::string many = "INSERT INTO t VALUES (0)";
+    for (int i = 1; i < 40; ++i) many += ", (" + std::to_string(i) + ")";
+    run(s, many);
+    rows.draw_values();
+  }
+  // How often `sql` was short of values before it was done.
+  size_t draws(const std::string& sql) {
+    for (size_t drawn = 0; drawn < 10; ++drawn) {
+      try {
+        ask(sql);
+        return drawn;
+      } catch (const CommitNeeded&) {
+        decide();
+        return drawn;
+      } catch (const txn::TableUnread& e) {
+        const auto draw = rows.wanted(e.table());
+        if (!draw) break;
+        auto& next = counters[e.table()];
+        const txn::Store::Counters first{e.table(), std::max(next.next_auto, draw->at_least.next_auto), std::max(next.next_row_id, draw->at_least.next_row_id)};
+        next = {e.table(), first.next_auto + draw->autos, first.next_row_id + draw->row_ids};
+        rows.drawn(e.table(), *draw, first);
+      }
+    }
+    ADD_FAILURE() << sql << " is short of values for ever";
+    return 0;
+  }
+  // What the agreement would hold.
+  std::map<txn::TableId, txn::Store::Counters> counters;
+};
+
+// However many rows it writes, and it leaves nothing of the run that was cut short.
+TEST(ExecSessionUnread, AStatementIsShortOfValuesOnce) {
+  DrawBed b;
+  EXPECT_EQ(b.draws("INSERT INTO g (v) VALUES (1), (2), (3)"), 1u);
+  EXPECT_EQ(row(run(b.s, "SELECT COUNT(*), MIN(id), MAX(id) FROM g")), (std::vector<std::string>{"3", "1", "3"}));
+  EXPECT_EQ(b.draws("INSERT INTO g (v) VALUES (4)"), 0u);
+  EXPECT_EQ(b.draws("INSERT INTO g (v) SELECT a FROM t"), 1u);
+  EXPECT_EQ(row(run(b.s, "SELECT COUNT(*), COUNT(DISTINCT id), MIN(id) FROM g")), (std::vector<std::string>{"44", "44", "1"}));
+  EXPECT_EQ(b.draws("INSERT INTO h SELECT a FROM t"), 1u);
+  EXPECT_EQ(b.draws("INSERT INTO h VALUES (1)"), 0u);
+  EXPECT_EQ(b.draws("INSERT INTO h SELECT a FROM t"), 1u);
+  EXPECT_EQ(row(run(b.s, "SELECT COUNT(*) FROM h")), std::vector<std::string>{"81"});
 }
 
 TEST(ExecSessionUnread, WhatNeedsNoRowsWaitsForNone) {

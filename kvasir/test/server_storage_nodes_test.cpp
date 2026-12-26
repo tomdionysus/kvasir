@@ -15,6 +15,7 @@
 #include <map>
 #include <memory>
 #include <optional>
+#include <set>
 #include <string>
 #include <utility>
 #include <vector>
@@ -86,6 +87,7 @@ struct Bed {
   void begin(size_t at) {
     auto& one = nodes[at];
     one = std::make_unique<Node>();
+    one->events.several = world.cluster().size() > 1;
     one->registers = world.registers(at);
     one->storage = std::make_unique<Storage>(
         Storage::Parts{*one->registers, executor(), clock,
@@ -179,6 +181,24 @@ struct Bed {
         ASSERT_EQ(s.rows().insert(t, s.catalog().table({"d", name})->id, key, {}, txn::Row{value}, nullptr), txn::Store::Inserted::inserted);
     };
   }
+  // The next AUTO_INCREMENT value of the table on node `at`, or its next hidden row id,
+  // drawn first where the node has none.
+  uint64_t next(size_t at, const std::string& name, bool hidden) {
+    const auto table = id(at, name);
+    auto& rows = storage(at).rows();
+    for (int asked = 0; asked < 5; ++asked) {
+      try {
+        return hidden ? rows.next_row_id(table) : rows.reserve_auto(table, 1, 1);
+      } catch (const txn::TableUnread&) {
+        std::optional<txn::Tables::Answer> told;
+        storage(at).tables().read(table, executor(), [&told](txn::Tables::Answer answer, const std::string&) { told = answer; });
+        EXPECT_TRUE(run_until([&told] { return told.has_value(); }));
+        EXPECT_EQ(told, txn::Tables::Answer::read);
+      }
+    }
+    ADD_FAILURE() << "node " << at << " has no value to give";
+    return 0;
+  }
   static Write update(const std::string& name, const std::string& key, const std::string& value) {
     return [name, key, value](Storage& s, txn::Transaction& t) {
       ASSERT_EQ(s.rows().update(t, s.catalog().table({"d", name})->id, key, key, {}, txn::Row{value}, nullptr), txn::Store::Inserted::inserted);
@@ -262,6 +282,46 @@ TEST(ServerStorageNodes, TwoNodesThatWriteOneRowNeverBothCommit) {
   }
   b.start({2});
   for (const auto& [key, value] : kept) EXPECT_EQ(b.value(2, "t", key), value) << key;
+}
+
+// Concurrent inserts into one table are never refused for the values they are given,
+// AUTO_INCREMENT's or the hidden row ids of a table with no primary key.
+TEST(ServerStorageNodes, TwoNodesThatInsertAtOnceBothCommit) {
+  for (const bool hidden : {false, true}) {
+    SCOPED_TRACE(hidden);
+    Bed b;
+    b.set_up({1});
+    std::set<uint64_t> given;
+    // More than one draw of each node.
+    for (int round = 0; round < 12; ++round) {
+      const auto one = b.next(0, "t", hidden), other = b.next(1, "t", hidden);
+      const auto first = b.send(0, Bed::insert({"t"}, std::to_string(one), "of 0"));
+      const auto second = b.send(1, Bed::insert({"t"}, std::to_string(other), "of 1"));
+      EXPECT_EQ(b.end(0, first), Answer::committed) << round;
+      EXPECT_EQ(b.end(1, second), Answer::committed) << round;
+      given.insert({one, other});
+    }
+    EXPECT_EQ(given.size(), 24u);
+    // One started again gives none that was given.
+    b.stop(1);
+    b.start_again(1);
+    EXPECT_TRUE(given.insert(b.next(1, "t", hidden)).second);
+  }
+}
+
+// A cluster of one is no worse for what several need: no value is skipped, not even
+// where it is started again.
+TEST(ServerStorageNodes, ANodeAloneSkipsNoValue) {
+  Bed b(1);
+  b.set_up({});
+  for (uint64_t value = 1; value <= 4; ++value) {
+    ASSERT_EQ(b.next(0, "t", false), value);
+    ASSERT_EQ(b.next(0, "t", true), value);
+    ASSERT_EQ(b.commit(0, Bed::insert({"t"}, std::to_string(value), "x")), Answer::committed);
+    if (value != 2) continue;
+    b.stop(0);
+    b.start_again(0);
+  }
 }
 
 // Three nodes add one to one counter, each from what it read, and again when

@@ -14,8 +14,11 @@
 
 #include <gtest/gtest.h>
 
+#include <cstdint>
+#include <limits>
 #include <map>
 #include <optional>
+#include <span>
 #include <stdexcept>
 #include <string>
 #include <vector>
@@ -394,6 +397,47 @@ TEST(TxnRangeCommit, AnAbsentCommitMetAgainIsToldTheSame) {
   EXPECT_EQ(apply(state, at(30, {commit})), v({Verdict::absent}));
   EXPECT_EQ(find_applied(state, op(1)), (Applied{Verdict::absent}));
   EXPECT_FALSE(state.rows.contains("a"));
+}
+
+// What a draw answers, and the range it leaves.
+std::optional<std::vector<uint64_t>> draw(RangeState& state, std::vector<CounterDraw> draws) {
+  const std::vector<std::optional<dannan::agree::Bytes>> current{encode_range(state)};
+  const auto changed = draw_change(std::move(draws))(current);
+  state = decode_range(changed.values.at(0).value());
+  return decode_drawn(changed.result);
+}
+
+// Values are taken off a counter whole and in order, from no less than is asked, and
+// nothing else of the range is touched.
+TEST(TxnRangeCommit, ADrawTakesItsValuesOffTheCounters) {
+  using Firsts = std::vector<uint64_t>;
+  RangeState state;
+  apply(state, at(10, {txn(1, {make(), {"a", 0, "x"}, raise("n", 7)})}));
+  const auto before = state;
+  EXPECT_EQ(draw(state, {{"n", 1, 9}, {"m", 1, 0}}), (Firsts{7, 1}));
+  EXPECT_EQ(draw(state, {{"n", 1, 4}, {"m", 1, 9}}), (Firsts{16, 1}));
+  EXPECT_EQ(draw(state, {{"n", 100, 1}, {"m", 1, 1}}), (Firsts{100, 10}));
+  EXPECT_EQ(state.counters.at("n"), 101u);
+  EXPECT_EQ(state.counters.at("m"), 11u);
+  EXPECT_EQ(state.rows, before.rows);
+  EXPECT_EQ(state.applied, before.applied);
+  constexpr uint64_t last = std::numeric_limits<uint64_t>::max();
+  EXPECT_EQ(draw(state, {{"n", last - 2, 9}}), Firsts{last - 2});
+  EXPECT_EQ(state.counters.at("n"), last);
+}
+
+// Never made, or ended: nothing is drawn and nothing is made.
+TEST(TxnRangeCommit, ADrawFromARangeNotThereIsAbsent) {
+  const auto never = draw_change({{"n", 1, 9}})(std::vector<std::optional<dannan::agree::Bytes>>{std::nullopt});
+  EXPECT_FALSE(never.values.at(0));
+  EXPECT_FALSE(decode_drawn(never.result));
+  RangeState state;
+  apply(state, at(10, {txn(1, {make()})}));
+  ASSERT_TRUE(draw(state, {{"n", 1, 9}}));
+  ASSERT_EQ(apply(state, at(20, {txn(2, {end()})})), v({Verdict::committed}));
+  const auto ended = state;
+  EXPECT_FALSE(draw(state, {{"n", 1, 9}}));
+  EXPECT_EQ(state, ended);
 }
 
 TEST(TxnRangeCommit, ARangeIsMadeOnceAndThenWritten) {

@@ -34,8 +34,15 @@ struct FakeLedger final : Ledger {
   }
   void read_table_held(TableId, Read) override { ADD_FAILURE() << "a table's rows were read without a majority"; }
 
+  void draw(TableId table, const Store::Draw& draw, std::function<void(std::optional<Drawn>)> done) override {
+    draws.emplace_back(table, draw);
+    drawn.push_back(std::move(done));
+  }
+
   std::vector<TableId> asked;
   std::vector<Read> answers;
+  std::vector<std::pair<TableId, Store::Draw>> draws;
+  std::vector<std::function<void(std::optional<Drawn>)>> drawn;
 };
 
 Ledger::Agreed holding(TableId table, const std::string& key) {
@@ -64,6 +71,16 @@ struct Bed {
   }
   void answer(size_t which, std::optional<Ledger::Agreed> agreed) {
     ledger.answers.at(which)(std::move(agreed));
+    run();
+  }
+
+  // Table 3 is held and one of its values is wanted, which nobody has drawn.
+  void want() {
+    store.draw_values();
+    EXPECT_THROW(store.reserve_auto(3, 1, 1), TableUnread);
+  }
+  void answer_draw(size_t which, std::optional<Ledger::Drawn> drawn) {
+    ledger.drawn.at(which)(std::move(drawn));
     run();
   }
 
@@ -310,6 +327,66 @@ TEST(LedgerTables, SoManyAreReadAtOnceAndNoMore) {
   b.answer(2, absent(3));
   b.answer(3, holding(4, "k"));
   EXPECT_EQ(b.told, (Told{{Tables::Answer::read, ""}, {Tables::Answer::lost, ""}, {Tables::Answer::read, ""}}));
+}
+
+// Those who are short of one table's values at once share what one change draws.
+TEST(LedgerTables, ValuesWantedAreDrawnOnceForAllWhoAsk) {
+  Bed b;
+  b.want();
+  b.ask(3);
+  b.ask(3);
+  ASSERT_EQ(b.ledger.draws.size(), 1u);
+  EXPECT_TRUE(b.ledger.asked.empty());
+  EXPECT_EQ(b.ledger.draws[0].first, TableId(3));
+  EXPECT_EQ(b.ledger.draws[0].second.at_least.next_auto, 1u);
+  EXPECT_EQ(b.ledger.draws[0].second.autos, 9u);
+  EXPECT_TRUE(b.told.empty());
+  b.answer_draw(0, Ledger::Drawn{Store::Counters{3, 100, 1}});
+  EXPECT_EQ(b.told, (Told{{Tables::Answer::read, ""}, {Tables::Answer::read, ""}}));
+  EXPECT_EQ(b.store.reserve_auto(3, 1, 1), 100u);
+  EXPECT_EQ(b.live(), 0u);
+}
+
+TEST(LedgerTables, ValuesNotToBeHadYetAreAskedForAgain) {
+  Bed b;
+  b.want();
+  b.ask(3);
+  ASSERT_EQ(b.ledger.draws.size(), 1u);
+  b.answer_draw(0, std::nullopt);
+  EXPECT_TRUE(b.told.empty());
+  EXPECT_TRUE(b.pauses.run_one());
+  b.run();
+  ASSERT_EQ(b.ledger.draws.size(), 2u);
+  b.answer_draw(1, Ledger::Drawn{Store::Counters{3, 1, 1}});
+  EXPECT_EQ(b.told, (Told{{Tables::Answer::read, ""}}));
+  EXPECT_EQ(b.live(), 0u);
+}
+
+TEST(LedgerTables, ATableWhoseValuesAreNotThereIsLost) {
+  Bed b;
+  b.want();
+  b.ask(3);
+  ASSERT_EQ(b.ledger.draws.size(), 1u);
+  b.answer_draw(0, Ledger::Drawn{});
+  EXPECT_EQ(b.told, (Told{{Tables::Answer::lost, ""}}));
+  EXPECT_EQ(b.live(), 0u);
+}
+
+// Forgotten or dropped meanwhile: the statement runs again and finds out which, and what
+// was drawn is nobody's.
+TEST(LedgerTables, ValuesDrawnOfATableGoneMeanwhileAreGivenToNobody) {
+  for (const bool dropped : {true, false}) {
+    SCOPED_TRACE(dropped);
+    Bed b;
+    b.want();
+    b.ask(3);
+    ASSERT_EQ(b.ledger.draws.size(), 1u);
+    dropped ? b.store.drop_table(3) : b.store.forget_table(3);
+    b.answer_draw(0, Ledger::Drawn{Store::Counters{3, 100, 1}});
+    EXPECT_EQ(b.told, (Told{{Tables::Answer::read, ""}}));
+    EXPECT_EQ(b.store.is_unread(3), !dropped);
+    EXPECT_EQ(b.live(), 0u);
+  }
 }
 
 // Stopped with a read out, a pause booked and one waiting its turn: all are
