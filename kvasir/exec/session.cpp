@@ -435,6 +435,8 @@ void Session::give_up_waiting(const LockWaitNeeded& wait) {
   record_error(er_lock_wait_timeout, "Lock wait timeout exceeded; try restarting transaction");
 }
 
+SqlError Session::table_not_read(txn::TableId, txn::Tables::Answer, const std::string&) { return SqlError(1105, "HY000", "not written"); }
+
 uint64_t Session::lock_wait_timeout(const LockWaitNeeded& wait) const {
   return _variables.number(wait.what_for() == LockWaitNeeded::For::definition ? "lock_wait_timeout" : "innodb_lock_wait_timeout");
 }

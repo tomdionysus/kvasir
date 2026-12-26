@@ -4839,6 +4839,98 @@ struct CommitBed : TableBed {
   // The rows of t as the other session sees them.
   std::string seen() { return row(run(s, "SELECT COUNT(*) FROM t")).at(0); }
 };
+// The table t is there and its rows are not read yet.
+struct UnreadBed : CommitBed {
+  txn::TableId id = node.table({"pt", "t"})->id;
+  UnreadBed() {
+    run(s, "CREATE TABLE other (a INT PRIMARY KEY)");
+    rows.drop_table(id);
+    rows.mark_unread(id);
+  }
+  void read() { EXPECT_TRUE(rows.open_table(id, {{id, "k1", 7, txn::Row{"1"}, {}}, {id, "k2", 7, txn::Row{"2"}, {}}}, {}, {})); }
+  bool unread(const std::string& sql) {
+    try {
+      ask(sql);
+    } catch (const txn::TableUnread& e) {
+      EXPECT_EQ(e.table(), id);
+      return true;
+    } catch (const CommitNeeded&) {
+      raw.take_commit();
+    }
+    return false;
+  }
+};
+
+TEST(ExecSessionUnread, EveryStatementThatNeedsTheRowsWaitsForThem) {
+  UnreadBed b;
+  for (const char* sql : {"SELECT * FROM t", "SELECT * FROM t FOR UPDATE", "SELECT o.a FROM other o LEFT JOIN t ON o.a = t.a", "SELECT (SELECT COUNT(*) FROM t)",
+                          "INSERT INTO t VALUES (1)", "REPLACE INTO t VALUES (1)", "INSERT INTO other SELECT a FROM t", "UPDATE t SET a = 5", "DELETE FROM t",
+                          "SHOW CREATE TABLE t"})
+    EXPECT_TRUE(b.unread(sql)) << sql;
+}
+
+TEST(ExecSessionUnread, WhatNeedsNoRowsWaitsForNone) {
+  UnreadBed b;
+  for (const char* sql : {"SELECT * FROM other", "SHOW TABLES", "SHOW COLUMNS FROM t", "SELECT TABLE_NAME FROM information_schema.TABLES"}) EXPECT_FALSE(b.unread(sql)) << sql;
+  EXPECT_EQ(b.raw.prepare(b.raw.parse("SELECT a FROM t WHERE a = ?", true)).columns.size(), 1u);
+  EXPECT_FALSE(b.unread("DROP TABLE t"));
+}
+
+// Run again, it finds everything as it was the first time.
+TEST(ExecSessionUnread, AStatementThatMetAnUnreadTableLeavesNothingBehind) {
+  UnreadBed b;
+  b.ask("SET @n = 1");
+  b.ask("SELECT CAST('x' AS SIGNED)");
+  EXPECT_TRUE(b.unread("SELECT * FROM t"));
+  EXPECT_EQ(row(b.ask("SELECT @@warning_count")), std::vector<std::string>{"1"});
+  EXPECT_TRUE(b.unread("SET @n = @n + 1, @m = (SELECT COUNT(*) FROM t)"));
+  EXPECT_EQ(row(b.ask("SELECT @n, @m IS NULL")), (std::vector<std::string>{"1", "1"}));
+  b.read();
+  b.ask("SET @n = @n + 1, @m = (SELECT COUNT(*) FROM t)");
+  EXPECT_EQ(row(b.ask("SELECT @n, @m")), (std::vector<std::string>{"2", "2"}));
+}
+
+TEST(ExecSessionUnread, SetTransactionStaysForTheStatementRunAgain) {
+  UnreadBed b;
+  b.ask("SET TRANSACTION READ ONLY");
+  EXPECT_TRUE(b.unread("SELECT * FROM t"));
+  try {
+    b.ask("INSERT INTO other VALUES (1)");
+    ADD_FAILURE() << "SET TRANSACTION was used up";
+  } catch (const SqlError& e) {
+    EXPECT_EQ(e.code(), 1792);
+  } catch (const CommitNeeded&) {
+    ADD_FAILURE() << "SET TRANSACTION was used up";
+  }
+}
+
+// The transaction and its snapshot go on, and see the table.
+TEST(ExecSessionUnread, ATransactionGoesOnWithATableReadLate) {
+  UnreadBed b;
+  b.ask("BEGIN");
+  b.ask("INSERT INTO other VALUES (1)");
+  b.ask("SELECT * FROM other");
+  EXPECT_TRUE(b.unread("SELECT COUNT(*) FROM t"));
+  b.read();
+  EXPECT_EQ(row(b.ask("SELECT COUNT(*) FROM t")), std::vector<std::string>{"2"});
+  EXPECT_EQ(row(b.ask("SELECT COUNT(*) FROM other")), std::vector<std::string>{"1"});
+  EXPECT_TRUE(b.waits("COMMIT"));
+  b.decide();
+}
+
+TEST(ExecSessionUnread, ATableThatCannotBeReadIsAnsweredByName) {
+  UnreadBed b;
+  EXPECT_TRUE(b.unread("SELECT * FROM t"));
+  const auto lost = b.raw.table_not_read(b.id, txn::Tables::Answer::lost, "");
+  EXPECT_EQ(lost.code(), 1812);
+  EXPECT_EQ(lost.sqlstate(), "HY000");
+  EXPECT_STREQ(lost.what(), "Tablespace is missing for table `pt`.`t`.");
+  EXPECT_EQ(row(b.ask("SHOW WARNINGS")), (std::vector<std::string>{"Error", "1812", "Tablespace is missing for table `pt`.`t`."}));
+  const auto away = b.raw.table_not_read(b.id, txn::Tables::Answer::unavailable, "no majority");
+  EXPECT_EQ(away.code(), 1297);
+  EXPECT_STREQ(away.what(), "Got temporary error 1 'the rows of `pt`.`t` cannot be read now (no majority)' from Kvasir");
+}
+
 
 TEST(ExecSessionCommit, AWriteIsAnsweredAndSeenOnlyOnceItIsDecided) {
   CommitBed b;

@@ -949,6 +949,52 @@ TEST(ServerCommands, AStatementWaitsForItsCommit) {
   EXPECT_EQ(ok(sent[0]).affected, 1u);
 }
 
+// Nothing is sent, the command still runs, and only the table's answer answers it:
+// the statement then runs, plain or prepared, or is refused.
+TEST(ServerCommands, AStatementWaitsForATableToBeRead) {
+  TwoClients c;
+  for (const char* sql : {"CREATE DATABASE d", "USE d", "CREATE TABLE t (a INT PRIMARY KEY)"}) TwoClients::ran(c.pa, sql);
+  const auto id = c.node.table({"d", "t"})->id;
+  exec::Session session{registry(), c.node, c.rows, c.clock, exec::SessionInfo{"root", "10.0.0.3", 9}};
+  CommandPhase phase(session, capability::protocol_41 | capability::deprecate_eof, c.stats);
+  phase.received(command(command::stmt_prepare, "SELECT a FROM d.t WHERE a > ?"));
+  const Bytes execute = hex("01000000 00 01000000 00 01 0800 0000000000000000");
+  for (const auto& ask : {command(command::query, "SELECT a FROM d.t"),
+                          command(command::stmt_execute, std::string_view(reinterpret_cast<const char*>(execute.data()), execute.size()))}) {
+    c.rows.drop_table(id);
+    c.rows.mark_unread(id);
+    auto step = phase.received(ask);
+    EXPECT_TRUE(step.waiting);
+    EXPECT_TRUE(step.reading);
+    EXPECT_FALSE(step.committing);
+    EXPECT_TRUE(step.out.empty());
+    EXPECT_EQ(phase.table_needed(), id);
+    EXPECT_NE(c.stats.text().find("Threads: 1"), std::string::npos) << c.stats.text();
+    EXPECT_TRUE(phase.wait([] {}).out.empty());
+    EXPECT_TRUE(phase.give_up().out.empty());
+    EXPECT_TRUE(phase.commit_answered(txn::Commits::Answer::committed).out.empty());
+    c.rows.open_table(id, {{id, "k", 7, txn::Row{"5"}, {}}}, {}, {});
+    step = phase.table_answered(txn::Tables::Answer::read);
+    EXPECT_FALSE(step.waiting);
+    // The count, the column, the row and the end.
+    const auto sent = packets(step.out);
+    ASSERT_EQ(sent.size(), 4u);
+    EXPECT_EQ(sent[0].first_sequence, 1u);
+    // Answered once.
+    EXPECT_TRUE(phase.table_answered(txn::Tables::Answer::read).out.empty());
+  }
+  c.rows.drop_table(id);
+  c.rows.mark_unread(id);
+  EXPECT_TRUE(phase.received(command(command::query, "SELECT a FROM d.t")).reading);
+  const auto step = phase.table_answered(txn::Tables::Answer::lost);
+  EXPECT_FALSE(step.waiting);
+  EXPECT_FALSE(step.close);
+  const auto sent = packets(step.out);
+  ASSERT_EQ(sent.size(), 1u);
+  EXPECT_EQ(sent[0].first_sequence, 1u);
+  EXPECT_EQ(err(sent[0]).code, 1812);
+}
+
 // Refused is 1213; one that cannot be told, or that the cluster could not take, is 1180.
 TEST(ServerCommands, ACommitThatDidNotHappenIsAnError) {
   TwoClients c;

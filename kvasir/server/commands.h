@@ -65,6 +65,10 @@ struct CommandStep {
   // caller commits take_commit() and gives commit_answered() the answer. There
   // is no giving up: the commit's own deadline answers.
   bool committing = false;
+  // It waits for a table to be read instead, `waiting` being set too: the caller
+  // has table_needed() read and gives table_answered() the answer. Again no
+  // giving up: the reader's own deadline answers.
+  bool reading = false;
 };
 
 class CommandPhase {
@@ -97,6 +101,11 @@ class CommandPhase {
   // had to commit first is, which may wait again.
   CommandStep commit_answered(txn::Commits::Answer answer, const std::string& why = {});
 
+  // A reading step's table.
+  txn::TableId table_needed() const { return _pending && _pending->table ? *_pending->table : txn::TableId(); }
+  // How it ended: the statement run again, which may wait again, or its error.
+  CommandStep table_answered(txn::Tables::Answer answer, const std::string& why = {});
+
  private:
   struct Pending {
     std::string text;
@@ -107,6 +116,8 @@ class CommandPhase {
     // A prepared statement's, run again with the same parameters.
     std::optional<uint32_t> prepared;
     std::vector<exec::Parameter> parameters;
+    // The table it waits to be read.
+    std::optional<txn::TableId> table = std::nullopt;
   };
   // What the command phase keeps of a prepared statement: the types its
   // parameters were last bound with, and what COM_STMT_SEND_LONG_DATA sent

@@ -166,6 +166,25 @@ class FakeCommits : public txn::Commits {
   Done _done;
 };
 
+// Answers when the test says.
+class FakeTables : public txn::Tables {
+ public:
+  void read(txn::TableId table, boost::asio::any_io_executor executor, Done done) override {
+    asked.push_back(table);
+    _executor = executor;
+    _done = std::move(done);
+  }
+  void answer(Answer answer, const std::string& why = {}) {
+    ASSERT_TRUE(_done);
+    boost::asio::post(_executor, [done = std::exchange(_done, nullptr), answer, why] { done(answer, why); });
+  }
+  std::vector<txn::TableId> asked;
+
+ private:
+  boost::asio::any_io_executor _executor;
+  Done _done;
+};
+
 Bytes framed(const Bytes& payload, uint8_t sequence) {
   Bytes out;
   protocol::frame(payload, sequence, out);
@@ -234,6 +253,7 @@ struct Bed {
   txn::Store rows;
   catalog::Catalog node{rows, test::counting_ids()};
   FakeCommits commits{rows};
+  FakeTables tables;
   dannan::test::SteppedTime time;
   dannan::test::SteppedWall clock;
   dannan::crypto::openssl::SystemEntropy entropy;
@@ -250,7 +270,7 @@ struct Bed {
     settings.server_version = "8.4.13-kvasir";
     settings.connection_id = 7;
     connection = std::make_shared<Connection>(transport, io.get_executor(), settings,
-                                              NodeServices{variables, node, rows, commits, verifiers, checker, backoff, statistics, time, clock, entropy});
+                                              NodeServices{variables, node, rows, commits, tables, verifiers, checker, backoff, statistics, time, clock, entropy});
     connection->start();
     run();
   }
@@ -739,6 +759,56 @@ TEST(ServerConnection, AClientThatLeavesInItsCommitStrandsNoLock) {
   bed.run();
   EXPECT_TRUE(weak.expired());
   EXPECT_EQ(run_other("DELETE FROM t WHERE a = 1"), 1u);
+}
+
+// The statement that needs a table not read yet has it read and is then run; the
+// connection reads nothing more meanwhile, and outlives a client that leaves.
+TEST(ServerConnection, AStatementHasTheTableItNeedsRead) {
+  Bed bed;
+  bed.verifiers.remember("root", sha2::fast_verifier({reinterpret_cast<const uint8_t*>("secret"), 6}));
+  bed.through_tls("secret");
+  ASSERT_TRUE(bed.connection->signed_in());
+  exec::DrivenSession other(registry(), bed.node, bed.rows, bed.clock, exec::SessionInfo{"root", "10.0.0.2", 8});
+  for (const auto& s : sql::parse("CREATE DATABASE d; CREATE TABLE d.t (a INT PRIMARY KEY)", other.parser_options())) other.execute(s);
+  const auto id = bed.node.table({"d", "t"})->id;
+  bed.rows.drop_table(id);
+  bed.rows.mark_unread(id);
+  size_t before = packets(bed.transport->sent).size();
+  const auto ask = [&] {
+    bed.transport->push(framed(query("SELECT a FROM d.t"), 0));
+    bed.run();
+    EXPECT_EQ(packets(bed.transport->sent).size(), before);
+  };
+  ask();
+  ASSERT_EQ(bed.tables.asked, std::vector<txn::TableId>{id});
+  bed.tables.answer(txn::Tables::Answer::unavailable, "no majority");
+  bed.run();
+  auto sent = bed.sent_after(before);
+  ASSERT_EQ(sent.size(), 1u);
+  EXPECT_EQ(sent[0].payload[0], 0xff);
+  const std::string text(sent[0].payload.begin(), sent[0].payload.end());
+  EXPECT_NE(text.find("(no majority)"), std::string::npos) << text;
+
+  // Asked for anew by the next.
+  before = packets(bed.transport->sent).size();
+  ask();
+  ASSERT_EQ(bed.tables.asked.size(), 2u);
+  bed.rows.open_table(id, {{id, "k", 7, txn::Row{"5"}, {}}}, {}, {});
+  bed.tables.answer(txn::Tables::Answer::read);
+  bed.run();
+  EXPECT_EQ(bed.sent_after(before).size(), 4u);
+
+  bed.rows.drop_table(id);
+  bed.rows.mark_unread(id);
+  before = packets(bed.transport->sent).size();
+  ask();
+  std::weak_ptr<Connection> weak = bed.connection;
+  bed.connection.reset();
+  bed.transport->hang_up();
+  bed.run();
+  bed.tables.answer(txn::Tables::Answer::lost);
+  bed.run();
+  EXPECT_TRUE(weak.expired());
 }
 
 }  // namespace

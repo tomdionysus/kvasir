@@ -117,7 +117,7 @@ Node::Node(const NodeSettings& settings, const dannan::contract::TimeSource& tim
       _sources({20, std::chrono::seconds(1), std::chrono::minutes(15), std::chrono::hours(1)}),
       _backoff{_principals, _sources, time},
       _statistics(time),
-      _services{_registry, _storage.catalog(), _storage.rows(), _storage.commits(), _verifiers, _checker, _backoff, _statistics, time, clock, entropy},
+      _services{_registry, _storage.catalog(), _storage.rows(), _storage.commits(), _storage.tables(), _verifiers, _checker, _backoff, _statistics, time, clock, entropy},
       _listener(_io, listener_config(settings, tls, log), &time) {
   open_storage();
   _pool.start();

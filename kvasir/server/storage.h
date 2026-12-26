@@ -25,6 +25,7 @@
 #include "kvasir/txn/agreement_registers.h"
 #include "kvasir/txn/cross_range_committer.h"
 #include "kvasir/txn/ledger_commits.h"
+#include "kvasir/txn/ledger_tables.h"
 #include "kvasir/txn/range_committer.h"
 #include "kvasir/txn/range_proposer.h"
 #include "kvasir/txn/ranges_ledger.h"
@@ -81,6 +82,7 @@ class Storage {
   txn::Store& rows() noexcept { return _rows; }
   catalog::Catalog& catalog() noexcept { return _catalog; }
   txn::LedgerCommits& commits() noexcept { return _commits; }
+  txn::LedgerTables& tables() noexcept { return _tables; }
 
   // The range table `table` is in; the catalog is table 0.
   static Range home(txn::TableId table);
@@ -106,6 +108,7 @@ class Storage {
   txn::Store _rows;
   catalog::Catalog _catalog;
   txn::LedgerCommits _commits;
+  txn::LedgerTables _tables;
   catalog::Opening _opening;
   bool _stopped = false;
 };

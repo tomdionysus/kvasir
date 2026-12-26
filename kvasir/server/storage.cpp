@@ -64,6 +64,7 @@ Storage::Storage(Parts parts)
           [this](const Range& range, const std::string& why) { damaged(range, why); }),
       _catalog(_rows, _parts.new_id),
       _commits(_rows, _ledger, _parts.executor, {}, _parts.schedule),
+      _tables(_rows, _ledger, _parts.executor, {}, _parts.schedule),
       _opening(_ledger, _rows, _catalog, {}, _parts.schedule) {
   _agreement.serve(space, space, _parts.acceptors);
 }

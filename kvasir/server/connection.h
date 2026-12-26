@@ -26,6 +26,7 @@
 #include "kvasir/server/sign_in.h"
 #include "kvasir/server/statistics.h"
 #include "kvasir/txn/commits.h"
+#include "kvasir/txn/tables.h"
 
 // One client connection: the sign-in and then the command phase, over a
 // transport. The transport is Dannan's stream in the node and a fake in
@@ -89,6 +90,7 @@ struct NodeServices {
   catalog::Catalog& catalog;
   txn::Store& rows;
   txn::Commits& commits;
+  txn::Tables& tables;
   VerifierCache& verifiers;
   PasswordChecker& checker;
   const SignInBackoff& backoff;

@@ -30,6 +30,7 @@
 #include "kvasir/sql/parser.h"
 #include "kvasir/txn/commits.h"
 #include "kvasir/txn/store.h"
+#include "kvasir/txn/tables.h"
 
 // A client's session: its variables, user variables, current database and
 // transaction, and the statements run against them. Databases and tables are
@@ -115,6 +116,8 @@ class CommitNeeded : public std::exception {
 inline constexpr uint16_t er_error_during_commit = 1180;
 inline constexpr uint16_t er_lock_wait_timeout = 1205;
 inline constexpr uint16_t er_lock_deadlock = 1213;
+inline constexpr uint16_t er_get_temporary_errmsg = 1297;
+inline constexpr uint16_t er_tablespace_missing = 1812;
 
 // A prepared statement as COM_STMT_PREPARE answers it: its id, and each
 // parameter's definition (named "?") and each result column's, typed before
@@ -182,7 +185,9 @@ class Session : private VariableSource {
 
   // Runs one statement. Throws SqlError; its warnings, and only its, are
   // then in warnings(). Throws LockWaitNeeded for a statement that must wait,
-  // and CommitNeeded for one whose commit is to be decided.
+  // CommitNeeded for one whose commit is to be decided, and txn::TableUnread
+  // for one that needs a table not read yet: undone, nothing of it showing in the
+  // diagnostics, to be run again once the table is read.
   Outcome execute(const sql::Statement& statement);
 
   // After CommitNeeded, once: the transaction to commit. A session that ends
@@ -200,6 +205,10 @@ class Session : private VariableSource {
   bool wait_for_lock(const LockWaitNeeded& wait, std::function<void()> wake);
   // The wait is given up: its error (1205) recorded; the transaction goes on.
   void give_up_waiting(const LockWaitNeeded& wait);
+  // After TableUnread, when `table` could not be read: the statement's error,
+  // recorded. 1812 when its rows are lost, 1297 when they are not to be had now.
+  // The transaction goes on.
+  SqlError table_not_read(txn::TableId table, txn::Tables::Answer answer, const std::string& why);
   // How long that wait may last, in seconds: innodb_lock_wait_timeout for a
   // row's lock, lock_wait_timeout for a definition's.
   uint64_t lock_wait_timeout(const LockWaitNeeded& wait) const;

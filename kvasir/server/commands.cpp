@@ -359,6 +359,8 @@ CommandStep CommandPhase::commit_answered(txn::Commits::Answer answer, const std
   return settle(std::move(step));
 }
 
+CommandStep CommandPhase::table_answered(txn::Tables::Answer, const std::string&) { return {}; }
+
 CommandStep CommandPhase::give_up() {
   CommandStep step;
   if (!_pending || !_pending->lock) return step;
