@@ -117,7 +117,8 @@ Nothing is built or run against it yet. In order, waiting on nobody:
    round trip. Next: read both, mend, put it on the feature branch after the absent
    range, remove both worktrees.
    Then refusals by name (the map's item 3), in hand in `build/wt-refusals`
-   (detached, on 044c733; the map corrected in 869ec18, no code yet): the reason a
+   (detached, on 044c733; the map in 869ec18 and 8233c2c, no code yet; shape in Decisions,
+   "Refusals by name, their shape"): the reason a
    register gives (`Registers::Told::why`) is carried through the committers, the
    ledger and `Commits` to the session, whose 1180 says it. Red first, over
    `test/fake_registers.h`.
@@ -712,6 +713,19 @@ later; no needless round trip; nothing needs all members. What they mean here:
   count. The sweep must end before a space that holds lays, or the record, is ended.
 - Kvasir's own work, not the engine's: how long versions are kept for open
   snapshots, and a snapshot recent enough to hold what other nodes have acknowledged.
+
+### Refusals by name, their shape (2026-12-26, Kvasir's own; not written yet)
+
+- The reason goes along as text beside the answer: a field `why` in
+  `RangeCommitter::Told`, a last parameter `std::string why` in what `begin`, the
+  proposer, the wide committer, the ledger and `Commits` tell. Why not as kinds:
+  nothing acts on one before the map's items 4 and 5.
+- The session's 1180 ends with it in brackets, cut at 200 bytes, since MySQL holds a
+  message to 512. With no reason the text is as it was.
+- Only an unavailable commit carries one. A refused one is MySQL's 1213, whose text is
+  MySQL's. Over several ranges it is the first lay lost, in the ranges' order.
+- A commit of unknown end that a strict read does not find keeps the reason its change
+  was given, not the read's.
 
 ### Dannan's contract 2, first headers (2026-12-26)
 
