@@ -142,9 +142,12 @@ Nothing is built or run against it yet. In order, waiting on nobody:
    for the start's queue to end, then builds and runs the named tests once on each;
    logs `build/reformed-red.log` and `reformed-green.log`. Change no code in either
    worktree until both are copied over. Every new test is to fail in the red but
-   `TxnStore.ACommitDecidedAfterItsTableWasDroppedLeavesItGone`. Not written: the port
-   the events come through, with its fake; which tables a slot holds; and the second
-   part, the catalog's own set and `founded_over`.
+   `TxnStore.ACommitDecidedAfterItsTableWasDroppedLeavesItGone`. On top, the map's words
+   (21c6954).
+   Next, in `build/wt-events` (new, detached, on 21c6954, nothing written): the port
+   the events come through, with its fake, and the catalog's own set with
+   `founded_over`, red tests first (Decisions, same heading, "The events' port" and
+   "The catalog read again").
    Then the other red tests from the paper's text over the fake: not founded; cut off, and a
    cut-off member that restarts must serve; `directory_recovering` stopping only
    what needs a birth or an ending; the standing hold
@@ -814,7 +817,7 @@ later; no needless round trip; nothing needs all members. What they mean here:
 - A catalog that cannot be read still refuses the start, until a cut-off member can
   read it from its own disk (Dannan's and Dagda's 4f line).
 
-### A set re-formed, its shape (2026-12-26, Kvasir's own; the first part written)
+### A set re-formed, its shape (2026-12-26, Kvasir's own; the first part written, the second settled)
 
 What Kvasir does at `set_reformed`: the rows it holds from that set may include some
 the cluster has lost, so none of them may be served or built on.
@@ -844,11 +847,39 @@ the cluster has lost, so none of them may be served or built on.
 - The event is acted on as it is delivered, on the storage's executor. Dannan delivers it
   before the first decided answer of the new formation, so nothing newer is dropped.
 - The tables concerned are those whose range is in the slot the event names.
-- The catalog's own set re-formed, and `founded_over`: everything is forgotten and the
-  catalog read again. Second, since it needs one more thing: the tables of the catalog
-  just read must be marked unread before any statement can see their definitions, or
-  one new here would be taken for empty. `LedgerTables` must not read the catalog by
-  itself for that reason.
+
+The events' port (settled 2026-12-26, not written):
+
+- One call, `subscribe(told)`, returning what ends it; an event is a slot whose set was
+  re-formed, or none for "any of them may have changed", which is what `founded_over`
+  and `some_may_be_missed` both come to. No acknowledgement: Dannan delivers on the
+  subscriber's executor before the first answer of the new formation (its contract 2),
+  so the event is acted on when the call returns.
+- `server::Storage` subscribes before it opens and ends it in `stop()`. It forgets each
+  of `Store::tables()` whose `home()` is in the slot, or all of them. No class for it.
+
+The catalog read again (settled 2026-12-26, not written; it replaces what stood here,
+that `LedgerTables` must not read the catalog and `Opening` runs again):
+
+- `LedgerTables` is handed a function that is shown what was read of a table before the
+  store is opened on it, under a marking that still stands. For the catalog it marks
+  unread every table defined there that the store does not hold, and once it is open
+  drops those held that it no longer defines. So the tables are marked before any
+  statement sees their definitions, and a catalog to be read again goes the way of any
+  table: asked for by the statement that needs it, with the same deadline, pauses and
+  answers. `Opening` stays for a start only, and uses the same function.
+- Why not `Opening` again: a second reader, with its own tries, would have to be woken
+  by whoever met the unread catalog, and gives up after 30.
+- When only the catalog's set was re-formed, rows held of other sets stay.
+- A running node never makes a catalog: an absent one is `lost`. Only a start makes one.
+- A definition that cannot be read answers `lost`; the catalog stays unread.
+- `Opening` ignores `open_table`'s false today: forgotten while it was read, it is to
+  read again at once.
+- An unread catalog must be waited for wherever a session looks in it. Found by reading,
+  not handled today: COM_STMT_PREPARE, COM_INIT_DB and a connection that names a
+  database (`CommandPhase::prepare`, `receive`; `connection.cpp`, the USE at sign-in),
+  where `TableUnread` would pass every catch; and `Session::table_not_read`, which looks
+  the table's name up in the catalog and would throw it again. Each needs its red test.
 
 ### Dannan's contract 2, first headers (2026-12-26)
 
