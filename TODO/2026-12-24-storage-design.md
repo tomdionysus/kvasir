@@ -95,6 +95,13 @@ must be seen to fail first. The design it serves is
    in the values, as InnoDB's rolled back inserts do. Values taken ahead in
    blocks were the other way: every restart would skip the rest of a block,
    which a MySQL server does not.
+   Once another node may write, each draws its values in blocks all the same
+   (2026-12-26, written, not yet built): two that count from what each last read
+   give out one value twice, and one client is refused. `Ledger::draw` takes them
+   off the range's counters in one agreed change; the block is kept in `Store`,
+   apart from the counter. A statement short of values throws `TableUnread`
+   before it has changed anything, `txn::Tables` draws all it may need, and it
+   runs again. A node alone draws nothing, so its restart still skips none.
 6. **Opening**: open the DurableStore; if it may vote, read the catalog's range,
    then listen. A table is read when a statement first needs its rows (changed
    2026-12-26: a start must not cost the size of the data, nor one lost range keep
