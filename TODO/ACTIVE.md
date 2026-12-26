@@ -197,6 +197,23 @@ Nothing is built or run against it yet. In order, waiting on nobody:
    Shape: Decisions, "Values are drawn in blocks when several nodes write". Red tests
    first: two nodes inserting at once into each kind of table both commit; a node of one
    gives the values it gives today, through a restart.
+   Next: a worktree `build/wt-blocks` off `wt-nodes`, red step then code, as the others.
+   Worked out, not written:
+   - `Store` keeps a table's drawn block (next, end) apart from its counter: settling and
+     opening raise the counter to the range's, which stands past the block, and must not
+     throw the rest of the block away. `reserve_auto` and `next_row_id` take from the
+     block; with too little left they throw, before changing anything, what
+     the connection answers as it does `TableUnread`: draw, then run the statement again.
+     The run undone may leave a gap. A draw is for all the statement has used and needs,
+     and doubles, so a long INSERT ... SELECT is run again a few times, not once a batch.
+   - `Tables` gains the draw, `Ledger` the change behind it: counter = greater of itself
+     and `at_least`, plus n; the answer is where the block began. `at_least` carries the
+     table's AUTO_INCREMENT option and an explicit value seen here and not yet committed.
+     An unknown outcome is a gap: draw again.
+   - An explicit value inside the block moves `next` past it; one above the block ends it.
+   - `ClusterEvents` says whether another node may write; `Alone` says no. Once yes, a
+     node draws until it is started again: its counter may lag what others drew, and
+     only an opening reads it anew.
 
 **Asked, open:** nothing. Draft 4g is answered to entry 131 (text f3dba9e4e561105e), no
 objection; 128 and 130 meet Kvasir's conditions on 124 and 127.
