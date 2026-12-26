@@ -213,17 +213,15 @@ Nothing is built or run against it yet. In order, waiting on nobody:
    and CREATE TABLE ... SELECT is refused (1235); whichever adds one of them draws nothing
    for a table that has none.
 7. **The sweep of dead owners' records** (free of the hold; written 2026-12-26 in
-   `build/wt-sweep` 6792f44, off `wt-blocks` 7ab3116; not compiled, not formatted, no red
-   tree yet). Shape: Decisions, "When a node sweeps". There: the port's `sweep` in
+   `build/wt-sweep` 13d7c1e, off `wt-blocks` 7ab3116; red `build/wt-sweep-red` b7e4f83, a
+   sweeper that never sweeps; formatted, neither compiled). Shape: Decisions, "When a node sweeps". There: the port's `sweep` in
    `Registers`, `AgreementRegisters` and `FakeRegisters`; `kvasir/txn/sweeper.h`;
    `server::Storage` starting it once opened, waking it at the cluster's events and
    stopping it; the cross-range notes brought into line. Its tests: nine in `Sweeper`,
    `ServerStorage.ItSweepsFromItsOpeningUntilItIsStopped` and `OneRefusedSweepsNothing`,
    `ServerStorageNodes.WhatADeadNodeLeftIsFinishedUnasked` (one replica down, the owner
    dying at each millisecond of its commit; what it shows goes to Dannan, as promised).
-   Left: the storage design names the sweep; the red tree `build/wt-sweep-red` (the port
-   and class there, the sweeper doing nothing); format; `sweep-queue.txt` behind
-   `blocks-queue.txt`. In the red `NothingComesBeforeTheStart`, `OneStoppedLeavesNoWait`,
+   `sweep-queue.txt` is started, behind `blocks-queue.txt`. In the red `NothingComesBeforeTheStart`, `OneStoppedLeavesNoWait`,
    `OneStoppedAsItSweepsBooksNoOther` and `OneRefusedSweepsNothing` may pass: each that
    does has its rule broken by hand once.
    Naming `too_many_ranges` to the client is done (`exec/session.cpp`, tested).
