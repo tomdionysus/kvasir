@@ -167,9 +167,10 @@ Kvasir ever asks Dannan for such a change.
 | member, cut off, restarted | listens after reading the catalog locally; each call as in the table above |
 | stores lost | listens; the lost data refused by name |
 
-Today `Opening` reads every range strictly before the node listens, and gives up
-after 30 tries. That has to become: read the catalog, listen, read a range when it
-is first asked for.
+Written, not yet built: `Opening` reads the catalog alone, the node listens, and a
+table is read when a statement first needs its rows. The catalog is still read
+strictly, so a member that is cut off and restarted does not start yet: that needs the
+local read of Dannan's and Dagda's 4f line.
 
 ## What goes
 

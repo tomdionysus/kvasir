@@ -95,21 +95,28 @@ must be seen to fail first. The design it serves is
    in the values, as InnoDB's rolled back inserts do. Values taken ahead in
    blocks were the other way: every restart would skip the rest of a block,
    which a MySQL server does not.
-6. **Opening**: open the DurableStore; if it may vote, read the catalog's range
-   and then each table's, and fill the copies; then listen. A store that may
+6. **Opening**: open the DurableStore; if it may vote, read the catalog's range,
+   then listen. A table is read when a statement first needs its rows (changed
+   2026-12-26: a start must not cost the size of the data, nor one lost range keep
+   the others from being served). A store that may
    not vote is never started as empty: with peers it recovers from them, alone
    it refuses to start and names the directory. Written: a table
    read whole and taken in (c84d1ea), and `catalog::Opening`, built and tested,
-   which reads the catalog and then its tables, 16 at once, asks again for one
-   not to be had yet (30 times, a second apart), and refuses by name rather
-   than open without it.
+   which read the catalog and then its tables. Since then, written and not yet
+   built: it reads the catalog alone, asks again for it (30 times, a second
+   apart), refuses rather than open without it, and marks each table it defines
+   unread. `Store` throws `TableUnread` for any use of the rows, names or
+   counters of a table so marked; the statement is undone, the connection has the
+   table read by `txn::Tables` (`LedgerTables`: 16 at once, one read shared by all
+   who ask, 30 seconds each), and the statement runs again. A table not to be had
+   fails that statement alone, with 1297.
    A range made is one with a header row; one without is absent, and is never
    taken for an empty table (8bfaa78, not yet built). A read names the tables it
    found absent (`Ledger::Agreed::absent`). The catalog's own range, absent, is
    made at opening and read again whatever the answer, until Dannan can say
    whether the cluster was founded. A table the catalog names whose range is
-   absent refuses the opening at once, by name: its rows are lost, and asking
-   again brings none back.
+   absent is lost: a statement that needs its rows is refused at once, by name
+   (1812), and asking again brings none back.
    Not written: the DurableStore under it, and the vote.
    Read from the pinned headers (2026-12-24), for whoever writes that:
    `dagda::agree::DurableStore(Parts, Codec, Options)` opens by reading its
@@ -141,9 +148,9 @@ must be seen to fail first. The design it serves is
    default slot count, adverts kept to itself, since `stamps_advert` must be
    read back; its `Call` answers nobody), `SlotRanges`, `CrossRangeCommitter`,
    the proposers, one a range, made when first asked for, `RangesLedger`,
-   `Store`, `Catalog`, `LedgerCommits` and `Opening`. `open(done)` refuses, by
-   what the store says, where it may not vote. `stop()` stops the commits, then
-   the proposers, and it is destroyed when its executor runs nothing more.
+   `Store`, `Catalog`, `LedgerCommits`, `LedgerTables` and `Opening`. `open(done)`
+   refuses, by what the store says, where it may not vote. `stop()` stops the
+   opening, the tables, the commits, then the proposers, and it is destroyed when its executor runs nothing more.
    `Home`: table `t` is in the slot of its low bits (`low % slots`), its
    range named "t" and the id as 32 hex digits; the catalog is table 0 by the same rule. Tests, first: DDL and
    rows committed, the composition destroyed and made again over the same
