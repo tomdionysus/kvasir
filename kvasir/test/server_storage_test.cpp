@@ -86,6 +86,19 @@ class PoweredStore final : public dannan::agree::AcceptorStore {
   bool _off = false;
 };
 
+// Tells the node what the test says, on the ranges' executor as it is asked to.
+struct FakeEvents final : txn::ClusterEvents {
+  dannan::contract::Cancel subscribe(Told of) override {
+    EXPECT_FALSE(told) << "subscribed twice";
+    ++subscriptions;
+    told = std::move(of);
+    return [this] { told = nullptr; };
+  }
+  size_t subscriptions = 0;
+  // While somebody is subscribed.
+  Told told;
+};
+
 // One node on the simulator's clock, started any number of times over the
 // acceptors it has.
 struct Bed {
@@ -109,6 +122,7 @@ struct Bed {
                                                          waits.emplace_back(after, held);
                                                          return world.schedule_cancel(after, [held, then = std::move(then)] { then(); });
                                                        },
+                                                       events,
                                                        new_id, dannan::status::ScopedLogger(log, "storage")});
   }
   // How many waits are on the clock, or of them how many `after` long: neither
@@ -137,6 +151,11 @@ struct Bed {
     storage->commits().commit(std::move(t), world.io.get_executor(), [&](Answer answer, const std::string&) { told = answer; });
     world.run_until([&] { return told && storage->commits().unsettled() == 0; }, 1'000'000);
     return told;
+  }
+  // The set of `slot` was formed again, or any may have been.
+  void formed_again(std::optional<Slot> slot) {
+    ASSERT_TRUE(events.told);
+    events.told(slot);
   }
   // Has the table's rows read, as the first statement that needs them does.
   std::optional<txn::Tables::Answer> read(txn::TableId id) {
@@ -173,6 +192,7 @@ struct Bed {
   std::shared_ptr<dannan::agree::MemoryStore> acceptors;
   // Of every start: what one gave is not given again.
   const txn::NewId new_id = test::counting_ids();
+  FakeEvents events;
   // This start's hold on them.
   std::shared_ptr<PoweredStore> power;
   std::unique_ptr<Storage> storage;
@@ -375,6 +395,106 @@ TEST(ServerStorage, OneStoppedAsItOpensLeavesNoWait) {
 TEST(ServerStorage, AStoreThatMayNotVoteIsRefused) {
   Bed b(false);
   EXPECT_EQ(b.start(), "the storage may not vote: it was lost, or was never made");
+}
+
+// What was held of the slot's tables may be more than the cluster now holds; the
+// other slots' tables are as they were.
+TEST(ServerStorage, ASetFormedAgainHasItsTablesReadAgainAndNoOthers) {
+  Bed b;
+  ASSERT_EQ(b.start(), std::nullopt);
+  b.make_database();
+  ASSERT_EQ(b.make("t"), Answer::committed);
+  ASSERT_EQ(b.make("u"), Answer::committed);
+  const auto t = b.storage->catalog().table({"d", "t"})->id, u = b.storage->catalog().table({"d", "u"})->id;
+  ASSERT_EQ(b.commit([&](txn::Transaction& w) { b.write_both(w); }), Answer::committed);
+  auto& rows = b.storage->rows();
+  ASSERT_NE(Storage::home(t).slot, Storage::home(u).slot);
+  ASSERT_NE(Storage::home(t).slot, Storage::home(catalog::catalog_table).slot);
+  b.formed_again(Storage::home(t).slot);
+  EXPECT_TRUE(rows.is_unread(t));
+  EXPECT_FALSE(rows.is_unread(u));
+  EXPECT_FALSE(rows.is_unread(catalog::catalog_table));
+  EXPECT_EQ(b.read(t), txn::Tables::Answer::read);
+  EXPECT_TRUE(rows.latest(t, "k"));
+}
+
+// Founded over, or events missed: any set may have been formed again.
+TEST(ServerStorage, AnEventThatNamesNoSlotHasEverythingReadAgain) {
+  Bed b;
+  ASSERT_EQ(b.start(), std::nullopt);
+  b.make_database();
+  ASSERT_EQ(b.make("t"), Answer::committed);
+  const auto t = b.storage->catalog().table({"d", "t"})->id;
+  auto& rows = b.storage->rows();
+  b.formed_again(std::nullopt);
+  EXPECT_TRUE(rows.is_unread(t));
+  EXPECT_THROW(b.storage->catalog().table({"d", "t"}), txn::TableUnread);
+  EXPECT_EQ(b.read(catalog::catalog_table), txn::Tables::Answer::read);
+  ASSERT_TRUE(b.storage->catalog().table({"d", "t"}));
+  EXPECT_TRUE(rows.is_unread(t));
+  EXPECT_EQ(b.read(t), txn::Tables::Answer::read);
+  EXPECT_EQ(b.make("u"), Answer::committed);
+}
+
+// A definition the catalog lost with its old set: its rows are nobody's now.
+TEST(ServerStorage, ATableTheCatalogLostIsDropped) {
+  Bed b;
+  ASSERT_EQ(b.start(), std::nullopt);
+  b.make_database();
+  ASSERT_EQ(b.make("t"), Answer::committed);
+  ASSERT_EQ(b.make("u"), Answer::committed);
+  const auto t = b.storage->catalog().table({"d", "t"})->id, u = b.storage->catalog().table({"d", "u"})->id;
+  auto& rows = b.storage->rows();
+  ASSERT_EQ(b.commit([&](txn::Transaction& w) { ASSERT_TRUE(rows.remove(w, catalog::catalog_table, catalog::table_key({"d", "t"}))); }), Answer::committed);
+  b.formed_again(Storage::home(catalog::catalog_table).slot);
+  EXPECT_EQ(b.read(catalog::catalog_table), txn::Tables::Answer::read);
+  const auto held = rows.tables();
+  EXPECT_EQ(std::count(held.begin(), held.end(), t), 0);
+  EXPECT_EQ(std::count(held.begin(), held.end(), u), 1);
+}
+
+// It is refused to whoever asks, never taken for a catalog with one table less,
+// and an operator is told.
+TEST(ServerStorage, ADamagedCatalogStaysUnreadAndIsLogged) {
+  Bed b;
+  ASSERT_EQ(b.start(), std::nullopt);
+  b.make_database();
+  auto& rows = b.storage->rows();
+  ASSERT_EQ(b.commit([&](txn::Transaction& w) {
+    ASSERT_EQ(rows.insert(w, catalog::catalog_table, catalog::table_key({"d", "t"}), {}, txn::Row{"not a table"}, nullptr), txn::Store::Inserted::inserted);
+  }),
+            Answer::committed);
+  b.formed_again(Storage::home(catalog::catalog_table).slot);
+  EXPECT_EQ(b.read(catalog::catalog_table), txn::Tables::Answer::lost);
+  EXPECT_TRUE(rows.is_unread(catalog::catalog_table));
+  EXPECT_EQ(b.log->count(dannan::status::LogLevel::error, "the catalog is damaged: "), 1u);
+}
+
+TEST(ServerStorage, ASetFormedAgainAsTheNodeOpensStopsNoOpening) {
+  Bed b;
+  ASSERT_EQ(b.start(), std::nullopt);
+  b.make_database();
+  ASSERT_EQ(b.make("t"), Answer::committed);
+  b.build();
+  bool told = false;
+  std::optional<std::string> refused;
+  b.storage->open([&](std::optional<std::string> why) {
+    told = true;
+    refused = std::move(why);
+  });
+  b.formed_again(std::nullopt);
+  EXPECT_TRUE(b.world.run_until([&] { return told; }, 1'000'000));
+  EXPECT_EQ(refused, std::nullopt);
+  EXPECT_TRUE(b.storage->catalog().table({"d", "t"}));
+}
+
+TEST(ServerStorage, AStoppedStorageIsToldOfNoSet) {
+  Bed b;
+  ASSERT_EQ(b.start(), std::nullopt);
+  EXPECT_EQ(b.events.subscriptions, 1u);
+  EXPECT_TRUE(b.events.told);
+  b.storage->stop();
+  EXPECT_FALSE(b.events.told);
 }
 
 // A cluster's slots are fixed and its tables are not.

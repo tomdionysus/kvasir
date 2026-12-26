@@ -12,6 +12,7 @@
 #include <cstddef>
 #include <cstdint>
 #include <deque>
+#include <functional>
 #include <map>
 #include <optional>
 #include <string>
@@ -28,6 +29,19 @@
 // which runs one thing at a time. It outlives the reads still out, or is stopped.
 namespace kvasir::txn {
 
+// What became of a table that was read.
+struct Opened {
+  // not_so_marked: it does not stand under the marking it was asked for, so what was
+  // read says nothing of it. damaged: what was read is not what a table holds.
+  enum class How : uint8_t { opened, not_so_marked, damaged };
+  How how = How::opened;
+  // What is damaged, for a person.
+  std::string why;
+};
+// Opens the store's table on what was read of it, asked for under `marking`. Nothing
+// of it is served before that, nor when it is not opened.
+using OpenTable = std::function<Opened(TableId table, uint64_t marking, Ledger::Agreed agreed)>;
+
 class LedgerTables final : public Tables {
  public:
   struct Settings {
@@ -40,7 +54,8 @@ class LedgerTables final : public Tables {
     std::chrono::milliseconds pause{1000};
   };
 
-  LedgerTables(Store& store, Ledger& ledger, boost::asio::any_io_executor executor, Settings settings, dannan::contract::Schedule schedule);
+  // `open` is called on `executor`, with a table that is there.
+  LedgerTables(Store& store, Ledger& ledger, OpenTable open, boost::asio::any_io_executor executor, Settings settings, dannan::contract::Schedule schedule);
 
   void read(TableId table, boost::asio::any_io_executor executor, Done done) override;
 
@@ -68,12 +83,13 @@ class LedgerTables final : public Tables {
   void want(TableId table);
   void more();
   void took(TableId table, uint64_t marking, std::optional<Ledger::Agreed> agreed);
-  void finish(TableId table, Answer answer);
+  void finish(TableId table, Answer answer, const std::string& why = {});
   void expire(TableId table, uint64_t asker);
   static void tell(Asker asker, Answer answer, const std::string& why);
 
   Store& _store;
   Ledger& _ledger;
+  const OpenTable _open;
   const boost::asio::any_io_executor _executor;
   const Settings _settings;
   const dannan::contract::Schedule _schedule;

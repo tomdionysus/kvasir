@@ -85,7 +85,7 @@ struct Bed : txn::Ledger {
     }
   }
   Refused open(Opening::Settings settings = {}) {
-    Opening opening(*this, store, catalog, settings, pauses.schedule());
+    Opening opening(*this, store, settings, pauses.schedule());
     size_t told = 0;
     Refused refused;
     opening.open([&](Refused why) {
@@ -196,7 +196,7 @@ TEST(CatalogOpening, StoppingLeavesNoPauseAndReadsNothingMore) {
   for (const bool pausing : {true, false}) {
     Bed b;
     b.fails = {{catalog_table, 1}};
-    Opening opening(b, b.store, b.catalog, {.tries = 3}, b.pauses.schedule());
+    Opening opening(b, b.store, {.tries = 3}, b.pauses.schedule());
     size_t told = 0;
     opening.open([&](Refused) { ++told; });
     if (pausing) b.run();
@@ -224,7 +224,7 @@ TEST(CatalogOpening, ACatalogNotReadIsNotAnEmptyOne) {
   Bed b;
   b.define("d", "t", 3);
   b.fails[catalog_table] = 1;
-  Opening opening(b, b.store, b.catalog, {.tries = 1}, b.pauses.schedule());
+  Opening opening(b, b.store, {.tries = 1}, b.pauses.schedule());
   Refused refused;
   opening.open([&](Refused why) { refused = std::move(why); });
   EXPECT_THROW(b.catalog.database_names(), txn::TableUnread);
@@ -252,6 +252,96 @@ TEST(CatalogOpening, ADamagedDefinitionRefusesTheOpening) {
   const auto refused = b.open();
   ASSERT_TRUE(refused);
   EXPECT_TRUE(refused->starts_with("cannot read the catalog: ")) << *refused;
+}
+
+// Forgotten while its read was out: nothing failed, so it is read again at once,
+// and none of the tries is used up.
+TEST(CatalogOpening, ACatalogForgottenWhileItIsReadIsReadAgain) {
+  for (const bool found : {true, false}) {
+    SCOPED_TRACE(found);
+    Bed b;
+    if (found) b.define("d", "before", 3);
+    Opening opening(b, b.store, {.tries = 1}, b.pauses.schedule());
+    size_t told = 0;
+    Refused refused;
+    opening.open([&](Refused why) {
+      ++told;
+      refused = std::move(why);
+    });
+    b.store.forget_table(catalog_table);
+    const auto answer = std::move(b.posted.front());
+    b.posted.pop_front();
+    answer();
+    EXPECT_EQ(told, 0U);
+    EXPECT_EQ(b.asked.size(), 2U);
+    EXPECT_EQ(b.births, 0U);
+    b.tables.clear();
+    b.define("d", "after", 4);
+    b.run();
+    EXPECT_EQ(told, 1U);
+    EXPECT_EQ(refused, std::nullopt);
+    EXPECT_EQ(b.pauses.ever(), 0U);
+    EXPECT_EQ(b.catalog.table_names("d"), std::vector<std::string>{"after"});
+    EXPECT_TRUE(b.store.is_unread(4));
+  }
+}
+
+// Its set was formed again, and theirs were not: what is held of them stays.
+TEST(CatalogOpening, ATableHeldStaysAndOneNotHeldIsMarked) {
+  Bed b;
+  b.define("d", "t", 3);
+  b.define("d", "u", 9);
+  b.define("d", "w", 10);
+  b.store.mark_unread(3);
+  ASSERT_TRUE(b.store.open_table(3, b.store.marking(3).value_or(0), {{3, "k", 7, txn::Row{"v"}, {}}}, {}, {}));
+  b.store.mark_unread(10);
+  const auto marked = b.store.marking(10);
+  b.store.mark_unread(catalog_table);
+  EXPECT_EQ(open_catalog(b.store, b.store.marking(catalog_table).value_or(0), b.tables[catalog_table]).how, txn::Opened::How::opened);
+  EXPECT_FALSE(b.store.is_unread(3));
+  EXPECT_TRUE(b.store.latest(3, "k"));
+  EXPECT_TRUE(b.store.is_unread(9));
+  // Its read may be out: marked again, that would be thrown away.
+  EXPECT_EQ(b.store.marking(10), marked);
+}
+
+TEST(CatalogOpening, ATableNoLongerDefinedIsDropped) {
+  Bed b;
+  b.define("d", "t", 3);
+  b.store.mark_unread(catalog_table);
+  b.store.create_table(3);
+  b.store.create_table(4);
+  b.store.mark_unread(5);
+  EXPECT_EQ(open_catalog(b.store, b.store.marking(catalog_table).value_or(0), b.tables[catalog_table]).how, txn::Opened::How::opened);
+  EXPECT_EQ(b.store.tables(), (std::vector<txn::TableId>{catalog_table, 3}));
+}
+
+// What was read may be older than the tables held.
+TEST(CatalogOpening, NothingIsDroppedUnderAnOldMarking) {
+  Bed b;
+  b.define("d", "t", 3);
+  b.store.mark_unread(catalog_table);
+  const auto old = b.store.marking(catalog_table).value_or(0);
+  b.store.forget_table(catalog_table);
+  b.store.create_table(4);
+  EXPECT_EQ(open_catalog(b.store, old, b.tables[catalog_table]).how, txn::Opened::How::not_so_marked);
+  EXPECT_TRUE(b.store.is_unread(catalog_table));
+  const auto held = b.store.tables();
+  EXPECT_TRUE(std::find(held.begin(), held.end(), txn::TableId(4)) != held.end());
+}
+
+TEST(CatalogOpening, ADamagedCatalogChangesNothing) {
+  Bed b;
+  b.define("d", "a", 3);
+  b.define("d", "t", 4);
+  b.row(catalog_table, table_key({"d", "t"}), "not a table");
+  b.store.mark_unread(catalog_table);
+  b.store.create_table(5);
+  const auto opened = open_catalog(b.store, b.store.marking(catalog_table).value_or(0), b.tables[catalog_table]);
+  EXPECT_EQ(opened.how, txn::Opened::How::damaged);
+  EXPECT_FALSE(opened.why.empty());
+  EXPECT_TRUE(b.store.is_unread(catalog_table));
+  EXPECT_EQ(b.store.tables(), (std::vector<txn::TableId>{catalog_table, 5}));
 }
 
 TEST(CatalogOpening, AStartCostsTheSameHoweverManyTablesThereAre) {

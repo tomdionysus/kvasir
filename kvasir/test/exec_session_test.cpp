@@ -24,6 +24,7 @@
 #include "kvasir/protocol/types.h"
 #include "kvasir/test/counting_ids.h"
 #include "kvasir/test/driven_session.h"
+#include "kvasir/test/forgotten.h"
 #include "kvasir/txn/store.h"
 
 namespace kvasir::exec {
@@ -4955,6 +4956,31 @@ TEST(ExecSessionUnread, ATransactionThatOnlyReadAForgottenTableIsRefusedAtCommit
   } catch (const SqlError& e) {
     EXPECT_EQ(e.code(), 1213);
   }
+}
+
+// Prepared again, it finds the diagnostics as they were the first time.
+TEST(ExecSessionUnread, APreparedStatementThatMetAnUnreadCatalogLeavesNothingBehind) {
+  UnreadBed b;
+  b.ask("SELECT CAST('x' AS SIGNED)");
+  test::Forgotten catalog(b.rows, catalog::catalog_table);
+  EXPECT_THROW(b.raw.prepare(b.raw.parse("SELECT a FROM other", true)), txn::TableUnread);
+  catalog.read_again();
+  EXPECT_EQ(row(b.ask("SELECT @@warning_count")), std::vector<std::string>{"1"});
+  EXPECT_EQ(b.raw.prepare(b.raw.parse("SELECT a FROM other", true)).columns.size(), 1u);
+}
+
+// By a name that needs no catalog. Nor does a table's: it goes by its number while
+// the catalog that names it is not there to ask.
+TEST(ExecSessionUnread, ACatalogThatCannotBeReadIsAnsweredByName) {
+  UnreadBed b;
+  const test::Forgotten catalog(b.rows, catalog::catalog_table);
+  const auto lost = b.raw.table_not_read(catalog::catalog_table, txn::Tables::Answer::lost, "");
+  EXPECT_EQ(lost.code(), 1812);
+  EXPECT_STREQ(lost.what(), "Tablespace is missing for table `mysql`.`tables`.");
+  const auto away = b.raw.table_not_read(catalog::catalog_table, txn::Tables::Answer::unavailable, "no majority");
+  EXPECT_EQ(away.code(), 1297);
+  EXPECT_STREQ(away.what(), "Got temporary error 1 'the catalog cannot be read now (no majority)' from Kvasir");
+  EXPECT_EQ(b.raw.table_not_read(b.id, txn::Tables::Answer::lost, "").what(), "Tablespace is missing for table " + b.id.text() + ".");
 }
 
 TEST(ExecSessionUnread, ATableThatCannotBeReadIsAnsweredByName) {

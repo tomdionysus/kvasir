@@ -10,12 +10,24 @@
 #include <exception>
 #include <string>
 #include <utility>
-#include <vector>
+
+#include "kvasir/catalog/catalog_codec.h"
 
 namespace kvasir::catalog {
 
-Opening::Opening(txn::Ledger& ledger, txn::Store& store, const Catalog& catalog, Settings settings, dannan::contract::Schedule schedule)
-    : _ledger(ledger), _store(store), _catalog(catalog), _settings(settings), _schedule(std::move(schedule)) {}
+txn::Opened open_catalog(txn::Store& store, uint64_t marking, txn::Ledger::Agreed agreed) {
+  store.open_table(catalog_table, marking, agreed.rows, std::move(agreed.names), agreed.counters);
+  try {
+    for (const auto& defined : agreed.rows)
+      if (defined.row && is_table_key(defined.key)) store.mark_unread(decode_table(defined.row->at(0).value()).id);
+  } catch (const std::exception& e) {
+    return {txn::Opened::How::damaged, e.what()};
+  }
+  return {};
+}
+
+Opening::Opening(txn::Ledger& ledger, txn::Store& store, Settings settings, dannan::contract::Schedule schedule)
+    : _ledger(ledger), _store(store), _settings(settings), _schedule(std::move(schedule)) {}
 
 void Opening::open(Done done) {
   _done = std::move(done);
@@ -35,8 +47,8 @@ void Opening::read(size_t tried) {
     if (_stopped) return;
     const bool absent = agreed && !agreed->absent.empty();
     if (agreed && !absent) {
-      _store.open_table(catalog_table, marking, std::move(agreed->rows), std::move(agreed->names), agreed->counters);
-      return finish(mark_tables());
+      const auto opened = open_catalog(_store, marking, std::move(*agreed));
+      return finish(opened.how == txn::Opened::How::damaged ? std::optional("cannot read the catalog: " + opened.why) : std::nullopt);
     }
     if (tried >= _settings.tries) return finish("cannot read the catalog: tried " + std::to_string(tried) + " times");
     if (absent) return make_catalog(tried);
@@ -61,18 +73,6 @@ void Opening::make_catalog(size_t tried) {
     if (_stopped) return;
     again(tried, answer == txn::Ledger::Answer::committed || answer == txn::Ledger::Answer::refused);
   });
-}
-
-std::optional<std::string> Opening::mark_tables() {
-  try {
-    for (const auto& database : _catalog.database_names())
-      for (const auto& name : _catalog.table_names(database).value_or(std::vector<std::string>{}))
-        if (const auto table = _catalog.table({database, name})) _store.mark_unread(table->id);
-    return std::nullopt;
-  } catch (const std::exception& e) {
-    // Bytes that are no definition, or a row with none in it.
-    return std::string("cannot read the catalog: ") + e.what();
-  }
 }
 
 void Opening::finish(std::optional<std::string> refused) { std::exchange(_done, nullptr)(std::move(refused)); }

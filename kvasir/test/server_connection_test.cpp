@@ -32,6 +32,7 @@
 #include "kvasir/server/connection.h"
 #include "kvasir/test/counting_ids.h"
 #include "kvasir/test/driven_session.h"
+#include "kvasir/test/forgotten.h"
 
 namespace kvasir::server {
 namespace {
@@ -810,6 +811,66 @@ TEST(ServerConnection, AStatementHasTheTableItNeedsRead) {
   bed.tables.answer(txn::Tables::Answer::lost);
   bed.run();
   EXPECT_TRUE(weak.expired());
+}
+
+// The database a client signs in to is looked for in the catalog. Until that is read
+// the client is told nothing, neither an OK that may be wrong nor a refusal.
+TEST(ServerConnection, ASignInThatNamesADatabaseWaitsForTheCatalog) {
+  enum class Then { read, no_such_database, unavailable, hung_up };
+  for (const auto then : {Then::read, Then::no_such_database, Then::unavailable, Then::hung_up}) {
+    SCOPED_TRACE(static_cast<int>(then));
+    Bed bed;
+    bed.verifiers.remember("root", sha2::fast_verifier({reinterpret_cast<const uint8_t*>("secret"), 6}));
+    exec::DrivenSession other(registry(), bed.node, bed.rows, bed.clock, exec::SessionInfo{"root", "10.0.0.2", 8});
+    for (const auto& s : sql::parse("CREATE DATABASE d", other.parser_options())) other.execute(s);
+    test::Forgotten catalog(bed.rows, catalog::catalog_table);
+    bed.transport->push(framed(ssl_request(), 1));
+    bed.run();
+    const auto before = packets(bed.transport->sent).size();
+    bed.transport->push(framed(response_with_database(bed.nonce(), "secret", then == Then::no_such_database ? "nowhere" : "d"), 2));
+    bed.run();
+    ASSERT_EQ(bed.tables.asked, std::vector<txn::TableId>{catalog::catalog_table});
+    const auto held = bed.sent_after(before);
+    for (const auto& packet : held) {
+      EXPECT_NE(packet.payload.at(0), 0x00);
+      EXPECT_NE(packet.payload.at(0), 0xff);
+    }
+    if (then == Then::hung_up) {
+      std::weak_ptr<Connection> weak = bed.connection;
+      bed.connection.reset();
+      bed.transport->hang_up();
+      catalog.read_again();
+      bed.tables.answer(txn::Tables::Answer::read);
+      bed.run();
+      EXPECT_TRUE(weak.expired());
+      continue;
+    }
+    if (then == Then::unavailable) {
+      bed.tables.answer(txn::Tables::Answer::unavailable, "no majority");
+    } else {
+      catalog.read_again();
+      bed.tables.answer(txn::Tables::Answer::read);
+    }
+    bed.run();
+    const auto sent = bed.sent_after(before);
+    // The one packet left, numbered on from what was sent before it.
+    ASSERT_EQ(sent.size(), held.size() + 1);
+    const auto& last = sent.back();
+    EXPECT_EQ(last.first_sequence, held.empty() ? 3u : held.back().last_sequence + 1u);
+    if (then == Then::read) {
+      EXPECT_EQ(last.payload.at(0), 0x00);
+      ASSERT_TRUE(bed.connection->signed_in());
+      const auto at = packets(bed.transport->sent).size();
+      bed.transport->push(framed(query("SELECT DATABASE()"), 0));
+      bed.run();
+      EXPECT_EQ(bed.sent_after(at).size(), 4u);
+      continue;
+    }
+    ASSERT_EQ(last.payload.at(0), 0xff);
+    EXPECT_EQ(last.payload.at(1) | last.payload.at(2) << 8, then == Then::no_such_database ? 1049 : 1297);
+    EXPECT_TRUE(bed.connection->finished());
+    EXPECT_FALSE(bed.connection->signed_in());
+  }
 }
 
 }  // namespace

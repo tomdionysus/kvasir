@@ -76,6 +76,12 @@ struct Bed {
   dannan::test::HandSchedule deadlines, pauses;
   LedgerTables tables{store,
                       ledger,
+                      [this](TableId table, uint64_t marking, Ledger::Agreed agreed) {
+                        opened.emplace_back(table, marking);
+                        if (damaged) return Opened{Opened::How::damaged, "not a table"};
+                        const bool done = store.open_table(table, marking, std::move(agreed.rows), std::move(agreed.names), agreed.counters);
+                        return Opened{done ? Opened::How::opened : Opened::How::not_so_marked, {}};
+                      },
                       ledger_io.get_executor(),
                       {.at_once = 2, .deadline = 10s, .pause = 500ms},
                       [this](std::chrono::milliseconds after, std::function<void()> task) {
@@ -83,6 +89,9 @@ struct Bed {
                         return (after == 10s ? deadlines : pauses).schedule()(after, std::move(task));
                       }};
   Told told;
+  // What was opened, and under which marking.
+  std::vector<std::pair<TableId, uint64_t>> opened;
+  bool damaged = false;
 };
 
 TEST(LedgerTables, ATableIsReadWithItsRowsAndCounters) {
@@ -151,6 +160,41 @@ TEST(LedgerTables, ATableThatIsNotThereIsLost) {
   EXPECT_EQ(b.live(), 0u);
   b.ask(3);
   EXPECT_EQ(b.ledger.asked.size(), 2u);
+}
+
+// Under the marking it was asked for, not the one it stands under when the answer
+// comes; and one that is not there is not opened.
+TEST(LedgerTables, ATableIsOpenedUnderTheMarkingItWasAskedFor) {
+  Bed b;
+  b.store.mark_unread(3);
+  const auto before = b.store.marking(3).value_or(0);
+  b.ask(3);
+  b.store.forget_table(3);
+  const auto after = b.store.marking(3).value_or(0);
+  b.answer(0, holding(3, "before"));
+  b.answer(1, holding(3, "after"));
+  EXPECT_EQ(b.opened, (std::vector<std::pair<TableId, uint64_t>>{{3, before}, {3, after}}));
+  b.store.mark_unread(4);
+  b.ask(4);
+  b.answer(2, absent(4));
+  EXPECT_EQ(b.opened.size(), 2u);
+}
+
+// Asking again would bring the same. Whoever asks next has it read anew.
+TEST(LedgerTables, ATableThatIsDamagedIsLostAndSaysWhy) {
+  Bed b;
+  b.store.mark_unread(3);
+  b.damaged = true;
+  b.ask(3);
+  b.answer(0, holding(3, "k"));
+  EXPECT_EQ(b.told, (Told{{Tables::Answer::lost, "not a table"}}));
+  EXPECT_EQ(b.ledger.asked.size(), 1u);
+  EXPECT_TRUE(b.store.is_unread(3));
+  b.damaged = false;
+  b.ask(3);
+  ASSERT_EQ(b.ledger.asked.size(), 2u);
+  b.answer(1, holding(3, "k"));
+  EXPECT_FALSE(b.store.is_unread(3));
 }
 
 // Dropped while its read was out, it is gone and not lost.

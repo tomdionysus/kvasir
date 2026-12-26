@@ -9,6 +9,7 @@
 
 #include <chrono>
 #include <cstddef>
+#include <cstdint>
 #include <functional>
 #include <optional>
 #include <string>
@@ -16,6 +17,7 @@
 #include "dannan/contract/completion.h"
 #include "kvasir/catalog/catalog.h"
 #include "kvasir/txn/ledger.h"
+#include "kvasir/txn/ledger_tables.h"
 #include "kvasir/txn/store.h"
 
 // A node's store opened from the ranges before it serves anyone
@@ -31,6 +33,14 @@
 // or is stopped, and then the reads still out.
 namespace kvasir::catalog {
 
+// Opens the catalog on what was read of it, asked for under `marking`: at a start,
+// and when its set was formed again under a node that runs. Every table it defines
+// that the store does not hold is marked unread first, so that none is taken for an
+// empty one; those held that it no longer defines are dropped, but only once it is
+// open. A damaged one changes nothing, and stays unread.
+// Runs on the ledger's executor, as the commits' ends do.
+txn::Opened open_catalog(txn::Store& store, uint64_t marking, txn::Ledger::Agreed agreed);
+
 class Opening {
  public:
   struct Settings {
@@ -43,8 +53,7 @@ class Opening {
   // stays marked unread, and is never taken for an empty one.
   using Done = std::function<void(std::optional<std::string> refused)>;
 
-  // `catalog` is over `store`, which is empty.
-  Opening(txn::Ledger& ledger, txn::Store& store, const Catalog& catalog, Settings settings, dannan::contract::Schedule schedule);
+  Opening(txn::Ledger& ledger, txn::Store& store, Settings settings, dannan::contract::Schedule schedule);
 
   // Once. `done` is told once, never inline, with nothing still being read;
   // after stop(), never.
@@ -59,13 +68,10 @@ class Opening {
   // After a pause, or at once when `now`.
   void again(size_t tried, bool now);
   void make_catalog(size_t tried);
-  // Why the catalog cannot be read, if it cannot.
-  std::optional<std::string> mark_tables();
   void finish(std::optional<std::string> refused);
 
   txn::Ledger& _ledger;
   txn::Store& _store;
-  const Catalog& _catalog;
   const Settings _settings;
   const dannan::contract::Schedule _schedule;
   Done _done;

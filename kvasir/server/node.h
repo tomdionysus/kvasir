@@ -28,6 +28,7 @@
 #include "kvasir/server/sign_in.h"
 #include "kvasir/server/statistics.h"
 #include "kvasir/server/storage.h"
+#include "kvasir/txn/cluster_events.h"
 
 // One node, in memory: what every connection refers to, the pool that checks
 // passwords away from the connections, and the listener serving the MySQL
@@ -86,6 +87,13 @@ class Node {
   // The ranges' own, run by one thread. Not a strand of _io, which goes before
   // the storage does and may not leave a strand behind. It goes last of all.
   boost::asio::io_context _ranges_io;
+  // The sets of a node of one are never formed again.
+  struct NoEvents final : txn::ClusterEvents {
+    dannan::contract::Cancel subscribe(Told) override {
+      return [] {};
+    }
+  };
+  NoEvents _events;
   Storage _storage;
   dannan::sched::ClassGates _ranges_gates;
   dannan::sched::WorkerPool _ranges_pool;

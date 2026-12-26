@@ -12,8 +12,9 @@
 
 namespace kvasir::txn {
 
-LedgerTables::LedgerTables(Store& store, Ledger& ledger, boost::asio::any_io_executor executor, Settings settings, dannan::contract::Schedule schedule)
-    : _store(store), _ledger(ledger), _executor(std::move(executor)), _settings(settings), _schedule(std::move(schedule)) {}
+LedgerTables::LedgerTables(Store& store, Ledger& ledger, OpenTable open, boost::asio::any_io_executor executor, Settings settings,
+                           dannan::contract::Schedule schedule)
+    : _store(store), _ledger(ledger), _open(std::move(open)), _executor(std::move(executor)), _settings(settings), _schedule(std::move(schedule)) {}
 
 void LedgerTables::read(TableId table, boost::asio::any_io_executor executor, Done done) {
   boost::asio::post(_executor,
@@ -70,7 +71,7 @@ void LedgerTables::took(TableId table, uint64_t marking, std::optional<Ledger::A
     return more();
   }
   if (agreed->absent.empty()) {
-    if (_store.open_table(table, marking, std::move(agreed->rows), std::move(agreed->names), agreed->counters)) return finish(table, Answer::read);
+    if (_open(table, marking, std::move(*agreed)).how == Opened::How::opened) return finish(table, Answer::read);
   } else if (_store.marking(table) == marking) {
     return finish(table, Answer::lost);
   }
@@ -82,11 +83,11 @@ void LedgerTables::took(TableId table, uint64_t marking, std::optional<Ledger::A
   more();
 }
 
-void LedgerTables::finish(TableId table, Answer answer) {
+void LedgerTables::finish(TableId table, Answer answer, const std::string& why) {
   auto reading = _readings.extract(table);
   for (auto& [_, asker] : reading.mapped().askers) {
     asker.deadline();
-    tell(std::move(asker), answer, {});
+    tell(std::move(asker), answer, why);
   }
   more();
 }

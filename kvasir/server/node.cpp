@@ -47,7 +47,7 @@ dannan::sched::WorkerPoolConfig pool_config(const char* name, size_t threads) {
 // A node of one, its ranges in memory: what it keeps goes with it, so it is a new
 // node at every start.
 Storage::Parts storage_parts(boost::asio::io_context& io, const dannan::contract::TimeSource& time, const dannan::contract::WallClock& clock,
-                             dannan::crypto::Entropy& entropy, dannan::status::ScopedLogger log) {
+                             dannan::crypto::Entropy& entropy, txn::ClusterEvents& events, dannan::status::ScopedLogger log) {
   return {dannan::identity::NodeId::random(entropy),
           dannan::identity::NodeId::random(entropy),
           std::make_shared<dannan::agree::MemoryStore>(io.get_executor(), true),
@@ -62,6 +62,7 @@ Storage::Parts storage_parts(boost::asio::io_context& io, const dannan::contract
               if (const auto held = wait.lock()) held->cancel();
             });
           },
+          events,
           [&entropy] { return drawn_from(entropy); },
           std::move(log)};
 }
@@ -106,7 +107,7 @@ Node::Node(const NodeSettings& settings, const dannan::contract::TimeSource& tim
            const dannan::crypto::TlsAlgorithms& tls, dannan::status::ScopedLogger log, NodeIdentity identity)
     : _identity(std::move(identity)),
       _registry(settings.ack_level, _identity.server_version, _identity.version_comment, settings.max_allowed_packet),
-      _storage(storage_parts(_ranges_io, time, clock, entropy, log)),
+      _storage(storage_parts(_ranges_io, time, clock, entropy, _events, log)),
       _ranges_gates(&time),
       _ranges_pool(pool_config("kvasir-ranges", 1), _ranges_gates, &time),
       _accounts(settings.users),

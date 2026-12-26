@@ -26,6 +26,7 @@
 #include "kvasir/server/commands.h"
 #include "kvasir/server/statistics.h"
 #include "kvasir/test/counting_ids.h"
+#include "kvasir/test/forgotten.h"
 
 namespace kvasir::server {
 namespace {
@@ -993,6 +994,44 @@ TEST(ServerCommands, AStatementWaitsForATableToBeRead) {
   ASSERT_EQ(sent.size(), 1u);
   EXPECT_EQ(sent[0].first_sequence, 1u);
   EXPECT_EQ(err(sent[0]).code, 1812);
+}
+
+// COM_STMT_PREPARE and COM_INIT_DB look in the catalog too, and are commands that run
+// again as themselves: a prepare is not answered as a query, nor the other as one.
+TEST(ServerCommands, APrepareAndAnInitDbWaitForTheCatalog) {
+  TwoClients c;
+  for (const char* sql : {"CREATE DATABASE d", "USE d", "CREATE TABLE t (a INT PRIMARY KEY)"}) TwoClients::ran(c.pa, sql);
+  for (const bool prepares : {true, false}) {
+    SCOPED_TRACE(prepares ? "COM_STMT_PREPARE" : "COM_INIT_DB");
+    exec::Session session{registry(), c.node, c.rows, c.clock, exec::SessionInfo{"root", "10.0.0.3", 9}};
+    CommandPhase phase(session, capability::protocol_41 | capability::deprecate_eof, c.stats);
+    const auto ask = prepares ? command(command::stmt_prepare, "SELECT a FROM d.t") : command(command::init_db, "d");
+    test::Forgotten catalog(c.rows, catalog::catalog_table);
+    auto step = phase.received(ask);
+    EXPECT_TRUE(step.waiting);
+    EXPECT_TRUE(step.reading);
+    EXPECT_TRUE(step.out.empty());
+    EXPECT_EQ(phase.table_needed(), catalog::catalog_table);
+    step = phase.table_answered(txn::Tables::Answer::unavailable, "no majority");
+    EXPECT_FALSE(step.waiting);
+    EXPECT_FALSE(step.close);
+    auto sent = packets(step.out);
+    ASSERT_EQ(sent.size(), 1u);
+    EXPECT_EQ(sent[0].first_sequence, 1u);
+    EXPECT_EQ(err(sent[0]).code, 1297);
+
+    EXPECT_TRUE(phase.received(ask).reading);
+    catalog.read_again();
+    step = phase.table_answered(txn::Tables::Answer::read);
+    EXPECT_FALSE(step.waiting);
+    sent = packets(step.out);
+    // The statement and its one column, or an OK.
+    ASSERT_EQ(sent.size(), prepares ? 2u : 1u);
+    EXPECT_EQ(sent[0].first_sequence, 1u);
+    EXPECT_EQ(sent[0].payload.at(0), 0x00);
+    // A COM_STMT_PREPARE_OK is twelve bytes, or thirteen with the metadata flag.
+    if (prepares) EXPECT_GE(sent[0].payload.size(), 12u);
+  }
 }
 
 // Refused is 1213; one that cannot be told, or that the cluster could not take, is 1180.

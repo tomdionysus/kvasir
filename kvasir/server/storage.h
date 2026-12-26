@@ -23,6 +23,7 @@
 #include "kvasir/catalog/catalog.h"
 #include "kvasir/catalog/opening.h"
 #include "kvasir/txn/agreement_registers.h"
+#include "kvasir/txn/cluster_events.h"
 #include "kvasir/txn/cross_range_committer.h"
 #include "kvasir/txn/ledger_commits.h"
 #include "kvasir/txn/ledger_tables.h"
@@ -58,6 +59,9 @@ class Storage {
     const dannan::contract::WallClock& clock;
     // Whose tasks run on `executor`.
     dannan::contract::Schedule schedule;
+    // What was read of a set formed again is forgotten, and read again when it is
+    // next needed.
+    txn::ClusterEvents& events;
     // Gives each table and database made its identity.
     txn::NewId new_id;
     dannan::status::ScopedLogger log;
@@ -95,6 +99,7 @@ class Storage {
   };
   txn::RangeProposer& proposer(const Range& range);
   void damaged(const Range& range, const std::string& why);
+  txn::Opened open_table(txn::TableId table, uint64_t marking, txn::Ledger::Agreed agreed);
 
   const Parts _parts;
   const dannan::agree::ReplicaSet _replicas;
@@ -111,6 +116,8 @@ class Storage {
   txn::LedgerCommits _commits;
   txn::LedgerTables _tables;
   catalog::Opening _opening;
+  // Of the cluster's events, from open() to stop().
+  dannan::contract::Cancel _subscription;
   bool _stopped = false;
 };
 

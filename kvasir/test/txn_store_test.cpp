@@ -491,6 +491,51 @@ TEST(TxnStore, ACommitDecidedAfterItsTableWasDroppedLeavesItGone) {
   EXPECT_FALSE(s.is_unread(1));
 }
 
+// The range says what a table holds: another node may have written to it since.
+TEST(TxnStore, ATableMarkedWhileItsMakerCommitsIsReadFromItsRange) {
+  for (const bool settled : {false, true}) {
+    SCOPED_TRACE(settled ? "settled" : "finished");
+    Store s;
+    auto t = s.begin();
+    s.make_table(t, 5);
+    s.insert(t, 5, "a", {"n"}, row("a"), nullptr);
+    ASSERT_TRUE(s.prepare(t));
+    s.mark_unread(5);
+    if (settled) {
+      s.settle(t, {{5, "a", 900, row("a"), {"n"}}}, {{5, "n", 900, "a"}});
+    } else {
+      s.finish(t, 900);
+    }
+    ASSERT_TRUE(s.is_unread(5));
+    EXPECT_TRUE(s.open_table(5, s.marking(5).value_or(0), {{5, "b", 950, row("b"), {}}}, {}, {}));
+    EXPECT_EQ(s.latest_keys(5, ""), std::vector<std::string>{"b"});
+    auto later = s.begin();
+    EXPECT_EQ(s.insert(later, 5, "c", {"n"}, row("c"), nullptr), Store::Inserted::inserted);
+  }
+}
+
+// Dropped by a catalog read from before the commit, while a counter held it here.
+// Its rows are in its range, and it must not be served without them.
+TEST(TxnStore, ATableDroppedWhileItsMakerCommitsIsReadFromItsRange) {
+  for (const bool settled : {false, true}) {
+    SCOPED_TRACE(settled ? "settled" : "finished");
+    Store s;
+    auto t = s.begin();
+    s.make_table(t, 5);
+    s.next_row_id(5);
+    s.insert(t, 5, "a", {}, row("a"), nullptr);
+    ASSERT_TRUE(s.prepare(t));
+    s.drop_table(5);
+    if (settled) {
+      s.settle(t, {{5, "a", 900, row("a"), {}}}, {});
+    } else {
+      s.finish(t, 900);
+    }
+    EXPECT_TRUE(s.is_unread(5));
+    EXPECT_THROW(s.keys(5), TableUnread);
+  }
+}
+
 std::vector<std::string> current_values(Store& s, Transaction& t, uint64_t table) {
   std::vector<std::string> out;
   for (const auto& k : s.current(t, table)) out.push_back(k.key + "=" + k.row.at(0).value_or("NULL"));

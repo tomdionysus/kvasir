@@ -43,7 +43,13 @@ struct Bed {
   struct Node {
     Node(txn::cross_range::LedgerBed& ranges, size_t at, const txn::NewId& new_id)
         : commits(store, ranges.ledger(at), ranges.executor(), {}, ranges.schedule()),
-          tables(store, ranges.ledger(at), ranges.executor(), {}, ranges.schedule()),
+          tables(
+              store, ranges.ledger(at),
+              [this](txn::TableId table, uint64_t marking, txn::Ledger::Agreed agreed) {
+                const bool opened = store.open_table(table, marking, std::move(agreed.rows), std::move(agreed.names), agreed.counters);
+                return txn::Opened{opened ? txn::Opened::How::opened : txn::Opened::How::not_so_marked, {}};
+              },
+              ranges.executor(), {}, ranges.schedule()),
           catalog(store, new_id) {}
     txn::Store store;
     txn::LedgerCommits commits;
@@ -61,7 +67,7 @@ struct Bed {
     auto& one = nodes[at];
     if (!one) {
       one = std::make_unique<Node>(ranges, at, new_id);
-      Opening opening(ranges.ledger(at), one->store, one->catalog, {}, ranges.schedule());
+      Opening opening(ranges.ledger(at), one->store, {}, ranges.schedule());
       bool told = false;
       opening.open([&told](std::optional<std::string> refused) {
         told = true;

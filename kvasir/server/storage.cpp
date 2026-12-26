@@ -64,8 +64,11 @@ Storage::Storage(Parts parts)
           [this](const Range& range, const std::string& why) { damaged(range, why); }),
       _catalog(_rows, _parts.new_id),
       _commits(_rows, _ledger, _parts.executor, {}, _parts.schedule),
-      _tables(_rows, _ledger, _parts.executor, {}, _parts.schedule),
-      _opening(_ledger, _rows, _catalog, {}, _parts.schedule) {
+      _tables(
+          _rows, _ledger,
+          [this](txn::TableId table, uint64_t marking, txn::Ledger::Agreed agreed) { return open_table(table, marking, std::move(agreed)); }, _parts.executor, {},
+          _parts.schedule),
+      _opening(_ledger, _rows, {}, _parts.schedule) {
   _agreement.serve(space, space, _parts.acceptors);
 }
 
@@ -81,6 +84,11 @@ void Storage::stop() {
   _tables.stop();
   _commits.stop();
   for (auto& [range, one] : _proposers) one.batches->stop();
+}
+
+txn::Opened Storage::open_table(txn::TableId table, uint64_t marking, txn::Ledger::Agreed agreed) {
+  const bool opened = _rows.open_table(table, marking, std::move(agreed.rows), std::move(agreed.names), agreed.counters);
+  return {opened ? txn::Opened::How::opened : txn::Opened::How::not_so_marked, {}};
 }
 
 txn::RangeProposer& Storage::proposer(const Range& range) {
