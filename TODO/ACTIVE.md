@@ -212,6 +212,15 @@ Nothing is built or run against it yet. In order, waiting on nobody:
    does today. Every table a draw can meet has its range: there are no temporary tables,
    and CREATE TABLE ... SELECT is refused (1235); whichever adds one of them draws nothing
    for a table that has none.
+7. **The sweep of dead owners' records** (free of the hold; settled 2026-12-26, to be
+   written in `build/wt-sweep`, off `wt-blocks`). Shape: Decisions, "When a node sweeps".
+   Red first: the port's `sweep` in `Registers`, `AgreementRegisters` and
+   `FakeRegisters`; `kvasir/txn/sweeper.h` with its tests on a stepped schedule;
+   `server::Storage` starting it once opened, waking it at the cluster's events and
+   stopping it; a dead owner's commit over two slots finished by the storages' own sweeps,
+   one replica down (what it shows goes to Dannan, as promised). Then `sweep-queue.txt`
+   behind `blocks-queue.txt`.
+   Naming `too_many_ranges` to the client is done (`exec/session.cpp`, tested).
 
 **Asked, open:** nothing. Draft 4g is answered to entry 131 (text f3dba9e4e561105e), no
 objection; 128 and 130 meet Kvasir's conditions on 124 and 127. All 14 projects have now
@@ -340,8 +349,7 @@ below, storage on a disk, `max_allowed_packet`, the SQL surface.
   already.
   After the tag: the CMake default, CI and packaging moved to it, the gate,
   and the merge to develop. No server code uses `kvasir/txn`'s range classes
-  yet, so the root's `txn_sweep` timer and naming `too_many_ranges` to the
-  client are part of the cluster (item 7), not of this branch.
+  yet, so the root's `txn_sweep` timer is not of this branch: "Resume here", item 7.
 - **The Tir Admin plugin**: its state is item 4 above. It
   needs an admin API in the node, on Dannan's admin kit (`dannan/admin`, on
   its develop; 0.16.0, untagged), which serves the common routes and
@@ -642,8 +650,7 @@ other text cites them.
    wall clock: 0.15.0's applied window refuses as too_old an id it may have
    dropped, and an issue time too far ahead (Dannan, 2026-12-11). Such an
    answer is an unknown outcome, never a failed commit.
-7. **The cluster** (with the root's `txn_sweep` timer, and `too_many_ranges`
-   named to the client) at `decided` and `replicated`: ranges on Dannan's replica
+7. **The cluster** at `decided` and `replicated`: ranges on Dannan's replica
    sets, moves by `transfer()`, the range map in slot registers; readiness,
    the node-program helper and keyed limits adopted here.
 8. Backup and restore to a point in time: a restore of the whole cluster, or
@@ -1356,6 +1363,19 @@ Costs: gaps, and values out of order between nodes, both of which the design acc
 MySQL's own Group Replication has. Limit: as a second node joins, a value the first gave
 to a transaction still open may be drawn again; one of the two is refused, never both
 committed.
+
+### When a node sweeps (2026-12-26, Kvasir's own)
+
+`Registers::sweep` finishes the transactions whose owners died and forgets the names of
+records cleared, in the slots this node serves; a class of its own, `txn::Sweeper`, says
+when: soon after the node has opened, soon after an event of the cluster, an hour after a
+whole one ended, and five minutes after one that was not whole or left something. One at a
+time, on the schedule the root gives, and stopped with the storage. A sweep that cannot
+run fails nothing and is logged once until one succeeds. Why: Dannan has no timer and asks
+each member to call it after a start and now and again; one that finds nothing costs a
+listing of the node's own names. Why no quicker: whoever meets an intent finishes it, so a
+sweep only keeps the store from growing. A space is not ended while one runs: nothing ends
+a space yet, and whoever writes that waits for it.
 
 ### The node owns a commit in flight, not the session (2026-12-24, Kvasir's own)
 
