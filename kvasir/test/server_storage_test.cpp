@@ -20,6 +20,7 @@
 #include "dannan/agree/memory_store.h"
 #include "dannan/test/fixtures/recording_sink.h"
 #include "dannan/test/fixtures/sim/world.h"
+#include "kvasir/catalog/catalog_codec.h"
 #include "kvasir/server/storage.h"
 #include "kvasir/test/counting_ids.h"
 
@@ -137,6 +138,13 @@ struct Bed {
     world.run_until([&] { return told && storage->commits().unsettled() == 0; }, 1'000'000);
     return told;
   }
+  // Has the table's rows read, as the first statement that needs them does.
+  std::optional<txn::Tables::Answer> read(txn::TableId id) {
+    std::optional<txn::Tables::Answer> told;
+    storage->tables().read(id, world.io.get_executor(), [&](txn::Tables::Answer answer, const std::string&) { told = answer; });
+    world.run_until([&] { return told.has_value(); }, 1'000'000);
+    return told;
+  }
   void make_database() {
     ASSERT_EQ(commit([&](txn::Transaction& t) {
                 uint64_t holder = 0;
@@ -214,6 +222,7 @@ TEST(ServerStorage, NoAutoIncrementValueIsGivenAgainAfterARestart) {
             Answer::committed);
   ASSERT_EQ(b.commit([&](txn::Transaction& t) { ASSERT_TRUE(b.storage->rows().remove(t, id, "c")); }), Answer::committed);
   ASSERT_EQ(b.start(), std::nullopt);
+  ASSERT_EQ(b.read(id), txn::Tables::Answer::read);
   EXPECT_EQ(b.storage->rows().next_auto(id, 1), 4u);
   EXPECT_EQ(b.storage->rows().next_row_id(id), 2u);
   ASSERT_EQ(b.commit([&](txn::Transaction& t) {
@@ -224,6 +233,7 @@ TEST(ServerStorage, NoAutoIncrementValueIsGivenAgainAfterARestart) {
   ASSERT_EQ(b.start(), std::nullopt);
   const auto after = b.storage->catalog().table({"d", "t"});
   ASSERT_TRUE(after);
+  ASSERT_EQ(b.read(after->id), txn::Tables::Answer::read);
   EXPECT_EQ(b.storage->rows().next_auto(after->id, after->auto_increment), 1u);
 }
 
@@ -252,6 +262,8 @@ TEST(ServerStorage, ACommitOfTwoRangesCutOffIsWholeOrNotAtAll) {
     const bool committed = told == Answer::committed;
     ASSERT_EQ(b.start(), std::nullopt) << keeps;
     cut = power->off();
+    ASSERT_EQ(b.read(t), txn::Tables::Answer::read) << keeps;
+    ASSERT_EQ(b.read(u), txn::Tables::Answer::read) << keeps;
     EXPECT_EQ(b.storage->rows().keys(t), b.storage->rows().keys(u)) << keeps;
     if (committed) {
       EXPECT_EQ(b.storage->rows().keys(t), 1u) << keeps;
@@ -260,6 +272,50 @@ TEST(ServerStorage, ACommitOfTwoRangesCutOffIsWholeOrNotAtAll) {
       EXPECT_TRUE(committed);
     }
   }
+}
+
+// The catalog names a table that nothing holds. The node opens, and every other
+// table is served.
+TEST(ServerStorage, ATableWhoseRowsAreLostLeavesTheOthersServed) {
+  Bed b;
+  ASSERT_EQ(b.start(), std::nullopt);
+  b.make_database();
+  ASSERT_EQ(b.make("t"), Answer::committed);
+  const auto t = b.storage->catalog().table({"d", "t"})->id;
+  auto lost = table("lost");
+  lost.id = 99;
+  ASSERT_EQ(b.commit([&](txn::Transaction& w) {
+    auto& rows = b.storage->rows();
+    ASSERT_EQ(rows.insert(w, t, "k", {}, txn::Row{"1"}, nullptr), txn::Store::Inserted::inserted);
+    ASSERT_EQ(rows.insert(w, catalog::catalog_table, catalog::table_key({"d", "lost"}), {}, txn::Row{catalog::encode_table(lost)}, nullptr),
+              txn::Store::Inserted::inserted);
+  }),
+            Answer::committed);
+  ASSERT_EQ(b.start(), std::nullopt);
+  EXPECT_EQ(b.read(lost.id), txn::Tables::Answer::lost);
+  EXPECT_THROW(b.storage->rows().keys(lost.id), txn::TableUnread);
+  ASSERT_EQ(b.read(t), txn::Tables::Answer::read);
+  EXPECT_TRUE(b.storage->rows().latest(t, "k"));
+}
+
+TEST(ServerStorage, OneStoppedAsATableIsReadLeavesNoWait) {
+  const auto deadline = txn::LedgerTables::Settings{}.deadline;
+  Bed b;
+  ASSERT_EQ(b.start(), std::nullopt);
+  b.make_database();
+  ASSERT_EQ(b.make("t"), Answer::committed);
+  const auto t = b.storage->catalog().table({"d", "t"})->id;
+  ASSERT_EQ(b.start(), std::nullopt);
+  b.power->cut_after(0);
+  std::optional<txn::Tables::Answer> told;
+  b.storage->tables().read(t, b.world.io.get_executor(), [&](txn::Tables::Answer answer, const std::string&) { told = answer; });
+  ASSERT_TRUE(b.world.run_until([&] { return b.live(deadline) == 1; }, 1000));
+  b.storage->stop();
+  EXPECT_EQ(b.live(deadline), 0u);
+  b.world.run_until([&] { return told.has_value(); }, 1000);
+  EXPECT_EQ(told, txn::Tables::Answer::unavailable);
+  b.storage.reset();
+  EXPECT_EQ(b.live(), 0u);
 }
 
 // A commit on its way when the node stops is told that it may have been made.

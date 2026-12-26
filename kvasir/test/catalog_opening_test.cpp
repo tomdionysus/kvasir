@@ -115,19 +115,19 @@ struct Bed : txn::Ledger {
   dannan::test::HandSchedule pauses;
 };
 
-TEST(CatalogOpening, EveryTableIsOpenedWithItsRowsAndCounters) {
+// The rest is read when a statement first needs it.
+TEST(CatalogOpening, TheCatalogAloneIsReadAndWhatItNamesIsMarkedUnread) {
   Bed b;
   b.define("d", "t", 3);
   b.define("e", "u", 9);
   b.row(3, "k", "v");
-  b.tables[3].counters.push_back({3, 41, 5});
   EXPECT_EQ(b.open(), std::nullopt);
   EXPECT_EQ(b.catalog.table({"d", "t"})->id, 3U);
   EXPECT_EQ(b.catalog.table({"e", "u"})->id, 9U);
-  ASSERT_TRUE(b.store.latest(3, "k"));
-  EXPECT_EQ(b.store.latest(3, "k")->row, txn::Row{std::string("v")});
-  EXPECT_EQ(b.store.next_auto(3, 1), 41U);
-  EXPECT_EQ(b.asked, (std::vector<txn::TableId>{catalog_table, 3, 9}));
+  EXPECT_TRUE(b.store.is_unread(3));
+  EXPECT_TRUE(b.store.is_unread(9));
+  EXPECT_FALSE(b.store.is_unread(catalog_table));
+  EXPECT_EQ(b.asked, (std::vector<txn::TableId>{catalog_table}));
 }
 
 TEST(CatalogOpening, AnEmptyCatalogOpensWithNothing) {
@@ -166,72 +166,71 @@ TEST(CatalogOpening, ACatalogThatCannotBeMadeRefusesTheOpening) {
   EXPECT_EQ(b.open({.tries = 3}), "cannot read the catalog: tried 3 times");
 }
 
-// A table the catalog names and nothing holds has lost its rows. It is not opened
-// empty, nor made again, nor waited for.
-TEST(CatalogOpening, ATableTheCatalogNamesThatIsNotThereRefusesTheOpening) {
+// A table whose rows are lost, or not to be had, is refused to whoever asks for
+// it, not to the node.
+TEST(CatalogOpening, ATableThatIsNotThereStopsNoOpening) {
   Bed b;
   b.define("d", "t", 3);
+  b.define("d", "u", 4);
   b.tables.erase(3);
-  EXPECT_EQ(b.open(), "cannot read table 'd.t': the catalog names it, but its rows are lost");
+  b.fails[4] = 100;
+  EXPECT_EQ(b.open(), std::nullopt);
   EXPECT_EQ(b.births, 0U);
-  EXPECT_EQ(b.asked, (std::vector<txn::TableId>{catalog_table, 3}));
+  EXPECT_TRUE(b.store.is_unread(3));
+  EXPECT_TRUE(b.store.is_unread(4));
 }
 
-TEST(CatalogOpening, ATableNotToBeHadYetIsAskedForAgain) {
+TEST(CatalogOpening, ACatalogNotToBeHadYetIsAskedForAgain) {
   Bed b;
   b.define("d", "t", 3);
-  b.row(3, "k", "v");
-  b.fails = {{catalog_table, 1}, {3, 2}};
+  b.fails = {{catalog_table, 2}};
   EXPECT_EQ(b.open({.tries = 3}), std::nullopt);
-  EXPECT_EQ(b.pauses.ever(), 3U);
-  EXPECT_TRUE(b.store.latest(3, "k"));
+  EXPECT_EQ(b.pauses.ever(), 2U);
+  EXPECT_EQ(b.asked, (std::vector<txn::TableId>(3, catalog_table)));
+  EXPECT_TRUE(b.catalog.table({"d", "t"}));
 }
 
-// Stopped with one table's pause booked and another's read still out: neither
+// Stopped with the catalog's pause booked, or with its read still out: neither
 // leaves a wait, and nobody is told.
 TEST(CatalogOpening, StoppingLeavesNoPauseAndReadsNothingMore) {
-  Bed b;
-  b.define("d", "t", 3);
-  b.define("d", "u", 4);
-  b.fails = {{3, 1}, {4, 1}};
-  Opening opening(b, b.store, b.catalog, {.tries = 3}, b.pauses.schedule());
-  size_t told = 0;
-  opening.open([&](Refused) { ++told; });
-  while (b.pauses.live() == 0) {
-    ASSERT_FALSE(b.posted.empty());
-    const auto next = std::move(b.posted.front());
-    b.posted.pop_front();
-    next();
+  for (const bool pausing : {true, false}) {
+    Bed b;
+    b.fails = {{catalog_table, 1}};
+    Opening opening(b, b.store, b.catalog, {.tries = 3}, b.pauses.schedule());
+    size_t told = 0;
+    opening.open([&](Refused) { ++told; });
+    if (pausing) b.run();
+    ASSERT_EQ(b.pauses.live(), pausing ? 1U : 0U);
+    ASSERT_EQ(b.under_way, pausing ? 0U : 1U);
+    opening.stop();
+    EXPECT_EQ(b.pauses.live(), 0U);
+    b.run();
+    EXPECT_EQ(b.pauses.live(), 0U);
+    EXPECT_EQ(b.asked.size(), 1U);
+    EXPECT_EQ(told, 0U);
   }
-  ASSERT_EQ(b.under_way, 1U);
-  const auto asked = b.asked.size();
-  opening.stop();
-  EXPECT_EQ(b.pauses.live(), 0U);
-  b.run();
-  EXPECT_EQ(b.pauses.live(), 0U);
-  EXPECT_EQ(b.asked.size(), asked);
-  EXPECT_EQ(told, 0U);
 }
 
-// Never served as though it were empty.
-TEST(CatalogOpening, OneThatCannotBeReadRefusesTheOpeningByName) {
+TEST(CatalogOpening, ACatalogThatCannotBeReadRefusesTheOpeningByName) {
   Bed b;
-  b.define("d", "t", 3);
-  b.fails[3] = 3;
-  EXPECT_EQ(b.open({.tries = 3}), "cannot read table 'd.t': tried 3 times");
-  Bed none;
-  none.fails[catalog_table] = 3;
-  EXPECT_EQ(none.open({.tries = 3}), "cannot read the catalog: tried 3 times");
-}
-
-// The bed checks that nothing is under way when it is told.
-TEST(CatalogOpening, ARefusalWaitsForTheReadsStillOut) {
-  Bed b;
-  b.define("d", "t", 3);
-  b.define("d", "u", 4);
-  b.fails[3] = 1;
-  EXPECT_EQ(b.open({.tries = 1}), "cannot read table 'd.t': tried 1 times");
+  b.fails[catalog_table] = 3;
+  EXPECT_EQ(b.open({.tries = 3}), "cannot read the catalog: tried 3 times");
   EXPECT_EQ(b.asked.size(), 3U);
+}
+
+// Never served as though it were empty: neither before it is read nor once it
+// could not be.
+TEST(CatalogOpening, ACatalogNotReadIsNotAnEmptyOne) {
+  Bed b;
+  b.define("d", "t", 3);
+  b.fails[catalog_table] = 1;
+  Opening opening(b, b.store, b.catalog, {.tries = 1}, b.pauses.schedule());
+  Refused refused;
+  opening.open([&](Refused why) { refused = std::move(why); });
+  EXPECT_THROW(b.catalog.database_names(), txn::TableUnread);
+  b.run();
+  EXPECT_TRUE(refused);
+  EXPECT_THROW(b.catalog.database_names(), txn::TableUnread);
 }
 
 TEST(CatalogOpening, ADamagedDefinitionRefusesTheOpening) {
@@ -243,12 +242,12 @@ TEST(CatalogOpening, ADamagedDefinitionRefusesTheOpening) {
   EXPECT_TRUE(refused->starts_with("cannot read the catalog: ")) << *refused;
 }
 
-TEST(CatalogOpening, SoManyAreReadAtOnceAndNoMore) {
+TEST(CatalogOpening, AStartCostsTheSameHoweverManyTablesThereAre) {
   Bed b;
   for (uint64_t id = 1; id <= 10; ++id) b.define("d", "t" + std::to_string(id), id);
-  EXPECT_EQ(b.open({.at_once = 4}), std::nullopt);
-  EXPECT_EQ(b.most, 4U);
-  EXPECT_EQ(b.asked.size(), 11U);
+  EXPECT_EQ(b.open(), std::nullopt);
+  EXPECT_EQ(b.asked.size(), 1U);
+  EXPECT_EQ(b.catalog.table_names("d")->size(), 10U);
 }
 
 }  // namespace
