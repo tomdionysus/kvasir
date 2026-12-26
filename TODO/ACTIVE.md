@@ -44,8 +44,15 @@ Nothing is built or run against it yet. In order, waiting on nobody:
    `SnapshotReader`, `RangesLedger` and `SlotRanges` hold `Agreement&` itself.
    In hand, before item 1's paper: branch `feature/cluster-conform`, worktree
    `build/wt-conform`, off `feature/storage` at e94a206. The port and its adapter
-   (`txn/registers.h`, `txn/agreement_registers.{h,cpp}`) are written, not yet built,
-   and nothing uses them yet. The
+   (`txn/registers.h`, `txn/agreement_registers.{h,cpp}`) are written, and the five
+   range classes and `server::Storage` are moved onto them (WIP commit, not built).
+   Left: the tests' beds that build those classes (`cross_range_world.h`,
+   `ranges_ledger_world.h`, `txn_commit_sim_test.cpp` `committer()`,
+   `txn_slot_ranges_sim_test.cpp` `ranges()` and its finisher), each class given an
+   `AgreementRegisters` that lives as long as it does, since a simulated restart
+   makes a new agreement; then the fake and its tests; then the build and the 91.
+   `Registers::holds(slot)` keeps the rule that a slot nobody serves is refused
+   before anything is begun. The
    shape: `kvasir/txn/registers.h`, one port of seven calls (change, with an optional
    floor raise; stamped change; strict read; begin a transaction, whose handle is a
    port too; finish one met; a transaction's state; an operation id). A caller names
