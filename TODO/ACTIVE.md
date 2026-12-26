@@ -163,9 +163,8 @@ Nothing is built or run against it yet. In order, waiting on nobody:
 
 **Asked, open:** nothing. The reader's push of a pending transaction record is in draft
 4g as Kvasir meant it (its section 5, entry 111; Decisions, "Kvasir on draft 4g").
-Owed: the coordinator has not had Kvasir's answer on entries 89 to 114 (no objection;
-yes to administrators as cluster data; one fixed domain, `no_entry` means waiting):
-three sends on 2026-12-26 failed. Send it again.
+The coordinator was sent Kvasir's answer on entries 89 to 114 on 2026-12-26: no
+objection.
 
 **Not built until its model passes:** the change over several keys of one set
 (the paper's 4.7), which is Dannan's engine-laid `transact()`. Kvasir does not call it.
