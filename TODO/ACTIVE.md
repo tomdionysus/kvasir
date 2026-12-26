@@ -43,16 +43,18 @@ Nothing is built or run against it yet. In order, waiting on nobody:
    Dannan, with a fake. Today `StampedCommitter`, `CrossRangeCommitter`,
    `SnapshotReader`, `RangesLedger` and `SlotRanges` hold `Agreement&` itself.
    In hand, before item 1's paper: branch `feature/cluster-conform`, worktree
-   `build/wt-conform`, off `feature/storage` at e94a206. The port and its adapter
-   (`txn/registers.h`, `txn/agreement_registers.{h,cpp}`) are written, and the five
-   range classes and `server::Storage` are moved onto them (WIP commit, not built).
-   The tests' beds build them so too (ca8fe3c); its build and the named tests
-   (`Txn*:ServerStorage*:CatalogDdlSim*:CatalogOpening*:IocCheck*`) wait in the
-   board's line for one core. Left: the fake `Registers`, then the refusals by name:
-   today a commit the cluster could not take (no majority, `change_pending`, not
-   founded, a slot nobody serves) reaches the client as 1213, as if a rival had won,
-   so it is run again for ever; and the node keeps its row locks until the rows can
-   be read again. See Decisions, "A commit the cluster could not take".
+   `build/wt-conform`, off `feature/storage` at e94a206. Written: the port and its
+   adapter (`txn/registers.h`, `txn/agreement_registers.{h,cpp}`), the five range
+   classes, `server::Storage` and the tests' beds over them. Its first build
+   (2026-12-26) failed on an include missing from the port, mended in d085cdc; no
+   test of the branch has run. On top, the commit the cluster could not take
+   (Decisions, under that name): 68af1b7 carries the answer through and has the fake
+   `Registers` and the red tests (`wt-conform` stands here), 6ab1ef4 is the mend
+   (`build/wt-mend`, detached). `build/mend2-queue.txt` waits for one core, then runs
+   the named tests once on each; logs `build/mend-red.log` and `mend-green.log`.
+   Next: read both, mend, format, fast-forward the branch to the mend, push it to
+   the forge, remove `wt-mend`. Then the refusals by name with `change_pending`
+   tried again.
    `Registers::holds(slot)` keeps the rule that a slot nobody serves is refused
    before anything is begun. The
    shape: `kvasir/txn/registers.h`, one port of seven calls (change, with an optional
@@ -589,27 +591,25 @@ later; no needless round trip; nothing needs all members. What they mean here:
   not committed and not unknown is `unavailable`. An id absent from a strict read
   after an unknown stamped change is `unavailable`; damaged stays unknown. A stopped
   node goes on answering `refused`.
-- Two commits, built in `build/wt-mend` (detached off ca8fe3c, so that the tree the
-  queued build copies stands still), then fast-forwarded into
-  `feature/cluster-conform`: the answer carried through every layer, the fake
-  (`kvasir/test/fake_registers.h`) and the red tests; then the mend. Run each once
-  with `txn_range_committers_test`'s suite, `LedgerCommits*`, `TxnRangesLedgerSim*`,
-  `ExecSessionCommit*`, `ServerCommands*`, `RangeProposer*`. The refusal names, and
-  `change_pending` tried again, are the commit after.
 - `change_pending` is tried again first, until the deadline (above).
 - Red first, over the fake; which of Dannan's answers is which name is the
   adapter's alone, so its new contract changes one file.
 
 ### Dannan's contract 2, first headers (2026-12-26)
 
-- Declarations only: `dannan/cluster/*.h` on its `feature/contract-2` (875d1233);
+- Declarations only: `dannan/cluster/*.h` on its `feature/contract-2` (5c406365);
   Dagda's `dagda/context_v10.h` on `feature/cluster-contract` (6ed22b571). Kvasir's
   port keeps its own shape; the adapter moves to theirs at Dannan's step 7.
 - Corrections sent the same day for `registers.h`, unanswered: the stamp chosen by
   the engine and handed to the function; a result beside the next value; a floor
   raised or told by an unstamped change in its own round; a strict read that raises
   the floor in place of a read at a stamp; what a later read or change says of one
-  whose end was not known. Still to review: the other four headers and Dagda's.
+  whose end was not known.
+- Sent after reading the rest, unanswered: a standing hold does not show the members
+  it has released; which failure of a cluster call is the outcome's and which the
+  record's, a deadline above all; `Placed::not_arrived` is advice, not placement; and
+  in Dagda's, ending a domain, deciding an entry and a decided space's birth have no
+  answer for "not known" at a deadline.
 - Feature branches are free (the maintainer): committed and pushed, design papers
   with them, the forge mirrored. A merge to `develop`, a tag or a release still
   waits for a yes. Whether the transaction record stays is with Dannan.
