@@ -93,6 +93,8 @@ struct RangesLedger::Reading {
   };
   std::map<Range, Asked> ranges;
   Read done;
+  // As this node holds them, with nothing met in them finished.
+  bool held = false;
   size_t rereads = 0;
   size_t asking = 0;
   bool failed = false;
@@ -156,13 +158,19 @@ void RangesLedger::read_table(TableId table, Read done) {
   fetch(reading);
 }
 
-void RangesLedger::read_table_held(TableId table, Read done) { read_table(table, std::move(done)); }
+void RangesLedger::read_table_held(TableId table, Read done) {
+  auto reading = std::make_shared<Reading>();
+  reading->ranges[_home(table)].table = table;
+  reading->done = std::move(done);
+  reading->held = true;
+  fetch(reading);
+}
 
 void RangesLedger::fetch(const std::shared_ptr<Reading>& reading) {
   // One more than the ranges, so that none of them ends it early.
   reading->asking = reading->ranges.size() + 1;
   for (auto& [range, asked] : reading->ranges) {
-    _registers.read(range, _settings.deadline, [this, reading, &range, &asked](Registers::Told told) {
+    auto taken = [this, reading, &range, &asked](Registers::Told told) {
       if (!told.committed) {
         reading->failed = true;
         return fetched(reading);
@@ -175,7 +183,11 @@ void RangesLedger::fetch(const std::shared_ptr<Reading>& reading) {
         _damaged(range, e.what());
       }
       fetched(reading);
-    });
+    };
+    if (reading->held)
+      _registers.read_held(range, _settings.deadline, std::move(taken));
+    else
+      _registers.read(range, _settings.deadline, std::move(taken));
   }
   fetched(reading);
 }
@@ -183,6 +195,7 @@ void RangesLedger::fetch(const std::shared_ptr<Reading>& reading) {
 void RangesLedger::fetched(const std::shared_ptr<Reading>& reading) {
   if (--reading->asking > 0) return;
   if (reading->failed) return answer(reading, std::nullopt);
+  if (reading->held) return answer(reading, agreed(*reading));
   // A transaction is finished once in each slot it is met in: aborted, it is
   // put back only there.
   std::map<std::pair<dannan::agree::Slot, dannan::agree::TxnId>, RangeState::Intent> met;

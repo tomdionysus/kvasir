@@ -196,9 +196,12 @@ never an absent range, nor a lost table. No code meets it before the adapter ove
 Dannan's contract 2; its red test is owed with that.
 
 Written, not yet built: `Opening` reads the catalog alone, the node listens, and a
-table is read when a statement first needs its rows. The catalog is still read
-strictly, so a member that is cut off and restarted does not start yet: that needs the
-local read of Dannan's and Dagda's 4f line.
+table is read when a statement first needs its rows. A member cut off reads the
+catalog as it holds it (`Ledger::read_table_held`), warns that it may be old, and
+forgets it once a majority is in reach, so that it is read strictly when next needed.
+One that does not hold it waits; it makes none, and calls none lost. Until the adapter
+over Dannan's contract 2 there is no local read below `Registers::read_held`, and
+nothing tells a node that it is cut off.
 
 ## What goes
 

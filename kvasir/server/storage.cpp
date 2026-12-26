@@ -93,8 +93,9 @@ void Storage::stop() {
 
 void Storage::hear(const txn::ClusterEvents::Event& event) {
   using What = txn::ClusterEvents::Event::What;
-  for (const auto table : _rows.tables())
-    if (event.what != What::formed_again || home(table).slot == event.slot) _rows.forget_table(table);
+  if (event.what != What::standing)
+    for (const auto table : _rows.tables())
+      if (event.what != What::formed_again || home(table).slot == event.slot) _rows.forget_table(table);
   _opening.wake();
 }
 

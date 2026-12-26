@@ -89,9 +89,15 @@ class Opening {
 
  private:
   void read(size_t tried);
+  // The catalog as this node holds it, which uses no try.
+  void read_held(size_t tried);
+  // The catalog is open, or damaged, or was forgotten while it was read: then it is
+  // asked for again. Whether it is open.
+  bool opened(size_t tried, uint64_t marking, txn::Ledger::Agreed agreed);
   // Whether the cluster is not there yet: the same try is then made again when the
   // opening is woken.
   bool wait(size_t tried);
+  void wait_for(size_t tried, std::string why);
   // After a pause, or at once when `now`.
   void again(size_t tried, bool now);
   void make_catalog(size_t tried);
@@ -109,6 +115,8 @@ class Opening {
   std::optional<size_t> _waiting;
   // The reason last told.
   std::optional<std::string> _waits_for;
+  // The catalog opened is the one held here, and not yet forgotten.
+  bool _old = false;
   bool _stopped = false;
 };
 

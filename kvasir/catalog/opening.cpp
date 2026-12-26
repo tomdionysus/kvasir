@@ -45,8 +45,12 @@ void Opening::open(Done done) {
 }
 
 void Opening::wake() {
-  if (_stopped || !_waiting) return;
-  read(*std::exchange(_waiting, std::nullopt));
+  if (_stopped) return;
+  if (_old && !_cluster.cut_off()) {
+    _old = false;
+    _store.forget_table(catalog_table);
+  }
+  if (_waiting) read(*std::exchange(_waiting, std::nullopt));
 }
 
 void Opening::stop() {
@@ -64,11 +68,11 @@ void Opening::read(size_t tried) {
     // nothing of what the cluster holds now, and was no failed try.
     if (absent && _store.marking(catalog_table) != marking) return read(tried);
     if (agreed && !absent) {
-      const auto opened = open_catalog(_store, marking, std::move(*agreed));
-      if (opened.how == txn::Opened::How::not_so_marked) return read(tried);
-      return finish(opened.how == txn::Opened::How::damaged ? std::optional("cannot read the catalog: " + opened.why) : std::nullopt);
+      if (opened(tried, marking, std::move(*agreed))) finish(std::nullopt);
+      return;
     }
     if (wait(tried)) return;
+    if (!agreed && _cluster.cut_off()) return read_held(tried);
     if (absent) {
       if (const auto lost = _cluster.lost()) return finish("the catalog is lost: " + *lost);
     }
@@ -78,15 +82,43 @@ void Opening::read(size_t tried) {
   });
 }
 
+void Opening::read_held(size_t tried) {
+  const auto marking = _store.marking(catalog_table).value_or(0);
+  _ledger.read_table_held(catalog_table, [this, tried, marking](std::optional<txn::Ledger::Agreed> agreed) {
+    if (_stopped) return;
+    // In contact again: no event is to come that would have an old one forgotten.
+    const auto why = _cluster.cut_off();
+    if (!why) return read(tried);
+    if (!agreed || !agreed->absent.empty()) return wait_for(tried, "the catalog is not held here: " + *why);
+    if (!opened(tried, marking, std::move(*agreed))) return;
+    _old = true;
+    _cluster.old(*why);
+    finish(std::nullopt);
+  });
+}
+
+bool Opening::opened(size_t tried, uint64_t marking, txn::Ledger::Agreed agreed) {
+  const auto opened = open_catalog(_store, marking, std::move(agreed));
+  if (opened.how == txn::Opened::How::opened) return true;
+  if (opened.how == txn::Opened::How::damaged)
+    finish("cannot read the catalog: " + opened.why);
+  else
+    read(tried);
+  return false;
+}
+
 bool Opening::wait(size_t tried) {
   auto why = _cluster.waiting();
   if (!why) return false;
-  _waiting = tried;
-  if (_waits_for != why) {
-    _waits_for = std::move(why);
-    _cluster.waits(*_waits_for);
-  }
+  wait_for(tried, std::move(*why));
   return true;
+}
+
+void Opening::wait_for(size_t tried, std::string why) {
+  _waiting = tried;
+  if (_waits_for == why) return;
+  _waits_for = std::move(why);
+  _cluster.waits(*_waits_for);
 }
 
 void Opening::again(size_t tried, bool now) {
