@@ -779,6 +779,15 @@ later; no needless round trip; nothing needs all members. What they mean here:
   the diagnostics are put back as for a lock wait.
 - The kill-schedule tests that count a table's rows after a restart must read it first:
   an unread table counts none, and two such would agree about nothing.
+- Running a statement again repeats no effect: SET computes every value before it
+  assigns one, and LAST_INSERT_ID is written only by an INSERT that succeeded. A test
+  keeps it so (`SET @n = @n + 1, @m = (SELECT ...)` on an unread table counts once).
+- The connection: `CommandStep::reading` beside `committing`, `CommandPhase::table_needed()`
+  and `table_answered()`; `Tables&` joins the node's services beside the commits. The
+  error names the table, looked up in the catalog by its identity.
+- Written so far in `build/wt-start` (uncompiled): the store's and the reader's red
+  tests with stubs. Then the session's, the command phase's, the connection's, the
+  opening's and the storage's; then the code.
 - A catalog that cannot be read still refuses the start, until a cut-off member can
   read it from its own disk (Dannan's and Dagda's 4f line).
 
