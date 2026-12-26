@@ -99,8 +99,8 @@ class Storage {
   };
   txn::RangeProposer& proposer(const Range& range);
   void damaged(const Range& range, const std::string& why);
-  // Every table in `slot`, or every one, the catalog's own among them.
-  void forget(std::optional<dannan::agree::Slot> slot);
+  // Forgets every table of a set formed again, the catalog's own among them.
+  void hear(const txn::ClusterEvents::Event& event);
   txn::Opened open_table(txn::TableId table, uint64_t marking, txn::Ledger::Agreed agreed);
 
   const Parts _parts;

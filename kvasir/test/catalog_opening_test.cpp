@@ -60,6 +60,17 @@ struct Bed : txn::Ledger {
     });
   }
 
+  void read_table_held(txn::TableId table, Read done) override {
+    EXPECT_EQ(table, txn::TableId(catalog_table));
+    ++asked_held;
+    ++under_way;
+    posted.push_back([this, done = std::move(done)] {
+      --under_way;
+      if (while_held) while_held();
+      done(here);
+    });
+  }
+
   void define(const std::string& database, const std::string& name, uint64_t id) {
     Table table;
     table.id = id;
@@ -85,7 +96,8 @@ struct Bed : txn::Ledger {
     }
   }
   Opening::Cluster cluster() {
-    return {[this] { return waiting; }, [this] { return lost; }, [this](const std::string& why) { waits.push_back(why); }};
+    return {[this] { return waiting; }, [this] { return lost; }, [this](const std::string& why) { waits.push_back(why); }, [this] { return cut_off; },
+            [this](const std::string& why) { old.push_back(why); }};
   }
   Refused open(Opening::Settings settings = {}) {
     Opening opening(*this, store, settings, pauses.schedule(), cluster());
@@ -118,6 +130,14 @@ struct Bed : txn::Ledger {
   // What the cluster answers, and what was told of it.
   std::optional<std::string> waiting, lost;
   std::vector<std::string> waits;
+  std::optional<std::string> cut_off;
+  // The catalog as this node holds it, or none when that is not to be had; and what
+  // happens while it is read.
+  std::optional<Agreed> here;
+  std::function<void()> while_held;
+  size_t asked_held = 0;
+  // Each time it was opened on that one.
+  std::vector<std::string> old;
   dannan::test::HandSchedule pauses;
 };
 
@@ -253,6 +273,116 @@ TEST(CatalogOpening, AWaitIsToldOncePerReason) {
   opening.wake();
   b.run();
   EXPECT_EQ(b.asked.size(), 3U);
+}
+
+// The node must serve what it can: people sign in, and see what it last held. No
+// try is used and no time passes, since asking again would change nothing.
+TEST(CatalogOpening, ANodeCutOffOpensOnTheCatalogItHolds) {
+  Bed b;
+  b.define("d", "t", 3);
+  b.here = b.tables[catalog_table];
+  b.define("d", "newer", 4);
+  b.fails[catalog_table] = 100;
+  b.cut_off = "no majority in reach";
+  EXPECT_EQ(b.open(), std::nullopt);
+  EXPECT_EQ(b.catalog.table_names("d"), std::vector<std::string>{"t"});
+  EXPECT_TRUE(b.store.is_unread(3));
+  EXPECT_EQ(b.asked.size(), 1U);
+  EXPECT_EQ(b.pauses.ever(), 0U);
+  EXPECT_EQ(b.old, std::vector<std::string>{"no majority in reach"});
+  EXPECT_TRUE(b.waits.empty());
+}
+
+// Not here says nothing of the cluster: it is neither made nor called lost.
+TEST(CatalogOpening, ANodeCutOffThatHoldsNoCatalogWaits) {
+  for (const bool answered : {true, false}) {
+    SCOPED_TRACE(answered);
+    Bed b;
+    b.define("d", "t", 3);
+    b.fails[catalog_table] = 1;
+    b.cut_off = "no majority in reach";
+    b.lost = "its seats were lost";
+    if (answered) b.here.emplace().absent.push_back(catalog_table);
+    Opening opening(b, b.store, {.tries = 1}, b.pauses.schedule(), b.cluster());
+    size_t told = 0;
+    Refused refused;
+    opening.open([&](Refused why) {
+      ++told;
+      refused = std::move(why);
+    });
+    b.run();
+    EXPECT_EQ(told, 0U);
+    EXPECT_EQ(b.births, 0U);
+    EXPECT_EQ(b.pauses.ever(), 0U);
+    EXPECT_EQ(b.waits, std::vector<std::string>{"the catalog is not held here: no majority in reach"});
+    b.cut_off = std::nullopt;
+    opening.wake();
+    b.run();
+    EXPECT_EQ(told, 1U);
+    EXPECT_EQ(refused, std::nullopt);
+    EXPECT_TRUE(b.old.empty());
+    EXPECT_TRUE(b.catalog.table({"d", "t"}));
+  }
+}
+
+TEST(CatalogOpening, AHeldCatalogThatCannotBeReadRefusesTheOpening) {
+  Bed b;
+  b.fails[catalog_table] = 1;
+  b.cut_off = "no majority in reach";
+  b.row(catalog_table, table_key({"d", "t"}), "not a table");
+  b.here = b.tables[catalog_table];
+  const auto refused = b.open();
+  ASSERT_TRUE(refused);
+  EXPECT_TRUE(refused->starts_with("cannot read the catalog: ")) << *refused;
+  EXPECT_EQ(b.asked.size(), 1U);
+  EXPECT_TRUE(b.old.empty());
+  EXPECT_TRUE(b.store.is_unread(catalog_table));
+}
+
+// The event that would have the old one forgotten is past by then.
+TEST(CatalogOpening, ContactThatComesBackAsTheHeldCatalogIsReadHasItReadStrictly) {
+  Bed b;
+  b.define("d", "t", 3);
+  b.here = b.tables[catalog_table];
+  b.define("d", "newer", 4);
+  b.fails[catalog_table] = 1;
+  b.cut_off = "no majority in reach";
+  b.while_held = [&b] { b.cut_off = std::nullopt; };
+  EXPECT_EQ(b.open({.tries = 1}), std::nullopt);
+  EXPECT_EQ(b.asked_held, 1U);
+  EXPECT_EQ(b.asked.size(), 2U);
+  EXPECT_TRUE(b.old.empty());
+  EXPECT_TRUE(b.catalog.table({"d", "newer"}));
+}
+
+// Once, and no other table with it; a catalog read strictly stays.
+TEST(CatalogOpening, TheOldCatalogIsForgottenWhenContactIsBack) {
+  for (const bool cut : {true, false}) {
+    SCOPED_TRACE(cut);
+    Bed b;
+    b.define("d", "t", 3);
+    b.here = b.tables[catalog_table];
+    if (cut) {
+      b.fails[catalog_table] = 1;
+      b.cut_off = "no majority in reach";
+    }
+    Opening opening(b, b.store, {.tries = 1}, b.pauses.schedule(), b.cluster());
+    size_t told = 0;
+    opening.open([&](Refused) { ++told; });
+    b.run();
+    ASSERT_EQ(told, 1U);
+    const auto marked = b.store.marking(3);
+    opening.wake();
+    EXPECT_FALSE(b.store.is_unread(catalog_table));
+    b.cut_off = std::nullopt;
+    opening.wake();
+    EXPECT_EQ(b.store.is_unread(catalog_table), cut);
+    EXPECT_EQ(b.store.marking(3), marked);
+    if (!cut) continue;
+    ASSERT_EQ(open_catalog(b.store, b.store.marking(catalog_table).value_or(0), b.tables[catalog_table]).how, txn::Opened::How::opened);
+    opening.wake();
+    EXPECT_FALSE(b.store.is_unread(catalog_table));
+  }
 }
 
 // An event while its read is out, or its pause booked, starts no second read.

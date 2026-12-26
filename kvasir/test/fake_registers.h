@@ -57,6 +57,7 @@ class FakeRegisters final : public Registers {
     calls.push_back({range, [this, change = std::move(change)](auto current) { return change(current, ++stamp); }, std::move(done)});
   }
   void read(const Range& range, Deadline, Done done) override { calls.push_back({range, nullptr, std::move(done)}); }
+  void read_held(const Range& range, Deadline, Done done) override { calls.push_back({range, nullptr, std::move(done), true}); }
   void begin(dannan::agree::Slot slot, uint64_t, Deadline, std::function<void(std::shared_ptr<Transaction>, std::string)> done) override {
     dannan::agree::TxnId id;
     id.bytes[7] = ++_ids;
@@ -117,6 +118,8 @@ class FakeRegisters final : public Registers {
     // None: a read.
     dannan::agree::Change change;
     Done done;
+    // A read of what this node holds.
+    bool held = false;
   };
   std::vector<Call> calls;
   std::vector<std::pair<std::shared_ptr<Transaction>, std::function<void(std::shared_ptr<Transaction>, std::string)>>> begun;

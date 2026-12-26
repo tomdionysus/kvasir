@@ -23,6 +23,7 @@
 #include "kvasir/txn/range_committer.h"
 #include "kvasir/txn/range_proposer.h"
 #include "kvasir/txn/ranges_ledger.h"
+#include "kvasir/txn/row_codec.h"
 
 namespace kvasir::txn {
 namespace {
@@ -454,6 +455,53 @@ TEST(RangeCommitters, TheLedgerSaysWhyHoweverACommitWent) {
     }
     b.run();
     EXPECT_EQ(b.why, Whys{"no majority"});
+  }
+}
+
+// Whether what lies there was decided cannot be learnt without a majority: it is
+// left as it is, and what stood before it is answered.
+TEST(RangeCommitters, ATableIsReadAsHeldHereAndNothingIsFinished) {
+  RangeState::Intent laid;
+  laid.id.bytes[7] = 1;
+  laid.record_slot = 2;
+  laid.value = encode_row({Row{"new"}, {}});
+  for (const bool made : {true, false}) {
+    SCOPED_TRACE(made);
+    Bed b;
+    dannan::test::HandSchedule waits;
+    RangeProposer proposer(b.stamped, b.io.get_executor(), {}, waits.schedule());
+    RangesLedger ledger(
+        b.registers, b.io.get_executor(), {}, [](TableId) { return one; }, [&](const Range&) -> RangeProposer& { return proposer; }, b.wide,
+        [](const Range&, const std::string&) {});
+    RangeState state;
+    if (made)
+      state.rows[header_key] = {{{3, ""}}, std::nullopt};
+    else
+      state.rows[header_key] = {{}, laid};
+    state.rows[row_key("a")] = {{{5, encode_row({Row{"old"}, {}})}}, laid};
+    state.rows[row_key("b")] = {{}, laid};
+    b.registers.values[one] = encode_range(state);
+    size_t told = 0;
+    std::optional<Ledger::Agreed> read;
+    ledger.read_table_held(1, [&](std::optional<Ledger::Agreed> agreed) {
+      ++told;
+      read = std::move(agreed);
+    });
+    EXPECT_EQ(told, 0u);
+    ASSERT_EQ(b.registers.calls.size(), 1u);
+    EXPECT_TRUE(b.registers.calls[0].held);
+    b.registers.take(0);
+    b.run();
+    EXPECT_EQ(b.registers.calls.size(), 1u);
+    ASSERT_EQ(told, 1u);
+    ASSERT_TRUE(read);
+    EXPECT_EQ(read->absent, made ? std::vector<TableId>{} : std::vector<TableId>{1});
+    if (!made) continue;
+    ASSERT_EQ(read->rows.size(), 2u);
+    EXPECT_EQ(read->rows[0].row, Row{"old"});
+    EXPECT_EQ(read->rows[0].stamp, 5u);
+    EXPECT_FALSE(read->rows[1].row);
+    EXPECT_EQ(read->rows[1].stamp, 0u);
   }
 }
 

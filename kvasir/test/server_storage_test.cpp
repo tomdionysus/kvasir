@@ -96,6 +96,7 @@ struct FakeEvents final : txn::ClusterEvents {
     return [this] { told = nullptr; };
   }
   std::optional<std::string> waiting() const override { return waits_for; }
+  std::optional<std::string> cut_off() const override { return std::nullopt; }
   std::optional<std::string> lost(Slot slot) const override {
     const auto found = losses.find(slot);
     return found == losses.end() ? std::nullopt : std::optional(found->second);
@@ -162,7 +163,12 @@ struct Bed {
   // The set of `slot` was formed again, or any may have been.
   void formed_again(std::optional<Slot> slot) {
     ASSERT_TRUE(events.told);
-    events.told(slot);
+    using What = txn::ClusterEvents::Event::What;
+    events.told(slot ? txn::ClusterEvents::Event{What::formed_again, *slot} : txn::ClusterEvents::Event{What::any_formed_again});
+  }
+  void standing_changed() {
+    ASSERT_TRUE(events.told);
+    events.told({txn::ClusterEvents::Event::What::standing});
   }
   // Has the table's rows read, as the first statement that needs them does.
   std::optional<txn::Tables::Answer> read(txn::TableId id) {
@@ -519,10 +525,22 @@ TEST(ServerStorage, ANodeNotFoundedWaitsAndOpensOnceItIs) {
   EXPECT_FALSE(told);
   EXPECT_EQ(b.log->count(dannan::status::LogLevel::warn, "waiting for the cluster: not founded"), 1u);
   b.events.waits_for = std::nullopt;
-  b.formed_again(std::nullopt);
+  b.standing_changed();
   EXPECT_TRUE(b.world.run_until([&] { return told; }, 1'000'000));
   EXPECT_EQ(refused, std::nullopt);
   EXPECT_EQ(b.live(catalog::Opening::Settings{}.pause), 0u);
+}
+
+// Or each short cut would cost every table its rows.
+TEST(ServerStorage, AChangeOfStandingForgetsNoTable) {
+  Bed b;
+  ASSERT_EQ(b.start(), std::nullopt);
+  b.make_database();
+  ASSERT_EQ(b.make("t"), Answer::committed);
+  const auto t = b.storage->catalog().table({"d", "t"})->id;
+  b.standing_changed();
+  EXPECT_FALSE(b.storage->rows().is_unread(t));
+  EXPECT_FALSE(b.storage->rows().is_unread(catalog::catalog_table));
 }
 
 TEST(ServerStorage, AStoppedStorageIsToldOfNoSet) {

@@ -80,6 +80,8 @@ void AgreementRegisters::read(const Range& range, Deadline deadline, Done done) 
   _agreement.read(_space, range.slot, {range.name}, set->nodes, set->version, {}, deadline, _executor, telling(std::move(done)));
 }
 
+void AgreementRegisters::read_held(const Range& range, Deadline deadline, Done done) { read(range, deadline, std::move(done)); }
+
 void AgreementRegisters::begin(dannan::agree::Slot slot, uint64_t lifetime, Deadline deadline,
                                std::function<void(std::shared_ptr<Transaction>, std::string why)> done) {
   const auto set = _locate(slot);

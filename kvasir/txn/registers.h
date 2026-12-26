@@ -92,6 +92,9 @@ class Registers {
   virtual void change_stamped(const Range& range, dannan::agree::StampedChange change, Deadline deadline, Done done) = 0;
   // A strict read: what a majority holds, or not committed.
   virtual void read(const Range& range, Deadline deadline, Done done) = 0;
+  // What this node holds as decided, which may be old. No majority is asked, so it
+  // answers on a node cut off.
+  virtual void read_held(const Range& range, Deadline deadline, Done done) = 0;
 
   // Begins a transaction, its record in `slot`; none when it could not be
   // written, and then why not. Others may abort it `lifetime` stamp units on.

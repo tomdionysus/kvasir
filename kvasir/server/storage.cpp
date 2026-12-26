@@ -69,7 +69,8 @@ Storage::Storage(Parts parts)
           _parts.executor, {}, _parts.schedule),
       _opening(_ledger, _rows, {}, _parts.schedule,
                {[this] { return _parts.events.waiting(); }, [this] { return _parts.events.lost(home(catalog::catalog_table).slot); },
-                [this](const std::string& why) { _parts.log.warn("waiting for the cluster: " + why); }}) {
+                [this](const std::string& why) { _parts.log.warn("waiting for the cluster: " + why); }, [this] { return _parts.events.cut_off(); },
+                [this](const std::string& why) { _parts.log.warn("cut off: the catalog is the one this node last held, and may be old: " + why); }}) {
   _agreement.serve(space, space, _parts.acceptors);
 }
 
@@ -77,7 +78,7 @@ void Storage::open(catalog::Opening::Done done) {
   if (!_parts.acceptors->ready())
     return boost::asio::post(_parts.executor, [done = std::move(done)] { done("the storage may not vote: it was lost, or was never made"); });
   // Before anything is read, so that no set is formed again unheard.
-  _subscription = _parts.events.subscribe([this](std::optional<dannan::agree::Slot> slot) { forget(slot); });
+  _subscription = _parts.events.subscribe([this](const txn::ClusterEvents::Event& event) { hear(event); });
   _opening.open(std::move(done));
 }
 
@@ -90,9 +91,10 @@ void Storage::stop() {
   for (auto& [range, one] : _proposers) one.batches->stop();
 }
 
-void Storage::forget(std::optional<dannan::agree::Slot> slot) {
+void Storage::hear(const txn::ClusterEvents::Event& event) {
+  using What = txn::ClusterEvents::Event::What;
   for (const auto table : _rows.tables())
-    if (!slot || home(table).slot == *slot) _rows.forget_table(table);
+    if (event.what != What::formed_again || home(table).slot == event.slot) _rows.forget_table(table);
   _opening.wake();
 }
 

@@ -156,6 +156,8 @@ void RangesLedger::read_table(TableId table, Read done) {
   fetch(reading);
 }
 
+void RangesLedger::read_table_held(TableId table, Read done) { read_table(table, std::move(done)); }
+
 void RangesLedger::fetch(const std::shared_ptr<Reading>& reading) {
   // One more than the ranges, so that none of them ends it early.
   reading->asking = reading->ranges.size() + 1;

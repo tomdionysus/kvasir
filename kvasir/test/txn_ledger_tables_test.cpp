@@ -32,6 +32,7 @@ struct FakeLedger final : Ledger {
     asked.push_back(table);
     answers.push_back(std::move(done));
   }
+  void read_table_held(TableId, Read) override { ADD_FAILURE() << "a table's rows were read without a majority"; }
 
   std::vector<TableId> asked;
   std::vector<Read> answers;

@@ -93,6 +93,7 @@ class Node {
       return [] {};
     }
     std::optional<std::string> waiting() const override { return std::nullopt; }
+    std::optional<std::string> cut_off() const override { return std::nullopt; }
     std::optional<std::string> lost(dannan::agree::Slot) const override { return std::nullopt; }
   };
   NoEvents _events;

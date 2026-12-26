@@ -27,7 +27,7 @@
 // it; a wider one goes across them, whole or not at all.
 //
 // A read asks each range strictly, on its own: two ranges are not read at one
-// stamp.
+// stamp. Only read_table_held() asks this node's own copy.
 //
 // Thread safety: none of its own. Its calls, and the completions it is given,
 // run on the one executor it is built with, that of the committers. It outlives
@@ -60,6 +60,7 @@ class RangesLedger final : public Ledger {
   // for that a live transaction holds.
   void read(Keys keys, Read done) override;
   void read_table(TableId table, Read done) override;
+  void read_table_held(TableId table, Read done) override;
 
  private:
   struct Reading;

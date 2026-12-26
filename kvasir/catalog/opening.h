@@ -28,7 +28,10 @@
 // Without its catalog a node serves nothing, and says why. Where there is no
 // catalog yet it is made, by whichever node comes first; but not where it may have
 // been lost, or its tables would be taken for never made. While the cluster is not
-// there for this node yet it waits, however long.
+// there for this node yet it waits, however long. A node cut off, which can read
+// nothing strictly, opens on the catalog as it holds it, so that people can sign
+// in: what it says may be old, and nothing is decided on it, since a commit is
+// checked against the ranges themselves.
 //
 // Thread safety: none of its own. Its calls and completions run on the ledger's
 // one executor. It outlives the opening it was asked for,
@@ -60,6 +63,10 @@ class Opening {
     std::function<std::optional<std::string>()> lost;
     // Told why the opening waits, once for each reason in turn.
     std::function<void(const std::string& why)> waits;
+    // Why this node reaches no majority, or nothing.
+    std::function<std::optional<std::string>()> cut_off;
+    // Told, with why, that the catalog opened is the one held here.
+    std::function<void(const std::string& why)> old;
   };
   // Nothing when the store is open, otherwise why it is not; the catalog then
   // stays marked unread, and is never taken for an empty one.
@@ -71,8 +78,9 @@ class Opening {
   // after stop(), never.
   void open(Done done);
 
-  // The cluster has told something: an opening that waits for it asks again. On the
-  // ledger's executor.
+  // The cluster has told something: an opening that waits for it asks again, and
+  // the catalog a node cut off opened on is forgotten once it is cut off no more,
+  // to be read again when it is next needed. On the ledger's executor.
   void wake();
 
   // Before the ledger goes: nothing more is read, and no pause is left on the

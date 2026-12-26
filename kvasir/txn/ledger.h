@@ -76,6 +76,12 @@ class Ledger {
   // still keeps among them, and its counters if it has any. A table there with
   // nothing in it is empty; one not there is absent.
   virtual void read_table(TableId table, Read done) = 0;
+
+  // The table as this node holds it, which may be old: for a node cut off, that
+  // read_table() cannot answer. Of a transaction met in it nothing is waited for
+  // or finished; what stood before it is answered. Absent here says nothing of
+  // whether the cluster has the table.
+  virtual void read_table_held(TableId table, Read done) = 0;
 };
 
 }  // namespace kvasir::txn
