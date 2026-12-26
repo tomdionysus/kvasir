@@ -157,7 +157,8 @@ Nothing is built or run against it yet. In order, waiting on nobody:
 
 **Asked, open** (with the coordinator, 2026-12-26): that draft 4g and the transaction
 record's header keep a reader's push of a pending record (Decisions, "Kvasir on draft
-4g"). Item 3 does not wait on it; the cross-node snapshot reads do.
+4g"). The coordinator sent it to Dannan as written, all three points (2026-12-26);
+Dannan's answer is awaited. Item 3 does not wait on it; the cross-node snapshot reads do.
 
 **Not built until its model passes:** the change over several keys of one set
 (the paper's 4.7), which is Dannan's engine-laid `transact()`. Kvasir does not call it.
@@ -851,7 +852,7 @@ the cluster has lost, so none of them may be served or built on.
 The events' port (settled 2026-12-26, not written):
 
 - One call, `subscribe(told)`, returning what ends it; an event is a slot whose set was
-  re-formed, or none for "any of them may have changed", which is what `founded_over`
+  re-formed (`std::optional<Slot>`), or none for "any of them may have changed", which is what `founded_over`
   and `some_may_be_missed` both come to. No acknowledgement: Dannan delivers on the
   subscriber's executor before the first answer of the new formation (its contract 2),
   so the event is acted on when the call returns.
@@ -864,7 +865,12 @@ that `LedgerTables` must not read the catalog and `Opening` runs again):
 - `LedgerTables` is handed a function that is shown what was read of a table before the
   store is opened on it, under a marking that still stands. For the catalog it marks
   unread every table defined there that the store does not hold, and once it is open
-  drops those held that it no longer defines. So the tables are marked before any
+  drops those held that it no longer defines. Which are held is asked before the
+  opening, and they are dropped only if `open_table` said yes. Asked after, a table
+  this node made meanwhile would be missing from the older read and be dropped; dropped
+  before a no, likewise, and a dropped table reads as empty. A yes means the marking
+  stood throughout, and every commit that wrote the forgotten catalog marks it again as
+  it ends. The catalog itself is never dropped. So the tables are marked before any
   statement sees their definitions, and a catalog to be read again goes the way of any
   table: asked for by the statement that needs it, with the same deadline, pauses and
   answers. `Opening` stays for a start only, and uses the same function.
@@ -883,9 +889,14 @@ that `LedgerTables` must not read the catalog and `Opening` runs again):
 
 ### Dannan's contract 2, first headers (2026-12-26)
 
-- Declarations only: `dannan/cluster/*.h` on its `feature/contract-2` (5c406365);
-  Dagda's `dagda/context_v10.h` on `feature/cluster-contract` (6ed22b571). Kvasir's
+- Declarations only: `dannan/cluster/*.h` on its `feature/contract-2` (e34cf0bb);
+  Dagda's `dagda/context_v10.h` on `feature/cluster-contract` (2bd42dd22). Kvasir's
   port keeps its own shape; the adapter moves to theirs at Dannan's step 7.
+- The fifth pass (the coordinator, 2026-12-26): "never written" and "removed" are one
+  kind for a condition on a key read and not changed. Nothing of Kvasir's design turns
+  on the difference: whether a table is there is a header row inside its range's value,
+  and an ended range's register stays, empty. To be checked against the code when the
+  adapter moves.
 - Kvasir's corrections were taken into draft 4g and its headers: the stamp chosen by
   the engine and handed to the function; a result beside the next value; a floor
   raised or told by an unstamped change in its own round; a strict read that raises
