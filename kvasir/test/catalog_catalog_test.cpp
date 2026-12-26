@@ -293,21 +293,49 @@ TEST(CatalogCatalog, ATableIsNotReadableToASnapshotOlderThanIt) {
   EXPECT_TRUE(b.store.readable(after, id));
 }
 
-// Another node's table may hold the next id before the counter says so.
-TEST(CatalogCatalog, AnIdAlreadyHeldIsPassedOver) {
+// What is made has the identity drawn for it: it hangs on nothing held here, so
+// nodes that have not heard of one another's tables make theirs apart.
+TEST(CatalogCatalog, WhatIsMadeHasTheIdentityDrawnForIt) {
+  const std::vector<txn::TableId> drawn{{7, 1}, {3, 9}, {5, 2}};
+  size_t next = 0;
+  txn::Store store;
+  Catalog c(store, [&] { return drawn.at(next++); });
+  uint64_t holder = 0;
+  auto t = store.begin();
+  ASSERT_EQ(c.create_database(t, d, holder), Changed::done);
+  ASSERT_TRUE(store.commit(t));
+  ASSERT_EQ(c.create_table(t, "d", table("t"), holder), Changed::done);
+  ASSERT_TRUE(store.commit(t));
+  EXPECT_EQ(c.database("d")->id, drawn[0]);
+  EXPECT_EQ(c.table({"d", "t"})->id, drawn[1]);
+  // TRUNCATE TABLE makes the table anew.
+  ASSERT_EQ(c.truncate_table(t, {"d", "t"}, holder), Changed::done);
+  const auto prepared = store.prepare(t);
+  ASSERT_TRUE(prepared);
+  EXPECT_EQ(prepared->tables, (std::vector<txn::Store::TableWrite>{{drawn[1], false}, {drawn[2], true}}));
+  // No number is counted and no name taken, which two nodes could both want.
+  EXPECT_TRUE(prepared->names.empty());
+  EXPECT_TRUE(prepared->counters.empty());
+  store.finish(t, 700);
+  EXPECT_EQ(c.table({"d", "t"})->id, drawn[2]);
+}
+
+// ALTER DATABASE is given the defaults alone; another made under the name of one
+// dropped is another.
+TEST(CatalogCatalog, ADatabaseKeepsItsIdentityUntilItIsDropped) {
   Bed b;
   ASSERT_EQ(b.create_database(d), Changed::done);
+  ASSERT_EQ(b.create_database(e), Changed::done);
+  const auto id = b.c.database("d")->id;
+  EXPECT_NE(id, txn::TableId());
+  EXPECT_NE(id, b.c.database("e")->id);
+  ASSERT_EQ(b.alter_database({"d", "latin1", "latin1_bin"}), Changed::done);
+  EXPECT_EQ(b.c.database("d")->id, id);
   ASSERT_EQ(b.create_table("d", table("t")), Changed::done);
-  const auto next = b.c.table({"d", "t"})->id.low + 1;
-  auto theirs = table("theirs");
-  theirs.id = next;
-  auto t = b.store.begin();
-  std::string duplicate;
-  ASSERT_EQ(b.store.insert(t, catalog_table, table_key({"d", "theirs"}), {id_name(next)}, {encode_table(theirs)}, &duplicate), txn::Store::Inserted::inserted);
-  ASSERT_TRUE(b.store.commit(t));
-  ASSERT_EQ(b.create_table("d", table("ours")), Changed::done);
-  EXPECT_EQ(b.c.table({"d", "theirs"})->id, next);
-  EXPECT_GT(b.c.table({"d", "ours"})->id, txn::TableId(next));
+  EXPECT_EQ(b.c.database("d")->id, id);
+  ASSERT_EQ(b.drop_database("d"), Changed::done);
+  ASSERT_EQ(b.create_database(d), Changed::done);
+  EXPECT_NE(b.c.database("d")->id, id);
 }
 
 // The kept definition goes by its row: one changed behind the catalog's back,

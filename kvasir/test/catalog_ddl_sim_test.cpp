@@ -171,19 +171,15 @@ TEST(CatalogDdlSim, ANameMadeOnTwoNodesAtOnceIsMadeOnce) {
   }
 }
 
-// Two nodes, two names in two databases, and each proposes the same id: one is
-// refused for it, and takes another when it runs again.
-TEST(CatalogDdlSim, AnIdIsNeverGivenToTwoTables) {
+// Two nodes, two names in two databases, at once: nothing is between them, so both
+// are made, and are two tables.
+TEST(CatalogDdlSim, TablesMadeOnTwoNodesAtOnceAreBothMade) {
   Bed b;
   ASSERT_EQ(b.commit(0, Bed::create_database("d")), Answer::committed);
   ASSERT_EQ(b.commit(0, Bed::create_database("e")), Answer::committed);
-  const auto in_d = Bed::create_table("d", table("t")), in_e = Bed::create_table("e", table("u"));
-  const auto told = b.race(in_d, in_e);
-  ASSERT_TRUE(one_of(told));
-  if (told.first == Answer::refused)
-    EXPECT_EQ(b.commit(0, in_d), Answer::committed);
-  else
-    EXPECT_EQ(b.commit(1, in_e), Answer::committed);
+  const auto told = b.race(Bed::create_table("d", table("t")), Bed::create_table("e", table("u")));
+  EXPECT_EQ(told.first, Answer::committed);
+  EXPECT_EQ(told.second, Answer::committed);
   const auto& all = b.node(2).catalog;
   ASSERT_TRUE(all.table({"d", "t"}) && all.table({"e", "u"}));
   EXPECT_NE(all.table({"d", "t"})->id, all.table({"e", "u"})->id);

@@ -47,7 +47,7 @@ Table full() {
 TEST(CatalogCodec, ADefinitionComesBackAsItWas) {
   EXPECT_EQ(decode_table(encode_table(full())), full());
   EXPECT_EQ(decode_table(encode_table({})), Table{});
-  const Database database{"d", "latin1", "latin1_bin"};
+  const Database database{"d", "latin1", "latin1_bin", {5, 6}};
   EXPECT_EQ(decode_database(encode_database(database)), database);
 }
 
