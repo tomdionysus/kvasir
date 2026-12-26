@@ -257,7 +257,8 @@ void Store::finish(Transaction& t, uint64_t stamp) {
   for (auto& wake : wakes) wake();
 }
 
-void Store::settle(Transaction& t, std::vector<AgreedRow> rows, std::vector<AgreedName> names, const std::vector<Counters>& counters) {
+void Store::settle(Transaction& t, std::vector<AgreedRow> rows, std::vector<AgreedName> names, const std::vector<Counters>& counters,
+                   const std::vector<TableId>&) {
   std::vector<std::function<void()>> wakes;
   {
     dannan::contract::Lock lock(_mutex);

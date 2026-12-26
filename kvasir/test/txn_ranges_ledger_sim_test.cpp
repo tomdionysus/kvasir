@@ -131,7 +131,7 @@ TEST(TxnRangesLedgerSim, AWholeTableIsRead) {
 
   agreed = b.read_table(1, 5);
   ASSERT_TRUE(agreed);
-  EXPECT_EQ(agreed->absent, std::vector<uint64_t>{5});
+  EXPECT_EQ(agreed->absent, std::vector<TableId>{5});
 }
 
 // A table is there from the commit that makes it to the one that drops it, and a
@@ -150,7 +150,7 @@ TEST(TxnRangesLedgerSim, ATableIsThereFromItsMakingToItsDropping) {
     EXPECT_EQ(b.commit(1, both), Told(Ledger::Answer::absent, 0));
     const auto agreed = b.read(2, keys);
     ASSERT_TRUE(agreed);
-    EXPECT_EQ(agreed->absent, std::vector<uint64_t>{2});
+    EXPECT_EQ(agreed->absent, std::vector<TableId>{2});
     ASSERT_EQ(agreed->rows.size(), 1u);
     EXPECT_EQ(agreed->rows[0].table, 1u);
     EXPECT_FALSE(agreed->rows[0].row);
@@ -206,7 +206,7 @@ TEST(TxnRangesLedgerSim, ARowIsNotTakenByATableBeingDropped) {
     }
     const auto agreed = b.read_table(2, 2);
     ASSERT_TRUE(agreed);
-    EXPECT_EQ(agreed->absent, std::vector<uint64_t>{2});
+    EXPECT_EQ(agreed->absent, std::vector<TableId>{2});
   }
   // Both happened, or the test showed nothing.
   EXPECT_GT(before, 0u);

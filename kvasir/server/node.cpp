@@ -7,6 +7,7 @@
 
 #include "kvasir/server/node.h"
 
+#include <array>
 #include <boost/asio/executor_work_guard.hpp>
 #include <chrono>
 #include <functional>
@@ -23,6 +24,17 @@
 namespace kvasir::server {
 
 namespace {
+
+txn::TableId drawn_from(dannan::crypto::Entropy& entropy) {
+  std::array<uint8_t, 16> drawn{};
+  entropy.fill(drawn);
+  txn::TableId id;
+  for (size_t i = 0; i < 8; ++i) {
+    id.high = id.high << 8 | drawn[i];
+    id.low = id.low << 8 | drawn[8 + i];
+  }
+  return id;
+}
 
 dannan::sched::WorkerPoolConfig pool_config(const char* name, size_t threads) {
   dannan::sched::WorkerPoolConfig config;
@@ -50,6 +62,7 @@ Storage::Parts storage_parts(boost::asio::io_context& io, const dannan::contract
               if (const auto held = wait.lock()) held->cancel();
             });
           },
+          [&entropy] { return drawn_from(entropy); },
           std::move(log)};
 }
 

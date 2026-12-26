@@ -57,6 +57,8 @@ class Storage {
     const dannan::contract::WallClock& clock;
     // Whose tasks run on `executor`.
     dannan::contract::Schedule schedule;
+    // Gives each table and database made its identity.
+    txn::NewId new_id;
     dannan::status::ScopedLogger log;
   };
 
@@ -102,7 +104,7 @@ class Storage {
   std::map<Range, Proposer> _proposers;
   txn::RangesLedger _ledger;
   txn::Store _rows;
-  catalog::Catalog _catalog{_rows};
+  catalog::Catalog _catalog;
   txn::LedgerCommits _commits;
   catalog::Opening _opening;
   bool _stopped = false;

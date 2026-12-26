@@ -211,8 +211,8 @@ TEST(LedgerCommits, AnUnknownCommitHoldsItsLocksUntilItsRowsAreRead) {
   b.decide(0, Ledger::Answer::unknown);
   EXPECT_EQ(b.told, Answers{Commits::Answer::unknown});
   ASSERT_EQ(b.ledger.reads.size(), 1u);
-  EXPECT_EQ(b.ledger.reads[0].rows, (std::set<std::pair<uint64_t, std::string>>{{1, "a"}}));
-  EXPECT_EQ(b.ledger.reads[0].names, (std::set<std::pair<uint64_t, std::string>>{{1, "u"}}));
+  EXPECT_EQ(b.ledger.reads[0].rows, (std::set<std::pair<TableId, std::string>>{{1, "a"}}));
+  EXPECT_EQ(b.ledger.reads[0].names, (std::set<std::pair<TableId, std::string>>{{1, "u"}}));
   EXPECT_EQ(b.met("a"), Store::Inserted::locked);
 
   // Not to be had: asked again after the wait, still locked.
@@ -253,7 +253,7 @@ TEST(LedgerCommits, ARefusedCommitBringsTheStoreUpToTheLedger) {
   b.tell_read(0, Ledger::Agreed{{theirs}, {}});
   EXPECT_EQ(b.met("a"), Store::Inserted::locked);
   ASSERT_EQ(b.ledger.reads.size(), 2u);
-  EXPECT_EQ(b.ledger.reads[1].names, (std::set<std::pair<uint64_t, std::string>>{{1, "w"}}));
+  EXPECT_EQ(b.ledger.reads[1].names, (std::set<std::pair<TableId, std::string>>{{1, "w"}}));
   b.tell_read(1, Ledger::Agreed{{theirs}, {{1, "w", 800, "a"}}});
   EXPECT_EQ(b.met("a"), Store::Inserted::duplicate);
   EXPECT_EQ(b.met("b", {"w"}), Store::Inserted::duplicate);

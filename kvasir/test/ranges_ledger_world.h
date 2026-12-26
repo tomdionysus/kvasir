@@ -47,7 +47,7 @@ struct LedgerBed {
     if (!slot.one) {
       slot.registers = world.registers(at);
       slot.one = std::make_unique<RangesLedger>(
-          *slot.registers, executor(), RangesLedger::Settings{}, [](uint64_t table) { return Range{static_cast<dannan::agree::Slot>(table), range_name}; },
+          *slot.registers, executor(), RangesLedger::Settings{}, [](TableId table) { return Range{static_cast<dannan::agree::Slot>(table.low), range_name}; },
           [this, at](const Range& range) -> RangeProposer& { return proposer(at, range); }, world.committer(at),
           [this](const Range& range, const std::string&) { damaged.push_back(range.slot); });
     }
@@ -76,7 +76,7 @@ struct LedgerBed {
   std::optional<Ledger::Agreed> read(size_t at, Ledger::Keys keys) {
     return answer([&](Ledger::Read done) { ledger(at).read(std::move(keys), std::move(done)); });
   }
-  std::optional<Ledger::Agreed> read_table(size_t at, uint64_t table) {
+  std::optional<Ledger::Agreed> read_table(size_t at, TableId table) {
     return answer([&](Ledger::Read done) { ledger(at).read_table(table, std::move(done)); });
   }
   std::optional<Ledger::Agreed> answer(const std::function<void(Ledger::Read)>& ask) {

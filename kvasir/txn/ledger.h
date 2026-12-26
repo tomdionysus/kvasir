@@ -37,10 +37,12 @@ class Ledger {
   // `stamp` is a committed one's commit stamp, zero otherwise.
   using Committed = std::function<void(Answer, uint64_t stamp)>;
 
-  // Rows by table and key, unique names by table and name.
+  // Rows by table and key, unique names by table and name; and tables asked only
+  // whether they are there.
   struct Keys {
     std::set<std::pair<TableId, std::string>> rows;
     std::set<std::pair<TableId, std::string>> names;
+    std::set<TableId> tables = {};
   };
   // One entry for every row and name asked for, there or not, and the counters
   // of every table asked about that has any. But of a table that is not there, never

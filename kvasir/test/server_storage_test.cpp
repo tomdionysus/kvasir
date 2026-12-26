@@ -21,6 +21,7 @@
 #include "dannan/test/fixtures/recording_sink.h"
 #include "dannan/test/fixtures/sim/world.h"
 #include "kvasir/server/storage.h"
+#include "kvasir/test/counting_ids.h"
 
 namespace kvasir::server {
 namespace {
@@ -107,7 +108,7 @@ struct Bed {
                                                          waits.emplace_back(after, held);
                                                          return world.schedule_cancel(after, [held, then = std::move(then)] { then(); });
                                                        },
-                                                       dannan::status::ScopedLogger(log, "storage")});
+                                                       new_id, dannan::status::ScopedLogger(log, "storage")});
   }
   // How many waits are on the clock, or of them how many `after` long: neither
   // run nor cancelled, either of which lets go of what they held.
@@ -162,6 +163,8 @@ struct Bed {
   WorldWallClock clock{world};
   dannan::identity::NodeId self = dannan::identity::NodeId::random(), epoch = dannan::identity::NodeId::random();
   std::shared_ptr<dannan::agree::MemoryStore> acceptors;
+  // Of every start: what one gave is not given again.
+  const txn::NewId new_id = test::counting_ids();
   // This start's hold on them.
   std::shared_ptr<PoweredStore> power;
   std::unique_ptr<Storage> storage;

@@ -30,6 +30,7 @@
 #include "kvasir/protocol/caching_sha2.h"
 #include "kvasir/protocol/messages.h"
 #include "kvasir/server/connection.h"
+#include "kvasir/test/counting_ids.h"
 #include "kvasir/test/driven_session.h"
 
 namespace kvasir::server {
@@ -231,7 +232,7 @@ struct Bed {
   boost::asio::io_context io;
   std::shared_ptr<FakeTransport> transport = std::make_shared<FakeTransport>(io);
   txn::Store rows;
-  catalog::Catalog node{rows};
+  catalog::Catalog node{rows, test::counting_ids()};
   FakeCommits commits{rows};
   dannan::test::SteppedTime time;
   dannan::test::SteppedWall clock;

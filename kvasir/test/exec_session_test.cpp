@@ -22,6 +22,7 @@
 #include "kvasir/catalog/catalog.h"
 #include "kvasir/exec/session.h"
 #include "kvasir/protocol/types.h"
+#include "kvasir/test/counting_ids.h"
 #include "kvasir/test/driven_session.h"
 #include "kvasir/txn/store.h"
 
@@ -44,7 +45,7 @@ txn::Store& node_store() {
 
 // And its catalog.
 catalog::Catalog& node_catalog() {
-  static catalog::Catalog c(node_store());
+  static catalog::Catalog c(node_store(), test::counting_ids());
   return c;
 }
 
@@ -389,7 +390,7 @@ TEST(ExecSession, ParseRecordsItsRefusals) {
 // carries the other with it.
 TEST(ExecSession, TheDatabaseCharacterSet) {
   txn::Store rows;
-  catalog::Catalog cat{rows};
+  catalog::Catalog cat{rows, test::counting_ids()};
   auto s = make(cat, rows);
   using V = std::vector<std::string>;
   const auto pair = [&] { return row(run(s, "SELECT @@character_set_database, @@collation_database")); };
@@ -552,7 +553,7 @@ const Typed longlong_param{f::longlong, binary_set, 21, 0, bin_flag};
 
 struct PreparedBed {
   txn::Store rows;
-  catalog::Catalog node{rows};
+  catalog::Catalog node{rows, test::counting_ids()};
   DrivenSession s;
   explicit PreparedBed(uint16_t collation = 255) : s(registry(), node, rows, wall(), SessionInfo{"root", "10.0.0.1", 7, collation}) {
     for (const char* sql :
@@ -1661,7 +1662,7 @@ TEST(ExecSession, ClockDefaults) {
   } clock;
   clock.ms = 1709210096789;  // 2024-02-29 12:34:56.789 UTC
   txn::Store rows;
-  catalog::Catalog node{rows};
+  catalog::Catalog node{rows, test::counting_ids()};
   DrivenSession s(registry(), node, rows, clock, SessionInfo{"root", "localhost", 1});
   run(s, "CREATE DATABASE c; USE c");
   run(s,
@@ -1743,7 +1744,7 @@ TEST(ExecSession, AGeneratedColumnNameIsCutTo255Bytes) {
 // the first other column (observed on MySQL 8.4.13).
 TEST(ExecSession, DistinctOrdersOnlyByWhatItLists) {
   txn::Store rows;
-  catalog::Catalog node{rows};
+  catalog::Catalog node{rows, test::counting_ids()};
   auto s = make(node, rows);
   run(s, "CREATE DATABASE kv_d");
   run(s, "CREATE TABLE kv_d.t (a INT PRIMARY KEY, b INT, c INT)");
@@ -1820,7 +1821,7 @@ TEST(ExecSession, AnAliasIsTrimmedAndCutWithAWarning) {
 // 8.4.13, 2026-11-16 (lower_case_table_names = 0).
 TEST(ExecSession, Databases) {
   txn::Store rows;
-  catalog::Catalog node{rows};
+  catalog::Catalog node{rows, test::counting_ids()};
   auto s = make(node, rows);
   auto other = make(node, rows);
   const auto expect_refused = [&](const std::string& sql, uint16_t code, const std::string& state, const std::string& message) {
@@ -1930,7 +1931,7 @@ std::vector<Shape> shapes(const Outcome& o) {
 // A session on a node of its own, with database pt current.
 struct TableBed {
   txn::Store rows;
-  catalog::Catalog node{rows};
+  catalog::Catalog node{rows, test::counting_ids()};
   DrivenSession s = make(node, rows);
   TableBed() { run(s, "CREATE DATABASE pt; USE pt"); }
   // Another client of the same node.

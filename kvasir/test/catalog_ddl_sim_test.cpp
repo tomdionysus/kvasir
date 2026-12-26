@@ -17,6 +17,7 @@
 
 #include "kvasir/catalog/catalog.h"
 #include "kvasir/catalog/opening.h"
+#include "kvasir/test/counting_ids.h"
 #include "kvasir/test/ranges_ledger_world.h"
 #include "kvasir/txn/ledger_commits.h"
 
@@ -39,10 +40,11 @@ Table table(const std::string& name) {
 
 struct Bed {
   struct Node {
-    Node(txn::cross_range::LedgerBed& ranges, size_t at) : commits(store, ranges.ledger(at), ranges.executor(), {}, ranges.schedule()) {}
+    Node(txn::cross_range::LedgerBed& ranges, size_t at, const txn::NewId& new_id)
+        : commits(store, ranges.ledger(at), ranges.executor(), {}, ranges.schedule()), catalog(store, new_id) {}
     txn::Store store;
     txn::LedgerCommits commits;
-    Catalog catalog{store};
+    Catalog catalog;
   };
   using Change = std::function<Changed(Catalog&, txn::Transaction&, uint64_t&)>;
 
@@ -54,7 +56,7 @@ struct Bed {
   Node& node(size_t at) {
     auto& one = nodes[at];
     if (!one) {
-      one = std::make_unique<Node>(ranges, at);
+      one = std::make_unique<Node>(ranges, at, new_id);
       Opening opening(ranges.ledger(at), one->store, one->catalog, {}, ranges.schedule());
       bool told = false;
       opening.open([&told](std::optional<std::string> refused) {
@@ -108,6 +110,7 @@ struct Bed {
   }
 
   txn::cross_range::LedgerBed ranges;
+  const txn::NewId new_id = test::counting_ids();
   std::map<size_t, std::unique_ptr<Node>> nodes;
 };
 
@@ -148,7 +151,7 @@ TEST(CatalogDdlSim, ARowForATableAnotherNodeDroppedIsRefused) {
   EXPECT_EQ(told, Answer::table_gone);
   const auto range = b.ranges.read_table(2, held->id);
   ASSERT_TRUE(range);
-  EXPECT_EQ(range->absent, std::vector<uint64_t>{held->id});
+  EXPECT_EQ(range->absent, std::vector<txn::TableId>{held->id});
 }
 
 // Two nodes, one name: one table, and the node refused is left with the other's.

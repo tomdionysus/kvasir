@@ -15,6 +15,7 @@
 #include <vector>
 
 #include "kvasir/catalog/catalog_codec.h"
+#include "kvasir/test/counting_ids.h"
 
 namespace kvasir::catalog {
 namespace {
@@ -54,7 +55,7 @@ struct Bed {
   }
 
   txn::Store store;
-  Catalog c{store};
+  Catalog c{store, test::counting_ids()};
   uint64_t holder = 0;
   size_t dropped = 0;
   std::vector<TableName> missing;
@@ -297,7 +298,7 @@ TEST(CatalogCatalog, AnIdAlreadyHeldIsPassedOver) {
   Bed b;
   ASSERT_EQ(b.create_database(d), Changed::done);
   ASSERT_EQ(b.create_table("d", table("t")), Changed::done);
-  const auto next = b.c.table({"d", "t"})->id + 1;
+  const auto next = b.c.table({"d", "t"})->id.low + 1;
   auto theirs = table("theirs");
   theirs.id = next;
   auto t = b.store.begin();
@@ -306,7 +307,7 @@ TEST(CatalogCatalog, AnIdAlreadyHeldIsPassedOver) {
   ASSERT_TRUE(b.store.commit(t));
   ASSERT_EQ(b.create_table("d", table("ours")), Changed::done);
   EXPECT_EQ(b.c.table({"d", "theirs"})->id, next);
-  EXPECT_GT(b.c.table({"d", "ours"})->id, next);
+  EXPECT_GT(b.c.table({"d", "ours"})->id, txn::TableId(next));
 }
 
 // The kept definition goes by its row: one changed behind the catalog's back,

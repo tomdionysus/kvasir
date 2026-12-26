@@ -180,7 +180,8 @@ class Store {
   // as read; a name one of its rows kept may have been given up elsewhere. The
   // counters of its tables rise to those read, and never fall. A table dropped
   // since stays gone.
-  void settle(Transaction& t, std::vector<AgreedRow> rows, std::vector<AgreedName> names, const std::vector<Counters>& counters = {});
+  void settle(Transaction& t, std::vector<AgreedRow> rows, std::vector<AgreedName> names, const std::vector<Counters>& counters = {},
+              const std::vector<TableId>& absent = {});
   // Drops its writes and frees its locks.
   void rollback(Transaction& t);
   // Marks the start of a statement: what it adds can be undone alone.

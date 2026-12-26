@@ -25,6 +25,7 @@
 #include "kvasir/protocol/messages.h"
 #include "kvasir/server/commands.h"
 #include "kvasir/server/statistics.h"
+#include "kvasir/test/counting_ids.h"
 
 namespace kvasir::server {
 namespace {
@@ -59,7 +60,7 @@ Packet command(uint8_t code, std::string_view body = {}, uint8_t sequence = 0) {
 // What a node hands its connections, for the length of a test.
 struct TestNode {
   txn::Store rows;
-  catalog::Catalog node{rows};
+  catalog::Catalog node{rows, test::counting_ids()};
   SteppedTime time;
   dannan::test::SteppedWall clock;
   NodeStatistics stats{time};

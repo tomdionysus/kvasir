@@ -25,6 +25,7 @@
 #include "kvasir/exec/session.h"
 #include "kvasir/protocol/types.h"
 #include "kvasir/sql/parser.h"
+#include "kvasir/test/counting_ids.h"
 #include "kvasir/test/driven_session.h"
 
 #ifndef KVASIR_DIFFERENTIAL_DIR
@@ -148,7 +149,7 @@ std::vector<std::string> answer(exec::DrivenSession& session, const std::string&
 void run(const std::string& name) {
   static const exec::VariableRegistry registry("ephemeral", "8.4.13-kvasir", "Kvasir - The Distributed Relational Database (in memory, not durable)");
   txn::Store rows;
-  catalog::Catalog node{rows};
+  catalog::Catalog node{rows, test::counting_ids()};
   const dannan::contract::SystemWallClock clock;
   exec::DrivenSession session(registry, node, rows, clock, exec::SessionInfo{"root", "localhost", 1});
   const auto cases = load(name);

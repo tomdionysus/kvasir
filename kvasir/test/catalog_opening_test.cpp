@@ -19,6 +19,7 @@
 #include "dannan/test/fixtures/hand_schedule.h"
 #include "kvasir/catalog/catalog_codec.h"
 #include "kvasir/catalog/opening.h"
+#include "kvasir/test/counting_ids.h"
 
 // Opening over a ledger that holds what each test gives it.
 namespace kvasir::catalog {
@@ -39,7 +40,7 @@ struct Bed : txn::Ledger {
     });
   }
   void read(Keys, Read) override { FAIL() << "opening reads whole tables"; }
-  void read_table(uint64_t table, Read done) override {
+  void read_table(txn::TableId table, Read done) override {
     asked.push_back(table);
     most = std::max(most, ++under_way);
     posted.push_back([this, table, done = std::move(done)] {
@@ -69,7 +70,7 @@ struct Bed : txn::Ledger {
     row(catalog_table, table_key({database, name}), encode_table(table));
     tables[id];
   }
-  void row(uint64_t table, const std::string& key, const std::string& value) {
+  void row(txn::TableId table, const std::string& key, const std::string& value) {
     auto& rows = tables[table].rows;
     std::erase_if(rows, [&](const auto& held) { return held.key == key; });
     rows.push_back({table, key, 7, txn::Row{value}, {}});
@@ -100,15 +101,15 @@ struct Bed : txn::Ledger {
   }
 
   txn::Store store;
-  Catalog catalog{store};
+  Catalog catalog{store, test::counting_ids()};
   // Those that are there, and what each holds.
-  std::map<uint64_t, Agreed> tables;
+  std::map<txn::TableId, Agreed> tables;
   // What making the catalog does, and is answered.
   std::function<void()> birth = [this] { tables[catalog_table]; };
   Answer born = Answer::committed;
   size_t births = 0;
-  std::map<uint64_t, size_t> fails;
-  std::vector<uint64_t> asked;
+  std::map<txn::TableId, size_t> fails;
+  std::vector<txn::TableId> asked;
   std::deque<std::function<void()>> posted;
   size_t under_way = 0, most = 0;
   dannan::test::HandSchedule pauses;
@@ -126,7 +127,7 @@ TEST(CatalogOpening, EveryTableIsOpenedWithItsRowsAndCounters) {
   ASSERT_TRUE(b.store.latest(3, "k"));
   EXPECT_EQ(b.store.latest(3, "k")->row, txn::Row{std::string("v")});
   EXPECT_EQ(b.store.next_auto(3, 1), 41U);
-  EXPECT_EQ(b.asked, (std::vector<uint64_t>{catalog_table, 3, 9}));
+  EXPECT_EQ(b.asked, (std::vector<txn::TableId>{catalog_table, 3, 9}));
 }
 
 TEST(CatalogOpening, AnEmptyCatalogOpensWithNothing) {
@@ -143,7 +144,7 @@ TEST(CatalogOpening, ACatalogNotThereIsMade) {
   Bed b;
   EXPECT_EQ(b.open(), std::nullopt);
   EXPECT_EQ(b.births, 1U);
-  EXPECT_EQ(b.asked, (std::vector<uint64_t>{catalog_table, catalog_table}));
+  EXPECT_EQ(b.asked, (std::vector<txn::TableId>{catalog_table, catalog_table}));
 
   Bed second;
   second.birth = [&second] { second.define("d", "t", 3); };
@@ -173,7 +174,7 @@ TEST(CatalogOpening, ATableTheCatalogNamesThatIsNotThereRefusesTheOpening) {
   b.tables.erase(3);
   EXPECT_EQ(b.open(), "cannot read table 'd.t': the catalog names it, but its rows are lost");
   EXPECT_EQ(b.births, 0U);
-  EXPECT_EQ(b.asked, (std::vector<uint64_t>{catalog_table, 3}));
+  EXPECT_EQ(b.asked, (std::vector<txn::TableId>{catalog_table, 3}));
 }
 
 TEST(CatalogOpening, ATableNotToBeHadYetIsAskedForAgain) {

@@ -13,6 +13,7 @@
 #include <map>
 #include <optional>
 #include <string>
+#include <utility>
 #include <vector>
 
 #include "dannan/contract/thread_safety.h"
@@ -38,6 +39,8 @@ struct Database {
   // The defaults its tables take.
   std::string charset;
   std::string collation;
+  // Given when it is made, and its own for as long as it lives.
+  txn::TableId id = {};
   friend bool operator==(const Database&, const Database&) = default;
 };
 
@@ -53,7 +56,8 @@ inline constexpr txn::TableId catalog_table = 0;
 
 class Catalog {
  public:
-  explicit Catalog(txn::Store& store) : _store(store) {}
+  // `new_id` gives what is made its identity.
+  Catalog(txn::Store& store, txn::NewId new_id) : _store(store), _new_id(std::move(new_id)) {}
 
   // What a change came to. Only `done` wrote anything; after `locked` the
   // caller rolls `t` back, waits for `holder` and starts again.
@@ -100,6 +104,7 @@ class Catalog {
   bool remove_table(txn::Transaction& t, const TableName& name, txn::TableId id, uint64_t& holder);
 
   txn::Store& _store;
+  const txn::NewId _new_id;
   mutable dannan::contract::Mutex _mutex;
   // By the table's key, each good while its row's stamp is the one it had.
   mutable std::map<std::string, Decoded> _decoded DANNAN_GUARDED_BY(_mutex);

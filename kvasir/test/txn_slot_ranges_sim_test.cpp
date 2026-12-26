@@ -29,7 +29,7 @@ const dannan::agree::Name catalog_name{'c'};
 const Range catalog_range{1, catalog_name};
 
 // Table `id`'s range: in slot 1 when it is odd and slot 2 when it is even.
-Range home(uint64_t id) { return {static_cast<dannan::agree::Slot>(id % 2 ? 1 : 2), {'r', static_cast<uint8_t>(id)}}; }
+Range home(TableId id) { return {static_cast<dannan::agree::Slot>(id.low % 2 ? 1 : 2), {'r', static_cast<uint8_t>(id.low)}}; }
 
 struct Bed {
   World::Over<SlotRanges> ranges(size_t at) {
