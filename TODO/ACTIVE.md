@@ -126,9 +126,9 @@ Nothing is built or run against it yet. In order, waiting on nobody:
    `ARefusedCommitKeepsMySqlsWords`. Next: read both, mend, put it on the feature
    branch after the identities, remove both worktrees.
    Then a node's start (the map's item 4), read for and its shape settled
-   (Decisions, "A node's start, its shape"); no test or code yet. Next: a detached
-   worktree `build/wt-start` off bad2565, red tests first, then a queue behind
-   `build/refusals-queue.txt`.
+   (Decisions, "A node's start, its shape"); no test or code yet. The worktree is
+   `build/wt-start`, detached at bad2565, unchanged. Next: the red tests there, then
+   the code, then a queue behind `build/refusals-queue.txt`.
 4. Red tests from the paper's text over the fake: not founded; cut off, and a
    cut-off member that restarts must serve; `directory_recovering` stopping only
    what needs a birth or an ending; `set_reformed` before the first answer; the standing hold
@@ -756,6 +756,16 @@ later; no needless round trip; nothing needs all members. What they mean here:
 - DROP TABLE needs no rows, so it does not read the table. SHOW CREATE TABLE does, for
   its AUTO_INCREMENT. To check while writing: information_schema, and
   `LedgerCommits`' settle.
+- The store itself refuses to touch the rows, names or counters of a table marked
+  unread, by an exception that names the table; the session undoes the statement and
+  passes it on. Why there and not at the session's lookups of a table: there are many
+  of those, and one forgotten would read an unread table as empty. Only a table marked
+  so is refused: one the store has never heard of behaves as before.
+- The reader of tables is a port among the node's services, its adapter shaped as
+  `LedgerCommits` is: on the ledger's executor, one read shared, tried again after a
+  pause, a deadline, stopped before the ledger goes, the answer posted to the client's
+  executor. `Opening` keeps the catalog, its making, and the refusal of a damaged
+  definition; its tests on reading every table become the reader's, none deleted.
 - A catalog that cannot be read still refuses the start, until a cut-off member can
   read it from its own disk (Dannan's and Dagda's 4f line).
 
