@@ -55,7 +55,7 @@ struct Bed {
     run();
   }
   void send_wide(uint64_t expected_in_two = 0) {
-    wide.commit({{one, {{"a", 0, "v"}}}, {two, {{"b", expected_in_two, "v"}}}}, [this](Wide answer, uint64_t) { wide_told.push_back(answer); });
+    wide.commit({{one, {{"a", 0, "v"}}}, {two, {{"b", expected_in_two, "v"}}}}, [this](Wide answer, uint64_t, const std::string&) { wide_told.push_back(answer); });
     run();
   }
 
@@ -215,7 +215,7 @@ TEST(RangeCommitters, ACommitOverRangesOneNotThereIsToldSo) {
     SCOPED_TRACE(other);
     Bed b;
     b.wide.commit({{one, {made(), {"a", 0, "v"}}}, {two, {{"b", other == std::string("rival") ? 7u : 0u, "v"}}}},
-                  [&b](Wide answer, uint64_t) { b.wide_told.push_back(answer); });
+                  [&b](Wide answer, uint64_t, const std::string&) { b.wide_told.push_back(answer); });
     b.registers.began(0, true);
     b.run();
     ASSERT_EQ(b.registers.calls.size(), 2u);

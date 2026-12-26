@@ -50,8 +50,9 @@ class CrossRangeCommitter {
   enum class Answer : uint8_t { committed, refused, unknown, unavailable, absent, too_many_ranges };
   // `stamp` is a committed one's commit stamp, zero otherwise: a session's next
   // snapshot is taken no lower, so that it sees its own commits whatever its
-  // node's clock says.
-  using Done = std::function<void(Answer, uint64_t stamp)>;
+  // node's clock says. `why` says, for a person, why an unavailable one was not
+  // taken: of several ranges, the first that was not. Empty where nobody said.
+  using Done = std::function<void(Answer, uint64_t stamp, std::string why)>;
 
   // Every range in a slot, told once on the committer's executor: all of those
   // there when it was asked, read strictly and never from a copy that may be
@@ -105,7 +106,7 @@ class CrossRangeCommitter {
                uint64_t commit_stamp, std::function<void(std::string)> done);
   void lay(const std::shared_ptr<Commit>& commit);
   void laid(const std::shared_ptr<Commit>& commit);
-  void answer(const std::shared_ptr<Commit>& commit, Answer answer, uint64_t stamp = 0);
+  void answer(const std::shared_ptr<Commit>& commit, Answer answer, uint64_t stamp = 0, std::string why = {});
 
   Registers& _registers;
   boost::asio::any_io_executor _executor;

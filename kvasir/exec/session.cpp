@@ -1056,7 +1056,7 @@ void Session::commit_first() {
   if (_deciding) throw CommitNeeded();
 }
 
-std::optional<Outcome> Session::commit_answered(txn::Commits::Answer answer) {
+std::optional<Outcome> Session::commit_answered(txn::Commits::Answer answer, const std::string&) {
   auto kept = std::exchange(_kept, {});
   const bool ran = !std::holds_alternative<std::monostate>(kept);
   const auto redefined = std::exchange(_redefined, {});

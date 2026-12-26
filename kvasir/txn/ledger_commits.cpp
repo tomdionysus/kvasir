@@ -56,10 +56,10 @@ void LedgerCommits::send(const std::shared_ptr<Commit>& commit) {
   commit->wait = _schedule(_settings.deadline, [waiting = std::weak_ptr<Commit>(commit)] {
     if (const auto open = waiting.lock()) tell(open, Answer::unknown);
   });
-  _ledger.commit(std::move(commit->writes), [this, commit](Ledger::Answer answer, uint64_t stamp) { decided(commit, answer, stamp); });
+  _ledger.commit(std::move(commit->writes), [this, commit](Ledger::Answer answer, uint64_t stamp, std::string why) { decided(commit, answer, stamp, std::move(why)); });
 }
 
-void LedgerCommits::decided(const std::shared_ptr<Commit>& commit, Ledger::Answer answer, uint64_t stamp) {
+void LedgerCommits::decided(const std::shared_ptr<Commit>& commit, Ledger::Answer answer, uint64_t stamp, std::string) {
   unwait(*commit);
   switch (answer) {
     case Ledger::Answer::committed:
@@ -123,10 +123,10 @@ void LedgerCommits::unwait(Commit& commit) {
   if (const auto wait = std::exchange(commit.wait, {})) wait();
 }
 
-void LedgerCommits::tell(const std::shared_ptr<Commit>& commit, Answer answer) {
+void LedgerCommits::tell(const std::shared_ptr<Commit>& commit, Answer answer, std::string why) {
   if (!commit->done) return;
   const auto client = std::exchange(commit->client, {});
-  boost::asio::post(client, [done = std::exchange(commit->done, {}), answer] { done(answer); });
+  boost::asio::post(client, [done = std::exchange(commit->done, {}), answer, why = std::move(why)] { done(answer, why); });
 }
 
 }  // namespace kvasir::txn

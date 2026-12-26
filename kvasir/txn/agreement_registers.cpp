@@ -80,15 +80,15 @@ void AgreementRegisters::read(const Range& range, Deadline deadline, Done done) 
   _agreement.read(_space, range.slot, {range.name}, set->nodes, set->version, {}, deadline, _executor, telling(std::move(done)));
 }
 
-void AgreementRegisters::begin(dannan::agree::Slot slot, uint64_t lifetime, Deadline deadline, std::function<void(std::shared_ptr<Transaction>)> done) {
+void AgreementRegisters::begin(dannan::agree::Slot slot, uint64_t lifetime, Deadline deadline, std::function<void(std::shared_ptr<Transaction>, std::string why)> done) {
   const auto set = _locate(slot);
-  if (!set) return boost::asio::post(_executor, [done = std::move(done)] { done(nullptr); });
+  if (!set) return boost::asio::post(_executor, [done = std::move(done)] { done(nullptr, {}); });
   dannan::agree::Agreement::TxnOptions options;
   options.now = _now;
   options.lifetime = lifetime;
   _agreement.txn_begin(_space, slot, set->nodes, set->version, std::move(options), deadline, _executor,
                        [executor = _executor, done = std::move(done)](std::shared_ptr<dannan::agree::Agreement::Transaction> begun, dannan::agree::Outcome) {
-                         done(begun ? std::make_shared<Begun>(std::move(begun), executor) : nullptr);
+                         done(begun ? std::make_shared<Begun>(std::move(begun), executor) : nullptr, {});
                        });
 }
 

@@ -58,7 +58,7 @@ void CrossRangeCommitter::commit(std::map<Range, std::vector<RowWrite>> writes, 
   // Counted before anything is begun: nothing past the bound is laid.
   if (commit->slots().size() > dannan::agree::max_txn_parts) return answer(commit, Answer::too_many_ranges);
   _registers.begin(commit->parts.front().range.slot, _settings.lifetime, _settings.deadline,
-                   [this, commit](std::shared_ptr<Registers::Transaction> transaction) {
+                   [this, commit](std::shared_ptr<Registers::Transaction> transaction, const std::string&) {
                      // No record: nothing was laid, so nothing took effect.
                      if (!transaction) return answer(commit, Answer::unavailable);
                      commit->transaction = std::move(transaction);
@@ -103,8 +103,8 @@ void CrossRangeCommitter::laid(const std::shared_ptr<Commit>& commit) {
   });
 }
 
-void CrossRangeCommitter::answer(const std::shared_ptr<Commit>& commit, Answer answer, uint64_t stamp) {
-  boost::asio::post(_executor, [commit, answer, stamp] { commit->done(answer, stamp); });
+void CrossRangeCommitter::answer(const std::shared_ptr<Commit>& commit, Answer answer, uint64_t stamp, std::string why) {
+  boost::asio::post(_executor, [commit, answer, stamp, why = std::move(why)] { commit->done(answer, stamp, why); });
 }
 
 void CrossRangeCommitter::finish(dannan::agree::Slot slot, const RangeState::Intent& met, std::function<void(Met)> done) {

@@ -35,10 +35,12 @@ class RangeCommitter {
   // (Verdict::absent). Refused, unavailable and absent took no effect.
   enum class Answer : uint8_t { committed, refused, unknown, unavailable, absent };
   // `stamp` is a committed one's commit stamp, zero otherwise: the version its
-  // rows now have.
+  // rows now have. `why` says, for a person, why an unavailable one was not taken;
+  // empty where nobody said.
   struct Told {
     Answer answer = Answer::unknown;
     uint64_t stamp = 0;
+    std::string why = {};
     friend bool operator==(const Told&, const Told&) = default;
   };
   using Done = std::function<void(std::vector<Told>)>;

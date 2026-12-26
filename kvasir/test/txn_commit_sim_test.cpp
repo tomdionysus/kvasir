@@ -215,7 +215,7 @@ class Schedule {
   void after(uint64_t ms, std::function<void()> task) { _world.after(ms, std::move(task)); }
   // The same through the node's proposer, in a batch, by the schedule's path.
   void submit(Transaction& transaction, size_t from) {
-    proposer(from).submit(transaction.commit.writes, [this, &transaction](Answer answer, uint64_t stamp) { answered(transaction, answer, stamp); });
+    proposer(from).submit(transaction.commit.writes, [this, &transaction](Answer answer, uint64_t stamp, const std::string&) { answered(transaction, answer, stamp); });
   }
   Answer end_of(const Transaction& transaction) {
     until([&] { return transaction.answer.has_value(); }, "a commit's answer");

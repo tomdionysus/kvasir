@@ -130,11 +130,11 @@ void RangesLedger::commit(Store::Prepared writes, Committed done) {
     if (counters.next_row_id > 0) range.push_back({row_id_counter, 0, std::nullopt, counters.next_row_id});
   }
   for (const auto& [table, header] : headers) ranges[_home(table)].push_back(header_write(header));
-  if (ranges.empty()) return boost::asio::post(_executor, [done = std::move(done)] { done(Answer::committed, 0); });
+  if (ranges.empty()) return boost::asio::post(_executor, [done = std::move(done)] { done(Answer::committed, 0, {}); });
   if (ranges.size() > 1)
-    return _across.commit(std::move(ranges), [done = std::move(done)](CrossRangeCommitter::Answer answer, uint64_t stamp) { done(answer_of(answer), stamp); });
+    return _across.commit(std::move(ranges), [done = std::move(done)](CrossRangeCommitter::Answer answer, uint64_t stamp, const std::string&) { done(answer_of(answer), stamp, {}); });
   auto& [range, rows] = *ranges.begin();
-  _proposer(range).submit(std::move(rows), [done = std::move(done)](RangeProposer::Answer answer, uint64_t stamp) { done(answer_of(answer), stamp); });
+  _proposer(range).submit(std::move(rows), [done = std::move(done)](RangeProposer::Answer answer, uint64_t stamp, const std::string&) { done(answer_of(answer), stamp, {}); });
 }
 
 void RangesLedger::read(Keys keys, Read done) {

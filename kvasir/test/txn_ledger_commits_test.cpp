@@ -58,11 +58,11 @@ struct Bed {
   void insert(const std::string& key, const std::string& value, std::vector<std::string> unique = {}) {
     auto t = std::make_unique<Transaction>(store.begin());
     ASSERT_EQ(store.insert(*t, 1, key, std::move(unique), Row{value}, nullptr), Store::Inserted::inserted);
-    commits.commit(std::move(t), client_io.get_executor(), [this](Commits::Answer a) { told.push_back(a); });
+    commits.commit(std::move(t), client_io.get_executor(), [this](Commits::Answer a, const std::string&) { told.push_back(a); });
     run();
   }
   void decide(size_t which, Ledger::Answer answer, uint64_t stamp = 0) {
-    ledger.committed.at(which)(answer, stamp);
+    ledger.committed.at(which)(answer, stamp, {});
     run();
   }
   void tell_read(size_t which, std::optional<Ledger::Agreed> agreed) {
@@ -94,7 +94,7 @@ TEST(LedgerCommits, ACommitIsAnsweredOnceItsRowsAreSeen) {
   EXPECT_EQ(b.ledger.commits[0].names.at(0).name, "u");
   EXPECT_TRUE(b.told.empty());
   EXPECT_EQ(b.met("a"), Store::Inserted::locked);
-  b.ledger.committed.at(0)(Ledger::Answer::committed, 700);
+  b.ledger.committed.at(0)(Ledger::Answer::committed, 700, {});
   // Seen before the client hears of it, which is never inline.
   EXPECT_TRUE(b.told.empty());
   EXPECT_EQ(b.met("a"), Store::Inserted::duplicate);
@@ -151,10 +151,10 @@ TEST(LedgerCommits, TheAnswerIsPostedOnceAndNeverInline) {
   Bed b;
   auto t = std::make_unique<Transaction>(b.store.begin());
   ASSERT_EQ(b.store.insert(*t, 1, "a", {}, Row{"v"}, nullptr), Store::Inserted::inserted);
-  b.commits.commit(std::move(t), b.client_io.get_executor(), [&](Commits::Answer a) { b.told.push_back(a); });
+  b.commits.commit(std::move(t), b.client_io.get_executor(), [&](Commits::Answer a, const std::string&) { b.told.push_back(a); });
   EXPECT_TRUE(b.told.empty());
   b.ledger_io.run();
-  b.ledger.committed.at(0)(Ledger::Answer::committed, 700);
+  b.ledger.committed.at(0)(Ledger::Answer::committed, 700, {});
   EXPECT_TRUE(b.told.empty());
   b.run();
   EXPECT_EQ(b.told, Answers{Commits::Answer::committed});
@@ -183,7 +183,7 @@ TEST(LedgerCommits, ACommitThatLostATableIsRefusedWhole) {
   ASSERT_EQ(b.store.insert(*t, 1, "a", {}, Row{"v"}, nullptr), Store::Inserted::inserted);
   ASSERT_EQ(b.store.insert(*t, 2, "b", {}, Row{"v"}, nullptr), Store::Inserted::inserted);
   b.store.drop_table(1);
-  b.commits.commit(std::move(t), b.client_io.get_executor(), [&](Commits::Answer a) { b.told.push_back(a); });
+  b.commits.commit(std::move(t), b.client_io.get_executor(), [&](Commits::Answer a, const std::string&) { b.told.push_back(a); });
   b.run();
   EXPECT_EQ(b.told, Answers{Commits::Answer::table_gone});
   auto next = b.store.begin();
@@ -196,7 +196,7 @@ TEST(LedgerCommits, ATableDroppedBeforeItRefusesItAndNothingIsSent) {
   auto t = std::make_unique<Transaction>(b.store.begin());
   ASSERT_EQ(b.store.insert(*t, 1, "a", {}, Row{"1"}, nullptr), Store::Inserted::inserted);
   b.store.drop_table(1);
-  b.commits.commit(std::move(t), b.client_io.get_executor(), [&](Commits::Answer a) { b.told.push_back(a); });
+  b.commits.commit(std::move(t), b.client_io.get_executor(), [&](Commits::Answer a, const std::string&) { b.told.push_back(a); });
   EXPECT_TRUE(b.told.empty());
   b.run();
   EXPECT_EQ(b.told, Answers{Commits::Answer::table_gone});
@@ -251,7 +251,7 @@ TEST(LedgerCommits, ATableAnUnknownCommitMadeIsThereIfItsRangeIs) {
     auto t = std::make_unique<Transaction>(b.store.begin());
     ASSERT_EQ(b.store.insert(*t, 9, "t", {}, Row{"t"}, nullptr), Store::Inserted::inserted);
     b.store.make_table(*t, 1);
-    b.commits.commit(std::move(t), b.client_io.get_executor(), [&](Commits::Answer a) { b.told.push_back(a); });
+    b.commits.commit(std::move(t), b.client_io.get_executor(), [&](Commits::Answer a, const std::string&) { b.told.push_back(a); });
     b.run();
     b.decide(0, Ledger::Answer::unknown);
     ASSERT_EQ(b.ledger.reads.size(), 1u);
@@ -277,7 +277,7 @@ TEST(LedgerCommits, ATableAnUnknownCommitDroppedIsGoneIfItsRangeIs) {
     auto t = std::make_unique<Transaction>(b.store.begin());
     ASSERT_TRUE(b.store.remove(*t, 9, "t"));
     b.store.unmake_table(*t, 1);
-    b.commits.commit(std::move(t), b.client_io.get_executor(), [&](Commits::Answer a) { b.told.push_back(a); });
+    b.commits.commit(std::move(t), b.client_io.get_executor(), [&](Commits::Answer a, const std::string&) { b.told.push_back(a); });
     b.run();
     b.decide(0, Ledger::Answer::unknown);
     ASSERT_EQ(b.ledger.reads.size(), 1u);
@@ -364,11 +364,11 @@ TEST(LedgerCommits, NothingOfTheClientsIsKeptOnceItIsAnswered) {
   ASSERT_EQ(b.store.insert(*t, 1, "a", {}, Row{"1"}, nullptr), Store::Inserted::inserted);
   // Its context has work for as long as anybody holds it.
   b.commits.commit(std::move(t), boost::asio::require(b.client_io.get_executor(), boost::asio::execution::outstanding_work.tracked),
-                   [&](Commits::Answer a) { b.told.push_back(a); });
+                   [&](Commits::Answer a, const std::string&) { b.told.push_back(a); });
   b.ledger_io.run();
   b.client_io.poll();
   EXPECT_FALSE(b.client_io.stopped());
-  b.ledger.committed.at(0)(Ledger::Answer::committed, 700);
+  b.ledger.committed.at(0)(Ledger::Answer::committed, 700, {});
   b.client_io.poll();
   EXPECT_EQ(b.told, Answers{Commits::Answer::committed});
   EXPECT_TRUE(b.client_io.stopped());

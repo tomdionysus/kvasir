@@ -344,7 +344,7 @@ CommandStep CommandPhase::resume() {
   return settle(query(pending.text));
 }
 
-CommandStep CommandPhase::commit_answered(txn::Commits::Answer answer) {
+CommandStep CommandPhase::commit_answered(txn::Commits::Answer answer, const std::string&) {
   CommandStep step;
   if (!_pending || _pending->lock) return step;
   _sequence = _pending->sequence;

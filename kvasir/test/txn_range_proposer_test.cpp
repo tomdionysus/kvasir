@@ -31,7 +31,7 @@ struct HeldCommitter final : RangeCommitter {
 struct Bed {
   void submit(const std::string& key) { submit(std::vector<RowWrite>{{key, 0, "v"}}); }
   void submit(std::vector<RowWrite> writes) {
-    proposer.submit(std::move(writes), [this](RangeProposer::Answer answer, uint64_t) { told.push_back(answer); });
+    proposer.submit(std::move(writes), [this](RangeProposer::Answer answer, uint64_t, const std::string&) { told.push_back(answer); });
   }
   void run() {
     io.restart();

@@ -54,13 +54,13 @@ class LedgerCommits final : public Commits {
  private:
   struct Commit;
   void send(const std::shared_ptr<Commit>& commit);
-  void decided(const std::shared_ptr<Commit>& commit, Ledger::Answer answer, uint64_t stamp);
+  void decided(const std::shared_ptr<Commit>& commit, Ledger::Answer answer, uint64_t stamp, std::string why);
   void settle(const std::shared_ptr<Commit>& commit);
   void read(const std::shared_ptr<Commit>& commit, std::optional<Ledger::Agreed> agreed);
   // Takes back what it waits for.
   static void unwait(Commit& commit);
   // Tells the client, unless it has been told.
-  static void tell(const std::shared_ptr<Commit>& commit, Answer answer);
+  static void tell(const std::shared_ptr<Commit>& commit, Answer answer, std::string why = {});
 
   Store& _store;
   Ledger& _ledger;

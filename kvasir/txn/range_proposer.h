@@ -35,8 +35,8 @@ namespace kvasir::txn {
 class RangeProposer {
  public:
   using Answer = RangeCommitter::Answer;
-  // `stamp` is a committed one's commit stamp, zero otherwise.
-  using Done = std::function<void(Answer, uint64_t stamp)>;
+  // `stamp` and `why` are RangeCommitter::Told's.
+  using Done = std::function<void(Answer, uint64_t stamp, std::string why)>;
 
   struct Settings {
     // A batch waits this long for more commits, then goes.

@@ -118,7 +118,7 @@ class World {
   };
   Race race(const std::string& key, uint64_t ms) {
     Race race;
-    committer(0).commit(in_slots({{1, {{key, 0, "across"}}}, {2, {{key, 0, "across"}}}}), [&](Answer a, uint64_t) { race.across = a; });
+    committer(0).commit(in_slots({{1, {{key, 0, "across"}}}, {2, {{key, 0, "across"}}}}), [&](Answer a, uint64_t, const std::string&) { race.across = a; });
     _world.after(ms, [&] { range_one(1).commit({{{key, 0, "alone"}}}, [&](std::vector<RangeCommitter::Told> told) { race.alone = told.at(0).answer; }); });
     _world.run_until([&] { return race.across && race.alone; }, 1'000'000);
     return race;
@@ -157,7 +157,7 @@ class World {
   }
   std::optional<Answer> commit_ranges(size_t at, std::map<Range, std::vector<RowWrite>> writes) {
     std::optional<Answer> answer;
-    committer(at).commit(std::move(writes), [&](Answer a, uint64_t stamp) {
+    committer(at).commit(std::move(writes), [&](Answer a, uint64_t stamp, const std::string&) {
       answer = a;
       _told = stamp;
     });

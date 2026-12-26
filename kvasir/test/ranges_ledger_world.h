@@ -60,7 +60,7 @@ struct LedgerBed {
 
   Told commit(size_t at, Store::Prepared writes) {
     std::optional<Told> told;
-    ledger(at).commit(std::move(writes), [&](Ledger::Answer answer, uint64_t stamp) { told = Told(answer, stamp); });
+    ledger(at).commit(std::move(writes), [&](Ledger::Answer answer, uint64_t stamp, const std::string&) { told = Told(answer, stamp); });
     EXPECT_FALSE(told) << "answered inline";
     world.sim().run_until([&] { return told.has_value(); }, 1'000'000);
     return told.value_or(Told(Ledger::Answer::unknown, 1));

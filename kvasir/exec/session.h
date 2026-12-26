@@ -192,7 +192,7 @@ class Session : private VariableSource {
   // SqlError thrown; or nothing, for one that commits before it does anything
   // (BEGIN, DDL), which is to be run again. Throws SqlError, recorded: 1213
   // refused, the transaction rolled back whole; 1180 when it cannot be told.
-  std::optional<Outcome> commit_answered(txn::Commits::Answer answer);
+  std::optional<Outcome> commit_answered(txn::Commits::Answer answer, const std::string& why = {});
 
   // After LockWaitNeeded: waits for the holder, `wake` being called once on
   // the thread that frees it (it must only post). False for a deadlock: this

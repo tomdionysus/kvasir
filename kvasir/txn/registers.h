@@ -94,8 +94,8 @@ class Registers {
   virtual void read(const Range& range, Deadline deadline, Done done) = 0;
 
   // Begins a transaction, its record in `slot`; none when it could not be
-  // written. Others may abort it `lifetime` stamp units on.
-  virtual void begin(dannan::agree::Slot slot, uint64_t lifetime, Deadline deadline, std::function<void(std::shared_ptr<Transaction>)> done) = 0;
+  // written, and then why not. Others may abort it `lifetime` stamp units on.
+  virtual void begin(dannan::agree::Slot slot, uint64_t lifetime, Deadline deadline, std::function<void(std::shared_ptr<Transaction>, std::string why)> done) = 0;
   // Where the transaction an intent names stands, and its commit stamp when it is
   // committed; no state when it could not be learnt. A pending one commits above
   // `snapshot` from then on.

@@ -149,13 +149,13 @@ class FakeCommits : public txn::Commits {
     _done = std::move(done);
     if (!hold) decide(Answer::committed);
   }
-  void decide(Answer answer) {
+  void decide(Answer answer, const std::string& why = {}) {
     ASSERT_TRUE(_done);
     if (answer == Answer::committed)
       EXPECT_TRUE(_rows.commit(*_transaction));
     else
       _rows.rollback(*_transaction);
-    boost::asio::post(_executor, [done = std::exchange(_done, nullptr), answer] { done(answer); });
+    boost::asio::post(_executor, [done = std::exchange(_done, nullptr), answer, why] { done(answer, why); });
   }
   bool hold = false;
 

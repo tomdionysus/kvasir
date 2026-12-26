@@ -70,7 +70,7 @@ void Opening::again(const Wanted& wanted, size_t tried, bool now) {
 void Opening::make_catalog(const Wanted& wanted, size_t tried) {
   txn::Store::Prepared birth;
   birth.tables.push_back({wanted.table, true});
-  _ledger.commit(std::move(birth), [this, wanted, tried](txn::Ledger::Answer answer, uint64_t) {
+  _ledger.commit(std::move(birth), [this, wanted, tried](txn::Ledger::Answer answer, uint64_t, const std::string&) {
     if (_stopped) return;
     again(wanted, tried, answer == txn::Ledger::Answer::committed || answer == txn::Ledger::Answer::refused);
   });

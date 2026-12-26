@@ -57,7 +57,7 @@ class FakeRegisters final : public Registers {
     calls.push_back({range, [this, change = std::move(change)](auto current) { return change(current, ++stamp); }, std::move(done)});
   }
   void read(const Range& range, Deadline, Done done) override { calls.push_back({range, nullptr, std::move(done)}); }
-  void begin(dannan::agree::Slot slot, uint64_t, Deadline, std::function<void(std::shared_ptr<Transaction>)> done) override {
+  void begin(dannan::agree::Slot slot, uint64_t, Deadline, std::function<void(std::shared_ptr<Transaction>, std::string)> done) override {
     dannan::agree::TxnId id;
     id.bytes[7] = ++_ids;
     begun.push_back({std::make_shared<FakeTransaction>(*this, id, slot), std::move(done)});
@@ -96,10 +96,10 @@ class FakeRegisters final : public Registers {
   void end(size_t which, Told told) {
     boost::asio::post(_executor, [done = std::exchange(calls.at(which).done, nullptr), told = std::move(told)] { done(told); });
   }
-  // Whether a transaction's record could be written.
+  // Whether a transaction's record could be written: not, for the reason lose() gives.
   void began(size_t which, bool written) {
     auto& one = begun.at(which);
-    boost::asio::post(_executor, [done = std::exchange(one.second, nullptr), transaction = written ? one.first : nullptr] { done(transaction); });
+    boost::asio::post(_executor, [done = std::exchange(one.second, nullptr), transaction = written ? one.first : nullptr] { done(transaction, transaction ? "" : "no majority"); });
   }
   void decided(size_t which, dannan::agree::TxnOutcome outcome) {
     boost::asio::post(_executor, [done = std::exchange(decides.at(which).second, nullptr), outcome = std::move(outcome)] { done(outcome); });
@@ -117,7 +117,7 @@ class FakeRegisters final : public Registers {
     Done done;
   };
   std::vector<Call> calls;
-  std::vector<std::pair<std::shared_ptr<Transaction>, std::function<void(std::shared_ptr<Transaction>)>>> begun;
+  std::vector<std::pair<std::shared_ptr<Transaction>, std::function<void(std::shared_ptr<Transaction>, std::string)>>> begun;
   // Each commit of a record: what it must follow, and its answer.
   std::vector<std::pair<uint64_t, std::function<void(dannan::agree::TxnOutcome)>>> decides;
   std::vector<std::vector<dannan::agree::Slot>> aborted;

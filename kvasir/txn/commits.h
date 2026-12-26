@@ -11,6 +11,7 @@
 #include <cstdint>
 #include <functional>
 #include <memory>
+#include <string>
 
 #include "kvasir/txn/store.h"
 
@@ -31,7 +32,9 @@ class Commits {
   // not because another came first; or too_many_ranges, the same but sure to be again, because it writes more ranges than one
   // commit can (CrossRangeCommitter::Answer says why, and until when).
   enum class Answer : uint8_t { committed, refused, table_gone, unknown, unavailable, too_many_ranges };
-  using Done = std::function<void(Answer)>;
+  // `why` says, for a person, why an unavailable one was not taken; empty where
+  // nobody said.
+  using Done = std::function<void(Answer, std::string why)>;
 
   virtual ~Commits() = default;
 

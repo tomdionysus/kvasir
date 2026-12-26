@@ -36,7 +36,7 @@ struct Bed : txn::Ledger {
     ++births;
     posted.push_back([this, done = std::move(done)] {
       if (birth) birth();
-      done(born, born == Answer::committed ? 7 : 0);
+      done(born, born == Answer::committed ? 7 : 0, {});
     });
   }
   void read(Keys, Read) override { FAIL() << "opening reads whole tables"; }

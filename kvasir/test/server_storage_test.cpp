@@ -133,7 +133,7 @@ struct Bed {
     auto t = std::make_unique<txn::Transaction>(storage->rows().begin());
     write(*t);
     std::optional<Answer> told;
-    storage->commits().commit(std::move(t), world.io.get_executor(), [&](Answer answer) { told = answer; });
+    storage->commits().commit(std::move(t), world.io.get_executor(), [&](Answer answer, const std::string&) { told = answer; });
     world.run_until([&] { return told && storage->commits().unsettled() == 0; }, 1'000'000);
     return told;
   }
@@ -247,7 +247,7 @@ TEST(ServerStorage, ACommitOfTwoRangesCutOffIsWholeOrNotAtAll) {
     std::optional<Answer> told;
     const auto power = b.power;
     power->cut_after(keeps);
-    b.storage->commits().commit(std::move(writing), b.world.io.get_executor(), [&](Answer answer) { told = answer; });
+    b.storage->commits().commit(std::move(writing), b.world.io.get_executor(), [&](Answer answer, const std::string&) { told = answer; });
     b.world.run_until([&] { return power->off() || told; }, 1'000'000);
     const bool committed = told == Answer::committed;
     ASSERT_EQ(b.start(), std::nullopt) << keeps;
@@ -272,7 +272,7 @@ TEST(ServerStorage, AStoppedStorageTellsItsCommits) {
   auto writing = std::make_unique<txn::Transaction>(b.storage->rows().begin());
   b.write_both(*writing);
   std::optional<Answer> told;
-  b.storage->commits().commit(std::move(writing), b.world.io.get_executor(), [&](Answer answer) { told = answer; });
+  b.storage->commits().commit(std::move(writing), b.world.io.get_executor(), [&](Answer answer, const std::string&) { told = answer; });
   ASSERT_TRUE(b.world.run_until([&] { return b.storage->commits().unsettled() == 1; }, 1000));
   ASSERT_FALSE(told);
   b.storage->stop();
@@ -290,7 +290,7 @@ TEST(ServerStorage, AStoppedStorageLeavesNoWait) {
   auto writing = std::make_unique<txn::Transaction>(b.storage->rows().begin());
   uint64_t holder = 0;
   ASSERT_EQ(b.storage->catalog().create_database(*writing, {"d", "utf8mb4", "utf8mb4_bin"}, holder), Changed::done);
-  b.storage->commits().commit(std::move(writing), b.world.io.get_executor(), [](Answer) {});
+  b.storage->commits().commit(std::move(writing), b.world.io.get_executor(), [](Answer, const std::string&) {});
   ASSERT_TRUE(b.world.run_until([&] { return b.live(deadline) == 1 && b.live(window) == 1; }, 1000));
   b.storage->stop();
   EXPECT_EQ(b.live(deadline), 0u);

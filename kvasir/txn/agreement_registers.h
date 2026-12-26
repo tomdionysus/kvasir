@@ -38,7 +38,7 @@ class AgreementRegisters final : public Registers {
   void change(const Range& range, dannan::agree::Change change, std::optional<uint64_t> raise, Deadline deadline, Done done) override;
   void change_stamped(const Range& range, dannan::agree::StampedChange change, Deadline deadline, Done done) override;
   void read(const Range& range, Deadline deadline, Done done) override;
-  void begin(dannan::agree::Slot slot, uint64_t lifetime, Deadline deadline, std::function<void(std::shared_ptr<Transaction>)> done) override;
+  void begin(dannan::agree::Slot slot, uint64_t lifetime, Deadline deadline, std::function<void(std::shared_ptr<Transaction>, std::string why)> done) override;
   void state(const RangeState::Intent& intent, uint64_t snapshot, Deadline deadline,
              std::function<void(std::optional<dannan::agree::TxnState>, uint64_t commit_stamp)> done) override;
   void finish(dannan::agree::Slot slot, const RangeState::Intent& met, Resolver resolver, Deadline deadline,

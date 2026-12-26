@@ -34,8 +34,9 @@ class Ledger {
   // there; or too_many_ranges, before anything
   // was begun. All but committed and unknown took no effect.
   enum class Answer : uint8_t { committed, refused, unknown, unavailable, absent, too_many_ranges };
-  // `stamp` is a committed one's commit stamp, zero otherwise.
-  using Committed = std::function<void(Answer, uint64_t stamp)>;
+  // `stamp` is a committed one's commit stamp, zero otherwise. `why` says, for a
+  // person, why an unavailable one was not taken; empty where nobody said.
+  using Committed = std::function<void(Answer, uint64_t stamp, std::string why)>;
 
   // Rows by table and key, unique names by table and name; and tables asked only
   // whether they are there.

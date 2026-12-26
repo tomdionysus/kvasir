@@ -203,8 +203,8 @@ TEST(TxnRangesLedgerSim, ARowIsNotTakenByATableBeingDropped) {
     dropped.tables = {{2, false}};
     put(row, 2, "a", "x", "n");
     std::optional<Told> drop, insert;
-    b.world.sim().after(8, [&] { b.ledger(0).commit(dropped, [&](Ledger::Answer answer, uint64_t stamp) { drop = Told(answer, stamp); }); });
-    b.world.sim().after(ms, [&] { b.ledger(1).commit(row, [&](Ledger::Answer answer, uint64_t stamp) { insert = Told(answer, stamp); }); });
+    b.world.sim().after(8, [&] { b.ledger(0).commit(dropped, [&](Ledger::Answer answer, uint64_t stamp, const std::string&) { drop = Told(answer, stamp); }); });
+    b.world.sim().after(ms, [&] { b.ledger(1).commit(row, [&](Ledger::Answer answer, uint64_t stamp, const std::string&) { insert = Told(answer, stamp); }); });
     b.world.sim().run_until([&] { return drop && insert; }, 1'000'000);
     ASSERT_TRUE(drop && insert);
     b.world.settle();
@@ -248,7 +248,7 @@ TEST(TxnRangesLedgerSim, CountersRiseAndRefuseNobody) {
   put(second, 1, "b", "y", "m");
   second.counters.push_back({1, 5, 7});
   std::vector<Ledger::Answer> told;
-  const auto tell = [&](Ledger::Answer answer, uint64_t) { told.push_back(answer); };
+  const auto tell = [&](Ledger::Answer answer, uint64_t, const std::string&) { told.push_back(answer); };
   b.ledger(0).commit(first, tell);
   b.ledger(1).commit(second, tell);
   b.world.sim().run_until([&] { return told.size() == 2; }, 1'000'000);
@@ -384,7 +384,7 @@ TEST(TxnRangesLedgerSim, ARefusedCommitLeavesTheStoreWithWhatTheRangesHold) {
   auto t = std::make_unique<Transaction>(store.begin());
   ASSERT_EQ(store.insert(*t, 1, "a", {"m"}, Row{"mine"}, nullptr), Store::Inserted::inserted);
   std::optional<Commits::Answer> told;
-  commits.commit(std::move(t), b.executor(), [&](Commits::Answer answer) { told = answer; });
+  commits.commit(std::move(t), b.executor(), [&](Commits::Answer answer, const std::string&) { told = answer; });
   b.world.sim().run_until([&] { return told && commits.unsettled() == 0; }, 1'000'000);
   EXPECT_EQ(told, Commits::Answer::refused);
   ASSERT_EQ(commits.unsettled(), 0u);

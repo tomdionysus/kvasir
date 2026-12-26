@@ -73,7 +73,7 @@ struct Bed {
     auto t = std::make_unique<txn::Transaction>(n.store.begin());
     uint64_t holder = 0;
     ASSERT_EQ(change(n.catalog, *t, holder), Changed::done);
-    n.commits.commit(std::move(t), ranges.executor(), [&told](Answer answer) { told = answer; });
+    n.commits.commit(std::move(t), ranges.executor(), [&told](Answer answer, const std::string&) { told = answer; });
   }
   bool run_until(const std::function<bool()>& done) {
     ranges.world.sim().run_until(done, 1'000'000);
@@ -141,7 +141,7 @@ TEST(CatalogDdlSim, ARowForATableAnotherNodeDroppedIsRefused) {
   const auto insert = [&](std::optional<Answer>& told) {
     auto t = std::make_unique<txn::Transaction>(behind.store.begin());
     ASSERT_EQ(behind.store.insert(*t, held->id, "k", {}, txn::Row{std::string("v")}, nullptr), txn::Store::Inserted::inserted);
-    behind.commits.commit(std::move(t), b.ranges.executor(), [&told](Answer answer) { told = answer; });
+    behind.commits.commit(std::move(t), b.ranges.executor(), [&told](Answer answer, const std::string&) { told = answer; });
     EXPECT_TRUE(b.run_until([&] { return told && behind.commits.unsettled() == 0; }));
   };
   ASSERT_EQ(b.commit(0, Bed::drop_database("d")), Answer::committed);

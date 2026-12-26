@@ -34,7 +34,7 @@ void StepwiseCommitter::commit(std::vector<std::vector<RowWrite>> commits, Done 
   batch->commits = std::move(commits);
   batch->done = std::move(done);
   if (batch->commits.empty()) return answer(batch);
-  _registers.begin(_settings.range.slot, _settings.lifetime, _settings.deadline, [this, batch](std::shared_ptr<Registers::Transaction> transaction) {
+  _registers.begin(_settings.range.slot, _settings.lifetime, _settings.deadline, [this, batch](std::shared_ptr<Registers::Transaction> transaction, const std::string&) {
     // No record: nothing was laid, so nothing took effect.
     if (!transaction) return answer(batch);
     batch->transaction = std::move(transaction);

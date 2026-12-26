@@ -95,7 +95,7 @@ class CommandPhase {
   std::unique_ptr<txn::Transaction> take_commit() { return _session.take_commit(); }
   // How it ended: the statement's reply, or the statement run now that what it
   // had to commit first is, which may wait again.
-  CommandStep commit_answered(txn::Commits::Answer answer);
+  CommandStep commit_answered(txn::Commits::Answer answer, const std::string& why = {});
 
  private:
   struct Pending {
