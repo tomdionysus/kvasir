@@ -125,7 +125,7 @@ reference before they are written.
 
 | Reason | What Kvasir does |
 |---|---|
-| `change_pending` | tries again until the statement's own deadline, then 1297 |
+| `change_pending` | as the next row; see below |
 | `no_majority`, `lease_wait`, `arriving`, `not_caught_up`, `joining`, `leaving` | 1297 at once; a commit 1180 |
 | `directory_recovering` | only a birth or an end of a register table: 1297. Everything else goes on |
 | `not_founded` | no statement is served; the refusal names the found command |
@@ -134,6 +134,12 @@ reference before they are written.
 | `capability_missing`, `version_refused`, `format_not_read`, `options_differ` | 1296; a fault in an upgrade |
 | `space_ending`, `domain_ended` | the catalog is read again: 1146 if the table went |
 | outcome not known | 1180 saying so; settled in the background, as built |
+
+`change_pending` is told only by a register that holds an intent of Dannan's own
+change over several sets (4f, 4.7). Kvasir's wide commits do not use it: their
+intents lie in Kvasir's own values and are met and finished by Kvasir. So none of its
+registers can hold one, and no retry is built for it. That is to be looked at again if
+Kvasir ever asks Dannan for such a change.
 
 ## Events, and the copy in memory
 
@@ -176,8 +182,7 @@ which ranges a slot holds, if the record can name the ranges it laid in.
 3. A commit laid before a DROP finishes; one after it is refused.
 4. Two nodes make one name: one wins, and the loser leaves no range behind.
 5. A left-over `making` row: the cleaner and the slow maker, both ways round.
-6. `change_pending` clears before the deadline: the statement succeeds. It does
-   not: 1297 at the deadline and not before.
+6. Each reason reaches the client by its name: a commit's 1180 says which.
 7. `directory_recovering`: rows commit, a default CREATE TABLE commits, one with
    its own count is refused.
 8. Not founded: no statement is served.
@@ -190,7 +195,7 @@ which ranges a slot holds, if the record can name the ranges it laid in.
 
 1. The absent range, and birth in CREATE TABLE. It is right on today's Dannan too.
 2. Random identities.
-3. Refusals by name, and `change_pending`.
+3. Refusals by name.
 4. Start: the catalog first, ranges when asked for.
 5. The register tables, events and hold, over fakes until Dannan's step 7.
 6. Splits.
