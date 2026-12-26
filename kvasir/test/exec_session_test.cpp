@@ -4863,15 +4863,16 @@ struct UnreadBed : CommitBed {
 
 TEST(ExecSessionUnread, EveryStatementThatNeedsTheRowsWaitsForThem) {
   UnreadBed b;
-  for (const char* sql : {"SELECT * FROM t", "SELECT * FROM t FOR UPDATE", "SELECT o.a FROM other o LEFT JOIN t ON o.a = t.a", "SELECT (SELECT COUNT(*) FROM t)",
-                          "INSERT INTO t VALUES (1)", "REPLACE INTO t VALUES (1)", "INSERT INTO other SELECT a FROM t", "UPDATE t SET a = 5", "DELETE FROM t",
-                          "SHOW CREATE TABLE t"})
+  for (const char* sql : {"SELECT * FROM t", "SELECT * FROM t FOR UPDATE", "SELECT o.a FROM other o LEFT JOIN t ON o.a = t.a",
+                          "SELECT (SELECT COUNT(*) FROM t)", "INSERT INTO t VALUES (1)", "REPLACE INTO t VALUES (1)", "INSERT INTO other SELECT a FROM t",
+                          "UPDATE t SET a = 5", "DELETE FROM t", "SHOW CREATE TABLE t"})
     EXPECT_TRUE(b.unread(sql)) << sql;
 }
 
 TEST(ExecSessionUnread, WhatNeedsNoRowsWaitsForNone) {
   UnreadBed b;
-  for (const char* sql : {"SELECT * FROM other", "SHOW TABLES", "SHOW COLUMNS FROM t", "SELECT TABLE_NAME FROM information_schema.TABLES"}) EXPECT_FALSE(b.unread(sql)) << sql;
+  for (const char* sql : {"SELECT * FROM other", "SHOW TABLES", "SHOW COLUMNS FROM t", "SELECT TABLE_NAME FROM information_schema.TABLES"})
+    EXPECT_FALSE(b.unread(sql)) << sql;
   EXPECT_EQ(b.raw.prepare(b.raw.parse("SELECT a FROM t WHERE a = ?", true)).columns.size(), 1u);
   EXPECT_FALSE(b.unread("DROP TABLE t"));
 }
@@ -4930,7 +4931,6 @@ TEST(ExecSessionUnread, ATableThatCannotBeReadIsAnsweredByName) {
   EXPECT_EQ(away.code(), 1297);
   EXPECT_STREQ(away.what(), "Got temporary error 1 'the rows of `pt`.`t` cannot be read now (no majority)' from Kvasir");
 }
-
 
 TEST(ExecSessionCommit, AWriteIsAnsweredAndSeenOnlyOnceItIsDecided) {
   CommitBed b;

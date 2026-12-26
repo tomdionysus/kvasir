@@ -20,6 +20,7 @@
 #include "kvasir/test/counting_ids.h"
 #include "kvasir/test/ranges_ledger_world.h"
 #include "kvasir/txn/ledger_commits.h"
+#include "kvasir/txn/ledger_tables.h"
 
 // DDL over the ranges (TODO/2026-12-24-storage-design.md, "DDL as commits"):
 // each node's catalog over its own store, their commits decided by the
@@ -41,9 +42,12 @@ Table table(const std::string& name) {
 struct Bed {
   struct Node {
     Node(txn::cross_range::LedgerBed& ranges, size_t at, const txn::NewId& new_id)
-        : commits(store, ranges.ledger(at), ranges.executor(), {}, ranges.schedule()), catalog(store, new_id) {}
+        : commits(store, ranges.ledger(at), ranges.executor(), {}, ranges.schedule()),
+          tables(store, ranges.ledger(at), ranges.executor(), {}, ranges.schedule()),
+          catalog(store, new_id) {}
     txn::Store store;
     txn::LedgerCommits commits;
+    txn::LedgerTables tables;
     Catalog catalog;
   };
   using Change = std::function<Changed(Catalog&, txn::Transaction&, uint64_t&)>;
@@ -51,7 +55,7 @@ struct Bed {
   // A slot for each table made: a table's home is the slot of its id.
   Bed() { ranges.world.with_slots(32); }
 
-  // Its store filled from the ranges when it is first asked for, as a node's is
+  // Its catalog read from the ranges when it is first asked for, as a node's is
   // when it opens.
   Node& node(size_t at) {
     auto& one = nodes[at];
@@ -66,6 +70,13 @@ struct Bed {
       EXPECT_TRUE(run_until([&told] { return told; }));
     }
     return *one;
+  }
+  // A table's rows read, as they are when a statement first needs them.
+  std::optional<txn::Tables::Answer> read(size_t at, txn::TableId id) {
+    std::optional<txn::Tables::Answer> told;
+    node(at).tables.read(id, ranges.executor(), [&told](txn::Tables::Answer answer, const std::string&) { told = answer; });
+    EXPECT_TRUE(run_until([&told] { return told.has_value(); }));
+    return told;
   }
   // Written, and its commit under way.
   void start(size_t at, const Change& change, std::optional<Answer>& told) {
@@ -138,6 +149,7 @@ TEST(CatalogDdlSim, ARowForATableAnotherNodeDroppedIsRefused) {
   auto& behind = b.node(1);
   const auto held = behind.catalog.table({"d", "t"});
   ASSERT_TRUE(held);
+  ASSERT_EQ(b.read(1, held->id), txn::Tables::Answer::read);
   const auto insert = [&](std::optional<Answer>& told) {
     auto t = std::make_unique<txn::Transaction>(behind.store.begin());
     ASSERT_EQ(behind.store.insert(*t, held->id, "k", {}, txn::Row{std::string("v")}, nullptr), txn::Store::Inserted::inserted);
