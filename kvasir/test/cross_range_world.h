@@ -28,7 +28,7 @@
 #include "kvasir/txn/range_committer.h"
 #include "kvasir/txn/snapshot_reader.h"
 
-// Three nodes under Dannan's simulator, running its real Agreement and
+// Three nodes, unless a test asks for fewer, under Dannan's simulator, running its real Agreement and
 // transactions, with Kvasir's committers and readers on top.
 namespace kvasir::txn::cross_range {
 
@@ -56,7 +56,13 @@ inline RowWrite of_header(RowWrite::Header what) {
 
 class World {
  public:
-  explicit World(uint64_t seed = 1, sim::NetworkFaults misbehaving = faults()) : _world(seed), _cluster(_world, 3, misbehaving, true) {}
+  // Nothing lost, and every message a millisecond on its way.
+  static sim::NetworkFaults faults() {
+    sim::NetworkFaults faults;
+    faults.max_delay_ms = 1;
+    return faults;
+  }
+  explicit World(uint64_t seed = 1, sim::NetworkFaults misbehaving = faults(), size_t nodes = 3) : _world(seed), _cluster(_world, nodes, misbehaving, true) {}
   // Every node started again, before any work, with a slot table of `count`:
   // the simulator's is small, so founding it is cheap.
   void with_slots(uint32_t count) {
@@ -350,11 +356,6 @@ class World {
 
  private:
   static constexpr uint64_t lifetime = 10'000;
-  static sim::NetworkFaults faults() {
-    sim::NetworkFaults faults;
-    faults.max_delay_ms = 1;
-    return faults;
-  }
 
   sim::World _world;
   sim::Cluster _cluster;

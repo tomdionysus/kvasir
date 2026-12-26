@@ -33,6 +33,7 @@ add_executable(kvasir_tests
   server_commands_test.cpp
   server_connection_test.cpp
   server_mysql_client_test.cpp
+  server_storage_nodes_test.cpp
   server_storage_test.cpp
   server_node_settings_test.cpp
   server_pool_checker_test.cpp

@@ -26,6 +26,7 @@
 #include "kvasir/server/alone.h"
 #include "kvasir/server/storage.h"
 #include "kvasir/test/counting_ids.h"
+#include "kvasir/test/fake_events.h"
 
 namespace kvasir::server {
 namespace {
@@ -34,6 +35,7 @@ using Answer = txn::Commits::Answer;
 using Changed = catalog::Catalog::Changed;
 using dannan::agree::Bytes, dannan::agree::Held, dannan::agree::Name, dannan::agree::Slot;
 namespace sim = dannan::test::sim;
+using test::FakeEvents;
 
 struct WorldWallClock final : dannan::contract::WallClock {
   explicit WorldWallClock(const sim::World& of) : world(of) {}
@@ -87,32 +89,6 @@ class PoweredStore final : public dannan::agree::AcceptorStore {
   const std::shared_ptr<dannan::agree::MemoryStore> _of;
   std::optional<uint64_t> _left;
   bool _off = false;
-};
-
-// Tells the node what the test says, on the ranges' executor as it is asked to.
-struct FakeEvents final : txn::ClusterEvents {
-  dannan::contract::Cancel subscribe(Told of) override {
-    EXPECT_FALSE(told) << "subscribed twice";
-    ++subscriptions;
-    told = std::move(of);
-    return [this] { told = nullptr; };
-  }
-  std::optional<std::string> waiting() const override { return waits_for; }
-  std::optional<std::string> cut_off() const override { return std::nullopt; }
-  std::optional<std::string> lost(Slot slot) const override {
-    const auto found = losses.find(slot);
-    return found == losses.end() ? std::nullopt : std::optional(found->second);
-  }
-  void hold_seats(boost::asio::any_io_executor executor, Held held) override {
-    ++holds;
-    boost::asio::post(executor, [held = std::move(held)] { held(std::nullopt); });
-  }
-  size_t holds = 0;
-  std::optional<std::string> waits_for;
-  std::map<Slot, std::string> losses;
-  size_t subscriptions = 0;
-  // While somebody is subscribed.
-  Told told;
 };
 
 // One node on the simulator's clock, started any number of times over the
