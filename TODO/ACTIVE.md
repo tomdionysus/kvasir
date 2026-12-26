@@ -153,6 +153,8 @@ Nothing is built or run against it yet. In order, waiting on nobody:
    code ea0e5b1. `build/events-queue.txt` is started and waits for the reform's queue
    to end (logs `build/events-red.log` and `events-green.log`).
    `LedgerTables.ATableIsOpenedUnderTheMarkingItWasAskedFor` may pass in the red.
+   Next, in a new worktree on 56115cf: a first start, a wait and a loss told apart
+   (Decisions, under that name), red first, in `CatalogOpening` and `ServerStorage`.
    Then the other red tests from the paper's text over the fake: not founded; cut off, and a
    cut-off member that restarts must serve; `directory_recovering` stopping only
    what needs a birth or an ending; the standing hold
@@ -943,6 +945,28 @@ that `LedgerTables` must not read the catalog and `Opening` runs again):
   its name is in the catalog, and the error must not itself wait for it.
 - `ClusterEvents` for a node of one, which tells nothing, is a member of `server::Node`
   declared before `_storage`.
+
+### A first start, a wait and a loss told apart (2026-12-26, Kvasir's own; not written)
+
+Found by reading: `Opening` makes a new catalog whenever it finds none. After the
+catalog's set has lost its holders, a node that starts would make an empty one over
+tables that were acknowledged. So:
+
+- `ClusterEvents` answers two questions besides telling events. `waiting()`: why the
+  ranges cannot be used here yet (not founded, joining, the domain not reached here), or
+  nothing. `lost(slot)`: the cause in the set's loss mark, or nothing.
+- An absent catalog is made only where its set carries no loss mark. With one, the
+  opening ends with "the catalog is lost: " and the cause, and nothing is written.
+  The mark, and not the `member` event with the cause founded that the map named: the
+  event is told once, and a node that stopped between it and the making would never
+  make the catalog, while the mark can be read at any start. A strict read that finds
+  nothing in a set with no mark is proof that nothing was there, and the making is
+  conditional, so two nodes that both make it are safe.
+- A read that failed while `waiting()` answers uses up no try and books no pause. The
+  opening logs why once, and reads again when an event is told. It asks on the ranges'
+  executor, where the event comes too, so a wait that ends in between is not missed.
+- An operator's act to begin again without the lost catalog is owed; no code yet.
+- A node of one waits for nothing and has lost nothing.
 
 ### Dannan's contract 2, first headers (2026-12-26)
 
