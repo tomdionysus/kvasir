@@ -16,7 +16,8 @@ LedgerTables::LedgerTables(Store& store, Ledger& ledger, boost::asio::any_io_exe
     : _store(store), _ledger(ledger), _executor(std::move(executor)), _settings(settings), _schedule(std::move(schedule)) {}
 
 void LedgerTables::read(TableId table, boost::asio::any_io_executor executor, Done done) {
-  boost::asio::post(_executor, [this, table, executor = std::move(executor), done = std::move(done)]() mutable { ask(table, std::move(executor), std::move(done)); });
+  boost::asio::post(_executor,
+                    [this, table, executor = std::move(executor), done = std::move(done)]() mutable { ask(table, std::move(executor), std::move(done)); });
 }
 
 void LedgerTables::ask(TableId table, boost::asio::any_io_executor executor, Done done) {

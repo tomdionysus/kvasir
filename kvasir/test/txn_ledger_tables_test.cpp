@@ -74,7 +74,10 @@ struct Bed {
   boost::asio::io_context ledger_io;
   boost::asio::io_context client_io;
   dannan::test::HandSchedule deadlines, pauses;
-  LedgerTables tables{store, ledger, ledger_io.get_executor(), {.at_once = 2, .deadline = 10s, .pause = 500ms},
+  LedgerTables tables{store,
+                      ledger,
+                      ledger_io.get_executor(),
+                      {.at_once = 2, .deadline = 10s, .pause = 500ms},
                       [this](std::chrono::milliseconds after, std::function<void()> task) {
                         EXPECT_TRUE(after == 10s || after == 500ms);
                         return (after == 10s ? deadlines : pauses).schedule()(after, std::move(task));

@@ -269,8 +269,9 @@ struct Bed {
     ConnectionSettings settings;
     settings.server_version = "8.4.13-kvasir";
     settings.connection_id = 7;
-    connection = std::make_shared<Connection>(transport, io.get_executor(), settings,
-                                              NodeServices{variables, node, rows, commits, tables, verifiers, checker, backoff, statistics, time, clock, entropy});
+    connection =
+        std::make_shared<Connection>(transport, io.get_executor(), settings,
+                                     NodeServices{variables, node, rows, commits, tables, verifiers, checker, backoff, statistics, time, clock, entropy});
     connection->start();
     run();
   }

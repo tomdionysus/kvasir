@@ -463,10 +463,10 @@ SqlError Session::table_not_read(txn::TableId table, txn::Tables::Answer answer,
   // The statement is over: what it would have used up is gone with it.
   if (!_in_transaction) _next = {};
   const auto name = name_of(_catalog, table);
-  const auto error = answer == txn::Tables::Answer::lost
-                         ? SqlError(er_tablespace_missing, "HY000", "Tablespace is missing for table " + name + ".")
-                         : SqlError(er_get_temporary_errmsg, "HY000",
-                                    "Got temporary error 1 'the rows of " + name + " cannot be read now" + bracketed(why) + "' from Kvasir");
+  const auto error =
+      answer == txn::Tables::Answer::lost
+          ? SqlError(er_tablespace_missing, "HY000", "Tablespace is missing for table " + name + ".")
+          : SqlError(er_get_temporary_errmsg, "HY000", "Got temporary error 1 'the rows of " + name + " cannot be read now" + bracketed(why) + "' from Kvasir");
   record_error(error.code(), error.what());
   return error;
 }
