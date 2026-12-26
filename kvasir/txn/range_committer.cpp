@@ -28,7 +28,8 @@ StepwiseCommitter::StepwiseCommitter(Registers& registers, boost::asio::any_io_e
 
 void StepwiseCommitter::commit(std::vector<std::vector<RowWrite>> commits, Done done) {
   auto batch = std::make_shared<Batch>();
-  batch->told.assign(commits.size(), Told{Answer::refused});
+  // Until a lay is taken no rival can have come first.
+  batch->told.assign(commits.size(), Told{Answer::unavailable});
   batch->laid.assign(commits.size(), false);
   batch->commits = std::move(commits);
   batch->done = std::move(done);
@@ -51,6 +52,7 @@ void StepwiseCommitter::lay(std::shared_ptr<Batch> batch) {
     for (size_t i = 0; i < batch->commits.size() && i < applied.size(); ++i) {
       batch->laid[i] = applied[i].verdict == Verdict::laid;
       any = any || batch->laid[i];
+      if (!batch->laid[i]) batch->told[i] = Told{Answer::refused};
     }
     if (!any) return abort(batch);
     decide(batch, told.floor);
@@ -59,9 +61,12 @@ void StepwiseCommitter::lay(std::shared_ptr<Batch> batch) {
 
 void StepwiseCommitter::decide(std::shared_ptr<Batch> batch, uint64_t after) {
   batch->transaction->commit({_settings.range.slot}, after, resolver(), _settings.deadline, [this, batch](dannan::agree::TxnOutcome outcome) {
+    const auto told = outcome.committed                                          ? Told{Answer::committed, outcome.commit_stamp}
+                      : outcome.unknown                                          ? Told{Answer::unknown}
+                      : outcome.ended == dannan::agree::TxnEnded::aborted ? Told{Answer::refused}
+                                                                                 : Told{Answer::unavailable};
     for (size_t i = 0; i < batch->commits.size(); ++i)
-      if (batch->laid[i])
-        batch->told[i] = outcome.committed ? Told{Answer::committed, outcome.commit_stamp} : Told{outcome.unknown ? Answer::unknown : Answer::refused};
+      if (batch->laid[i]) batch->told[i] = told;
     answer(batch);
   });
 }
@@ -126,7 +131,7 @@ void StampedCommitter::commit(std::vector<std::vector<RowWrite>> commits, Done d
                               std::vector<Told> told;
                               if (outcome.committed)
                                 for (const auto& applied : decode_applied(outcome.result)) told.push_back(told_of(applied));
-                              told.resize(ids.size(), Told{Answer::refused});
+                              told.resize(ids.size(), Told{Answer::unavailable});
                               answer(ids, std::move(told), done);
                             });
 }
@@ -139,7 +144,8 @@ void StampedCommitter::settle(Ids ids, Done done) {
         const auto state = outcome.value ? decode_range(*outcome.value) : RangeState{};
         for (size_t i = 0; i < ids.size(); ++i) {
           const auto applied = find_applied(state, ids[i]);
-          told[i] = applied ? told_of(*applied) : Told{Answer::refused};
+          // Not there, it never will be: the read is ordered after it.
+          told[i] = applied ? told_of(*applied) : Told{Answer::unavailable};
         }
       } catch (const dannan::net::DecodeError&) {
         // Damaged: nobody can say. Whoever reads the rows to settle

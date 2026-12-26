@@ -23,6 +23,8 @@ struct CrossRangeCommitter::Commit {
     // Told once its lay's change ends.
     bool ended = false;
     bool laid = false;
+    // The range took the lay and refused it: a rival came first.
+    bool refused = false;
   };
   std::vector<Part> parts;
   Done done;
@@ -48,7 +50,7 @@ void CrossRangeCommitter::commit(std::map<Range, std::vector<RowWrite>> writes, 
   commit->done = std::move(done);
   if (writes.empty()) return answer(commit, Answer::committed);
   for (auto& [range, rows] : writes) {
-    if (!_registers.holds(range.slot)) return answer(commit, Answer::refused);
+    if (!_registers.holds(range.slot)) return answer(commit, Answer::unavailable);
     commit->parts.push_back({range, std::move(rows)});
   }
   // Counted before anything is begun: nothing past the bound is laid.
@@ -56,7 +58,7 @@ void CrossRangeCommitter::commit(std::map<Range, std::vector<RowWrite>> writes, 
   _registers.begin(commit->parts.front().range.slot, _settings.lifetime, _settings.deadline,
                    [this, commit](std::shared_ptr<Registers::Transaction> transaction) {
                      // No record: nothing was laid, so nothing took effect.
-                     if (!transaction) return answer(commit, Answer::refused);
+                     if (!transaction) return answer(commit, Answer::unavailable);
                      commit->transaction = std::move(transaction);
                      lay(commit);
                    });
@@ -71,6 +73,7 @@ void CrossRangeCommitter::lay(const std::shared_ptr<Commit>& commit) {
       auto& told = commit->parts[i];
       told.ended = true;
       told.laid = outcome.committed && decode_applied(outcome.result) == std::vector<Applied>{{Verdict::laid}};
+      told.refused = outcome.committed && !told.laid;
       if (told.laid) commit->after = std::max(commit->after, outcome.floor);
       if (++commit->ended == commit->parts.size()) laid(commit);
     });
@@ -81,11 +84,14 @@ void CrossRangeCommitter::laid(const std::shared_ptr<Commit>& commit) {
   const bool every = std::all_of(commit->parts.begin(), commit->parts.end(), [](const auto& part) { return part.laid; });
   if (!every) {
     commit->transaction->abort(commit->slots(), resolver_of(commit));
-    return answer(commit, Answer::refused);
+    // A lay of unknown end is aborted with the rest.
+    const bool refused = std::any_of(commit->parts.begin(), commit->parts.end(), [](const auto& part) { return part.refused; });
+    return answer(commit, refused ? Answer::refused : Answer::unavailable);
   }
   commit->transaction->commit(commit->slots(), commit->after, resolver_of(commit), _settings.deadline, [this, commit](dannan::agree::TxnOutcome outcome) {
     if (outcome.committed) return answer(commit, Answer::committed, outcome.commit_stamp);
-    answer(commit, outcome.unknown ? Answer::unknown : Answer::refused);
+    if (outcome.unknown) return answer(commit, Answer::unknown);
+    answer(commit, outcome.ended == dannan::agree::TxnEnded::aborted ? Answer::refused : Answer::unavailable);
   });
 }
 

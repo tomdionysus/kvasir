@@ -482,6 +482,11 @@ SqlError commit_too_wide() {
   return SqlError(er_error_during_commit, "HY000", "Got error 1 - 'The transaction was rolled back: it writes too many tables at once' during COMMIT");
 }
 
+// Nor here: it would be refused again for as long as the majority is away.
+SqlError commit_unavailable() {
+  return SqlError(er_error_during_commit, "HY000", "Got error 1 - 'The transaction was rolled back: the cluster could not commit it' during COMMIT");
+}
+
 SqlError commit_error(txn::Commits::Answer answer) {
   switch (answer) {
     case txn::Commits::Answer::refused:
@@ -490,6 +495,8 @@ SqlError commit_error(txn::Commits::Answer answer) {
       return definition_changed();
     case txn::Commits::Answer::too_many_ranges:
       return commit_too_wide();
+    case txn::Commits::Answer::unavailable:
+      return commit_unavailable();
     default:
       return commit_unknown();
   }

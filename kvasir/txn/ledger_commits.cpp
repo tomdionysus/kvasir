@@ -70,6 +70,10 @@ void LedgerCommits::decided(const std::shared_ptr<Commit>& commit, Ledger::Answe
       _open.erase(commit);
       return tell(commit, Answer::too_many_ranges);
     case Ledger::Answer::unavailable:
+      // Nobody else changed its rows, and no majority may be there to read them.
+      _store.rollback(*commit->transaction);
+      _open.erase(commit);
+      return tell(commit, Answer::unavailable);
     case Ledger::Answer::refused:
       tell(commit, Answer::refused);
       return settle(commit);
