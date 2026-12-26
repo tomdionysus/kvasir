@@ -122,8 +122,7 @@ struct Bed {
                                                          waits.emplace_back(after, held);
                                                          return world.schedule_cancel(after, [held, then = std::move(then)] { then(); });
                                                        },
-                                                       events,
-                                                       new_id, dannan::status::ScopedLogger(log, "storage")});
+                                                       events, new_id, dannan::status::ScopedLogger(log, "storage")});
   }
   // How many waits are on the clock, or of them how many `after` long: neither
   // run nor cancelled, either of which lets go of what they held.
