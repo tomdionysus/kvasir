@@ -88,12 +88,14 @@ Nothing is built or run against it yet. In order, waiting on nobody:
    Limits: a DROP that meets another node's laid commit is 1213, where MySQL waits; a
    table dropped while a node opens refuses that opening; an ended range's register
    stays, empty.
-   State, 2026-12-26: the unit tests (`txn_range_commit_test.cpp`) and what they need
-   declared (`range_commit.h`: `RowWrite::Header`, `header_key`, `Verdict::absent`) are
-   written in the worktree, uncommitted and unbuilt; the behaviour is not written.
-   Order from here: the answers in
-   `txn_range_committers_test.cpp` (over `FakeRegisters`) and
-   `txn_ledger_commits_test.cpp`; `Store::prepare` naming the tables; then the
+   State, 2026-12-26: red tests written in the worktree, uncommitted and unbuilt, with
+   only what they need declared: the range's own (`txn_range_commit_test.cpp`), the
+   three committers' (`txn_range_committers_test.cpp`; `FakeRegisters::take` can now
+   lose the answer), the proposer's batches (`txn_range_proposer_test.cpp`) and the
+   client's answer (`txn_ledger_commits_test.cpp`). `absent` is in the three `Answer`
+   enums and, until the green step, falls in with `unknown` in the two `answer_of`
+   and in `LedgerCommits::decided`. The behaviour is not written.
+   Order from here: `Store::prepare` naming the tables (`txn_store_test.cpp`); then the
    ledger, opening, slot-range and DDL sims. Two existing tests change with the
    requirement, neither is removed:
    `TxnSlotRangesSim.ASlotsRangesAreWhatTheCatalogHoldsNow` says a dropped table's
@@ -114,6 +116,11 @@ Nothing is built or run against it yet. In order, waiting on nobody:
    - `LedgerCommits`: `absent` rolls back, tells `table_gone`, and reads nothing.
      `LedgerCommits::settle` after a refused or unknown commit must also end when a
      table it wrote is found absent.
+   - The ledger sims: the bed makes its tables with a `Prepared` naming them made,
+     before `coordinator_dies` too, whose bare writes then stand beside the header.
+     `NothingToWriteIsCommitted` and `ACommitWithNoMajorityIsUnavailable` need none.
+     A read names an absent table in `Agreed::absent` (its last member) and gives no
+     row or name of it, so `settle` leaves the store's own as they were.
    - `CatalogOpening`'s bed answers a table nobody defined with an empty `Agreed` and
      fails on any commit: both change for the catalog's birth, and its tables are
      absent unless defined.
