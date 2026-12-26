@@ -81,6 +81,9 @@ class Opening {
 
  private:
   void read(size_t tried);
+  // Whether the cluster is not there yet: the same try is then made again when the
+  // opening is woken.
+  bool wait(size_t tried);
   // After a pause, or at once when `now`.
   void again(size_t tried, bool now);
   void make_catalog(size_t tried);
@@ -94,6 +97,10 @@ class Opening {
   Done _done;
   // Set while the catalog waits to be asked for again.
   dannan::contract::Cancel _pause;
+  // The try to be made when it is woken, while it waits for the cluster.
+  std::optional<size_t> _waiting;
+  // The reason last told.
+  std::optional<std::string> _waits_for;
   bool _stopped = false;
 };
 

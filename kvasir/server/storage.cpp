@@ -93,6 +93,7 @@ void Storage::stop() {
 void Storage::forget(std::optional<dannan::agree::Slot> slot) {
   for (const auto table : _rows.tables())
     if (!slot || home(table).slot == *slot) _rows.forget_table(table);
+  _opening.wake();
 }
 
 txn::Opened Storage::open_table(txn::TableId table, uint64_t marking, txn::Ledger::Agreed agreed) {

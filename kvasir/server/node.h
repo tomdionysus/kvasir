@@ -90,9 +90,10 @@ class Node {
   // The sets of a node of one are never formed again.
   struct NoEvents final : txn::ClusterEvents {
     dannan::contract::Cancel subscribe(Told) override {
-      return [] {  std::optional<std::string> waiting() const override { return std::nullopt; }
-    std::optional<std::string> lost(dannan::agree::Slot) const override { return std::nullopt; }
-  };
+      return [] {
+        std::optional<std::string> waiting() const override { return std::nullopt; }
+        std::optional<std::string> lost(dannan::agree::Slot) const override { return std::nullopt; }
+      };
     }
   };
   NoEvents _events;

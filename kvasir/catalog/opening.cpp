@@ -44,7 +44,10 @@ void Opening::open(Done done) {
   read(1);
 }
 
-void Opening::wake() {}
+void Opening::wake() {
+  if (_stopped || !_waiting) return;
+  read(*std::exchange(_waiting, std::nullopt));
+}
 
 void Opening::stop() {
   _stopped = true;
@@ -65,10 +68,25 @@ void Opening::read(size_t tried) {
       if (opened.how == txn::Opened::How::not_so_marked) return read(tried);
       return finish(opened.how == txn::Opened::How::damaged ? std::optional("cannot read the catalog: " + opened.why) : std::nullopt);
     }
+    if (wait(tried)) return;
+    if (absent) {
+      if (const auto lost = _cluster.lost()) return finish("the catalog is lost: " + *lost);
+    }
     if (tried >= _settings.tries) return finish("cannot read the catalog: tried " + std::to_string(tried) + " times");
     if (absent) return make_catalog(tried);
     again(tried, false);
   });
+}
+
+bool Opening::wait(size_t tried) {
+  auto why = _cluster.waiting();
+  if (!why) return false;
+  _waiting = tried;
+  if (_waits_for != why) {
+    _waits_for = std::move(why);
+    _cluster.waits(*_waits_for);
+  }
+  return true;
 }
 
 void Opening::again(size_t tried, bool now) {
@@ -86,7 +104,8 @@ void Opening::make_catalog(size_t tried) {
   birth.tables.push_back({catalog_table, true});
   _ledger.commit(std::move(birth), [this, tried](txn::Ledger::Answer answer, uint64_t, const std::string&) {
     if (_stopped) return;
-    again(tried, answer == txn::Ledger::Answer::committed || answer == txn::Ledger::Answer::refused);
+    const bool there = answer == txn::Ledger::Answer::committed || answer == txn::Ledger::Answer::refused;
+    if (there || !wait(tried)) again(tried, there);
   });
 }
 

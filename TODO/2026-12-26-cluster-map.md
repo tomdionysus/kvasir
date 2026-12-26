@@ -69,7 +69,18 @@ The rule:
   and nothing is written there. It is never "no rows".
 - The catalog, read again, no longer names it: the table was dropped, 1146.
 - The catalog's own register absent on a founded cluster is the same loss, and is
-  not a first start. The first start is the `member` event with the cause founded.
+  not a first start. What tells them apart is the loss mark of the catalog's set
+  (`txn::ClusterEvents::lost`), not the `member` event with the cause founded, which
+  is told once and is gone after a crash. With no mark, a strict read that finds
+  nothing proves that there was never a catalog, and it is made; with one the node
+  does not open: "the catalog is lost: " and the cause.
+- While the cluster is not there for this node yet (`waiting()`: not founded, joining,
+  the domain not reached) neither a failed read nor an absent catalog says anything:
+  the opening waits, uses up no try, logs each reason once, and reads again when an
+  event is told.
+- For the adapter: the making is sent after the read that found nothing, so a set
+  re-formed with a loss in between must refuse it. It carries the formation read under,
+  or the mark is read again with it; red first.
 
 This also keeps the promise to the coordinator for stage 2, that "not found" for
 something a committed record names is never read as "no such row".

@@ -68,7 +68,7 @@ struct Bed {
     if (!one) {
       one = std::make_unique<Node>(ranges, at, new_id);
       Opening opening(ranges.ledger(at), one->store, {}, ranges.schedule(),
-                    {[] { return std::nullopt; }, [] { return std::nullopt; }, [](const std::string&) {}});
+                      {[] { return std::nullopt; }, [] { return std::nullopt; }, [](const std::string&) {}});
       bool told = false;
       opening.open([&told](std::optional<std::string> refused) {
         told = true;
