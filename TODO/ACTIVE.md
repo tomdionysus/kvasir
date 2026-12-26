@@ -47,8 +47,9 @@ Nothing is built or run against it yet. In order, waiting on nobody:
    `build/wt-conform`, off `feature/storage` at e94a206. Written: the port and its
    adapter (`txn/registers.h`, `txn/agreement_registers.{h,cpp}`), the five range
    classes, `server::Storage` and the tests' beds over them. Its first build
-   (2026-12-26) failed on an include missing from the port, mended in d085cdc; no
-   test of the branch has run. On top, the commit the cluster could not take
+   (2026-12-26) ended with six files failed, every one for an include missing from
+   the port, mended in d085cdc; the rest compiled, nothing linked, and no test of the
+   branch has run. On top, the commit the cluster could not take
    (Decisions, under that name): 68af1b7 carries the answer through and has the fake
    `Registers` and the red tests (`wt-conform` stands here), 6ab1ef4 is the mend
    (`build/wt-mend`, detached). `build/mend2-queue.txt` waits for one core, then runs
@@ -87,8 +88,10 @@ Nothing is built or run against it yet. In order, waiting on nobody:
    Limits: a DROP that meets another node's laid commit is 1213, where MySQL waits; a
    table dropped while a node opens refuses that opening; an ended range's register
    stays, empty.
-   State, 2026-12-26: every file it touches is read, no test or code written.
-   Order: unit tests in `txn_range_commit_test.cpp`; the answers in
+   State, 2026-12-26: the unit tests (`txn_range_commit_test.cpp`) and what they need
+   declared (`range_commit.h`: `RowWrite::Header`, `header_key`, `Verdict::absent`) are
+   written in the worktree, uncommitted and unbuilt; the behaviour is not written.
+   Order from here: the answers in
    `txn_range_committers_test.cpp` (over `FakeRegisters`) and
    `txn_ledger_commits_test.cpp`; `Store::prepare` naming the tables; then the
    ledger, opening, slot-range and DDL sims. Two existing tests change with the
@@ -99,6 +102,24 @@ Nothing is built or run against it yet. In order, waiting on nobody:
    and a missing one loses a write), and `TxnRangesLedgerSim.AWholeTableIsRead` says a
    table never written is empty (it is absent). The ledger beds make their tables
    first. A session already tells `table_gone` as 1213, "Table definition has changed".
+   Found in reading, for the code:
+   - `RangeProposer` keeps commits that share a key out of one batch. Every commit now
+     writes the header's key, so it must count only `make` and `end` as sharing it, or
+     each batch would hold one commit. `made` beside `make` or `end` still waits. A
+     test of its own: two commits to one table's different rows go in one batch.
+   - `StepwiseCommitter::lay` and `CrossRangeCommitter::lay` read any verdict but
+     `laid` as refused, and `told_of` any but committed and unknown: each needs
+     `absent` said. In a commit over several ranges one part absent is `absent`, even
+     beside a part refused: running it again cannot help.
+   - `LedgerCommits`: `absent` rolls back, tells `table_gone`, and reads nothing.
+     `LedgerCommits::settle` after a refused or unknown commit must also end when a
+     table it wrote is found absent.
+   - `CatalogOpening`'s bed answers a table nobody defined with an empty `Agreed` and
+     fails on any commit: both change for the catalog's birth, and its tables are
+     absent unless defined.
+   - `CatalogDdlSim`'s tables go to the slot of their id: only one of its tests has
+     more than the default slots, and a CREATE TABLE now writes the new table's slot
+     too, so the bed needs `with_slots` throughout.
    Then random identities for databases, tables and views in place of numbered ids.
 4. Red tests from the paper's text over the fake: not founded; cut off, and a
    cut-off member that restarts must serve; `change_pending` tried again until
