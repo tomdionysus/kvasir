@@ -195,23 +195,20 @@ Nothing is built or run against it yet. In order, waiting on nobody:
    row ids of a table with no primary key collide the same way, so there nearly every
    concurrent insert is refused. No duplicate is ever committed: the row's key refuses it.
    Shape: Decisions, "Values are drawn in blocks when several nodes write".
-   In hand in `build/wt-blocks` (detached, off `wt-nodes` 197d1f0), WIP commit e315004: the
-   product code of `Store`, `LedgerTables`, `RangesLedger`, `range_commit`, `Storage` and
-   the session is in place, never compiled, and no test of it is written. Next, in order:
-   - The gaps known in it: `draw` declared in `ranges_ledger.h`; `others()` in
-     `server::Alone` (false); `last_value` and `<limits>` in `store.cpp`; the fake ledger in
-     `catalog_opening_test.cpp`, where `draw` was put inside another function's body, and
-     the one in `txn_ledger_tables_test.cpp`, which has none; `Bed` in
+   In hand in `build/wt-blocks` (detached, off `wt-nodes` 197d1f0), WIP commit ed8262b: the
+   product code is in place, its calls declared everywhere, never compiled; no test of it is
+   written. Every table a draw can meet has its range: there are no temporary tables, and
+   CREATE TABLE ... SELECT is refused (1235); whichever adds one of them draws nothing for
+   a table that has none. What is short of values is answered wherever `TableUnread` is
+   already, so the server needs nothing new. Next, in order:
+   - `draw` in the fake ledger of `txn_ledger_tables_test.cpp`; `Bed` in
      `server_storage_nodes_test.cpp` setting `FakeEvents::several` for more than one node.
-   - To check: a CREATE TABLE ... SELECT, if there is one, whose range is not there to
-     draw from before its commit; that every place that answers `TableUnread` asks
-     `Tables` again when it is thrown for values.
    - The tests: two nodes inserting at once into each kind of table both commit; a node of
      one gives the values it gives today, through a restart; the store's blocks (left over,
      explicit values, the option's start, the numbers' end); one draw shared, asked again,
      and its table absent; the range's change; a long INSERT ... SELECT short of values once.
-   - The red tree, `build/wt-blocks-red`: the same tests over the calls without what they
-     do. Then `blocks-queue.txt` behind `nodes-queue.txt`, made from `hold-queue.txt`.
+   - The red tree, `build/wt-blocks-red`: the same tree with `Store::draw_values()` doing
+     nothing and `draw_change()` finding every range absent. Then `blocks-queue.txt` behind `nodes-queue.txt`, made from `hold-queue.txt`.
 
 **Asked, open:** nothing. Draft 4g is answered to entry 131 (text f3dba9e4e561105e), no
 objection; 128 and 130 meet Kvasir's conditions on 124 and 127. All 14 projects have now
