@@ -585,6 +585,20 @@ later; no needless round trip; nothing needs all members. What they mean here:
 - Red first, over the fake; which of Dannan's answers is which name is the
   adapter's alone, so its new contract changes one file.
 
+### Dannan's contract 2, first headers (2026-12-26)
+
+- Declarations only: `dannan/cluster/*.h` on its `feature/contract-2` (875d1233);
+  Dagda's `dagda/context_v10.h` on `feature/cluster-contract` (6ed22b571). Kvasir's
+  port keeps its own shape; the adapter moves to theirs at Dannan's step 7.
+- Corrections sent the same day for `registers.h`, unanswered: the stamp chosen by
+  the engine and handed to the function; a result beside the next value; a floor
+  raised or told by an unstamped change in its own round; a strict read that raises
+  the floor in place of a read at a stamp; what a later read or change says of one
+  whose end was not known. Still to review: the other four headers and Dagda's.
+- Feature branches are free (the maintainer): committed and pushed, design papers
+  with them, the forge mirrored. A merge to `develop`, a tag or a release still
+  waits for a yes. Whether the transaction record stays is with Dannan.
+
 ### DDL waits as MySQL's does (2026-12-25, relayed by the coordinator)
 
 "Wait as MySQL, both steps." A schema change waits for the readers and writers
