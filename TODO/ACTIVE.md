@@ -46,11 +46,13 @@ Nothing is built or run against it yet. In order, waiting on nobody:
    `build/wt-conform`, off `feature/storage` at e94a206. The port and its adapter
    (`txn/registers.h`, `txn/agreement_registers.{h,cpp}`) are written, and the five
    range classes and `server::Storage` are moved onto them (WIP commit, not built).
-   Left: the tests' beds that build those classes (`cross_range_world.h`,
-   `ranges_ledger_world.h`, `txn_commit_sim_test.cpp` `committer()`,
-   `txn_slot_ranges_sim_test.cpp` `ranges()` and its finisher), each class given an
-   `AgreementRegisters` that lives as long as it does, since a simulated restart
-   makes a new agreement; then the fake and its tests; then the build and the 91.
+   The tests' beds build them so too (ca8fe3c); its build and the named tests
+   (`Txn*:ServerStorage*:CatalogDdlSim*:CatalogOpening*:IocCheck*`) wait in the
+   board's line for one core. Left: the fake `Registers`, then the refusals by name:
+   today a commit the cluster could not take (no majority, `change_pending`, not
+   founded, a slot nobody serves) reaches the client as 1213, as if a rival had won,
+   so it is run again for ever; and the node keeps its row locks until the rows can
+   be read again. See Decisions, "A commit the cluster could not take".
    `Registers::holds(slot)` keeps the rule that a slot nobody serves is refused
    before anything is begun. The
    shape: `kvasir/txn/registers.h`, one port of seven calls (change, with an optional
@@ -570,6 +572,18 @@ later; no needless round trip; nothing needs all members. What they mean here:
 - One standing hold for the whole system. No leases. Clusters founded apart are
   not merged: export and import between them is Kvasir's to build and test.
 - `change_pending` is tried again until the statement's own deadline, documented.
+
+### A commit the cluster could not take (2026-12-26, Kvasir's own)
+
+- The port names a refusal (`Registers::Refusal`), and the committers, the ledger
+  and the commits port answer it `unavailable`, apart from `refused`: nothing took
+  effect and no rival won. The commit is rolled back at once, without a read of its
+  rows, so its locks go although no majority is there to read them from. The client
+  gets 1180 saying it was rolled back, never 1213: 1213 tells it to run the
+  transaction again, which without a majority is refused again for ever.
+- `change_pending` is tried again first, until the deadline (above).
+- Red first, over the fake; which of Dannan's answers is which name is the
+  adapter's alone, so its new contract changes one file.
 
 ### DDL waits as MySQL's does (2026-12-25, relayed by the coordinator)
 
