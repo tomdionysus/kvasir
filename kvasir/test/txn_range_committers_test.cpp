@@ -1,0 +1,219 @@
+//
+// Kvasir - The Distributed Relational Database
+//
+// Copyright (C) 2026 Tom Cully <mail@tomcully.com>
+// Licensed under the GNU GPLv3 - see <https://www.gnu.org/licenses/gpl-3.0.html>
+//
+
+// What a commit is told that did not happen. Refused: a rival came first, so it
+// is worth running again. Unavailable: the cluster or this node could not take
+// it, and no rival won. What the committers write is in the simulated tests.
+
+#include <gtest/gtest.h>
+
+#include <boost/asio/io_context.hpp>
+#include <map>
+#include <optional>
+#include <utility>
+#include <vector>
+
+#include "kvasir/test/fake_registers.h"
+#include "kvasir/txn/cross_range_committer.h"
+#include "kvasir/txn/range_committer.h"
+
+namespace kvasir::txn {
+namespace {
+
+using dannan::agree::TxnEnded;
+using Answer = RangeCommitter::Answer;
+using Answers = std::vector<Answer>;
+using Wide = CrossRangeCommitter::Answer;
+
+const Range one{1, {'r'}};
+const Range two{2, {'r'}};
+
+dannan::agree::TxnOutcome ended(TxnEnded how) {
+  dannan::agree::TxnOutcome outcome;
+  outcome.ended = how;
+  outcome.unknown = how == TxnEnded::unknown;
+  return outcome;
+}
+
+struct Bed {
+  void run() {
+    io.restart();
+    io.run();
+  }
+  // A commit of one row to each key, one of them at a version it never had.
+  void send(RangeCommitter& committer, const std::vector<std::pair<std::string, uint64_t>>& rows) {
+    std::vector<std::vector<RowWrite>> commits;
+    for (const auto& [key, expected] : rows) commits.push_back({{key, expected, "v"}});
+    committer.commit(std::move(commits), [this](std::vector<RangeCommitter::Told> all) {
+      ++answered;
+      for (const auto& each : all) told.push_back(each.answer);
+    });
+    run();
+  }
+  void send_wide(uint64_t expected_in_two = 0) {
+    wide.commit({{one, {{"a", 0, "v"}}}, {two, {{"b", expected_in_two, "v"}}}}, [this](Wide answer, uint64_t) { wide_told.push_back(answer); });
+    run();
+  }
+
+  boost::asio::io_context io;
+  FakeRegisters registers{io.get_executor()};
+  StampedCommitter stamped{registers, io.get_executor(), {.range = one}, [] { return uint64_t{1'000'000}; }};
+  StepwiseCommitter stepwise{registers, io.get_executor(), {.range = one}};
+  CrossRangeCommitter wide{registers, io.get_executor(), {}, [](dannan::agree::Slot, auto done) { done(std::nullopt); }};
+  size_t answered = 0;
+  Answers told;
+  std::vector<Wide> wide_told;
+};
+
+TEST(RangeCommitters, AStampedChangeNotTakenIsUnavailable) {
+  Bed b;
+  b.send(b.stamped, {{"a", 0}, {"b", 0}});
+  b.registers.lose(0);
+  b.run();
+  EXPECT_EQ(b.told, (Answers{Answer::unavailable, Answer::unavailable}));
+  // Nothing to settle: it is known.
+  EXPECT_EQ(b.registers.calls.size(), 1u);
+}
+
+TEST(RangeCommitters, ARivalsRowIsRefusedByAStampedChange) {
+  Bed b;
+  b.send(b.stamped, {{"a", 0}, {"b", 7}});
+  b.registers.take(0);
+  b.run();
+  EXPECT_EQ(b.told, (Answers{Answer::committed, Answer::refused}));
+}
+
+// The read is ordered after the change, so one not there never will be.
+TEST(RangeCommitters, AnUnknownStampedChangeNotThereWhenReadIsUnavailable) {
+  Bed b;
+  b.send(b.stamped, {{"a", 0}});
+  b.registers.lose(0, true);
+  b.run();
+  EXPECT_TRUE(b.told.empty());
+  b.registers.take(1);
+  b.run();
+  EXPECT_EQ(b.told, Answers{Answer::unavailable});
+}
+
+TEST(RangeCommitters, AnUnknownStampedChangeThatCannotBeReadStaysUnknown) {
+  Bed b;
+  b.send(b.stamped, {{"a", 0}});
+  b.registers.lose(0, true);
+  b.run();
+  b.registers.lose(1);
+  b.run();
+  EXPECT_EQ(b.told, Answers{Answer::unknown});
+
+  // Damaged, nobody can say either.
+  b.told.clear();
+  b.registers.values[one] = {0xff, 0xff, 0xff};
+  b.send(b.stamped, {{"a", 0}});
+  b.registers.lose(2, true);
+  b.run();
+  b.registers.take(3);
+  b.run();
+  EXPECT_EQ(b.told, Answers{Answer::unknown});
+}
+
+TEST(RangeCommitters, AStepwiseBatchWithNoRecordOrNoLayIsUnavailable) {
+  Bed b;
+  b.send(b.stepwise, {{"a", 0}});
+  b.registers.began(0, false);
+  b.run();
+  EXPECT_EQ(b.told, Answers{Answer::unavailable});
+  EXPECT_TRUE(b.registers.calls.empty());
+
+  // A lay of unknown end is aborted: this node's resolve is ordered after it.
+  for (const bool unknown : {false, true}) {
+    SCOPED_TRACE(unknown);
+    Bed c;
+    c.send(c.stepwise, {{"a", 0}});
+    c.registers.began(0, true);
+    c.run();
+    c.registers.lose(0, unknown);
+    c.run();
+    EXPECT_EQ(c.told, Answers{Answer::unavailable});
+    EXPECT_EQ(c.registers.aborted.size(), 1u);
+  }
+}
+
+// The second commit's row was a rival's whatever becomes of the record.
+TEST(RangeCommitters, AStepwiseDecideIsToldByHowItEnded) {
+  for (const auto& [how, first] : {std::pair{TxnEnded::aborted, Answer::refused}, std::pair{TxnEnded::unreached, Answer::unavailable},
+                                   std::pair{TxnEnded::refused, Answer::unavailable}, std::pair{TxnEnded::unknown, Answer::unknown}}) {
+    SCOPED_TRACE(static_cast<int>(how));
+    Bed b;
+    b.send(b.stepwise, {{"a", 0}, {"b", 7}});
+    b.registers.began(0, true);
+    b.run();
+    b.registers.take(0);
+    b.run();
+    ASSERT_EQ(b.registers.decides.size(), 1u);
+    b.registers.decided(0, ended(how));
+    b.run();
+    EXPECT_EQ(b.told, (Answers{first, Answer::refused}));
+    EXPECT_EQ(b.answered, 1u);
+  }
+}
+
+TEST(RangeCommitters, ASlotNobodyHoldsIsUnavailableAndNothingIsBegun) {
+  Bed b;
+  b.registers.not_held = {2};
+  b.send_wide();
+  EXPECT_EQ(b.wide_told, std::vector{Wide::unavailable});
+  EXPECT_TRUE(b.registers.begun.empty());
+}
+
+TEST(RangeCommitters, ACommitOverRangesWithNoRecordIsUnavailable) {
+  Bed b;
+  b.send_wide();
+  b.registers.began(0, false);
+  b.run();
+  EXPECT_EQ(b.wide_told, std::vector{Wide::unavailable});
+  EXPECT_TRUE(b.registers.calls.empty());
+}
+
+// One lay lost, whichever way: unavailable, unless the other met a rival's row.
+TEST(RangeCommitters, ALayLostOverRangesIsUnavailableUnlessARivalWon) {
+  for (const bool unknown : {false, true}) {
+    for (const bool rival : {false, true}) {
+      SCOPED_TRACE(testing::Message() << unknown << rival);
+      Bed b;
+      b.send_wide(rival ? 7 : 0);
+      b.registers.began(0, true);
+      b.run();
+      ASSERT_EQ(b.registers.calls.size(), 2u);
+      b.registers.lose(0, unknown);
+      b.registers.take(1);
+      b.run();
+      EXPECT_EQ(b.wide_told, std::vector{rival ? Wide::refused : Wide::unavailable});
+      EXPECT_EQ(b.registers.aborted, (std::vector<std::vector<dannan::agree::Slot>>{{1, 2}}));
+      EXPECT_TRUE(b.registers.decides.empty());
+    }
+  }
+}
+
+TEST(RangeCommitters, ADecideOverRangesIsToldByHowItEnded) {
+  for (const auto& [how, answer] : {std::pair{TxnEnded::aborted, Wide::refused}, std::pair{TxnEnded::unreached, Wide::unavailable},
+                                    std::pair{TxnEnded::refused, Wide::unavailable}, std::pair{TxnEnded::unknown, Wide::unknown}}) {
+    SCOPED_TRACE(static_cast<int>(how));
+    Bed b;
+    b.send_wide();
+    b.registers.began(0, true);
+    b.run();
+    b.registers.take(0);
+    b.registers.take(1);
+    b.run();
+    ASSERT_EQ(b.registers.decides.size(), 1u);
+    b.registers.decided(0, ended(how));
+    b.run();
+    EXPECT_EQ(b.wide_told, std::vector{answer});
+  }
+}
+
+}  // namespace
+}  // namespace kvasir::txn

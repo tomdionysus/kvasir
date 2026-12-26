@@ -27,6 +27,8 @@ Ledger::Answer answer_of(RangeProposer::Answer answer) {
       return Ledger::Answer::committed;
     case RangeProposer::Answer::refused:
       return Ledger::Answer::refused;
+    case RangeProposer::Answer::unavailable:
+      return Ledger::Answer::unavailable;
     case RangeProposer::Answer::unknown:
       break;
   }
@@ -39,6 +41,8 @@ Ledger::Answer answer_of(CrossRangeCommitter::Answer answer) {
       return Ledger::Answer::committed;
     case CrossRangeCommitter::Answer::refused:
       return Ledger::Answer::refused;
+    case CrossRangeCommitter::Answer::unavailable:
+      return Ledger::Answer::unavailable;
     case CrossRangeCommitter::Answer::too_many_ranges:
       return Ledger::Answer::too_many_ranges;
     case CrossRangeCommitter::Answer::unknown:

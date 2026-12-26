@@ -361,7 +361,7 @@ class Schedule {
     transaction.answer = answer;
     transaction.stamp = stamp;
     if (answer == Answer::committed) _history.answer(transaction.index, sim::encode_reads(transaction.statements), _world.now_ms());
-    if (answer == Answer::refused) _history.cancel(transaction.index, _world.now_ms());
+    if (answer == Answer::refused || answer == Answer::unavailable) _history.cancel(transaction.index, _world.now_ms());
   }
 
   const Broken _broken;

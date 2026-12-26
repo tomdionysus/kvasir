@@ -4934,6 +4934,17 @@ TEST(ExecSessionCommit, ACommitThatDidNotHappenIsAnError) {
   EXPECT_EQ(r.code, 1180);
   EXPECT_NE(r.message, in_doubt);
 
+  // Nor is one the cluster could not take a deadlock: run again at once, it
+  // would be refused again for as long as the majority is away.
+  ASSERT_TRUE(b.waits("INSERT INTO t VALUES (1)"));
+  const std::string too_wide = r.message;
+  r = b.lose(txn::Commits::Answer::unavailable);
+  EXPECT_EQ(r.code, 1180);
+  EXPECT_EQ(r.sqlstate, "HY000");
+  EXPECT_NE(r.message, in_doubt);
+  EXPECT_NE(r.message, too_wide);
+  EXPECT_EQ(b.seen(), "0");
+
   // One that was to run afterwards does not.
   b.ask("BEGIN");
   b.ask("INSERT INTO t VALUES (1)");

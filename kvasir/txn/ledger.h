@@ -29,9 +29,10 @@ namespace kvasir::txn {
 class Ledger {
  public:
   // Committed; refused, a row or a name not being at the stamp expected, or a
-  // rival's intent being met; unknown; or too_many_ranges, before anything was
-  // begun. All but committed and unknown took no effect.
-  enum class Answer : uint8_t { committed, refused, unknown, too_many_ranges };
+  // rival's intent being met; unknown; unavailable, no rival having won but the
+  // cluster or this node not able to take it; or too_many_ranges, before anything
+  // was begun. All but committed and unknown took no effect.
+  enum class Answer : uint8_t { committed, refused, unknown, unavailable, too_many_ranges };
   // `stamp` is a committed one's commit stamp, zero otherwise.
   using Committed = std::function<void(Answer, uint64_t stamp)>;
 

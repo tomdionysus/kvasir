@@ -238,7 +238,8 @@ TEST(TxnRangesLedgerSim, WhatACommitIsToldIsWhatIsRead) {
         EXPECT_TRUE(there);
         EXPECT_EQ(mine->rows[0].stamp, stamp);
       }
-      if (answer == Ledger::Answer::refused) {
+      EXPECT_NE(answer, Ledger::Answer::refused) << "no rival wrote it";
+      if (answer == Ledger::Answer::unavailable) {
         EXPECT_FALSE(there);
       }
       unknown += answer == Ledger::Answer::unknown;
@@ -252,6 +253,20 @@ TEST(TxnRangesLedgerSim, WhatACommitIsToldIsWhatIsRead) {
   }
   // The cut fell where nobody could tell, or the test showed nothing.
   EXPECT_GT(unknown, 0u);
+}
+
+// Cut off before it began: no rival won, in one range or over two.
+TEST(TxnRangesLedgerSim, ACommitWithNoMajorityIsUnavailable) {
+  Bed b;
+  b.world.cluster().block(1, 0);
+  b.world.cluster().block(2, 0);
+  for (const bool wide : {false, true}) {
+    SCOPED_TRACE(wide);
+    Store::Prepared writes;
+    put(writes, 1, "a", "x", "n");
+    if (wide) put(writes, 2, "a", "x", "n");
+    EXPECT_EQ(b.commit(0, writes).first, Ledger::Answer::unavailable);
+  }
 }
 
 // A node whose store is behind: its commit is refused, and then its store holds

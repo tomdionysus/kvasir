@@ -481,7 +481,7 @@ class ListClients {
     std::map<dannan::agree::Slot, std::vector<RowWrite>> writes;
     for (const auto& [key, written] : me->mine) writes[slot_of(key)].push_back({key, written.expected, print(written.list)});
     _world.committer(me->at).commit(in_slots(std::move(writes)), [this, me](Answer answer, uint64_t stamp) {
-      if (answer == Answer::refused) return cancel(me);
+      if (answer == Answer::refused || answer == Answer::unavailable) return cancel(me);
       if (answer == Answer::committed) {
         ++committed;
         me->last = std::max(me->last, stamp);

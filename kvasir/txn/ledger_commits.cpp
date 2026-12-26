@@ -69,6 +69,7 @@ void LedgerCommits::decided(const std::shared_ptr<Commit>& commit, Ledger::Answe
       _store.rollback(*commit->transaction);
       _open.erase(commit);
       return tell(commit, Answer::too_many_ranges);
+    case Ledger::Answer::unavailable:
     case Ledger::Answer::refused:
       tell(commit, Answer::refused);
       return settle(commit);

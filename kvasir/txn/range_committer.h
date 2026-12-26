@@ -28,10 +28,11 @@ namespace kvasir::txn {
 
 class RangeCommitter {
  public:
-  // How a commit ended: committed, or not (refused by a row's version or a
-  // rival's intent, or aborted before its record committed: it took no
-  // effect), or unknown (it may or may not have taken effect).
-  enum class Answer : uint8_t { committed, refused, unknown };
+  // How a commit ended: committed; refused, a rival having come first (a row's
+  // version, an intent met, the record aborted by another); unknown (it may or
+  // may not have taken effect); or unavailable, when no rival won and the cluster
+  // or this node could not take it. Refused and unavailable took no effect.
+  enum class Answer : uint8_t { committed, refused, unknown, unavailable };
   // `stamp` is a committed one's commit stamp, zero otherwise: the version its
   // rows now have.
   struct Told {

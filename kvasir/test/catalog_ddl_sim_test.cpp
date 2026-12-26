@@ -204,7 +204,8 @@ TEST(CatalogDdlSim, AnUnknownCreateIsSettledToWhatTheRangeHolds) {
     if (told == Answer::committed) {
       EXPECT_TRUE(mine);
     }
-    if (told == Answer::refused) {
+    EXPECT_NE(told, Answer::refused) << "no rival made it";
+    if (told == Answer::unavailable) {
       EXPECT_FALSE(mine);
     }
     unknown += told == Answer::unknown;

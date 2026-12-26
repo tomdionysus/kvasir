@@ -39,12 +39,13 @@ namespace kvasir::txn {
 class CrossRangeCommitter {
  public:
   // How a commit ended: committed; refused (a row's version or a rival's intent
-  // refused a lay, or the record was aborted before it committed: it took no
-  // effect); unknown (it may or may not have taken effect); or too_many_ranges,
+  // refused a lay, or another aborted the record before it committed: it took no
+  // effect); unknown (it may or may not have taken effect); unavailable (no rival
+  // won, but the cluster or this node could not take it: it took no effect); or too_many_ranges,
   // refused before anything was begun, because it writes more ranges than one
   // Dannan transaction holds (`dannan::agree::max_txn_parts` until Dannan 0.17.0
   // lifts it: a temporary difference from MySQL, which has no such bound).
-  enum class Answer : uint8_t { committed, refused, unknown, too_many_ranges };
+  enum class Answer : uint8_t { committed, refused, unknown, unavailable, too_many_ranges };
   // `stamp` is a committed one's commit stamp, zero otherwise: a session's next
   // snapshot is taken no lower, so that it sees its own commits whatever its
   // node's clock says.
@@ -68,8 +69,8 @@ class CrossRangeCommitter {
   CrossRangeCommitter(Registers& registers, boost::asio::any_io_executor executor, Settings settings, Ranges ranges);
 
   // Commits `writes`, each range's rows, whole or not at all; `done` is posted
-  // once, never called inline. A slot the registers do not hold is refused before
-  // anything is begun. The bound of `too_many_ranges` counts slots.
+  // once, never called inline. A slot the registers do not hold makes it
+  // unavailable before anything is begun. The bound of `too_many_ranges` counts slots.
   void commit(std::map<Range, std::vector<RowWrite>> writes, Done done);
 
   // What became of an intent that was met: finished (its transaction is decided,
