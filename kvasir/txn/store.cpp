@@ -216,6 +216,7 @@ std::optional<Store::Prepared> Store::prepare(Transaction& t) {
     dannan::contract::Lock lock(_mutex);
     if (!_refused.contains(t._id)) {
       Prepared out;
+      for (const auto& [table, change] : t._table_changes) out.tables.push_back({table, change.made});
       for (const auto& [table, writes] : t._writes) {
         const auto& rows = _tables[table];
         // Each name whose holder changes, to its new one.

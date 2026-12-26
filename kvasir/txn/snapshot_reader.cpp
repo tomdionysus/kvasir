@@ -7,6 +7,7 @@
 
 #include "kvasir/txn/snapshot_reader.h"
 
+#include <algorithm>
 #include <boost/asio/post.hpp>
 #include <set>
 #include <span>
@@ -32,7 +33,8 @@ struct SnapshotReader::Reading {
   bool again = false;
   bool failed = false;
 
-  bool wanted(const std::string& key) const { return key >= keys.first && (!keys.end || key < *keys.end); }
+  // Whether a row is asked for. The header is judged for itself, whatever is.
+  bool wanted(const std::string& key) const { return key != header_key && key >= keys.first && (!keys.end || key < *keys.end); }
 };
 
 SnapshotReader::SnapshotReader(Registers& registers, boost::asio::any_io_executor executor, Settings settings, Damaged damaged)
@@ -70,7 +72,7 @@ void SnapshotReader::fetch(const std::shared_ptr<Reading>& reading) {
 void SnapshotReader::settle(const std::shared_ptr<Reading>& reading) {
   std::map<dannan::agree::TxnId, RangeState::Intent> met;
   for (const auto& [key, row] : reading->state.rows) {
-    if (!row.intent || !reading->wanted(key) || reading->within.contains(row.intent->id)) continue;
+    if (!row.intent || (key != header_key && !reading->wanted(key)) || reading->within.contains(row.intent->id)) continue;
     if (reading->gone.contains(row.intent->id))
       reading->within[row.intent->id] = false;
     else
@@ -102,12 +104,20 @@ void SnapshotReader::asked(const std::shared_ptr<Reading>& reading) {
     if (reading->rereads++ == _settings.rereads) return answer(reading, std::nullopt);
     return fetch(reading);
   }
+  const auto value_of = [&reading](const std::string& key) {
+    auto seen = read_at(reading->state, key, reading->snapshot);
+    return seen.intent && reading->within.at(seen.intent->id) ? std::move(seen.intent->value) : std::move(seen.value);
+  };
+  // Ended since, its rows at the snapshot are gone too.
+  const auto header = reading->state.rows.find(header_key);
+  const bool ended = header != reading->state.rows.end() && std::any_of(header->second.versions.begin(), header->second.versions.end(), [&](const auto& version) {
+                       return version.stamp > reading->snapshot && !version.value;
+                     });
+  if (ended || !value_of(header_key)) return answer(reading, Found{true, {}});
   Rows rows;
   for (const auto& [key, row] : reading->state.rows) {
     if (!reading->wanted(key)) continue;
-    auto seen = read_at(reading->state, key, reading->snapshot);
-    auto& value = seen.intent && reading->within.at(seen.intent->id) ? seen.intent->value : seen.value;
-    if (value) rows.emplace(key, std::move(*value));
+    if (auto value = value_of(key)) rows.emplace(key, std::move(*value));
   }
   answer(reading, Found{false, std::move(rows)});
 }

@@ -52,7 +52,7 @@ void StepwiseCommitter::lay(std::shared_ptr<Batch> batch) {
     for (size_t i = 0; i < batch->commits.size() && i < applied.size(); ++i) {
       batch->laid[i] = applied[i].verdict == Verdict::laid;
       any = any || batch->laid[i];
-      if (!batch->laid[i]) batch->told[i] = Told{Answer::refused};
+      if (!batch->laid[i]) batch->told[i] = Told{applied[i].verdict == Verdict::absent ? Answer::absent : Answer::refused};
     }
     if (!any) return abort(batch);
     decide(batch, told.floor);
@@ -103,6 +103,7 @@ namespace {
 
 RangeCommitter::Told told_of(const Applied& applied) {
   if (applied.verdict == Verdict::committed) return {RangeCommitter::Answer::committed, applied.stamp};
+  if (applied.verdict == Verdict::absent) return {RangeCommitter::Answer::absent};
   // Refused and not applied alike took no effect.
   return {applied.verdict == Verdict::unknown ? RangeCommitter::Answer::unknown : RangeCommitter::Answer::refused};
 }

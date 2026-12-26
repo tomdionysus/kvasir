@@ -39,21 +39,40 @@ void Opening::more() {
 void Opening::read(const Wanted& wanted, size_t tried) {
   _ledger.read_table(wanted.table, [this, wanted, tried](std::optional<txn::Ledger::Agreed> agreed) {
     if (_stopped) return;
-    if (!agreed && !_refused && tried < _settings.tries) {
-      _pauses[wanted.table] = _schedule(_settings.pause, [this, wanted, tried] {
-        _pauses.erase(wanted.table);
-        read(wanted, tried + 1);
-      });
-      return;
+    const bool absent = agreed && !agreed->absent.empty();
+    if (!_refused && tried < _settings.tries) {
+      if (!agreed) return again(wanted, tried, false);
+      if (absent && wanted.table == catalog_table) return make_catalog(wanted, tried);
     }
     --_under_way;
-    if (agreed && !_refused) {
+    if (absent && !_refused && wanted.table != catalog_table) {
+      _refused = "cannot read " + wanted.name + ": the catalog names it, but its rows are lost";
+    } else if (agreed && !absent && !_refused) {
       _store.open_table(wanted.table, std::move(agreed->rows), std::move(agreed->names), agreed->counters);
       if (wanted.table == catalog_table) took(wanted);
     } else if (!_refused) {
       _refused = "cannot read " + wanted.name + ": tried " + std::to_string(tried) + " times";
     }
     more();
+  });
+}
+
+void Opening::again(const Wanted& wanted, size_t tried, bool now) {
+  if (now) return read(wanted, tried + 1);
+  _pauses[wanted.table] = _schedule(_settings.pause, [this, wanted, tried] {
+    _pauses.erase(wanted.table);
+    read(wanted, tried + 1);
+  });
+}
+
+// Read again whatever it is answered: another node may have made it first, or the
+// answer been lost, and only the read says what is there.
+void Opening::make_catalog(const Wanted& wanted, size_t tried) {
+  txn::Store::Prepared birth;
+  birth.tables.push_back({wanted.table, true});
+  _ledger.commit(std::move(birth), [this, wanted, tried](txn::Ledger::Answer answer, uint64_t) {
+    if (_stopped) return;
+    again(wanted, tried, answer == txn::Ledger::Answer::committed || answer == txn::Ledger::Answer::refused);
   });
 }
 

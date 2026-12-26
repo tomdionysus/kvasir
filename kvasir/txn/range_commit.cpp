@@ -36,8 +36,8 @@ void write_applied(dannan::net::Writer& w, const Applied& applied) {
 
 Applied read_applied(dannan::net::Reader& r) {
   const auto byte = r.u8();
-  if (byte < static_cast<uint8_t>(Verdict::committed) || byte > static_cast<uint8_t>(Verdict::unknown))
-    throw dannan::net::DecodeError("a verdict is 1 to 6, not " + std::to_string(byte));
+  if (byte < static_cast<uint8_t>(Verdict::committed) || byte > static_cast<uint8_t>(Verdict::absent))
+    throw dannan::net::DecodeError("a verdict is 1 to 7, not " + std::to_string(byte));
   return Applied{static_cast<Verdict>(byte), r.u64()};
 }
 
@@ -56,14 +56,54 @@ bool holds_intent(const RangeState& state, const std::string& key) {
   return it != state.rows.end() && it->second.intent.has_value();
 }
 
-bool all_current(const RangeState& state, const std::vector<RowWrite>& writes) {
-  for (const auto& write : writes)
-    if (!write.at_least && (holds_intent(state, write.key) || current_version(state, write.key) != write.expected)) return false;
-  return true;
+bool of_header(const RowWrite& write) { return write.header != RowWrite::Header::none; }
+
+// Whether the write puts a version in a row, the header's among them: a counter's
+// does not, nor a look at the header.
+bool of_row(const RowWrite& write) { return !write.at_least && write.header != RowWrite::Header::made; }
+
+std::string row_of(const RowWrite& write) { return of_header(write) ? header_key : write.key; }
+
+std::optional<std::string> value_of(const RowWrite& write) {
+  if (write.header == RowWrite::Header::make) return std::string();
+  return write.header == RowWrite::Header::end ? std::nullopt : write.value;
+}
+
+// What keeps the writes from being applied, none if nothing does. That the range is
+// not there goes before any rival, whatever the order of the writes.
+std::optional<Verdict> hindrance(const RangeState& state, const std::vector<RowWrite>& writes) {
+  bool refused = false;
+  for (const auto& write : writes) {
+    if (write.header == RowWrite::Header::none) {
+      refused = refused || (!write.at_least && (holds_intent(state, write.key) || current_version(state, write.key) != write.expected));
+      continue;
+    }
+    const bool there = current_version(state, header_key) != 0;
+    // Being made or ended by another: nobody can say yet which it will be.
+    if (holds_intent(state, header_key))
+      refused = true;
+    else if (write.header == RowWrite::Header::make)
+      refused = refused || there;
+    else if (!there)
+      return Verdict::absent;
+    else if (write.header == RowWrite::Header::end)
+      refused = refused || std::any_of(state.rows.begin(), state.rows.end(), [](const auto& row) { return row.second.intent.has_value(); });
+  }
+  if (refused) return Verdict::refused;
+  return std::nullopt;
 }
 
 void put_version(RangeState::Row& row, uint64_t stamp, std::optional<std::string> value) {
   row.versions.insert(row.versions.begin(), RangeState::Version{stamp, std::move(value)});
+}
+
+// The range has ended: its header stays, saying so, until it is trimmed.
+void empty(RangeState& state) {
+  state.counters.clear();
+  for (auto it = state.rows.begin(); it != state.rows.end();) {
+    if (it->first != header_key) it->second.versions.clear();
+    it = it->second.versions.empty() && !it->second.intent ? state.rows.erase(it) : std::next(it);
+  }
 }
 
 void raise(RangeState& state, const RowWrite& write) {
@@ -73,7 +113,8 @@ void raise(RangeState& state, const RowWrite& write) {
 
 Applied apply_commit(RangeState& state, dannan::agree::AppliedWindow& window, const Commit& commit, uint64_t stamp, uint64_t now) {
   if (const auto first = remembered(window, commit.id)) return *first;
-  const Applied applied = all_current(state, commit.writes) ? Applied{Verdict::committed, stamp} : Applied{Verdict::refused};
+  const auto hindered = hindrance(state, commit.writes);
+  const Applied applied = hindered ? Applied{*hindered} : Applied{Verdict::committed, stamp};
   dannan::net::Writer reply;
   write_applied(reply, applied);
   switch (window.note(commit.id, reply.take(), commit.issued_unix_ms, now)) {
@@ -89,47 +130,53 @@ Applied apply_commit(RangeState& state, dannan::agree::AppliedWindow& window, co
       // apply again, and whose first answer is gone.
       return {Verdict::unknown};
   }
-  if (applied.verdict == Verdict::committed)
-    for (const auto& write : commit.writes) {
-      if (write.at_least)
-        raise(state, write);
-      else
-        put_version(state.rows[write.key], stamp, write.value);
-    }
+  if (applied.verdict != Verdict::committed) return applied;
+  bool ended = false;
+  for (const auto& write : commit.writes) {
+    if (write.at_least)
+      raise(state, write);
+    else if (of_row(write))
+      put_version(state.rows[row_of(write)], stamp, value_of(write));
+    ended = ended || write.header == RowWrite::Header::end;
+  }
+  if (ended) empty(state);
   return applied;
 }
 
 Verdict apply_lay(RangeState& state, const Lay& lay) {
   if (state.resolved.contains(lay.id) || lay.id.stamp() <= state.resolved_floor) return Verdict::refused;
   // Laid before (a retried change): a lay is whole, so its first row says. One
-  // of counters alone is laid again, which changes nothing.
-  const auto first = std::find_if(lay.writes.begin(), lay.writes.end(), [](const auto& write) { return !write.at_least; });
+  // with no row is laid again, which changes nothing.
+  const auto first = std::find_if(lay.writes.begin(), lay.writes.end(), of_row);
   if (first != lay.writes.end()) {
-    const auto it = state.rows.find(first->key);
+    const auto it = state.rows.find(row_of(*first));
     if (it != state.rows.end() && it->second.intent && it->second.intent->id == lay.id) return Verdict::laid;
   }
-  if (!all_current(state, lay.writes)) return Verdict::refused;
+  if (const auto hindered = hindrance(state, lay.writes)) return *hindered;
   for (const auto& write : lay.writes) {
     if (write.at_least)
       raise(state, write);
-    else
-      state.rows[write.key].intent = RangeState::Intent{lay.id, lay.record_slot, write.value};
+    else if (of_row(write))
+      state.rows[row_of(write)].intent = RangeState::Intent{lay.id, lay.record_slot, value_of(write)};
   }
   return Verdict::laid;
 }
 
 Verdict apply_resolve(RangeState& state, const Resolve& resolve) {
   if (state.resolved.contains(resolve.id)) return Verdict::resolved;
+  bool ended = false;
   for (auto it = state.rows.begin(); it != state.rows.end();) {
     auto& row = it->second;
     if (!row.intent || row.intent->id != resolve.id) {
       ++it;
       continue;
     }
+    ended = ended || (resolve.committed && it->first == header_key && !row.intent->value);
     if (resolve.committed) put_version(row, resolve.commit_stamp, std::move(row.intent->value));
     row.intent.reset();
     it = row.versions.empty() ? state.rows.erase(it) : std::next(it);
   }
+  if (ended) empty(state);
   state.resolved.insert(resolve.id);
   return Verdict::resolved;
 }

@@ -47,7 +47,9 @@ std::vector<dannan::agree::Name> SlotRanges::found(dannan::agree::Slot slot, con
   const auto rows = row_key("");
   for (const auto& [key, row] : catalog.rows) {
     if (!key.starts_with(rows) || !catalog::is_table_key(key.substr(rows.size()))) continue;
-    if (!row.versions.empty()) add(row.versions.front().value);
+    // A dropped table's too: the drop may be finished here and not yet in its range,
+    // and a range the transaction never wrote is resolved to no effect.
+    for (const auto& version : row.versions) add(version.value);
     // One not yet decided may be of the transaction that is being finished.
     if (row.intent) add(row.intent->value);
   }

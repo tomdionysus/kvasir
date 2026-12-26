@@ -25,6 +25,8 @@ struct CrossRangeCommitter::Commit {
     bool laid = false;
     // The range took the lay and refused it: a rival came first.
     bool refused = false;
+    // The range is not there.
+    bool absent = false;
   };
   std::vector<Part> parts;
   Done done;
@@ -72,8 +74,12 @@ void CrossRangeCommitter::lay(const std::shared_ptr<Commit>& commit) {
     _registers.change(part.range, commit_change(std::move(batch)), 0, _settings.deadline, [this, commit, i](Registers::Told outcome) {
       auto& told = commit->parts[i];
       told.ended = true;
-      told.laid = outcome.committed && decode_applied(outcome.result) == std::vector<Applied>{{Verdict::laid}};
-      told.refused = outcome.committed && !told.laid;
+      if (outcome.committed) {
+        const auto applied = decode_applied(outcome.result);
+        told.laid = applied == std::vector<Applied>{{Verdict::laid}};
+        told.absent = applied == std::vector<Applied>{{Verdict::absent}};
+        told.refused = !told.laid && !told.absent;
+      }
       if (told.laid) commit->after = std::max(commit->after, outcome.floor);
       if (++commit->ended == commit->parts.size()) laid(commit);
     });
@@ -84,6 +90,8 @@ void CrossRangeCommitter::laid(const std::shared_ptr<Commit>& commit) {
   const bool every = std::all_of(commit->parts.begin(), commit->parts.end(), [](const auto& part) { return part.laid; });
   if (!every) {
     commit->transaction->abort(commit->slots(), resolver_of(commit));
+    // One range not there says it for all: run again, the commit is told the same.
+    if (std::any_of(commit->parts.begin(), commit->parts.end(), [](const auto& part) { return part.absent; })) return answer(commit, Answer::absent);
     // A lay of unknown end is aborted with the rest.
     const bool refused = std::any_of(commit->parts.begin(), commit->parts.end(), [](const auto& part) { return part.refused; });
     return answer(commit, refused ? Answer::refused : Answer::unavailable);

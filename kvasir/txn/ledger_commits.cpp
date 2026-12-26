@@ -78,6 +78,10 @@ void LedgerCommits::decided(const std::shared_ptr<Commit>& commit, Ledger::Answe
       tell(commit, Answer::refused);
       return settle(commit);
     case Ledger::Answer::absent:
+      // Nothing of a table that is not there is left to be read.
+      _store.rollback(*commit->transaction);
+      _open.erase(commit);
+      return tell(commit, Answer::table_gone);
     case Ledger::Answer::unknown:
       tell(commit, Answer::unknown);
       return settle(commit);

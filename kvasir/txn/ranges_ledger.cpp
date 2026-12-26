@@ -30,6 +30,7 @@ Ledger::Answer answer_of(RangeProposer::Answer answer) {
     case RangeProposer::Answer::unavailable:
       return Ledger::Answer::unavailable;
     case RangeProposer::Answer::absent:
+      return Ledger::Answer::absent;
     case RangeProposer::Answer::unknown:
       break;
   }
@@ -47,10 +48,18 @@ Ledger::Answer answer_of(CrossRangeCommitter::Answer answer) {
     case CrossRangeCommitter::Answer::too_many_ranges:
       return Ledger::Answer::too_many_ranges;
     case CrossRangeCommitter::Answer::absent:
+      return Ledger::Answer::absent;
     case CrossRangeCommitter::Answer::unknown:
       break;
   }
   return Ledger::Answer::unknown;
+}
+
+RowWrite header_write(RowWrite::Header what) {
+  RowWrite write;
+  write.key = header_key;
+  write.header = what;
+  return write;
 }
 
 }  // namespace
@@ -64,6 +73,13 @@ struct RangesLedger::Reading {
     std::optional<uint64_t> table;
     RangeState state;
 
+    std::set<uint64_t> tables() const {
+      std::set<uint64_t> out;
+      for (const auto& row : rows) out.insert(row.first);
+      for (const auto& name : names) out.insert(name.first);
+      if (table) out.insert(*table);
+      return out;
+    }
     void ask_all_it_holds() {
       rows.clear();
       names.clear();
@@ -92,17 +108,26 @@ RangesLedger::RangesLedger(Registers& registers, boost::asio::any_io_executor ex
 
 void RangesLedger::commit(Store::Prepared writes, Committed done) {
   std::map<Range, std::vector<RowWrite>> ranges;
+  // What the commit asks of each table's range: to be made, to be ended, or to be
+  // there. One it ends takes everything in it along, so nothing else is sent there.
+  std::map<uint64_t, RowWrite::Header> headers;
+  for (const auto& table : writes.tables) headers[table.table] = table.made ? RowWrite::Header::make : RowWrite::Header::end;
+  const auto ends = [&headers](uint64_t table) { return headers.try_emplace(table, RowWrite::Header::made).first->second == RowWrite::Header::end; };
   for (auto& row : writes.rows) {
+    if (ends(row.table)) continue;
     std::optional<std::string> value;
     if (row.row) value = encode_row({std::move(*row.row), std::move(row.unique)});
     ranges[_home(row.table)].push_back({row_key(row.key), row.expected, std::move(value)});
   }
-  for (auto& name : writes.names) ranges[_home(name.table)].push_back({name_key(name.name), name.expected, std::move(name.key)});
+  for (auto& name : writes.names)
+    if (!ends(name.table)) ranges[_home(name.table)].push_back({name_key(name.name), name.expected, std::move(name.key)});
   for (const auto& counters : writes.counters) {
+    if (ends(counters.table)) continue;
     auto& range = ranges[_home(counters.table)];
     if (counters.next_auto > 0) range.push_back({auto_counter, 0, std::nullopt, counters.next_auto});
     if (counters.next_row_id > 0) range.push_back({row_id_counter, 0, std::nullopt, counters.next_row_id});
   }
+  for (const auto& [table, header] : headers) ranges[_home(table)].push_back(header_write(header));
   if (ranges.empty()) return boost::asio::post(_executor, [done = std::move(done)] { done(Answer::committed, 0); });
   if (ranges.size() > 1)
     return _across.commit(std::move(ranges), [done = std::move(done)](CrossRangeCommitter::Answer answer, uint64_t stamp) { done(answer_of(answer), stamp); });
@@ -158,6 +183,7 @@ void RangesLedger::fetched(const std::shared_ptr<Reading>& reading) {
       const auto row = asked.state.rows.find(key);
       if (row != asked.state.rows.end() && row->second.intent) met.emplace(std::pair(range.slot, row->second.intent->id), *row->second.intent);
     };
+    meet(header_key);
     for (const auto& [table, key] : asked.rows) meet(row_key(key));
     for (const auto& [table, name] : asked.names) meet(name_key(name));
   }
@@ -180,6 +206,10 @@ std::optional<Ledger::Agreed> RangesLedger::agreed(const Reading& reading) const
       const auto row = state.rows.find(key);
       return row == state.rows.end() || !row->second.version() ? nullptr : &row->second.versions.front();
     };
+    if (!newest(asked.state, header_key)) {
+      for (const auto table : asked.tables()) out.absent.push_back(table);
+      continue;
+    }
     for (const auto& [table, key] : asked.rows) {
       auto& row = out.rows.emplace_back(Store::AgreedRow{table, key, 0, std::nullopt, {}});
       const auto* version = newest(asked.state, row_key(key));
@@ -202,15 +232,11 @@ std::optional<Ledger::Agreed> RangesLedger::agreed(const Reading& reading) const
       held.key = version->value;
     }
     if (asked.state.counters.empty()) continue;
-    std::set<uint64_t> tables;
-    for (const auto& row : asked.rows) tables.insert(row.first);
-    for (const auto& name : asked.names) tables.insert(name.first);
-    if (asked.table) tables.insert(*asked.table);
     const auto counter = [&](const char* name) {
       const auto found = asked.state.counters.find(name);
       return found == asked.state.counters.end() ? 0 : found->second;
     };
-    for (const auto table : tables) out.counters.push_back({table, counter(auto_counter), counter(row_id_counter)});
+    for (const auto table : asked.tables()) out.counters.push_back({table, counter(auto_counter), counter(row_id_counter)});
   }
   return out;
 }

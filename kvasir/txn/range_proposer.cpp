@@ -15,6 +15,32 @@
 
 namespace kvasir::txn {
 
+namespace {
+
+// The rows two commits may not both write in one batch. The header is one only for
+// a commit that makes or ends the range: every other merely looks at it.
+struct Rows {
+  std::set<std::string> written;
+  bool looked = false, header = false;
+
+  bool share(const std::vector<RowWrite>& writes) const {
+    return std::any_of(writes.begin(), writes.end(), [this](const RowWrite& write) {
+      if (write.header == RowWrite::Header::none) return written.contains(write.key);
+      return header || (looked && write.header != RowWrite::Header::made);
+    });
+  }
+  void take(const std::vector<RowWrite>& writes) {
+    for (const auto& write : writes) {
+      if (write.header == RowWrite::Header::none)
+        written.insert(write.key);
+      else
+        (write.header == RowWrite::Header::made ? looked : header) = true;
+    }
+  }
+};
+
+}  // namespace
+
 RangeProposer::RangeProposer(RangeCommitter& committer, boost::asio::any_io_executor executor, Settings settings, dannan::contract::Schedule schedule)
     : _committer(committer), _executor(std::move(executor)), _settings(std::move(settings)), _schedule(std::move(schedule)) {}
 
@@ -49,15 +75,13 @@ void RangeProposer::send() {
   // before it: those wait for the next batch, keeping their order.
   std::vector<Pending> batch;
   std::vector<Pending> held;
-  std::set<std::string> rows;
+  Rows rows;
   for (auto& pending : _pending) {
-    const bool shares = batch.size() >= _settings.most ||
-                        std::any_of(pending.writes.begin(), pending.writes.end(), [&](const RowWrite& write) { return rows.contains(write.key); });
-    if (shares) {
+    if (batch.size() >= _settings.most || rows.share(pending.writes)) {
       held.push_back(std::move(pending));
       continue;
     }
-    for (const auto& write : pending.writes) rows.insert(write.key);
+    rows.take(pending.writes);
     batch.push_back(std::move(pending));
   }
   _pending = std::move(held);

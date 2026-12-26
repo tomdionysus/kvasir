@@ -24,7 +24,9 @@
 // A node's store filled from the ranges before it serves anyone
 // (TODO/2026-12-24-storage-design.md, "Opening"): the catalog's table first,
 // then every table it defines. All of it or a reason why not: a node never
-// serves a store that lacks a table or a row it could not read.
+// serves a store that lacks a table or a row it could not read. Where there is no
+// catalog yet it is made, by whichever node comes first. A table the catalog names
+// that is not there has lost its rows: that refuses the opening, by name.
 //
 // Thread safety: none of its own. Its calls and completions run on the ledger's
 // one executor. It outlives the opening it was asked for,
@@ -61,6 +63,9 @@ class Opening {
     std::string name;
   };
   void read(const Wanted& wanted, size_t tried);
+  // After a pause, or at once when `now`.
+  void again(const Wanted& wanted, size_t tried, bool now);
+  void make_catalog(const Wanted& wanted, size_t tried);
   void took(const Wanted& wanted);
   void more();
 
