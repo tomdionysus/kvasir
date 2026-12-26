@@ -88,45 +88,43 @@ Nothing is built or run against it yet. In order, waiting on nobody:
    Limits: a DROP that meets another node's laid commit is 1213, where MySQL waits; a
    table dropped while a node opens refuses that opening; an ended range's register
    stays, empty.
-   State, 2026-12-26: red tests written in the worktree, uncommitted and unbuilt, with
-   only what they need declared: the range's own (`txn_range_commit_test.cpp`), the
-   three committers' (`txn_range_committers_test.cpp`; `FakeRegisters::take` can now
-   lose the answer), the proposer's batches (`txn_range_proposer_test.cpp`) and the
-   client's answer (`txn_ledger_commits_test.cpp`). `absent` is in the three `Answer`
-   enums and, until the green step, falls in with `unknown` in the two `answer_of`
-   and in `LedgerCommits::decided`. The behaviour is not written.
-   Order from here: `Store::prepare` naming the tables (`txn_store_test.cpp`); then the
-   ledger, opening, slot-range and DDL sims. Two existing tests change with the
-   requirement, neither is removed:
-   `TxnSlotRangesSim.ASlotsRangesAreWhatTheCatalogHoldsNow` says a dropped table's
-   range is not listed (it is to be, until the old version is trimmed: resolving a
-   range the transaction never wrote leaves it as it was, so an extra one is harmless
-   and a missing one loses a write), and `TxnRangesLedgerSim.AWholeTableIsRead` says a
-   table never written is empty (it is absent). The ledger beds make their tables
-   first. A session already tells `table_gone` as 1213, "Table definition has changed".
-   Found in reading, for the code:
-   - `RangeProposer` keeps commits that share a key out of one batch. Every commit now
-     writes the header's key, so it must count only `make` and `end` as sharing it, or
-     each batch would hold one commit. `made` beside `make` or `end` still waits. A
-     test of its own: two commits to one table's different rows go in one batch.
-   - `StepwiseCommitter::lay` and `CrossRangeCommitter::lay` read any verdict but
-     `laid` as refused, and `told_of` any but committed and unknown: each needs
-     `absent` said. In a commit over several ranges one part absent is `absent`, even
-     beside a part refused: running it again cannot help.
-   - `LedgerCommits`: `absent` rolls back, tells `table_gone`, and reads nothing.
-     `LedgerCommits::settle` after a refused or unknown commit must also end when a
-     table it wrote is found absent.
-   - The ledger sims: the bed makes its tables with a `Prepared` naming them made,
-     before `coordinator_dies` too, whose bare writes then stand beside the header.
-     `NothingToWriteIsCommitted` and `ACommitWithNoMajorityIsUnavailable` need none.
-     A read names an absent table in `Agreed::absent` (its last member) and gives no
-     row or name of it, so `settle` leaves the store's own as they were.
-   - `CatalogOpening`'s bed answers a table nobody defined with an empty `Agreed` and
-     fails on any commit: both change for the catalog's birth, and its tables are
-     absent unless defined.
-   - `CatalogDdlSim`'s tables go to the slot of their id: only one of its tests has
-     more than the default slots, and a CREATE TABLE now writes the new table's slot
-     too, so the bed needs `with_slots` throughout.
+   State, 2026-12-26: the red step is whole and committed in the worktree (710b556),
+   unbuilt and unformatted. It declares what the tests need: `RowWrite::Header`,
+   `Verdict::absent`, `absent` in the three `Answer` enums (until the green step it
+   falls in with `unknown` in the two `answer_of` and in `LedgerCommits::decided`),
+   `Store::Prepared::tables`, `Ledger::Agreed::absent`, `SnapshotReader::Found`.
+   Tests: the range, the committers, the proposer, the store, the ledger, the client's
+   answer, snapshots, slot ranges, opening and the DDL sims. Beds: `LedgerBed::make`
+   makes tables 1 and 2 and so on; `World::make` makes bare ranges;
+   `coordinator_dies` makes its own two ranges beside its "old" rows, so its callers
+   must not make them first; `CatalogDdlSim`'s bed has 32 slots throughout. Two
+   existing tests changed with the requirement, neither removed:
+   `TxnSlotRangesSim.ASlotsRangesAreWhatTheCatalogHoldsNow` and
+   `TxnRangesLedgerSim.AWholeTableIsRead`.
+   Next: the code below, a commit, then one build for red (at 710b556) and one for
+   green, the named tests once each; format; merge onto the feature branch.
+   The code, file by file:
+   - `txn/range_commit.cpp`: the header's three writes in `apply_commit`, `apply_lay`
+     (its "laid before" goes by the first write that lays an intent) and
+     `apply_resolve`; absent judged before refused, and noted in the applied window;
+     `read_applied`'s bound raised to verdict 7; `trim` and `forget`.
+   - `txn/range_proposer.cpp`: a batch holds no two commits that share a key, and every
+     commit now writes the header's: it counts as shared only when one of the two is a
+     `make` or `end`, or each batch would hold one commit.
+   - `txn/range_committer.cpp` (`lay`, `told_of`) and `txn/cross_range_committer.cpp`
+     (`lay`, `laid`): say `absent`; one part absent makes the commit `absent`, even
+     beside a part refused or lost, since running it again cannot help.
+   - `txn/ranges_ledger.cpp`: one header write a table in `commit` (a dropped table's
+     own rows, names and counters are not sent); reads name the absent tables and give
+     no row or name of them; an intent on the header is met and finished too.
+   - `txn/ledger_commits.cpp`: `absent` rolls back, tells `table_gone`, reads nothing.
+     Settling after a refused or unknown commit must also end when a table is absent.
+   - `txn/store.cpp` `prepare()`: names the tables made and dropped.
+   - `txn/snapshot_reader.cpp`: judges the header, finishes an intent on it whatever
+     keys are wanted, and leaves it out of the rows. `txn/slot_ranges.cpp` `found()`:
+     every version of a catalog row, not the newest.
+   - `catalog/opening.cpp`: catalog absent: make it, whatever the answer read it again
+     as one of the tries; a table absent: refuse at once, by name.
    Then random identities for databases, tables and views in place of numbered ids.
 4. Red tests from the paper's text over the fake: not founded; cut off, and a
    cut-off member that restarts must serve; `change_pending` tried again until
@@ -665,6 +663,12 @@ later; no needless round trip; nothing needs all members. What they mean here:
   absent register as a range with no rows; after a set is re-formed with a loss,
   acknowledged rows would read as an empty table and be written over. Absent and named
   by the catalog: lost, refused by name. Absent and not named: 1146.
+- A node's opening makes the catalog when it finds none, then reads it again whatever
+  it was answered: another node may have made it first, or the answer been lost, and
+  only the read says what is there. This stands until Dannan tells founding; from
+  then a missing catalog in a founded cluster is a loss and is refused.
+- A range ended is absent to a snapshot older than its end too: its rows went with
+  it. An error is right there; empty rows would be a wrong answer.
 - CREATE and DROP TABLE on default settings are one commit over the catalog and the
   table's range, so a crash leaves nothing over. A table with its own register table
   goes through a `making` or `removing` row, since its birth is in no transaction.
