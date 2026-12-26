@@ -102,8 +102,15 @@ must be seen to fail first. The design it serves is
    read whole and taken in (c84d1ea), and `catalog::Opening`, built and tested,
    which reads the catalog and then its tables, 16 at once, asks again for one
    not to be had yet (30 times, a second apart), and refuses by name rather
-   than open without it. Not written: the DurableStore under it, the vote, and
-   the node's use of it.
+   than open without it.
+   A range made is one with a header row; one without is absent, and is never
+   taken for an empty table (8bfaa78, not yet built). A read names the tables it
+   found absent (`Ledger::Agreed::absent`). The catalog's own range, absent, is
+   made at opening and read again whatever the answer, until Dannan can say
+   whether the cluster was founded. A table the catalog names whose range is
+   absent refuses the opening at once, by name: its rows are lost, and asking
+   again brings none back.
+   Not written: the DurableStore under it, and the vote.
    Read from the pinned headers (2026-12-24), for whoever writes that:
    `dagda::agree::DurableStore(Parts, Codec, Options)` opens by reading its
    files whole, on the calling thread, and throws for a directory another
@@ -120,7 +127,7 @@ must be seen to fail first. The design it serves is
    refuses every stamped change. Dagda keeps it from 0.10.0 (its answer,
    2026-12-24), so the disk waits for that; the rest is built over
    `MemoryStore`.
-   **The composition** (decided 2026-12-24, not written): one class at the
+   **The composition** (decided 2026-12-24, written): one class at the
    root, `server::Storage` (`kvasir/server/storage.h`), which `Node` and the
    kill schedules' bed both construct, so what is tested is what runs. It is
    given: the node's id and durability epoch, the `AcceptorStore` (a
@@ -188,6 +195,11 @@ catalog's keys and rows as `row_codec` lays them. Not written: `Home` for table
   So each table's row also holds its id as a unique name, which refuses the
   second commit. An id whose table was dropped is below the counter, which the
   creating commit raised.
+- **A table's range is made and ended by the commit that makes and drops its
+  row**: CREATE TABLE writes the new range's header beside the catalog's rows
+  (`RowWrite::Header`), DROP TABLE and TRUNCATE end the old one, so each is a
+  commit over two ranges or more. A write to a range that is not there, or no
+  longer, is answered `absent` and told as a table gone (1213).
 - **Rows in memory follow the commit**: a transaction carries the table ids it
   makes and drops, and the Store makes and drops their rows where it finishes
   or settles that transaction, never the session. An aborted DROP TABLE thus
