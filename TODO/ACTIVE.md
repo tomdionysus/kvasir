@@ -134,8 +134,17 @@ Nothing is built or run against it yet. In order, waiting on nobody:
    both are copied over. Next: read both, mend, put it on the feature branch after the
    refusals, remove both worktrees. The storage design's "Opening" and the map are in
    line with it (356cf63, on top of the code in `build/wt-start`; papers only).
-4. Next to write, in a new worktree on 356cf63, red tests first: a set re-formed
-   (Decisions, "A set re-formed, its shape"), the rows' tables before the catalog.
+4. A set re-formed (Decisions, "A set re-formed, its shape"), in `build/wt-reformed`
+   (detached, on 356cf63). State, 2026-12-26: its first part is written and formatted,
+   never compiled: the store forgets a table and refuses who used it, the reader asks
+   again when a table was forgotten meanwhile, the session answers 1213. Red 653bc1c
+   (worktree `build/wt-reformed-red`), code 3a33050. `build/reformed-queue.txt` waits
+   for the start's queue to end, then builds and runs the named tests once on each;
+   logs `build/reformed-red.log` and `reformed-green.log`. Change no code in either
+   worktree until both are copied over. Every new test is to fail in the red but
+   `TxnStore.ACommitDecidedAfterItsTableWasDroppedLeavesItGone`. Not written: the port
+   the events come through, with its fake; which tables a slot holds; and the second
+   part, the catalog's own set and `founded_over`.
    Then the other red tests from the paper's text over the fake: not founded; cut off, and a
    cut-off member that restarts must serve; `directory_recovering` stopping only
    what needs a birth or an ending; the standing hold
@@ -805,7 +814,7 @@ later; no needless round trip; nothing needs all members. What they mean here:
 - A catalog that cannot be read still refuses the start, until a cut-off member can
   read it from its own disk (Dannan's and Dagda's 4f line).
 
-### A set re-formed, its shape (2026-12-26, Kvasir's own; nothing written)
+### A set re-formed, its shape (2026-12-26, Kvasir's own; the first part written)
 
 What Kvasir does at `set_reformed`: the rows it holds from that set may include some
 the cluster has lost, so none of them may be served or built on.
@@ -827,6 +836,11 @@ the cluster has lost, so none of them may be served or built on.
   number its read began under, and fills nothing when the table was marked again since;
   `LedgerTables` then reads again. Without it a read begun before the re-form could put
   the lost rows back.
+- The words: at the next use it is MySQL's own deadlock message, at COMMIT the one for
+  a changed table definition, since the store's commit says only that it was refused.
+  Both are 1213, which is what a client acts on.
+- Not covered: a transaction that only read the lost set, wrote elsewhere, and was
+  handed over just before the event may still commit.
 - The event is acted on as it is delivered, on the storage's executor. Dannan delivers it
   before the first decided answer of the new formation, so nothing newer is dropped.
 - The tables concerned are those whose range is in the slot the event names.
