@@ -55,8 +55,7 @@ Nothing is built or run against it yet. In order, waiting on nobody:
    (`build/wt-mend`, detached). `build/mend2-queue.txt` waits for one core, then runs
    the named tests once on each; logs `build/mend-red.log` and `mend-green.log`.
    Next: read both, mend, format, fast-forward the branch to the mend, push it to
-   the forge, remove `wt-mend`. Then the refusals by name
-   tried again.
+   the forge, remove `wt-mend`.
    `Registers::holds(slot)` keeps the rule that a slot nobody serves is refused
    before anything is begun. The
    shape: `kvasir/txn/registers.h`, one port of seven calls (change, with an optional
@@ -116,12 +115,18 @@ Nothing is built or run against it yet. In order, waiting on nobody:
    `CatalogDdlSim.TablesMadeOnTwoNodesAtOnceAreBothMade` and the codec's database
    round trip. Next: read both, mend, put it on the feature branch after the absent
    range, remove both worktrees.
-   Then refusals by name (the map's item 3), in hand in `build/wt-refusals`
-   (detached, on 044c733; the map in 869ec18 and 8233c2c, no code yet; shape in Decisions,
-   "Refusals by name, their shape"): the reason a
-   register gives (`Registers::Told::why`) is carried through the committers, the
-   ledger and `Commits` to the session, whose 1180 says it. Red first, over
-   `test/fake_registers.h`.
+   Then refusals by name (the map's item 3; Decisions, "Refusals by name, their
+   shape"), in `build/wt-refusals` (detached, on 044c733; the map in 869ec18 and
+   8233c2c). State, 2026-12-26: written whole and formatted, neither built nor run:
+   the shapes (57a71d0), the red tests (a64eac8, worktree `build/wt-refusals-red`),
+   the code (bad2565). `build/refusals-queue.txt` waits for the identities' queue to
+   end, then builds and runs the named tests once on each; logs
+   `build/refusals-red.log` and `refusals-green.log`. Change no code in either
+   worktree until both are copied over. Every new test is to fail in the red but
+   `ARefusedCommitKeepsMySqlsWords`. Next: read both, mend, put it on the feature
+   branch after the identities, remove both worktrees.
+   Then a node's start (the map's item 4): the catalog first, a range when it is
+   first asked for.
 4. Red tests from the paper's text over the fake: not founded; cut off, and a
    cut-off member that restarts must serve; `directory_recovering` stopping only
    what needs a birth or an ending; `set_reformed` before the first answer; the standing hold
@@ -714,7 +719,7 @@ later; no needless round trip; nothing needs all members. What they mean here:
 - Kvasir's own work, not the engine's: how long versions are kept for open
   snapshots, and a snapshot recent enough to hold what other nodes have acknowledged.
 
-### Refusals by name, their shape (2026-12-26, Kvasir's own; not written yet)
+### Refusals by name, their shape (2026-12-26, Kvasir's own; written, not run)
 
 - The reason goes along as text beside the answer: a field `why` in
   `RangeCommitter::Told`, a last parameter `std::string why` in what `begin`, the
