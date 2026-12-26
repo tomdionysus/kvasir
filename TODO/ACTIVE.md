@@ -766,6 +766,19 @@ later; no needless round trip; nothing needs all members. What they mean here:
   pause, a deadline, stopped before the ledger goes, the answer posted to the client's
   executor. `Opening` keeps the catalog, its making, and the refusal of a damaged
   definition; its tests on reading every table become the reader's, none deleted.
+- Names: `Store::mark_unread`, `is_unread`, the exception `TableUnread`; the port
+  `txn::Tables` (`tables.h`; answers `read`, `lost`, `unavailable` with why) and its
+  adapter `LedgerTables` (`ledger_tables.{h,cpp}`). `open_table` fills only a table
+  still marked, stamped 0, and says whether it did, under one lock: a table dropped
+  while its read is out must not come back. The catalog is marked too until it is read.
+- The deadline is each asker's own, since one who joins late would otherwise inherit a
+  spent one. The limit of 16 reads at once moves from `Opening` to the reader, so that
+  many clients at a fresh node do not ask for every table together.
+- The session needs no third exception type: every place that writes undoes its
+  statement on any exception already, so `TableUnread` goes through it as it is, once
+  the diagnostics are put back as for a lock wait.
+- The kill-schedule tests that count a table's rows after a restart must read it first:
+  an unread table counts none, and two such would agree about nothing.
 - A catalog that cannot be read still refuses the start, until a cut-off member can
   read it from its own disk (Dannan's and Dagda's 4f line).
 
