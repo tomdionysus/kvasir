@@ -80,8 +80,8 @@ transaction record (`txn_begin`, the lays, the resolver, `txn_sweep`) stay? The
 paper names it nowhere. Commits over several tables rest on it, with intents on
 rows. The paper's own change over several sets puts its intent on the whole
 register, and one of ours is a table: every other commit to it would wait, where
-MySQL locks rows. Recommended: keep it. Also asked: may design papers be
-committed again? Until answered they stay out of git.
+MySQL locks rows. Recommended: keep it. (Answered the same day: design papers go
+in git, on the feature branch.)
 
 **Not built until its model passes:** the change over several keys of one set
 (the paper's 4.7), so no commit over several registers of one slot by it.
@@ -581,6 +581,21 @@ later; no needless round trip; nothing needs all members. What they mean here:
   rows, so its locks go although no majority is there to read them from. The client
   gets 1180 saying it was rolled back, never 1213: 1213 tells it to run the
   transaction again, which without a majority is refused again for ever.
+- What decides it: Kvasir's changes never decline, and a rival's verdict comes only
+  inside a committed change's result; so "not committed, not unknown" is always the
+  cluster or this node. Any committed lay with a verdict other than laid makes the
+  commit `refused`; otherwise a lay lost, or of unknown end (it is aborted), makes it
+  `unavailable`. At the decide `TxnEnded::aborted` is `refused`, any other ending
+  not committed and not unknown is `unavailable`. An id absent from a strict read
+  after an unknown stamped change is `unavailable`; damaged stays unknown. A stopped
+  node goes on answering `refused`.
+- Two commits, built in `build/wt-mend` (detached off ca8fe3c, so that the tree the
+  queued build copies stands still), then fast-forwarded into
+  `feature/cluster-conform`: the answer carried through every layer, the fake
+  (`kvasir/test/fake_registers.h`) and the red tests; then the mend. Run each once
+  with `txn_range_committers_test`'s suite, `LedgerCommits*`, `TxnRangesLedgerSim*`,
+  `ExecSessionCommit*`, `ServerCommands*`, `RangeProposer*`. The refusal names, and
+  `change_pending` tried again, are the commit after.
 - `change_pending` is tried again first, until the deadline (above).
 - Red first, over the fake; which of Dannan's answers is which name is the
   adapter's alone, so its new contract changes one file.
