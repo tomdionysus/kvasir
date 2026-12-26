@@ -72,7 +72,21 @@ Nothing is built or run against it yet. In order, waiting on nobody:
 3. An absent range is never an empty table (Decisions, "Kvasir on draft 4f"): only
    DDL makes a range. Red tests first. In hand in `build/wt-absent` (detached, off the
    map's commit ee8395d); shape: a range's header is a row of its own, written by the
-   commit that makes or ends it, so no new format. Then random identities for databases, tables
+   commit that makes or ends it, so no new format.
+   Worked out, 2026-12-26: `RowWrite::Header` (none, made, make, end) is a condition
+   the ledger states, one a table in each commit, so a bare range of the unit tests is
+   untouched. `made` only looks; `make` wants no header; `end` wants one and no other
+   transaction's intent in the range, and once committed takes the rows and counters
+   with it. A new verdict `absent`, told as `table_gone`. `Store::Prepared` names the
+   tables made and dropped; `Ledger::Agreed` names those absent. `Opening` makes the
+   catalog's range when it is absent (until Dannan says founded) and refuses, by name,
+   a table the catalog names whose range is absent. `SlotRanges` lists the ranges of
+   every version of a catalog row, not the newest: a DROP finished by another node,
+   catalog first, would else leave the range's own intent unresolved, then read its
+   record as gone and undo it, and a node behind could commit rows to a dropped table.
+   Limits: a DROP that meets another node's laid commit is 1213, where MySQL waits; a
+   table dropped while a node opens refuses that opening; an ended range's register
+   stays, empty. Then random identities for databases, tables
    and views in place of numbered ids.
 4. Red tests from the paper's text over the fake: not founded; cut off, and a
    cut-off member that restarts must serve; `change_pending` tried again until
