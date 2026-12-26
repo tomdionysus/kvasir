@@ -29,8 +29,7 @@ txn::Opened open_catalog(txn::Store& store, uint64_t marking, txn::Ledger::Agree
   const std::set<txn::TableId> held(tables.begin(), tables.end());
   for (const auto table : defined)
     if (!held.contains(table)) store.mark_unread(table);
-  if (!store.open_table(catalog_table, marking, std::move(agreed.rows), std::move(agreed.names), agreed.counters))
-    return {txn::Opened::How::not_so_marked, {}};
+  if (!store.open_table(catalog_table, marking, std::move(agreed.rows), std::move(agreed.names), agreed.counters)) return {txn::Opened::How::not_so_marked, {}};
   for (const auto table : held)
     if (table != catalog_table && !defined.contains(table)) store.drop_table(table);
   return {};

@@ -65,9 +65,8 @@ Storage::Storage(Parts parts)
       _catalog(_rows, _parts.new_id),
       _commits(_rows, _ledger, _parts.executor, {}, _parts.schedule),
       _tables(
-          _rows, _ledger,
-          [this](txn::TableId table, uint64_t marking, txn::Ledger::Agreed agreed) { return open_table(table, marking, std::move(agreed)); }, _parts.executor, {},
-          _parts.schedule),
+          _rows, _ledger, [this](txn::TableId table, uint64_t marking, txn::Ledger::Agreed agreed) { return open_table(table, marking, std::move(agreed)); },
+          _parts.executor, {}, _parts.schedule),
       _opening(_ledger, _rows, {}, _parts.schedule) {
   _agreement.serve(space, space, _parts.acceptors);
 }

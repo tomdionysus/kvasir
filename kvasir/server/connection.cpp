@@ -242,7 +242,8 @@ void Connection::use_database(SignInStep step) {
     refuse_sign_in(step, e);
   } catch (const txn::TableUnread& e) {
     _node.tables.read(e.table(), _executor,
-                      [self = shared_from_this(), table = e.table(), held = std::make_shared<SignInStep>(std::move(step))](txn::Tables::Answer answer, const std::string& why) {
+                      [self = shared_from_this(), table = e.table(), held = std::make_shared<SignInStep>(std::move(step))](txn::Tables::Answer answer,
+                                                                                                                           const std::string& why) {
                         if (self->_finished) return;
                         if (answer == txn::Tables::Answer::read) return self->use_database(std::move(*held));
                         self->refuse_sign_in(*held, self->_session->table_not_read(table, answer, why));
