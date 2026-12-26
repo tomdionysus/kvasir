@@ -109,26 +109,22 @@ Nothing is built or run against it yet. In order, waiting on nobody:
 5. Then out with the single-member wiring in `server::Storage`: the replica set
    of itself, and adverts kept in a local map.
 
-**Asked, open** (to Dannan through the coordinator, 2026-12-26): does Dannan's
-transaction record (`txn_begin`, the lays, the resolver, `txn_sweep`) stay? The
-paper names it nowhere. Commits over several tables rest on it, with intents on
-rows. The paper's own change over several sets puts its intent on the whole
-register, and one of ours is a table: every other commit to it would wait, where
-MySQL locks rows. Recommended: keep it. Added the same day: one transaction must
-be able to name slots of several register tables, since the catalog, the default
-tables and a table with its own replica count are each in another. (Answered the same day: design papers go
-in git, on the feature branch.)
+**Asked, open** (with Dannan and Dagda through the coordinator, 2026-12-26): may one
+transaction name slots of several register tables (the catalog, the default tables
+and a table with its own replica count are each in another)? Needed before DDL's
+cluster step. And the corrections to both contracts (Decisions, "Dannan's contract 2").
 
 **Not built until its model passes:** the change over several keys of one set
-(the paper's 4.7), so no commit over several registers of one slot by it.
+(the paper's 4.7), which is Dannan's engine-laid `transact()`. Kvasir does not call it.
 
 **Waits on others:**
 - Dannan: the answer above; founding, joining, the list, its events and states;
   opening a register space with its settings; the stamped change, the read at a
   stamp and the stamp floor for a proposer that may not vote; holds; per-set
-  states; `read_handover`; the clock port; then a tag. 0.16.0 is now that
-  redesign: no pin before the tag.
-- Dagda: `DurableStore` keeping the stamp floor (0.10.0), without which no commit
+  states; `read_handover`; the clock port; then a tag. The draft-4f line replaces
+  0.16.0 as the release: no pin before its tag.
+- Dagda (its draft-4f line replaces 0.9.0 as the release): `DurableStore` keeping
+  the stamp floor, planned for 0.10.0, without which no commit
   reaches a disk; its store carrying formations, marks, floors and vote counts;
   objects and the head space in our domain; the commit to build against.
 - The maintainer: signing and publishing 0.2.1.
@@ -669,7 +665,15 @@ later; no needless round trip; nothing needs all members. What they mean here:
   answer for "not known" at a deadline.
 - Feature branches are free (the maintainer): committed and pushed, design papers
   with them, the forge mirrored. A merge to `develop`, a tag or a release still
-  waits for a yes. Whether the transaction record stays is with Dannan.
+  waits for a yes.
+- The transaction record that the host lays stays (Dannan's answer, through the
+  coordinator, 2026-12-26): intents in our own values, the engine changing one
+  register, `txn_sweep` with our resolver, declared in a header of its own beside
+  `registers.h`. It does not wait for the model, so commits over several tables are
+  built on it. Where the record lives follows the next draft, 4g.
+- The maintainer, relayed 2026-12-26: the draft-4f line replaces Dannan 0.16.0 and
+  Dagda 0.9.0 as releases. Wherever this file waits for one of those tags, it waits
+  for that line's.
 
 ### DDL waits as MySQL's does (2026-12-25, relayed by the coordinator)
 
