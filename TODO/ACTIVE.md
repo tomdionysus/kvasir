@@ -128,18 +128,17 @@ Nothing is built or run against it yet. In order, waiting on nobody:
 5. Then out with the single-member wiring in `server::Storage`: the replica set
    of itself, and adverts kept in a local map.
 
-**Asked, open** (with Dannan and Dagda through the coordinator, 2026-12-26): may one
-transaction name slots of several register tables (the catalog, the default tables
-and a table with its own replica count are each in another)? Needed before DDL's
-cluster step. And the corrections to both contracts (Decisions, "Dannan's contract 2").
+**Asked, open** (with the coordinator, 2026-12-26): that draft 4g and the transaction
+record's header keep a reader's push of a pending record (Decisions, "Kvasir on draft
+4g"). Item 3 does not wait on it; the cross-node snapshot reads do.
 
 **Not built until its model passes:** the change over several keys of one set
 (the paper's 4.7), which is Dannan's engine-laid `transact()`. Kvasir does not call it.
 
 **Waits on others:**
-- Dannan: the answer above; founding, joining, the list, its events and states;
-  opening a register space with its settings; the stamped change, the read at a
-  stamp and the stamp floor for a proposer that may not vote; holds; per-set
+- Dannan: the transaction record's header; founding, joining, the list, its events and states;
+  opening a register space with its settings; the stamped change and the strict
+  read that raises the floor, for a proposer that may not vote; holds; per-set
   states; `read_handover`; the clock port; then a tag. The draft-4f line replaces
   0.16.0 as the release: no pin before its tag.
 - Dagda (its draft-4f line replaces 0.9.0 as the release): `DurableStore` keeping
@@ -696,21 +695,34 @@ later; no needless round trip; nothing needs all members. What they mean here:
   rewritten for what replaces it (two tables made at once have two identities), not
   removed.
 
+### Kvasir on draft 4g (2026-12-26, Kvasir's own, sent to the coordinator)
+
+- No objection to the removal of the engine's `read_at` and `stamp_floor()`, on the
+  file whose sha256 begins 6cbc000e. Why: Kvasir's row versions lie in the range's
+  own value, and `SnapshotReader` already reads the present value while raising the
+  floor to its snapshot, then picks versions itself. That is `read_raising`. Judged
+  from the code and the draft; nothing has run against contract 2.
+- One condition: asking a pending transaction record's state with a snapshot leaves
+  it decided that it commits only above that snapshot, and its commit stamp is above
+  the floors its lays were told. Why: a lay made before the reader came was told a
+  lower floor, so without the push its commit could appear inside a snapshot already
+  read. Draft 4g calls the record a write-once verdict and does not name the push.
+- One transaction may name registers in any slots of any spaces (draft 4g), so a DDL
+  commit may cover the catalog, the default tables and a table with its own replica
+  count. The sweep must end before a space that holds lays, or the record, is ended.
+- Kvasir's own work, not the engine's: how long versions are kept for open
+  snapshots, and a snapshot recent enough to hold what other nodes have acknowledged.
+
 ### Dannan's contract 2, first headers (2026-12-26)
 
 - Declarations only: `dannan/cluster/*.h` on its `feature/contract-2` (5c406365);
   Dagda's `dagda/context_v10.h` on `feature/cluster-contract` (6ed22b571). Kvasir's
   port keeps its own shape; the adapter moves to theirs at Dannan's step 7.
-- Corrections sent the same day for `registers.h`, unanswered: the stamp chosen by
+- Kvasir's corrections were taken into draft 4g and its headers: the stamp chosen by
   the engine and handed to the function; a result beside the next value; a floor
   raised or told by an unstamped change in its own round; a strict read that raises
-  the floor in place of a read at a stamp; what a later read or change says of one
-  whose end was not known.
-- Sent after reading the rest, unanswered: a standing hold does not show the members
-  it has released; which failure of a cluster call is the outcome's and which the
-  record's, a deadline above all; `Placed::not_arrived` is advice, not placement; and
-  in Dagda's, ending a domain, deciding an entry and a decided space's birth have no
-  answer for "not known" at a deadline.
+  the floor; what a strict read settles about a change whose end was not known; the
+  members a standing hold was ended for.
 - Feature branches are free (the maintainer): committed and pushed, design papers
   with them, the forge mirrored. A merge to `develop`, a tag or a release still
   waits for a yes.
@@ -718,7 +730,7 @@ later; no needless round trip; nothing needs all members. What they mean here:
   coordinator, 2026-12-26): intents in our own values, the engine changing one
   register, `txn_sweep` with our resolver, declared in a header of its own beside
   `registers.h`. It does not wait for the model, so commits over several tables are
-  built on it. Where the record lives follows the next draft, 4g.
+  built on it. The record is a register in the slot its own name falls in.
 - The maintainer, relayed 2026-12-26: the draft-4f line replaces Dannan 0.16.0 and
   Dagda 0.9.0 as releases. Wherever this file waits for one of those tags, it waits
   for that line's.
