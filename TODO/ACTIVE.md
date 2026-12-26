@@ -155,13 +155,15 @@ Nothing is built or run against it yet. In order, waiting on nobody:
    `LedgerTables.ATableIsOpenedUnderTheMarkingItWasAskedFor` may pass in the red.
    The next step on it, a first start, a wait and a loss told apart (Decisions, under
    that name), is written, formatted and committed, never compiled: `build/wt-found`
-   500ecf3, its red `build/wt-found-red` d98f2e9, `build/found-queue.txt` started
+   94a3568, its red `build/wt-found-red` b4d2628, `build/found-queue.txt` started
    behind `events-queue.txt`. To fail in the red, `CatalogOpening`:
    `ACatalogThatMayHaveBeenLostIsNotMade`, `AClusterNotThereYetIsWaitedFor`,
    `AWaitIsToldOncePerReason`; `ServerStorage`: `ANodeWhoseCatalogWasLostDoesNotOpen`,
    `ANodeNotFoundedWaitsAndOpensOnceItIs`. The other two new ones hold already.
-   Next, in a new worktree on 500ecf3: a node cut off that starts again (Decisions, "Cut
-   off and started again, its shape"), red first.
+   94a3568 and b4d2628 also mend `NoEvents` in `server/node.h`, whose two answers had been
+   written inside the lambda beside them and could not compile (found by reading).
+   In progress, `build/wt-cut` on 94a3568: a node cut off that starts again (Decisions,
+   "Cut off and started again, its shape"), red first; no test of it is written yet.
    Then the other red tests from the paper's text over the fake: cut off, and a
    cut-off member that restarts must serve; `directory_recovering` stopping only
    what needs a birth or an ending; the standing hold
@@ -970,6 +972,8 @@ alone). `Opening` today asks for a strict read thirty times and refuses.
   one. Found, the node opens on it, a warning says that it is old, and no try is used.
   Not found, or not to be had, it waits as for a cluster not there yet; it is never made
   and never called lost.
+  Should contact have come back while the local read was out, the strict one is made
+  again instead: the event that would have the old catalog forgotten is already past.
 - `server::Storage` remembers that the catalog is an old one, and when the standing
   changes and the node is no longer cut off it forgets the catalog, that alone, so the
   next statement reads it strictly.
