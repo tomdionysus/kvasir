@@ -189,7 +189,7 @@ Nothing is built or run against it yet. In order, waiting on nobody:
    (the cluster parts' "Rows read on demand"): a node already open does not see another's
    commit, or its new table, until a refused commit or an opening brings it. One node's DROP met by
    another's write is among them.
-6. **Values from several nodes (found 2026-12-26 writing the tests of 5; not started).**
+6. **Values from several nodes (found 2026-12-26 writing the tests of 5; read for, not written).**
    Two nodes that insert into one AUTO_INCREMENT table give out the same value, and one
    client is refused with 1213, which concurrent inserts never are in MySQL. The hidden
    row ids of a table with no primary key collide the same way, so there nearly every
@@ -197,7 +197,9 @@ Nothing is built or run against it yet. In order, waiting on nobody:
    Shape: Decisions, "Values are drawn in blocks when several nodes write". Red tests
    first: two nodes inserting at once into each kind of table both commit; a node of one
    gives the values it gives today, through a restart.
-   Next: a worktree `build/wt-blocks` off `wt-nodes`, red step then code, as the others.
+   In hand in `build/wt-blocks` (detached, off `wt-nodes` 197d1f0; nothing written in it
+   yet). Next: the red tests, for `build/wt-blocks-red`; the code; `blocks-queue.txt`
+   behind `nodes-queue.txt`, made from `hold-queue.txt`.
    Worked out, not written:
    - `Store` keeps a table's drawn block (next, end) apart from its counter: settling and
      opening raise the counter to the range's, which stands past the block, and must not
@@ -213,10 +215,15 @@ Nothing is built or run against it yet. In order, waiting on nobody:
    - An explicit value inside the block moves `next` past it; one above the block ends it.
    - `ClusterEvents` says whether another node may write; `Alone` says no. Once yes, a
      node draws until it is started again: its counter may lag what others drew, and
-     only an opening reads it anew.
+       only an opening reads it anew.
+   - Where the code goes: the draw is one `Registers::change` of the table's range from
+     `RangesLedger`, not a `RowWrite`, whose answer (`Applied`) has no room for a start. It
+     is refused as absent when the range has no header, never making one. The three fakes
+     of `Ledger` in the tests need the new call.
 
 **Asked, open:** nothing. Draft 4g is answered to entry 131 (text f3dba9e4e561105e), no
-objection; 128 and 130 meet Kvasir's conditions on 124 and 127.
+objection; 128 and 130 meet Kvasir's conditions on 124 and 127. All 14 projects have now
+answered its tenth pass without one, and Dannan is adding entry 132.
 The reader's push of a pending transaction record is in draft
 4g as Kvasir meant it (its section 5, entry 111; Decisions, "Kvasir on draft 4g").
 The coordinator was sent Kvasir's answer on entries 89 to 114 on 2026-12-26: no
@@ -228,7 +235,8 @@ objection.
 value back; nobody builds changes over several keys or several sets until the coordinator
 says it has ended. It does NOT cover Kvasir's host-laid transaction record (Dannan,
 through the coordinator, 2026-12-26): the cross-range code goes on, over fakes and today's
-Dannan. A break found since in the model's two-round sweep keeps the hold standing.
+Dannan. The break found since in the model's two-round sweep
+looks like a fault of its checker, which is mended; the sweep runs again and the hold stands.
 
 **Waits on others:**
 - Dannan: the transaction record's header; founding, joining, the list, its events and states;
@@ -832,6 +840,15 @@ coordinator). Each is one record under a random id; a removal marker beats any l
 of that id, and Dagda keeps the marker for good; adding the person again makes a new id.
 Other edits stay later-write-wins. Why it matters: an edit made on a cut-off side must
 not bring back somebody who was removed. Nothing of it is Kvasir's to build.
+
+"Removal stops it" (the maintainer, 2026-12-26 about 18:48Z, through the coordinator): a
+node's settings never let in an administrator, token or credential that the node's copy of
+the cluster data shows as removed; an operator who needs break-glass puts a new one in the
+file. A node cut off honours its own setting until the removal reaches it. For Kvasir:
+`admin.users`, when it seeds the kit's `UserStore`, is checked against the removals at
+every sign-in, red test first, with the kit's adapter. Seeding is done once, by the node
+that ran the founding act (4g, entry 132, being added); Kvasir has no older record of
+administrators to carry over.
 
 A space's options are fixed when it is founded (Dagda, 2026-12-26, from its code, not run):
 the administrators' space must name `tombstone_wins`, `TombstonePolicy::never` and
