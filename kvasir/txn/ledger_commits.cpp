@@ -56,10 +56,11 @@ void LedgerCommits::send(const std::shared_ptr<Commit>& commit) {
   commit->wait = _schedule(_settings.deadline, [waiting = std::weak_ptr<Commit>(commit)] {
     if (const auto open = waiting.lock()) tell(open, Answer::unknown);
   });
-  _ledger.commit(std::move(commit->writes), [this, commit](Ledger::Answer answer, uint64_t stamp, std::string why) { decided(commit, answer, stamp, std::move(why)); });
+  _ledger.commit(std::move(commit->writes),
+                 [this, commit](Ledger::Answer answer, uint64_t stamp, std::string why) { decided(commit, answer, stamp, std::move(why)); });
 }
 
-void LedgerCommits::decided(const std::shared_ptr<Commit>& commit, Ledger::Answer answer, uint64_t stamp, std::string) {
+void LedgerCommits::decided(const std::shared_ptr<Commit>& commit, Ledger::Answer answer, uint64_t stamp, std::string why) {
   unwait(*commit);
   switch (answer) {
     case Ledger::Answer::committed:
@@ -74,7 +75,7 @@ void LedgerCommits::decided(const std::shared_ptr<Commit>& commit, Ledger::Answe
       // Nobody else changed its rows, and no majority may be there to read them.
       _store.rollback(*commit->transaction);
       _open.erase(commit);
-      return tell(commit, Answer::unavailable);
+      return tell(commit, Answer::unavailable, std::move(why));
     case Ledger::Answer::refused:
       tell(commit, Answer::refused);
       return settle(commit);

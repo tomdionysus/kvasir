@@ -182,8 +182,8 @@ void Connection::wait_for_lock() {
 // connection, by the commits' own deadline at the longest; a connection that
 // finished meanwhile has nobody to tell, and the commit goes on without it.
 void Connection::wait_for_commit() {
-  _node.commits.commit(_commands->take_commit(), _executor, [self = shared_from_this()](txn::Commits::Answer answer, const std::string&) {
-    if (!self->_finished) self->command_step(self->_commands->commit_answered(answer));
+  _node.commits.commit(_commands->take_commit(), _executor, [self = shared_from_this()](txn::Commits::Answer answer, const std::string& why) {
+    if (!self->_finished) self->command_step(self->_commands->commit_answered(answer, why));
   });
 }
 

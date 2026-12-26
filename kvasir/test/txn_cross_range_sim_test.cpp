@@ -68,8 +68,9 @@ TEST(TxnCrossRangeSim, ARecordNotWrittenSaysWhy) {
     world.sim().run_until([&] { return told.has_value(); }, 1'000'000);
     return told.value_or("not answered");
   };
-  AgreementRegisters nowhere(world.cluster().agreement(0), world.sim().io.get_executor(), sim::Cluster::space, [](dannan::agree::Slot) { return std::nullopt; },
-                             [&] { return world.stamp(0); });
+  AgreementRegisters nowhere(
+      world.cluster().agreement(0), world.sim().io.get_executor(), sim::Cluster::space, [](dannan::agree::Slot) { return std::nullopt; },
+      [&] { return world.stamp(0); });
   EXPECT_EQ(begin(nowhere), "nobody is known to serve slot 1");
 
   world.cluster().block(1, 0);

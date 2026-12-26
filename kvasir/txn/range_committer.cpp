@@ -34,19 +34,26 @@ void StepwiseCommitter::commit(std::vector<std::vector<RowWrite>> commits, Done 
   batch->commits = std::move(commits);
   batch->done = std::move(done);
   if (batch->commits.empty()) return answer(batch);
-  _registers.begin(_settings.range.slot, _settings.lifetime, _settings.deadline, [this, batch](std::shared_ptr<Registers::Transaction> transaction, const std::string&) {
-    // No record: nothing was laid, so nothing took effect.
-    if (!transaction) return answer(batch);
-    batch->transaction = std::move(transaction);
-    lay(batch);
-  });
+  _registers.begin(_settings.range.slot, _settings.lifetime, _settings.deadline,
+                   [this, batch](std::shared_ptr<Registers::Transaction> transaction, const std::string& why) {
+                     // No record: nothing was laid, so nothing took effect.
+                     if (!transaction) {
+                       for (auto& each : batch->told) each.why = why;
+                       return answer(batch);
+                     }
+                     batch->transaction = std::move(transaction);
+                     lay(batch);
+                   });
 }
 
 void StepwiseCommitter::lay(std::shared_ptr<Batch> batch) {
   txn::Batch lays;
   for (const auto& writes : batch->commits) lays.operations.push_back(Lay{batch->transaction->id(), batch->transaction->record_slot(), writes});
   _registers.change(_settings.range, commit_change(std::move(lays)), 0, _settings.deadline, [this, batch](Registers::Told told) {
-    if (!told.committed) return abort(batch);
+    if (!told.committed) {
+      for (auto& each : batch->told) each.why = told.why;
+      return abort(batch);
+    }
     const auto applied = decode_applied(told.result);
     bool any = false;
     for (size_t i = 0; i < batch->commits.size() && i < applied.size(); ++i) {
@@ -64,7 +71,7 @@ void StepwiseCommitter::decide(std::shared_ptr<Batch> batch, uint64_t after) {
     const auto told = outcome.committed                                   ? Told{Answer::committed, outcome.commit_stamp}
                       : outcome.unknown                                   ? Told{Answer::unknown}
                       : outcome.ended == dannan::agree::TxnEnded::aborted ? Told{Answer::refused}
-                                                                          : Told{Answer::unavailable};
+                                                                          : Told{Answer::unavailable, 0, outcome.why};
     for (size_t i = 0; i < batch->commits.size(); ++i)
       if (batch->laid[i]) batch->told[i] = told;
     answer(batch);
@@ -126,19 +133,19 @@ void StampedCommitter::commit(std::vector<std::vector<RowWrite>> commits, Done d
   batch.release = Batch::Release{ids.front().issuer(), *_open.begin()};
   _registers.change_stamped(_settings.range, stamped_commit_change(std::move(batch)), _settings.deadline,
                             [this, ids = std::move(ids), done = std::move(done)](Registers::Told outcome) {
-                              if (outcome.unknown) return settle(ids, done);
+                              if (outcome.unknown) return settle(ids, std::move(outcome.why), done);
                               // Each commit's own stamp, not the outcome's: an attempt
                               // that met it already applied commits at a later one.
                               std::vector<Told> told;
                               if (outcome.committed)
                                 for (const auto& applied : decode_applied(outcome.result)) told.push_back(told_of(applied));
-                              told.resize(ids.size(), Told{Answer::unavailable});
+                              told.resize(ids.size(), Told{Answer::unavailable, 0, outcome.why});
                               answer(ids, std::move(told), done);
                             });
 }
 
-void StampedCommitter::settle(Ids ids, Done done) {
-  _registers.read(_settings.range, _settings.deadline, [this, ids = std::move(ids), done = std::move(done)](Registers::Told outcome) {
+void StampedCommitter::settle(Ids ids, std::string why, Done done) {
+  _registers.read(_settings.range, _settings.deadline, [this, ids = std::move(ids), why = std::move(why), done = std::move(done)](Registers::Told outcome) {
     std::vector<Told> told(ids.size());
     if (outcome.committed) {
       try {
@@ -146,7 +153,7 @@ void StampedCommitter::settle(Ids ids, Done done) {
         for (size_t i = 0; i < ids.size(); ++i) {
           const auto applied = find_applied(state, ids[i]);
           // Not there, it never will be: the read is ordered after it.
-          told[i] = applied ? told_of(*applied) : Told{Answer::unavailable};
+          told[i] = applied ? told_of(*applied) : Told{Answer::unavailable, 0, why};
         }
       } catch (const dannan::net::DecodeError&) {
         // Damaged: nobody can say. Whoever reads the rows to settle

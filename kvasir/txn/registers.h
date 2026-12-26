@@ -95,7 +95,8 @@ class Registers {
 
   // Begins a transaction, its record in `slot`; none when it could not be
   // written, and then why not. Others may abort it `lifetime` stamp units on.
-  virtual void begin(dannan::agree::Slot slot, uint64_t lifetime, Deadline deadline, std::function<void(std::shared_ptr<Transaction>, std::string why)> done) = 0;
+  virtual void begin(dannan::agree::Slot slot, uint64_t lifetime, Deadline deadline,
+                     std::function<void(std::shared_ptr<Transaction>, std::string why)> done) = 0;
   // Where the transaction an intent names stands, and its commit stamp when it is
   // committed; no state when it could not be learnt. A pending one commits above
   // `snapshot` from then on.
@@ -107,5 +108,8 @@ class Registers {
   virtual void finish(dannan::agree::Slot slot, const RangeState::Intent& met, Resolver resolver, Deadline deadline,
                       std::function<void(std::optional<dannan::agree::TxnState>)> done) = 0;
 };
+
+// Why nothing is asked of a slot this node knows no set for.
+inline std::string why_unserved(dannan::agree::Slot slot) { return "nobody is known to serve slot " + std::to_string(slot); }
 
 }  // namespace kvasir::txn

@@ -203,7 +203,8 @@ TEST(TxnRangesLedgerSim, ARowIsNotTakenByATableBeingDropped) {
     dropped.tables = {{2, false}};
     put(row, 2, "a", "x", "n");
     std::optional<Told> drop, insert;
-    b.world.sim().after(8, [&] { b.ledger(0).commit(dropped, [&](Ledger::Answer answer, uint64_t stamp, const std::string&) { drop = Told(answer, stamp); }); });
+    b.world.sim().after(8,
+                        [&] { b.ledger(0).commit(dropped, [&](Ledger::Answer answer, uint64_t stamp, const std::string&) { drop = Told(answer, stamp); }); });
     b.world.sim().after(ms, [&] { b.ledger(1).commit(row, [&](Ledger::Answer answer, uint64_t stamp, const std::string&) { insert = Told(answer, stamp); }); });
     b.world.sim().run_until([&] { return drop && insert; }, 1'000'000);
     ASSERT_TRUE(drop && insert);

@@ -135,7 +135,8 @@ class StampedCommitter final : public RangeCommitter {
 
  private:
   using Ids = std::vector<dannan::agree::OperationId>;
-  void settle(Ids ids, Done done);
+  // `why` is the change's own: the read that finds a commit absent has none.
+  void settle(Ids ids, std::string why, Done done);
   void answer(const Ids& ids, std::vector<Told> told, Done done);
 
   Registers& _registers;

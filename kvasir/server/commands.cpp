@@ -344,12 +344,12 @@ CommandStep CommandPhase::resume() {
   return settle(query(pending.text));
 }
 
-CommandStep CommandPhase::commit_answered(txn::Commits::Answer answer, const std::string&) {
+CommandStep CommandPhase::commit_answered(txn::Commits::Answer answer, const std::string& why) {
   CommandStep step;
   if (!_pending || _pending->lock) return step;
   _sequence = _pending->sequence;
   try {
-    const auto outcome = _session.commit_answered(answer);
+    const auto outcome = _session.commit_answered(answer, why);
     if (!outcome) return resume();
     respond(step.out, *outcome, _pending->prepared.has_value());
   } catch (const exec::SqlError& e) {

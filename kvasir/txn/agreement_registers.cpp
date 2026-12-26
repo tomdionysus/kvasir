@@ -54,7 +54,7 @@ AgreementRegisters::AgreementRegisters(dannan::agree::Agreement& agreement, boos
 
 void AgreementRegisters::unserved(dannan::agree::Slot slot, Done done) const {
   Told told;
-  told.why = "nobody is known to serve slot " + std::to_string(slot);
+  told.why = why_unserved(slot);
   boost::asio::post(_executor, [told = std::move(told), done = std::move(done)] { done(told); });
 }
 
@@ -80,16 +80,19 @@ void AgreementRegisters::read(const Range& range, Deadline deadline, Done done) 
   _agreement.read(_space, range.slot, {range.name}, set->nodes, set->version, {}, deadline, _executor, telling(std::move(done)));
 }
 
-void AgreementRegisters::begin(dannan::agree::Slot slot, uint64_t lifetime, Deadline deadline, std::function<void(std::shared_ptr<Transaction>, std::string why)> done) {
+void AgreementRegisters::begin(dannan::agree::Slot slot, uint64_t lifetime, Deadline deadline,
+                               std::function<void(std::shared_ptr<Transaction>, std::string why)> done) {
   const auto set = _locate(slot);
-  if (!set) return boost::asio::post(_executor, [done = std::move(done)] { done(nullptr, {}); });
+  if (!set) return boost::asio::post(_executor, [done = std::move(done), slot] { done(nullptr, why_unserved(slot)); });
   dannan::agree::Agreement::TxnOptions options;
   options.now = _now;
   options.lifetime = lifetime;
-  _agreement.txn_begin(_space, slot, set->nodes, set->version, std::move(options), deadline, _executor,
-                       [executor = _executor, done = std::move(done)](std::shared_ptr<dannan::agree::Agreement::Transaction> begun, dannan::agree::Outcome) {
-                         done(begun ? std::make_shared<Begun>(std::move(begun), executor) : nullptr, {});
-                       });
+  _agreement.txn_begin(
+      _space, slot, set->nodes, set->version, std::move(options), deadline, _executor,
+      [executor = _executor, done = std::move(done)](std::shared_ptr<dannan::agree::Agreement::Transaction> begun, dannan::agree::Outcome outcome) {
+        if (!begun) return done(nullptr, std::move(outcome.why));
+        done(std::make_shared<Begun>(std::move(begun), executor), {});
+      });
 }
 
 void AgreementRegisters::state(const RangeState::Intent& intent, uint64_t snapshot, Deadline deadline,

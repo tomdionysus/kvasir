@@ -27,6 +27,8 @@ struct CrossRangeCommitter::Commit {
     bool refused = false;
     // The range is not there.
     bool absent = false;
+    // Its lay was not taken: why.
+    std::string why = {};
   };
   std::vector<Part> parts;
   Done done;
@@ -52,15 +54,15 @@ void CrossRangeCommitter::commit(std::map<Range, std::vector<RowWrite>> writes, 
   commit->done = std::move(done);
   if (writes.empty()) return answer(commit, Answer::committed);
   for (auto& [range, rows] : writes) {
-    if (!_registers.holds(range.slot)) return answer(commit, Answer::unavailable);
+    if (!_registers.holds(range.slot)) return answer(commit, Answer::unavailable, 0, why_unserved(range.slot));
     commit->parts.push_back({range, std::move(rows)});
   }
   // Counted before anything is begun: nothing past the bound is laid.
   if (commit->slots().size() > dannan::agree::max_txn_parts) return answer(commit, Answer::too_many_ranges);
   _registers.begin(commit->parts.front().range.slot, _settings.lifetime, _settings.deadline,
-                   [this, commit](std::shared_ptr<Registers::Transaction> transaction, const std::string&) {
+                   [this, commit](std::shared_ptr<Registers::Transaction> transaction, const std::string& why) {
                      // No record: nothing was laid, so nothing took effect.
-                     if (!transaction) return answer(commit, Answer::unavailable);
+                     if (!transaction) return answer(commit, Answer::unavailable, 0, why);
                      commit->transaction = std::move(transaction);
                      lay(commit);
                    });
@@ -79,6 +81,8 @@ void CrossRangeCommitter::lay(const std::shared_ptr<Commit>& commit) {
         told.laid = applied == std::vector<Applied>{{Verdict::laid}};
         told.absent = applied == std::vector<Applied>{{Verdict::absent}};
         told.refused = !told.laid && !told.absent;
+      } else {
+        told.why = std::move(outcome.why);
       }
       if (told.laid) commit->after = std::max(commit->after, outcome.floor);
       if (++commit->ended == commit->parts.size()) laid(commit);
@@ -93,13 +97,15 @@ void CrossRangeCommitter::laid(const std::shared_ptr<Commit>& commit) {
     // One range not there says it for all: run again, the commit is told the same.
     if (std::any_of(commit->parts.begin(), commit->parts.end(), [](const auto& part) { return part.absent; })) return answer(commit, Answer::absent);
     // A lay of unknown end is aborted with the rest.
-    const bool refused = std::any_of(commit->parts.begin(), commit->parts.end(), [](const auto& part) { return part.refused; });
-    return answer(commit, refused ? Answer::refused : Answer::unavailable);
+    if (std::any_of(commit->parts.begin(), commit->parts.end(), [](const auto& part) { return part.refused; })) return answer(commit, Answer::refused);
+    const auto lost = std::find_if(commit->parts.begin(), commit->parts.end(), [](const auto& part) { return !part.laid; });
+    return answer(commit, Answer::unavailable, 0, lost->why);
   }
   commit->transaction->commit(commit->slots(), commit->after, resolver_of(commit), _settings.deadline, [this, commit](dannan::agree::TxnOutcome outcome) {
     if (outcome.committed) return answer(commit, Answer::committed, outcome.commit_stamp);
     if (outcome.unknown) return answer(commit, Answer::unknown);
-    answer(commit, outcome.ended == dannan::agree::TxnEnded::aborted ? Answer::refused : Answer::unavailable);
+    if (outcome.ended == dannan::agree::TxnEnded::aborted) return answer(commit, Answer::refused);
+    answer(commit, Answer::unavailable, 0, std::move(outcome.why));
   });
 }
 

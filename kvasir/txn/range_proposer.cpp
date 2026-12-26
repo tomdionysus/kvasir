@@ -95,7 +95,7 @@ void RangeProposer::send() {
     for (size_t i = 0; i < batch.size(); ++i) {
       const auto one = i < told.size() ? told[i] : RangeCommitter::Told{};
       // Posted, never inline: a commit's caller may submit again from its answer.
-      boost::asio::post(_executor, [done = batch[i].done, one] { done(one.answer, one.stamp, {}); });
+      boost::asio::post(_executor, [done = batch[i].done, one] { done(one.answer, one.stamp, one.why); });
     }
     // What arrived while this batch was in flight, or was held from it, goes next (not after stop()).
     if (!_pending.empty()) arm();

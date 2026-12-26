@@ -483,11 +483,19 @@ SqlError commit_too_wide() {
 }
 
 // Nor here: it would be refused again for as long as the majority is away.
-SqlError commit_unavailable() {
-  return SqlError(er_error_during_commit, "HY000", "Got error 1 - 'The transaction was rolled back: the cluster could not commit it' during COMMIT");
+// The cluster's reason is cut to fit a MySQL message, never inside a character.
+SqlError commit_unavailable(std::string why) {
+  constexpr size_t most = 200;
+  if (why.size() > most) {
+    size_t end = most;
+    while (end > 0 && (static_cast<uint8_t>(why[end]) & 0xc0) == 0x80) --end;
+    why = why.substr(0, end) + "...";
+  }
+  if (!why.empty()) why = " (" + why + ")";
+  return SqlError(er_error_during_commit, "HY000", "Got error 1 - 'The transaction was rolled back: the cluster could not commit it" + why + "' during COMMIT");
 }
 
-SqlError commit_error(txn::Commits::Answer answer) {
+SqlError commit_error(txn::Commits::Answer answer, const std::string& why) {
   switch (answer) {
     case txn::Commits::Answer::refused:
       return commit_refused();
@@ -496,7 +504,7 @@ SqlError commit_error(txn::Commits::Answer answer) {
     case txn::Commits::Answer::too_many_ranges:
       return commit_too_wide();
     case txn::Commits::Answer::unavailable:
-      return commit_unavailable();
+      return commit_unavailable(why);
     default:
       return commit_unknown();
   }
@@ -1056,12 +1064,12 @@ void Session::commit_first() {
   if (_deciding) throw CommitNeeded();
 }
 
-std::optional<Outcome> Session::commit_answered(txn::Commits::Answer answer, const std::string&) {
+std::optional<Outcome> Session::commit_answered(txn::Commits::Answer answer, const std::string& why) {
   auto kept = std::exchange(_kept, {});
   const bool ran = !std::holds_alternative<std::monostate>(kept);
   const auto redefined = std::exchange(_redefined, {});
   if (answer != txn::Commits::Answer::committed) {
-    const auto e = commit_error(answer);
+    const auto e = commit_error(answer, why);
     if (ran) {
       // It follows what the statement itself warned of.
       _warnings.push_back({"Error", e.code(), e.what()});

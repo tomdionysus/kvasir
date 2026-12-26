@@ -99,7 +99,9 @@ class FakeRegisters final : public Registers {
   // Whether a transaction's record could be written: not, for the reason lose() gives.
   void began(size_t which, bool written) {
     auto& one = begun.at(which);
-    boost::asio::post(_executor, [done = std::exchange(one.second, nullptr), transaction = written ? one.first : nullptr] { done(transaction, transaction ? "" : "no majority"); });
+    boost::asio::post(_executor, [done = std::exchange(one.second, nullptr), transaction = written ? one.first : nullptr] {
+      done(transaction, transaction ? "" : "no majority");
+    });
   }
   void decided(size_t which, dannan::agree::TxnOutcome outcome) {
     boost::asio::post(_executor, [done = std::exchange(decides.at(which).second, nullptr), outcome = std::move(outcome)] { done(outcome); });

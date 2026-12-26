@@ -434,8 +434,8 @@ TEST(RangeCommitters, TheLedgerSaysWhyHoweverACommitWent) {
     dannan::test::HandSchedule waits;
     RangeProposer proposer(b.stamped, b.io.get_executor(), {}, waits.schedule());
     RangesLedger ledger(
-        b.registers, b.io.get_executor(), {}, [](TableId table) { return table.low == 1 ? one : two; }, [&](const Range&) -> RangeProposer& { return proposer; },
-        b.wide, [](const Range&, const std::string&) {});
+        b.registers, b.io.get_executor(), {}, [](TableId table) { return table.low == 1 ? one : two; },
+        [&](const Range&) -> RangeProposer& { return proposer; }, b.wide, [](const Range&, const std::string&) {});
     Store::Prepared writes;
     for (uint64_t table = 1; table <= tables; ++table) writes.rows.push_back({table, "a", 0, Row{"v"}, {}});
     ledger.commit(std::move(writes), [&](Ledger::Answer answer, uint64_t, const std::string& why) {
