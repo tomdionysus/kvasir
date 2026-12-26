@@ -49,9 +49,9 @@ Nothing is built or run against it yet. In order, waiting on nobody:
    moves on to each later step as its two logs are read.
    `Registers::holds(slot)` keeps the rule that a slot nobody serves is refused
    before anything is begun. The
-   shape: `kvasir/txn/registers.h`, one port of seven calls (change, with an optional
+   shape: `kvasir/txn/registers.h`, one port of eight calls (change, with an optional
    floor raise; stamped change; strict read; begin a transaction, whose handle is a
-   port too; finish one met; a transaction's state; an operation id). A caller names
+   port too; finish one met; a transaction's state; an operation id; from item 7, a sweep). A caller names
    a slot and a range and nothing else: the space, replica set, version and executor
    move into the adapter over `Agreement`, as does the hybrid clock (a stamp is never
    Kvasir's pick), and with them `Locate` out of five
@@ -213,15 +213,17 @@ Nothing is built or run against it yet. In order, waiting on nobody:
    and CREATE TABLE ... SELECT is refused (1235); whichever adds one of them draws nothing
    for a table that has none.
 7. **The sweep of dead owners' records** (free of the hold; written 2026-12-26 in
-   `build/wt-sweep` 5de18f2 (code 13d7c1e), off `wt-blocks` 7ab3116; red `build/wt-sweep-red` b7e4f83, a
-   sweeper that never sweeps; formatted, neither compiled). Shape: Decisions, "When a node sweeps". There: the port's `sweep` in
+   `build/wt-sweep` 5de18f2 (code 13d7c1e), off `wt-blocks` 7ab3116; red
+   `build/wt-sweep-red` b7e4f83, a sweeper that never sweeps; formatted, neither
+   compiled). Shape: Decisions, "When a node sweeps". There: the port's `sweep` in
    `Registers`, `AgreementRegisters` and `FakeRegisters`; `kvasir/txn/sweeper.h`;
    `server::Storage` starting it once opened, waking it at the cluster's events and
    stopping it; the cross-range notes brought into line. Its tests: nine in `Sweeper`,
    `ServerStorage.ItSweepsFromItsOpeningUntilItIsStopped` and `OneRefusedSweepsNothing`,
    `ServerStorageNodes.WhatADeadNodeLeftIsFinishedUnasked` (one replica down, the owner
    dying at each millisecond of its commit; what it shows goes to Dannan, as promised).
-   `sweep-queue.txt` is started, behind `blocks-queue.txt`. In the red `NothingComesBeforeTheStart`, `OneStoppedLeavesNoWait`,
+   `sweep-queue.txt` is started, behind `blocks-queue.txt`. In the red
+   `NothingComesBeforeTheStart`, `OneStoppedLeavesNoWait`,
    `OneStoppedAsItSweepsBooksNoOther` and `OneRefusedSweepsNothing` may pass: each that
    does has its rule broken by hand once.
    Naming `too_many_ranges` to the client is done (`exec/session.cpp`, tested).
