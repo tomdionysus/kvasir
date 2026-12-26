@@ -177,10 +177,18 @@ Nothing is built or run against it yet. In order, waiting on nobody:
 5. Then out with the single-member wiring in `server::Storage`: the replica set
    of itself, and adverts kept in a local map. Written in `build/wt-alone` e8cc5b4,
    off `wt-hold`, never compiled, last in line (`alone-queue.txt`; green alone, for it
-   changes no behaviour) (Decisions, "What a node of one has in a cluster's place"). In hand:
+   changes no behaviour) (Decisions, "What a node of one has in a cluster's place"). And
    three `Storage`s over the simulator's three nodes (Decisions, "Several nodes tested
-   over the real agreement"), tests first, in `build/wt-nodes` (detached, off e8cc5b4),
-   nothing written yet; it queues behind `alone-queue.txt`.
+   over the real agreement"): written in `build/wt-nodes` 21ff45e, off e8cc5b4,
+   formatted, never compiled, last in line (`nodes-queue.txt`, log
+   `build/nodes-green.log`; no code changed, so a test that fails there is a finding,
+   put here before it is mended). `kvasir/test/server_storage_nodes_test.cpp`: the same
+   work on one node and on three; three first starts at once; two nodes on one row; three
+   on one counter; a commit over two tables against another's; a node dying at each
+   moment of one; a node with no majority. Not tested, for want of the freshness check
+   (the cluster parts' "Rows read on demand"): a node already open does not see another's
+   commit, or its new table, until a refused commit or an opening brings it. Owed also:
+   AUTO_INCREMENT values from several nodes, and one node's DROP met by another's write.
 
 **Asked, open:** nothing. Draft 4g is answered to entry 131 (text f3dba9e4e561105e), no
 objection; 128 and 130 meet Kvasir's conditions on 124 and 127.
@@ -1912,7 +1920,7 @@ what it describes. Each is to be closed, or kept by a decision.
   basemind.toml`, then touch the changed files there (the clocks differ).
   `tools/ci.sh <step>` with `KVASIR_CI_JOBS=<cores>`; steps: check, release,
   clang, tidy, asan, tsan, coverage, fuzz, deb.
-- Format with `clang-format -i` on a build node, then copy back.
+- Format with `clang-format -i` on any build node (all have 19.1.7), then copy back.
 - The differential gate is recorded on the Mac, where the reference server
   runs in Docker: `sh tools/record_mysql.sh kvasir/test/differential/session.sql
   > build/session.expected.new`, check additions only, copy it over.
