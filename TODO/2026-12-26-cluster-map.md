@@ -179,9 +179,10 @@ Kvasir ever asks Dannan for such a change.
 - **The hand-over** of a former member's decided values: shown to an operator,
   none applied.
 - **`set_moving`** changes nothing: a commit goes to whichever formation is open.
-- **The standing hold**, for any member and all of Kvasir's data, is placed at the
-  `member` event with the cause founded. An operator ends it for one member. Until
-  then the sets that lost a majority wait, and the rest re-form by consent.
+- **The standing hold**, for any member and all of Kvasir's data, is placed by the node
+  that finds no catalog, before it makes one: so no table is ever without it having been
+  placed, whatever stops a node between the two, and one an operator ended is not placed
+  again. An operator ends it for one member by Dannan's own act. Until then the sets that lost a majority wait, and the rest re-form by consent.
 
 ## A node's start
 
