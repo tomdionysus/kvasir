@@ -102,23 +102,21 @@ Nothing is built or run against it yet. In order, waiting on nobody:
    `coordinator_dies` makes its own two, so its callers must not make them first.
    Then random identities for databases, tables and views in place of numbered ids.
    Shape settled (Decisions, "Random identities, their shape"); in hand in
-   `build/wt-ids`, which stands on the absent range (16994bf). In three commits:
-   (1) no behaviour changed: written whole, 6ad3ac8 and f6a408a, neither built nor
-   formatted (`txn::TableId`; `Catalog` and `Storage::Parts` take a `txn::NewId`,
-   drawn in `server/node.cpp` from the node's `Entropy`; `Ledger::Keys::tables`,
-   `Store::settle` given the absent tables and `Database::id`, which nothing uses
-   yet; the tests moved, over `test/counting_ids.h`); (2) the red tests: written,
-   b33e09d and 4e0c152, not run. To fail there: `TxnStore.ASettledCommitMakesA
-   TableTheLedgerHolds`, `...DropsATableOnlyIfTheLedgerDid`, `LedgerCommits.ATable
-   AnUnknownCommitMadeIsThereIfItsRangeIs`, `...DroppedIsGoneIfItsRangeIs`,
+   `build/wt-ids`, which stands on the absent range (16994bf). State, 2026-12-26:
+   written whole and formatted, neither built nor run: the shapes (6ad3ac8,
+   f6a408a), the red tests (b33e09d, 4e0c152, worktree `build/wt-ids-red`), the code
+   and the storage design's text (867fe02, 044c733). `build/ids-queue.txt` waits for
+   the absent range's queue to end, then builds and runs the named tests once on
+   each; logs `build/ids-red.log` and `ids-green.log`. Change no code in either
+   worktree until both are copied over. To fail in the red: `TxnStore.ASettledCommit
+   MakesATableTheLedgerHolds`, `...DropsATableOnlyIfTheLedgerDid`, `LedgerCommits.
+   ATableAnUnknownCommitMadeIsThereIfItsRangeIs`, `...DroppedIsGoneIfItsRangeIs`,
    `TxnRangesLedgerSim.ATableIsAskedAfterByItselfAlone`, `CatalogCatalog.WhatIsMade
    HasTheIdentityDrawnForIt`, `...ADatabaseKeepsItsIdentityUntilItIsDropped`,
    `CatalogDdlSim.TablesMadeOnTwoNodesAtOnceAreBothMade` and the codec's database
-   round trip; (3) next, the code: `id_name`, the counter and `held_in` go, a
-   database's identity is written and kept by ALTER, the settling read asks for the
-   tables a commit makes and drops. Then the format, the storage design's text (the
-   next table id; "A table's id is never given twice"; the range's name), and one
-   queue run red then green, as the absent range's.
+   round trip. Next: read both, mend, put it on the feature branch after the absent
+   range, remove both worktrees.
+   Then refusals by name with `change_pending` (the map's item 3).
 4. Red tests from the paper's text over the fake: not founded; cut off, and a
    cut-off member that restarts must serve; `change_pending` tried again until
    the statement's own deadline; `directory_recovering` stopping only what needs a
