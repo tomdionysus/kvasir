@@ -760,6 +760,13 @@ later; no needless round trip; nothing needs all members. What they mean here:
 - Kvasir's own work, not the engine's: how long versions are kept for open
   snapshots, and a snapshot recent enough to hold what other nodes have acknowledged.
 
+Entries 115 to 119 (the seventh pass, 2026-12-26): no objection. A condition on a
+register's count read before `set_reformed` is void; none of Kvasir's rests on one,
+since a row is compared by its commit's stamp, and a new formation's floor is above any
+stamp a lost seat could have given out (4g, 4.7). Until the maintainer rules whether an
+administrator's removal is final against a later edit from a cut-off side, each
+administrator is one record under a random id.
+
 ### Refusals by name, their shape (2026-12-26, Kvasir's own; written, not run)
 
 - The reason goes along as text beside the answer: a field `why` in
