@@ -30,16 +30,20 @@ coordinator): "Everyone is to finish up their current task and stand down, excep
 Dannan, Dagda, TirML and Forestquest." No run, branch, design question or new work
 until the coordinator says work starts again. What was stopped, and how to go on:
 
-- Every queue of items 3 to 7 is stopped, none is waiting for cores. Only the
-  identities' red run was let finish (node-e, `build/ids-red.log`); its green was not
-  started. Where the text below says a queue waits or is started, it is not: none of
+- Every queue of items 3 to 7 is stopped, none is waiting for cores. The
+  identities' red step (4e0c152) was let finish on node-e and did not compile, so no
+  test ran: in `txn_ledger_commits_test.cpp` line 42, `FakeLedger::read_table(uint64_t,
+  ...)` no longer overrides the port's, whose table id has changed type
+  (`build/ids-red.log`). It is the only error. Its green was not started. Where the text below says a queue waits or is started, it is not: none of
   refusals, start, reformed, events, found, cut, hold, alone, nodes, blocks or sweep
   has been compiled.
 - The code of items 3 to 7 is committed in detached worktrees under `build/`, on this
   machine only. Never remove one before its commits are on a branch.
-- To go on: (1) the mend below, red first; (2) read the identities' red log; (3) start
+- To go on: (1) the mend below, red first; (2) mend that fake
+  in the identities' red tree, and look for the same in the green and in every later
+  tree; (3) start
   the queue scripts again in the order of the items, each once, from the main tree by
-  absolute path (`build/ids-queue.txt` runs its red again: take that step out first);
+  absolute path;
   (4) read, mend and put each on `feature/cluster-conform` in order.
 - The forge refused pushes on 2026-12-26 (its control store was full). Do not retry
   until the coordinator says it is mended; then push once. It holds develop to 50d93e6.
