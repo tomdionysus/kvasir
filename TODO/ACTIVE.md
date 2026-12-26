@@ -162,10 +162,16 @@ Nothing is built or run against it yet. In order, waiting on nobody:
    `ANodeNotFoundedWaitsAndOpensOnceItIs`. The other two new ones hold already.
    94a3568 and b4d2628 also mend `NoEvents` in `server/node.h`, whose two answers had been
    written inside the lambda beside them and could not compile (found by reading).
-   In progress, `build/wt-cut` on 94a3568: a node cut off that starts again (Decisions,
-   "Cut off and started again, its shape"), red first; no test of it is written yet.
-   Then the other red tests from the paper's text over the fake: cut off, and a
-   cut-off member that restarts must serve; `directory_recovering` stopping only
+   A node cut off that starts again (Decisions, "Cut off and started again, its shape")
+   is written, formatted and committed, never compiled: `build/wt-cut` 678fd34, its red
+   `build/wt-cut-red` 62f3121, `build/cut-queue.txt` started behind `found-queue.txt`
+   (logs `build/cut-red.log` and `cut-green.log`). All seven new tests are to fail in the
+   red: `CatalogOpening` 5 (`ANodeCutOffOpensOnTheCatalogItHolds`,
+   `ANodeCutOffThatHoldsNoCatalogWaits`, `AHeldCatalogThatCannotBeReadRefusesTheOpening`,
+   `ContactThatComesBackAsTheHeldCatalogIsReadHasItReadStrictly`,
+   `TheOldCatalogIsForgottenWhenContactIsBack`), `ServerStorage.AChangeOfStandingForgetsNoTable`,
+   `RangeCommitters.ATableIsReadAsHeldHereAndNothingIsFinished`.
+   Then the other red tests from the paper's text over the fake: `directory_recovering` stopping only
    what needs a birth or an ending; the standing hold
    and its end for one member.
 5. Then out with the single-member wiring in `server::Storage`: the replica set
@@ -774,9 +780,13 @@ later; no needless round trip; nothing needs all members. What they mean here:
 Entries 115 to 119 (the seventh pass, 2026-12-26): no objection. A condition on a
 register's count read before `set_reformed` is void; none of Kvasir's rests on one,
 since a row is compared by its commit's stamp, and a new formation's floor is above any
-stamp a lost seat could have given out (4g, 4.7). Until the maintainer rules whether an
-administrator's removal is final against a later edit from a cut-off side, each
-administrator is one record under a random id.
+stamp a lost seat could have given out (4g, 4.7).
+
+Removing an administrator is final (the maintainer, 2026-12-26 18:05Z, through the
+coordinator). Each is one record under a random id; a removal marker beats any later edit
+of that id, and Dagda keeps the marker for good; adding the person again makes a new id.
+Other edits stay later-write-wins. Why it matters: an edit made on a cut-off side must
+not bring back somebody who was removed. Nothing of it is Kvasir's to build.
 
 ### Refusals by name, their shape (2026-12-26, Kvasir's own; written, not run)
 
@@ -955,7 +965,7 @@ that `LedgerTables` must not read the catalog and `Opening` runs again):
 - `ClusterEvents` for a node of one, which tells nothing, is a member of `server::Node`
   declared before `_storage`.
 
-### Cut off and started again, its shape (2026-12-26, Kvasir's own; not written)
+### Cut off and started again, its shape (2026-12-26, Kvasir's own; written, not run)
 
 A member with no majority in reach that restarts must listen and let people sign in
 (draft 4g, `cut_off`; the maintainer's rule that no node is unworkable for being
@@ -974,9 +984,12 @@ alone). `Opening` today asks for a strict read thirty times and refuses.
   and never called lost.
   Should contact have come back while the local read was out, the strict one is made
   again instead: the event that would have the old catalog forgotten is already past.
-- `server::Storage` remembers that the catalog is an old one, and when the standing
-  changes and the node is no longer cut off it forgets the catalog, that alone, so the
-  next statement reads it strictly.
+- `Opening` remembers that the catalog is an old one, and when it is woken and the node
+  is no longer cut off it forgets the catalog, that alone, so the next statement reads it
+  strictly. There and not in `server::Storage`, which would have to be told first.
+- Not tested through `server::Storage`: over today's agreement a node of one reads its
+  own copy strictly, so no strict read can fail there while the local one succeeds. Owed
+  with the adapter over contract 2.
 - Safe because nothing is decided on it: a commit and a DDL statement are strict, and
   conditional on the versions of the rows they read; a table's rows are still read
   strictly, so refused by name while cut off.
