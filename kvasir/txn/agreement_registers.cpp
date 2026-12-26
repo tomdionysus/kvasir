@@ -129,9 +129,7 @@ void AgreementRegisters::finish(dannan::agree::Slot slot, const RangeState::Inte
 void AgreementRegisters::sweep(Resolver resolver, Deadline deadline, std::function<void(Swept)> done) {
   _agreement.txn_sweep(
       _space, serving(), _now(), deadline, _executor,
-      [done = std::move(done)](dannan::agree::Agreement::Swept swept) {
-        done({swept.finished, swept.left, std::move(swept.why), swept.whole});
-      },
+      [done = std::move(done)](dannan::agree::Agreement::Swept swept) { done({swept.finished, swept.left, std::move(swept.why), swept.whole}); },
       std::move(resolver));
 }
 

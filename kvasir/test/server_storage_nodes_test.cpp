@@ -502,11 +502,9 @@ TEST(ServerStorageNodes, WhatADeadNodeLeftIsFinishedUnasked) {
     b.run_for(static_cast<uint64_t>((times.again + 2 * times.deadline).count()));
     for (size_t at = 0; at < 3; ++at) {
       std::optional<txn::Registers::Swept> swept;
-      b.nodes.at(at)->registers->sweep(
-          [](dannan::agree::Slot, const dannan::agree::TxnId&, dannan::agree::TxnState, uint64_t, std::function<void(std::string)> done) {
-            done("a transaction was left");
-          },
-          times.deadline, [&swept](txn::Registers::Swept as) { swept = std::move(as); });
+      b.nodes.at(at)->registers->sweep([](dannan::agree::Slot, const dannan::agree::TxnId&, dannan::agree::TxnState, uint64_t,
+                                          std::function<void(std::string)> done) { done("a transaction was left"); },
+                                       times.deadline, [&swept](txn::Registers::Swept as) { swept = std::move(as); });
       ASSERT_TRUE(b.run_until([&swept] { return swept.has_value(); }));
       EXPECT_TRUE(swept->whole) << at << ": " << swept->why;
       EXPECT_EQ(swept->left, 0u) << at << ": " << swept->why;

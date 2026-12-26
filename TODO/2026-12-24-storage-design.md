@@ -345,6 +345,12 @@ half (c29f646) and `LedgerCommits` over a fake ledger (`txn/ledger.h`,
   table would be left in no database. So a refused change of the catalog must
   read the catalog's whole range before it runs again. With one node the copy
   is never behind.
+- **What dead owners left** is swept for by the storage itself: `txn::Sweeper`,
+  started once the storage has opened, brought forward by an event of the cluster
+  and stopped with it, calls `Registers::sweep` with the cross-range committer's
+  resolver. Nobody waits for it: a commit or a strict read that meets an intent
+  finishes its transaction there and then. When it runs, and why no more often:
+  the cross-range notes.
 
 ## What it must not bring
 
