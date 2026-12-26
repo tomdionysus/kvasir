@@ -61,10 +61,10 @@ void StepwiseCommitter::lay(std::shared_ptr<Batch> batch) {
 
 void StepwiseCommitter::decide(std::shared_ptr<Batch> batch, uint64_t after) {
   batch->transaction->commit({_settings.range.slot}, after, resolver(), _settings.deadline, [this, batch](dannan::agree::TxnOutcome outcome) {
-    const auto told = outcome.committed                                          ? Told{Answer::committed, outcome.commit_stamp}
-                      : outcome.unknown                                          ? Told{Answer::unknown}
+    const auto told = outcome.committed                                   ? Told{Answer::committed, outcome.commit_stamp}
+                      : outcome.unknown                                   ? Told{Answer::unknown}
                       : outcome.ended == dannan::agree::TxnEnded::aborted ? Told{Answer::refused}
-                                                                                 : Told{Answer::unavailable};
+                                                                          : Told{Answer::unavailable};
     for (size_t i = 0; i < batch->commits.size(); ++i)
       if (batch->laid[i]) batch->told[i] = told;
     answer(batch);
@@ -93,10 +93,10 @@ void resolve_range(Registers& registers, const Range& range, std::chrono::millis
 }
 
 Registers::Resolver StepwiseCommitter::resolver() {
-  return [this](dannan::agree::Slot, const dannan::agree::TxnId& id, dannan::agree::TxnState state, uint64_t commit_stamp,
-                std::function<void(std::string)> done) {
-    resolve_range(_registers, _settings.range, _settings.deadline, id, state, commit_stamp, std::move(done));
-  };
+  return
+      [this](dannan::agree::Slot, const dannan::agree::TxnId& id, dannan::agree::TxnState state, uint64_t commit_stamp, std::function<void(std::string)> done) {
+        resolve_range(_registers, _settings.range, _settings.deadline, id, state, commit_stamp, std::move(done));
+      };
 }
 
 namespace {

@@ -69,8 +69,7 @@ class World {
   std::unique_ptr<AgreementRegisters> registers(size_t at) {
     return std::make_unique<AgreementRegisters>(
         _cluster.agreement(at), _world.io.get_executor(), sim::Cluster::space,
-        [this](dannan::agree::Slot) { return dannan::agree::ReplicaSet::of(_cluster.ids(), sim::Cluster::genesis_version); },
-        [this, at] { return stamp(at); });
+        [this](dannan::agree::Slot) { return dannan::agree::ReplicaSet::of(_cluster.ids(), sim::Cluster::genesis_version); }, [this, at] { return stamp(at); });
   }
   // One of Kvasir's classes over registers of its own.
   template <class T>
@@ -85,14 +84,14 @@ class World {
     auto& slot = _committers[at];
     if (!slot.one) {
       slot.registers = registers(at);
-      slot.one = std::make_unique<CrossRangeCommitter>(
-          *slot.registers, _world.io.get_executor(), CrossRangeCommitter::Settings{},
-          [this, at](dannan::agree::Slot of, std::function<void(std::optional<std::vector<dannan::agree::Name>>)> done) {
-            if (!_lists[at]) return done(std::nullopt);
-            std::vector<dannan::agree::Name> names{range_name};
-            if (of == 1) names.push_back(beside_name);
-            done(std::move(names));
-          });
+      slot.one =
+          std::make_unique<CrossRangeCommitter>(*slot.registers, _world.io.get_executor(), CrossRangeCommitter::Settings{},
+                                                [this, at](dannan::agree::Slot of, std::function<void(std::optional<std::vector<dannan::agree::Name>>)> done) {
+                                                  if (!_lists[at]) return done(std::nullopt);
+                                                  std::vector<dannan::agree::Name> names{range_name};
+                                                  if (of == 1) names.push_back(beside_name);
+                                                  done(std::move(names));
+                                                });
     }
     return *slot.one;
   }

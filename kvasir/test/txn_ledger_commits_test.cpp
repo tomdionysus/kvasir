@@ -111,8 +111,8 @@ TEST(LedgerCommits, ACommitIsAnsweredOnceItsRowsAreSeen) {
 // The wait for a commit's deadline ends with its answer. One left behind stays
 // on the clock, and names the ledger's executor, until the deadline passes.
 TEST(LedgerCommits, AnAnswerLeavesNoWaitForTheDeadline) {
-  for (const auto answer :
-       {Ledger::Answer::committed, Ledger::Answer::too_many_ranges, Ledger::Answer::absent, Ledger::Answer::unavailable, Ledger::Answer::refused, Ledger::Answer::unknown}) {
+  for (const auto answer : {Ledger::Answer::committed, Ledger::Answer::too_many_ranges, Ledger::Answer::absent, Ledger::Answer::unavailable,
+                            Ledger::Answer::refused, Ledger::Answer::unknown}) {
     SCOPED_TRACE(static_cast<int>(answer));
     Bed b;
     b.insert("a", "v");

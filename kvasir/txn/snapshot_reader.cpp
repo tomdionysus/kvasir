@@ -110,9 +110,9 @@ void SnapshotReader::asked(const std::shared_ptr<Reading>& reading) {
   };
   // Ended since, its rows at the snapshot are gone too.
   const auto header = reading->state.rows.find(header_key);
-  const bool ended = header != reading->state.rows.end() && std::any_of(header->second.versions.begin(), header->second.versions.end(), [&](const auto& version) {
-                       return version.stamp > reading->snapshot && !version.value;
-                     });
+  const bool ended =
+      header != reading->state.rows.end() && std::any_of(header->second.versions.begin(), header->second.versions.end(),
+                                                         [&](const auto& version) { return version.stamp > reading->snapshot && !version.value; });
   if (ended || !value_of(header_key)) return answer(reading, Found{true, {}});
   Rows rows;
   for (const auto& [key, row] : reading->state.rows) {
