@@ -144,10 +144,19 @@ Nothing is built or run against it yet. In order, waiting on nobody:
    worktree until both are copied over. Every new test is to fail in the red but
    `TxnStore.ACommitDecidedAfterItsTableWasDroppedLeavesItGone`. On top, the map's words
    (21c6954).
-   Next, in `build/wt-events` (detached on 21c6954; only the port's header written, not committed): the port
-   the events come through, with its fake, and the catalog's own set with
-   `founded_over`, red tests first (Decisions, same heading, "The events' port" and
-   "The catalog read again").
+   In hand, in `build/wt-events` (detached, on 21c6954): the port the events come
+   through, with its fake, and the catalog's own set with `founded_over` (Decisions,
+   same heading, "The events' port" and "The catalog read again"). State, 2026-12-26:
+   the red step is written (ec62ebc), not formatted or compiled: the port, the
+   reader's opener, `open_catalog` and the event member of `Storage::Parts` with bodies
+   that keep today's behaviour, and the tests (`TxnStore` 2, `LedgerTables` 2,
+   `CatalogOpening` 5, `ServerStorage` 6, `ExecSessionUnread` 2, `ServerCommands` 1,
+   `ServerConnection` 1). Next, in order: a worktree `build/wt-events-red` on it; the
+   code (the store's rule for a table still being made; `open_catalog` whole and
+   `Opening` reading again; the reader telling what is damaged; `Storage` subscribing
+   before it opens, forgetting by slot, unsubscribing at its stop; the session, the
+   commands and the sign-in waiting for the catalog); format both;
+   `build/events-queue.txt` behind the reform's queue; the map's event text.
    Then the other red tests from the paper's text over the fake: not founded; cut off, and a
    cut-off member that restarts must serve; `directory_recovering` stopping only
    what needs a birth or an ending; the standing hold
@@ -907,6 +916,8 @@ that `LedgerTables` must not read the catalog and `Opening` runs again):
 - `Opening` no longer needs the `Catalog`: `open_catalog` decodes what was read. An
   absence read under an old marking makes no catalog; it is read again. A read that was
   forgotten uses up none of the opening's tries, as nothing failed.
+- A table that cannot be read while the catalog cannot either is named by its number:
+  its name is in the catalog, and the error must not itself wait for it.
 - `ClusterEvents` for a node of one, which tells nothing, is a member of `server::Node`
   declared before `_storage`.
 
