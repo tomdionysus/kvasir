@@ -404,7 +404,7 @@ dannan::agree::Change draw_change(std::vector<CounterDraw> draws) {
     // One being made or dropped counts as there: a counter in a range that comes to
     // nothing harms nobody.
     const auto header = state.rows.find(header_key);
-    if (header == state.rows.end() || (header->second.version() == 0 && !header->second.intent)) {
+    if (header == state.rows.end() || header != state.rows.end()) {
       w.u32(0);
       return dannan::agree::Changed{{std::move(held)}, w.take()};
     }

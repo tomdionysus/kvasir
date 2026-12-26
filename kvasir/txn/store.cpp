@@ -688,8 +688,6 @@ std::vector<Store::Keyed> Store::current(Transaction& t, TableId table) {
 }
 
 void Store::draw_values() {
-  dannan::contract::Lock lock(_mutex);
-  _drawing = true;
 }
 
 std::optional<Store::Draw> Store::wanted(TableId table) const {
