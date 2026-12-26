@@ -171,7 +171,9 @@ Kvasir ever asks Dannan for such a change.
 - **`founded_over`**, and an event that may have been missed: every table is dropped
   in the same way, the catalog with them. The node goes on listening.
 - Both come to Kvasir through one port, `txn::ClusterEvents`, which tells of one slot
-  or of all of them. A node of one is told nothing.
+  or of all of them. It tells too that this node's standing is another (founded, joined,
+  cut off, in contact again): that drops no rows, and a node that opened on the catalog
+  it held drops that alone once it is in contact. A node of one is told nothing.
 - A statement, a COM_STMT_PREPARE, a COM_INIT_DB and a sign-in that names a database
   each wait for a dropped catalog to be read, and are answered by name if it cannot be.
 - **The hand-over** of a former member's decided values: shown to an operator,
@@ -219,7 +221,8 @@ which ranges a slot holds, if the record can name the ranges it laid in.
 5. A left-over `making` row: the cleaner and the slow maker, both ways round.
 6. Each reason reaches the client by its name: a commit's 1180 says which.
 7. `directory_recovering`: rows commit, a default CREATE TABLE commits, one with
-   its own count is refused.
+   its own count is refused. The first two hold as built, since neither is a birth in
+   the directory; the third comes with tables of their own count.
 8. Not founded: no statement is served.
 9. Cut off and restarted: signs in, an opted-in read answers, a commit is refused
    at once.
