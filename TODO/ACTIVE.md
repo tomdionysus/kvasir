@@ -175,7 +175,10 @@ Nothing is built or run against it yet. In order, waiting on nobody:
    own count, not before (Decisions, "The directory's stop waits for tables of their own
    count").
 5. Then out with the single-member wiring in `server::Storage`: the replica set
-   of itself, and adverts kept in a local map.
+   of itself, and adverts kept in a local map. In progress in `build/wt-alone`, off
+   `wt-hold` 8b2d5ad (Decisions, "What a node of one has in a cluster's place"). After
+   it: two `Storage`s over one `FakeRegisters`, so that several nodes are tested before
+   there is a cluster to link.
 
 **Asked, open:** of Dannan, through the coordinator (`build/to-ldc-2026-12-26-pass8.md`;
 delivery not confirmed, to be sent again): whether the hold below also covers the
@@ -972,6 +975,17 @@ that `LedgerTables` must not read the catalog and `Opening` runs again):
   its name is in the catalog, and the error must not itself wait for it.
 - `ClusterEvents` for a node of one, which tells nothing, is a member of `server::Node`
   declared before `_storage`.
+
+### What a node of one has in a cluster's place (2026-12-26, Kvasir's own)
+
+- `server::Alone` holds all that is there only because the node is alone: the agreement
+  over its own acceptors, the replica set of itself, the adverts, and the answers of
+  `txn::ClusterEvents` (`NoEvents` goes). `server::Storage` is given `txn::Registers&` and
+  `txn::ClusterEvents&` and names no agreement, node id or acceptor store. Why: the
+  adapter over contract 2 then takes `Alone`'s place whole, and `Storage` does not change.
+- That a store may not vote is `Alone`'s to say, and the node asks it before it opens the
+  storage. In a cluster the same state is a wait, not a refusal (4g: until it meets a
+  holder or an operator tells it to start again), so it is no part of the port.
 
 ### The standing hold comes before the catalog (2026-12-26, Kvasir's own)
 
