@@ -693,6 +693,26 @@ TEST(ServerConnection, AStatementIsAnsweredWhenItsCommitIsDecided) {
   EXPECT_TRUE(bed.connection);
 }
 
+TEST(ServerConnection, AStatementTheClusterDidNotCommitIsAnsweredWithTheReason) {
+  Bed bed;
+  bed.verifiers.remember("root", sha2::fast_verifier({reinterpret_cast<const uint8_t*>("secret"), 6}));
+  bed.through_tls("secret");
+  ASSERT_TRUE(bed.connection->signed_in());
+  exec::DrivenSession other(registry(), bed.node, bed.rows, bed.clock, exec::SessionInfo{"root", "10.0.0.2", 8});
+  for (const auto& s : sql::parse("CREATE DATABASE d; CREATE TABLE d.t (a INT PRIMARY KEY)", other.parser_options())) other.execute(s);
+  bed.commits.hold = true;
+  const size_t before = packets(bed.transport->sent).size();
+  bed.transport->push(framed(query("INSERT INTO d.t VALUES (1)"), 0));
+  bed.run();
+  bed.commits.decide(txn::Commits::Answer::unavailable, "no majority");
+  bed.run();
+  const auto sent = bed.sent_after(before);
+  ASSERT_EQ(sent.size(), 1u);
+  EXPECT_EQ(sent[0].payload[0], 0xff);
+  const std::string text(sent[0].payload.begin(), sent[0].payload.end());
+  EXPECT_NE(text.find("(no majority)"), std::string::npos) << text;
+}
+
 // A client that leaves in the middle of its commit does not stop it, and
 // strands no lock.
 TEST(ServerConnection, AClientThatLeavesInItsCommitStrandsNoLock) {

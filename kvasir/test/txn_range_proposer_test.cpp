@@ -31,7 +31,10 @@ struct HeldCommitter final : RangeCommitter {
 struct Bed {
   void submit(const std::string& key) { submit(std::vector<RowWrite>{{key, 0, "v"}}); }
   void submit(std::vector<RowWrite> writes) {
-    proposer.submit(std::move(writes), [this](RangeProposer::Answer answer, uint64_t, const std::string&) { told.push_back(answer); });
+    proposer.submit(std::move(writes), [this](RangeProposer::Answer answer, uint64_t, const std::string& reason) {
+      told.push_back(answer);
+      why.push_back(reason);
+    });
   }
   void run() {
     io.restart();
@@ -43,7 +46,19 @@ struct Bed {
   dannan::test::HandSchedule waits;
   RangeProposer proposer{committer, io.get_executor(), {}, waits.schedule()};
   std::vector<RangeProposer::Answer> told;
+  std::vector<std::string> why;
 };
+
+TEST(RangeProposer, EachCommitOfABatchIsToldItsOwnReason) {
+  Bed b;
+  b.submit("a");
+  b.submit("b");
+  b.waits.run();
+  ASSERT_EQ(b.committer.answers.size(), 1u);
+  b.committer.answers[0]({{RangeProposer::Answer::unavailable, 0, "no majority"}, {RangeProposer::Answer::refused}});
+  b.run();
+  EXPECT_EQ(b.why, (std::vector<std::string>{"no majority", ""}));
+}
 
 TEST(RangeProposer, StoppingLeavesNoWaitForTheWindow) {
   Bed b;

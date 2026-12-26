@@ -55,6 +55,30 @@ TEST(TxnCrossRangeSim, ACommitOverTwoRangesLandsInBoth) {
   EXPECT_FALSE(two->rows.at("b").intent);
 }
 
+// A record not written says why: no set for its slot, or what Dannan told.
+TEST(TxnCrossRangeSim, ARecordNotWrittenSaysWhy) {
+  World world;
+  const auto begin = [&](AgreementRegisters& registers) {
+    std::optional<std::string> told;
+    registers.begin(1, 10'000, 1000ms, [&](std::shared_ptr<Registers::Transaction> transaction, const std::string& why) {
+      EXPECT_FALSE(transaction);
+      told = why;
+    });
+    EXPECT_FALSE(told) << "answered inline";
+    world.sim().run_until([&] { return told.has_value(); }, 1'000'000);
+    return told.value_or("not answered");
+  };
+  AgreementRegisters nowhere(world.cluster().agreement(0), world.sim().io.get_executor(), sim::Cluster::space, [](dannan::agree::Slot) { return std::nullopt; },
+                             [&] { return world.stamp(0); });
+  EXPECT_EQ(begin(nowhere), "nobody is known to serve slot 1");
+
+  world.cluster().block(1, 0);
+  world.cluster().block(2, 0);
+  const auto why = begin(*world.registers(0));
+  EXPECT_NE(why, "");
+  EXPECT_NE(why, "not answered");
+}
+
 // Ranges of one slot in one transaction: it names the slot once and lands in
 // each of them, and a lay refused in one of them refuses the whole.
 TEST(TxnCrossRangeSim, ACommitOverTwoRangesOfOneSlotIsWholeOrNotAtAll) {

@@ -17,9 +17,12 @@
 #include <utility>
 #include <vector>
 
+#include "dannan/test/fixtures/hand_schedule.h"
 #include "kvasir/test/fake_registers.h"
 #include "kvasir/txn/cross_range_committer.h"
 #include "kvasir/txn/range_committer.h"
+#include "kvasir/txn/range_proposer.h"
+#include "kvasir/txn/ranges_ledger.h"
 
 namespace kvasir::txn {
 namespace {
@@ -27,6 +30,7 @@ namespace {
 using dannan::agree::TxnEnded;
 using Answer = RangeCommitter::Answer;
 using Answers = std::vector<Answer>;
+using Whys = std::vector<std::string>;
 using Wide = CrossRangeCommitter::Answer;
 
 const Range one{1, {'r'}};
@@ -36,6 +40,7 @@ dannan::agree::TxnOutcome ended(TxnEnded how) {
   dannan::agree::TxnOutcome outcome;
   outcome.ended = how;
   outcome.unknown = how == TxnEnded::unknown;
+  outcome.why = "the decide's reason";
   return outcome;
 }
 
@@ -50,12 +55,18 @@ struct Bed {
     for (const auto& [key, expected] : rows) commits.push_back({{key, expected, "v"}});
     committer.commit(std::move(commits), [this](std::vector<RangeCommitter::Told> all) {
       ++answered;
-      for (const auto& each : all) told.push_back(each.answer);
+      for (const auto& each : all) {
+        told.push_back(each.answer);
+        why.push_back(each.why);
+      }
     });
     run();
   }
   void send_wide(uint64_t expected_in_two = 0) {
-    wide.commit({{one, {{"a", 0, "v"}}}, {two, {{"b", expected_in_two, "v"}}}}, [this](Wide answer, uint64_t, const std::string&) { wide_told.push_back(answer); });
+    wide.commit({{one, {{"a", 0, "v"}}}, {two, {{"b", expected_in_two, "v"}}}}, [this](Wide answer, uint64_t, const std::string& reason) {
+      wide_told.push_back(answer);
+      why.push_back(reason);
+    });
     run();
   }
 
@@ -67,6 +78,8 @@ struct Bed {
   size_t answered = 0;
   Answers told;
   std::vector<Wide> wide_told;
+  // Beside each answer, of either kind.
+  Whys why;
 };
 
 TEST(RangeCommitters, AStampedChangeNotTakenIsUnavailable) {
@@ -283,6 +296,164 @@ TEST(RangeCommitters, ADecideOverRangesIsToldByHowItEnded) {
     b.registers.decided(0, ended(how));
     b.run();
     EXPECT_EQ(b.wide_told, std::vector{answer});
+  }
+}
+
+// Why a commit was not taken: what the cluster gave for the call that ended it,
+// to every commit it was unavailable to and to no other.
+TEST(RangeCommitters, AStampedChangeNotTakenSaysWhy) {
+  Bed b;
+  b.send(b.stamped, {{"a", 0}, {"b", 0}});
+  b.registers.lose(0);
+  b.run();
+  EXPECT_EQ(b.why, (Whys{"no majority", "no majority"}));
+
+  Bed c;
+  c.send(c.stamped, {{"a", 0}, {"b", 7}});
+  c.registers.take(0);
+  c.run();
+  EXPECT_EQ(c.told, (Answers{Answer::committed, Answer::refused}));
+  EXPECT_EQ(c.why, (Whys{"", ""}));
+}
+
+// The read that finds it is not there succeeded: the reason is the change's.
+TEST(RangeCommitters, AnUnknownStampedChangeNotThereSaysWhyItsChangeWasLost) {
+  Bed b;
+  b.send(b.stamped, {{"a", 0}});
+  b.registers.lose(0, true);
+  b.run();
+  b.registers.take(1);
+  b.run();
+  EXPECT_EQ(b.told, Answers{Answer::unavailable});
+  EXPECT_EQ(b.why, Whys{"no majority"});
+}
+
+TEST(RangeCommitters, AStepwiseBatchWithNoRecordOrNoLaySaysWhy) {
+  Bed b;
+  b.send(b.stepwise, {{"a", 0}, {"b", 0}});
+  b.registers.began(0, false);
+  b.run();
+  EXPECT_EQ(b.why, (Whys{"no majority", "no majority"}));
+
+  Bed c;
+  c.send(c.stepwise, {{"a", 0}, {"b", 0}});
+  c.registers.began(0, true);
+  c.run();
+  c.registers.lose(0);
+  c.run();
+  EXPECT_EQ(c.why, (Whys{"no majority", "no majority"}));
+}
+
+// The second commit's row was a rival's: that has no reason but itself.
+TEST(RangeCommitters, ADecideSaysWhyOnlyWhereItIsUnavailable) {
+  for (const auto& [how, why] : {std::pair{TxnEnded::aborted, ""}, std::pair{TxnEnded::unreached, "the decide's reason"},
+                                 std::pair{TxnEnded::refused, "the decide's reason"}, std::pair{TxnEnded::unknown, ""}}) {
+    SCOPED_TRACE(static_cast<int>(how));
+    Bed b;
+    b.send(b.stepwise, {{"a", 0}, {"b", 7}});
+    b.registers.began(0, true);
+    b.run();
+    b.registers.take(0);
+    b.run();
+    b.registers.decided(0, ended(how));
+    b.run();
+    EXPECT_EQ(b.why, (Whys{why, ""}));
+
+    Bed c;
+    c.send_wide();
+    c.registers.began(0, true);
+    c.run();
+    c.registers.take(0);
+    c.registers.take(1);
+    c.run();
+    c.registers.decided(0, ended(how));
+    c.run();
+    EXPECT_EQ(c.why, Whys{why});
+  }
+}
+
+TEST(RangeCommitters, ACommitOverRangesNeverBegunSaysWhy) {
+  Bed b;
+  b.registers.not_held = {2};
+  b.send_wide();
+  EXPECT_EQ(b.why, Whys{"nobody is known to serve slot 2"});
+
+  Bed c;
+  c.send_wide();
+  c.registers.began(0, false);
+  c.run();
+  EXPECT_EQ(c.why, Whys{"no majority"});
+}
+
+// Whichever ended first: the ranges' order, not the answers'.
+TEST(RangeCommitters, ACommitOverRangesSaysWhyOfTheFirstRangeLost) {
+  const auto lost = [](const std::string& why) {
+    Registers::Told told;
+    told.why = why;
+    return told;
+  };
+  Bed b;
+  b.send_wide();
+  b.registers.began(0, true);
+  b.run();
+  ASSERT_EQ(b.registers.calls.size(), 2u);
+  b.registers.end(1, lost("the second's reason"));
+  b.run();
+  b.registers.end(0, lost("the first's reason"));
+  b.run();
+  EXPECT_EQ(b.wide_told, std::vector{Wide::unavailable});
+  EXPECT_EQ(b.why, Whys{"the first's reason"});
+
+  // The first was laid.
+  Bed c;
+  c.send_wide();
+  c.registers.began(0, true);
+  c.run();
+  c.registers.take(0);
+  c.registers.lose(1);
+  c.run();
+  EXPECT_EQ(c.why, Whys{"no majority"});
+
+  // A rival's row says it all.
+  Bed d;
+  d.send_wide(7);
+  d.registers.began(0, true);
+  d.run();
+  d.registers.lose(0);
+  d.registers.take(1);
+  d.run();
+  EXPECT_EQ(d.wide_told, std::vector{Wide::refused});
+  EXPECT_EQ(d.why, Whys{""});
+}
+
+// A commit to one table goes by its proposer, to two by the wide committer.
+TEST(RangeCommitters, TheLedgerSaysWhyHoweverACommitWent) {
+  for (const uint64_t tables : {1u, 2u}) {
+    SCOPED_TRACE(tables);
+    Bed b;
+    dannan::test::HandSchedule waits;
+    RangeProposer proposer(b.stamped, b.io.get_executor(), {}, waits.schedule());
+    RangesLedger ledger(
+        b.registers, b.io.get_executor(), {}, [](TableId table) { return table.low == 1 ? one : two; }, [&](const Range&) -> RangeProposer& { return proposer; },
+        b.wide, [](const Range&, const std::string&) {});
+    Store::Prepared writes;
+    for (uint64_t table = 1; table <= tables; ++table) writes.rows.push_back({table, "a", 0, Row{"v"}, {}});
+    ledger.commit(std::move(writes), [&](Ledger::Answer answer, uint64_t, const std::string& why) {
+      EXPECT_EQ(answer, Ledger::Answer::unavailable);
+      b.why.push_back(why);
+    });
+    b.run();
+    if (tables == 1) {
+      waits.run();
+      b.run();
+      ASSERT_EQ(b.registers.calls.size(), 1u);
+      b.registers.lose(0);
+    } else {
+      ASSERT_EQ(b.registers.begun.size(), 1u);
+      b.registers.began(0, false);
+    }
+    b.run();
+    EXPECT_EQ(b.why, Whys{"no majority"});
   }
 }
 

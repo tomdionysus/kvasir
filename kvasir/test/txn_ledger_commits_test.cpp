@@ -108,6 +108,22 @@ TEST(LedgerCommits, ACommitIsAnsweredOnceItsRowsAreSeen) {
   EXPECT_EQ(next->rows.at(0).expected, 700u);
 }
 
+TEST(LedgerCommits, AnUnavailableCommitIsToldWhy) {
+  Bed b;
+  auto t = std::make_unique<Transaction>(b.store.begin());
+  ASSERT_EQ(b.store.insert(*t, 1, "a", {}, Row{"1"}, nullptr), Store::Inserted::inserted);
+  std::vector<std::string> told;
+  b.commits.commit(std::move(t), b.client_io.get_executor(), [&](Commits::Answer a, const std::string& why) {
+    EXPECT_EQ(a, Commits::Answer::unavailable);
+    told.push_back(why);
+  });
+  b.run();
+  ASSERT_EQ(b.ledger.committed.size(), 1u);
+  b.ledger.committed[0](Ledger::Answer::unavailable, 0, "no majority");
+  b.run();
+  EXPECT_EQ(told, std::vector<std::string>{"no majority"});
+}
+
 // The wait for a commit's deadline ends with its answer. One left behind stays
 // on the clock, and names the ledger's executor, until the deadline passes.
 TEST(LedgerCommits, AnAnswerLeavesNoWaitForTheDeadline) {

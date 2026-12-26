@@ -4826,11 +4826,11 @@ struct CommitBed : TableBed {
     return raw.commit_answered(txn::Commits::Answer::committed);
   }
   // Not committed after all: rolled back, the session told `answer`.
-  Refusal lose(txn::Commits::Answer answer) {
+  Refusal lose(txn::Commits::Answer answer, const std::string& why = {}) {
     const auto t = raw.take_commit();
     rows.rollback(*t);
     try {
-      raw.commit_answered(answer);
+      raw.commit_answered(answer, why);
     } catch (const SqlError& e) {
       return {e.code(), e.sqlstate(), e.what()};
     }
@@ -4850,6 +4850,33 @@ TEST(ExecSessionCommit, AWriteIsAnsweredAndSeenOnlyOnceItIsDecided) {
   EXPECT_EQ(o->info, "Records: 2  Duplicates: 0  Warnings: 0");
   EXPECT_EQ(b.seen(), "2");
   EXPECT_EQ(row(b.ask("SELECT ROW_COUNT()")), (std::vector<std::string>{"2"}));
+}
+
+// The cluster's reason is a person's to read, and MySQL's messages end at 512
+// bytes: a long one is cut, never inside a character.
+TEST(ExecSessionCommit, AnUnavailableCommitSaysWhy) {
+  const auto told = [](const std::string& why) {
+    CommitBed b;
+    EXPECT_TRUE(b.waits("INSERT INTO t VALUES (1)"));
+    const auto refused = b.lose(txn::Commits::Answer::unavailable, why);
+    EXPECT_EQ(refused.code, 1180);
+    // SHOW WARNINGS gives the same words.
+    EXPECT_EQ(row(b.ask("SHOW WARNINGS")).at(2), refused.message);
+    return refused.message;
+  };
+  const std::string before = "Got error 1 - 'The transaction was rolled back: the cluster could not commit it", after = "' during COMMIT";
+  EXPECT_EQ(told(""), before + after);
+  EXPECT_EQ(told("no majority"), before + " (no majority)" + after);
+  EXPECT_EQ(told(std::string(200, 'x')), before + " (" + std::string(200, 'x') + ")" + after);
+  EXPECT_EQ(told(std::string(201, 'x')), before + " (" + std::string(200, 'x') + "...)" + after);
+  EXPECT_EQ(told(std::string(199, 'x') + "\xc3\xa9"), before + " (" + std::string(199, 'x') + "...)" + after);
+}
+
+// MySQL's own answer keeps MySQL's words, whatever came with it.
+TEST(ExecSessionCommit, ARefusedCommitKeepsMySqlsWords) {
+  CommitBed b;
+  ASSERT_TRUE(b.waits("INSERT INTO t VALUES (1)"));
+  EXPECT_EQ(b.lose(txn::Commits::Answer::refused, "no majority").message, "Deadlock found when trying to get lock; try restarting transaction");
 }
 
 TEST(ExecSessionCommit, WhatWroteNothingDoesNotWait) {
