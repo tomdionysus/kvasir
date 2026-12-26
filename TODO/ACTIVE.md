@@ -126,9 +126,10 @@ Nothing is built or run against it yet. In order, waiting on nobody:
    `ARefusedCommitKeepsMySqlsWords`. Next: read both, mend, put it on the feature
    branch after the identities, remove both worktrees.
    Then a node's start (the map's item 4), read for and its shape settled
-   (Decisions, "A node's start, its shape"); no test or code yet. The worktree is
-   `build/wt-start`, detached at bad2565, unchanged. Next: the red tests there, then
-   the code, then a queue behind `build/refusals-queue.txt`.
+   (Decisions, "A node's start, its shape"), in `build/wt-start` (detached, on bad2565).
+   State, 2026-12-26: every red test written with its stubs (d4ce196, 2785f27, 53d7dfd),
+   neither formatted nor built. Next: the code, format, a red worktree at the last red
+   commit, then a queue behind `build/refusals-queue.txt`.
 4. Red tests from the paper's text over the fake: not founded; cut off, and a
    cut-off member that restarts must serve; `directory_recovering` stopping only
    what needs a birth or an ending; `set_reformed` before the first answer; the standing hold
@@ -785,9 +786,12 @@ later; no needless round trip; nothing needs all members. What they mean here:
 - The connection: `CommandStep::reading` beside `committing`, `CommandPhase::table_needed()`
   and `table_answered()`; `Tables&` joins the node's services beside the commits. The
   error names the table, looked up in the catalog by its identity.
-- Written so far in `build/wt-start` (two WIP commits to 2785f27, uncompiled): the red
-  tests of the store, the reader, the session, the command phase and the connection,
-  with stubs. Next the opening's and the storage's; then the code.
+- A reader that is stopped tells whoever waits, `unavailable`, where a stopped opening
+  tells nobody: a statement is waiting for the one, and only the node for the other.
+- The catalog is marked unread as the opening begins, and stays so when it cannot be
+  read: looked at too soon it throws, never shows an empty catalog.
+- The red tests are all written in `build/wt-start` (to 53d7dfd, unbuilt); next the
+  code.
 - The errors' words: 1812 "Tablespace is missing for table `d`.`t`."; 1297 "Got
   temporary error 1 'the rows of `d`.`t` cannot be read now (<why>)' from Kvasir". Both
   numbers and SQLSTATEs are still to be checked in the 8.4 error reference.
