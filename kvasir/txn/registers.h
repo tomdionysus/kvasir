@@ -15,6 +15,7 @@
 #include <string>
 #include <vector>
 
+#include "dannan/agree/agreement.h"
 #include "kvasir/txn/range_commit.h"
 
 // The agreed registers the ranges are kept in, as Kvasir asks for them: the port
