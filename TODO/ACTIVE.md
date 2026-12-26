@@ -70,7 +70,9 @@ Nothing is built or run against it yet. In order, waiting on nobody:
    tests and `server::Storage` move onto it, no behaviour changed: the named tests
    of `feature/storage` (91) must pass as they stand.
 3. An absent range is never an empty table (Decisions, "Kvasir on draft 4f"): only
-   DDL makes a range. Red tests first. Then random identities for databases, tables
+   DDL makes a range. Red tests first. In hand in `build/wt-absent` (detached, off the
+   map's commit ee8395d); shape: a range's header is a row of its own, written by the
+   commit that makes or ends it, so no new format. Then random identities for databases, tables
    and views in place of numbered ids.
 4. Red tests from the paper's text over the fake: not founded; cut off, and a
    cut-off member that restarts must serve; `change_pending` tried again until
