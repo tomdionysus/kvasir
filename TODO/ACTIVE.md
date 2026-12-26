@@ -163,7 +163,7 @@ Nothing is built or run against it yet. In order, waiting on nobody:
    94a3568 and b4d2628 also mend `NoEvents` in `server/node.h`, whose two answers had been
    written inside the lambda beside them and could not compile (found by reading).
    A node cut off that starts again (Decisions, "Cut off and started again, its shape")
-   is written, formatted and committed, never compiled: `build/wt-cut` 678fd34, its red
+   is written, formatted and committed, never compiled: `build/wt-cut` e291be1 (code 678fd34), its red
    `build/wt-cut-red` 62f3121, `build/cut-queue.txt` started behind `found-queue.txt`
    (logs `build/cut-red.log` and `cut-green.log`). All seven new tests are to fail in the
    red: `CatalogOpening` 5 (`ANodeCutOffOpensOnTheCatalogItHolds`,
@@ -171,9 +171,10 @@ Nothing is built or run against it yet. In order, waiting on nobody:
    `ContactThatComesBackAsTheHeldCatalogIsReadHasItReadStrictly`,
    `TheOldCatalogIsForgottenWhenContactIsBack`), `ServerStorage.AChangeOfStandingForgetsNoTable`,
    `RangeCommitters.ATableIsReadAsHeldHereAndNothingIsFinished`.
-   Then the other red tests from the paper's text over the fake: `directory_recovering` stopping only
-   what needs a birth or an ending; the standing hold
-   and its end for one member.
+   Next: the standing hold and its end for one member, behind a port with a fake, red
+   first; nothing of it is written. `directory_recovering` is built with tables of their
+   own count, not before (Decisions, "The directory's stop waits for tables of their own
+   count").
 5. Then out with the single-member wiring in `server::Storage`: the replica set
    of itself, and adverts kept in a local map.
 
@@ -964,6 +965,17 @@ that `LedgerTables` must not read the catalog and `Opening` runs again):
   its name is in the catalog, and the error must not itself wait for it.
 - `ClusterEvents` for a node of one, which tells nothing, is a member of `server::Node`
   declared before `_storage`.
+
+### The directory's stop waits for tables of their own count (2026-12-26, Kvasir's own)
+
+`directory_recovering` stops the birth, the ending and the opening by name of a register
+table, nothing else (draft 4g, G28's paragraph). Kvasir makes none of those today: every
+table's range is a register in one register table already open, and CREATE TABLE and DROP
+are changes to it. So rows and a default CREATE TABLE go on by construction, and there is
+no code to refuse. The refusal, 1297 for a CREATE TABLE with its own count or spread,
+belongs with what makes such a table: a port for a register table's birth and ending, the
+`making` and `removing` rows and their cleaner (the map, "DDL"; its red tests 5 and 7).
+Why not a port now: with nothing to call it, it would be tested against itself.
 
 ### Cut off and started again, its shape (2026-12-26, Kvasir's own; written, not run)
 
