@@ -364,6 +364,9 @@ class Store {
     KeyRange range;
   };
   static std::string lock_name(TableId table, const std::string& name);
+  // Throws TableUnread for a table marked unread: first in every operation on a
+  // table's contents, before it changes anything.
+  void refuse_unread(TableId table) const DANNAN_REQUIRES(_mutex);
   // Sets `t`'s snapshot and registers it as live.
   void set_snapshot(Transaction& t, uint64_t at) DANNAN_REQUIRES(_mutex);
   // The commits the live snapshots read at.
@@ -414,6 +417,8 @@ class Store {
   // Waiter to what it waits for.
   std::map<uint64_t, Waiting> _waits DANNAN_GUARDED_BY(_mutex);
   std::map<TableId, Rows> _tables DANNAN_GUARDED_BY(_mutex);
+  // There, and not in `_tables`: what they hold is not known here.
+  std::set<TableId> _unread DANNAN_GUARDED_BY(_mutex);
   // Lock name to the transactions holding it.
   std::map<std::string, Holders> _locks DANNAN_GUARDED_BY(_mutex);
   std::vector<RangeLock> _ranges DANNAN_GUARDED_BY(_mutex);

@@ -435,7 +435,41 @@ void Session::give_up_waiting(const LockWaitNeeded& wait) {
   record_error(er_lock_wait_timeout, "Lock wait timeout exceeded; try restarting transaction");
 }
 
-SqlError Session::table_not_read(txn::TableId, txn::Tables::Answer, const std::string&) { return SqlError(1105, "HY000", "not written"); }
+namespace {
+
+// What the cluster gave as its reason, in brackets, or nothing: cut to fit a MySQL
+// message, never inside a character.
+std::string bracketed(std::string why) {
+  constexpr size_t most = 200;
+  if (why.size() > most) {
+    size_t end = most;
+    while (end > 0 && (static_cast<uint8_t>(why[end]) & 0xc0) == 0x80) --end;
+    why = why.substr(0, end) + "...";
+  }
+  return why.empty() ? why : " (" + why + ")";
+}
+
+// `database`.`table`, or its identity when it is no longer in the catalog.
+std::string name_of(const catalog::Catalog& catalog, txn::TableId id) {
+  for (const auto& database : catalog.database_names())
+    for (const auto& name : catalog.table_names(database).value_or(std::vector<std::string>{}))
+      if (const auto table = catalog.table({database, name}); table && table->id == id) return "`" + database + "`.`" + name + "`";
+  return id.text();
+}
+
+}  // namespace
+
+SqlError Session::table_not_read(txn::TableId table, txn::Tables::Answer answer, const std::string& why) {
+  // The statement is over: what it would have used up is gone with it.
+  if (!_in_transaction) _next = {};
+  const auto name = name_of(_catalog, table);
+  const auto error = answer == txn::Tables::Answer::lost
+                         ? SqlError(er_tablespace_missing, "HY000", "Tablespace is missing for table " + name + ".")
+                         : SqlError(er_get_temporary_errmsg, "HY000",
+                                    "Got temporary error 1 'the rows of " + name + " cannot be read now" + bracketed(why) + "' from Kvasir");
+  record_error(error.code(), error.what());
+  return error;
+}
 
 uint64_t Session::lock_wait_timeout(const LockWaitNeeded& wait) const {
   return _variables.number(wait.what_for() == LockWaitNeeded::For::definition ? "lock_wait_timeout" : "innodb_lock_wait_timeout");
@@ -485,16 +519,9 @@ SqlError commit_too_wide() {
 }
 
 // Nor here: it would be refused again for as long as the majority is away.
-// The cluster's reason is cut to fit a MySQL message, never inside a character.
-SqlError commit_unavailable(std::string why) {
-  constexpr size_t most = 200;
-  if (why.size() > most) {
-    size_t end = most;
-    while (end > 0 && (static_cast<uint8_t>(why[end]) & 0xc0) == 0x80) --end;
-    why = why.substr(0, end) + "...";
-  }
-  if (!why.empty()) why = " (" + why + ")";
-  return SqlError(er_error_during_commit, "HY000", "Got error 1 - 'The transaction was rolled back: the cluster could not commit it" + why + "' during COMMIT");
+SqlError commit_unavailable(const std::string& why) {
+  return SqlError(er_error_during_commit, "HY000",
+                  "Got error 1 - 'The transaction was rolled back: the cluster could not commit it" + bracketed(why) + "' during COMMIT");
 }
 
 SqlError commit_error(txn::Commits::Answer answer, const std::string& why) {
@@ -1275,6 +1302,12 @@ Outcome Session::execute_whole(const sql::Statement& statement) {
   } catch (const LockWaitNeeded&) {
     // Not run yet, as far as anyone can tell: the diagnostics stay the
     // statement before's, and it finds SET TRANSACTION's again.
+    end_statement(true);
+    if (!_transaction) _next = next;
+    _warnings = std::move(_previous);
+    throw;
+  } catch (const txn::TableUnread&) {
+    // Nor this: it runs again once the table is read.
     end_statement(true);
     if (!_transaction) _next = next;
     _warnings = std::move(_previous);

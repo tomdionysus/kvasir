@@ -141,6 +141,10 @@ void Connection::command_step(CommandStep step) {
     wait_for_commit();
     return;
   }
+  if (step.reading) {
+    wait_for_table();
+    return;
+  }
   if (step.waiting) {
     wait_for_lock();
     return;
@@ -184,6 +188,15 @@ void Connection::wait_for_lock() {
 void Connection::wait_for_commit() {
   _node.commits.commit(_commands->take_commit(), _executor, [self = shared_from_this()](txn::Commits::Answer answer, const std::string& why) {
     if (!self->_finished) self->command_step(self->_commands->commit_answered(answer, why));
+  });
+}
+
+// A statement needs a table this node has not read: it runs once the table is, or
+// is refused. The answer holds the connection as a commit's does, by the reader's
+// own deadline at the longest.
+void Connection::wait_for_table() {
+  _node.tables.read(_commands->table_needed(), _executor, [self = shared_from_this()](txn::Tables::Answer answer, const std::string& why) {
+    if (!self->_finished) self->command_step(self->_commands->table_answered(answer, why));
   });
 }
 

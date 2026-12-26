@@ -233,6 +233,18 @@ TEST(CatalogOpening, ACatalogNotReadIsNotAnEmptyOne) {
   EXPECT_THROW(b.catalog.database_names(), txn::TableUnread);
 }
 
+// What the refused one left stands in nobody's way.
+TEST(CatalogOpening, ARefusedOpeningCanBeAskedForAgain) {
+  Bed b;
+  b.define("d", "t", 3);
+  b.fails[catalog_table] = 1;
+  EXPECT_TRUE(b.open({.tries = 1}));
+  EXPECT_FALSE(b.store.is_unread(3));
+  EXPECT_EQ(b.open({.tries = 1}), std::nullopt);
+  EXPECT_TRUE(b.catalog.table({"d", "t"}));
+  EXPECT_TRUE(b.store.is_unread(3));
+}
+
 TEST(CatalogOpening, ADamagedDefinitionRefusesTheOpening) {
   Bed b;
   b.define("d", "t", 3);

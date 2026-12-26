@@ -38,7 +38,7 @@
 // commits go through. A part of the composition root: the node and the tests of
 // crashes build this same one.
 //
-// Thread safety: rows(), catalog() and commits() are as safe as what they give;
+// Thread safety: rows(), catalog(), commits() and tables() are as safe as what they give;
 // everything else runs on `executor`, which runs one thing at a time.
 namespace kvasir::server {
 
@@ -69,12 +69,13 @@ class Storage {
   Storage(const Storage&) = delete;
   Storage& operator=(const Storage&) = delete;
 
-  // Fills the soft copy from the ranges, once, before anybody is served. `done`
-  // is told once, never inline: nothing, or why the node may not serve. A store
-  // that may not vote is refused, never taken for an empty one.
+  // Reads the catalog from its range, once, before anybody is served; a table's
+  // rows are read when a statement first needs them (tables()). `done` is told
+  // once, never inline: nothing, or why the node may not serve. A store that may
+  // not vote is refused, never taken for an empty one.
   void open(catalog::Opening::Done done);
 
-  // Every client still waiting for its commit is answered, nothing more is sent,
+  // Every client still waiting for its commit or a table is answered, nothing more is sent,
   // and an opening under way tells nobody. No wait of this is left on the clock
   // but the agreement's, which end when this goes.
   void stop();

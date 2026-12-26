@@ -9,24 +9,22 @@
 
 #include <chrono>
 #include <cstddef>
-#include <cstdint>
 #include <functional>
-#include <map>
 #include <optional>
 #include <string>
-#include <vector>
 
 #include "dannan/contract/completion.h"
 #include "kvasir/catalog/catalog.h"
 #include "kvasir/txn/ledger.h"
 #include "kvasir/txn/store.h"
 
-// A node's store filled from the ranges before it serves anyone
-// (TODO/2026-12-24-storage-design.md, "Opening"): the catalog's table first,
-// then every table it defines. All of it or a reason why not: a node never
-// serves a store that lacks a table or a row it could not read. Where there is no
-// catalog yet it is made, by whichever node comes first. A table the catalog names
-// that is not there has lost its rows: that refuses the opening, by name.
+// A node's store opened from the ranges before it serves anyone
+// (TODO/2026-12-24-storage-design.md, "Opening"): the catalog is read, and every
+// table it defines is marked unread, to be read when a statement first needs its
+// rows (txn::Tables). So a start costs the same however much the tables hold, and
+// a table that is lost or not to be had stops nobody but those who ask for it.
+// Without its catalog a node serves nothing, and says why. Where there is no
+// catalog yet it is made, by whichever node comes first.
 //
 // Thread safety: none of its own. Its calls and completions run on the ledger's
 // one executor. It outlives the opening it was asked for,
@@ -36,14 +34,13 @@ namespace kvasir::catalog {
 class Opening {
  public:
   struct Settings {
-    // Tables read at the same time.
-    size_t at_once = 16;
-    // How often one table is asked for, and the time between: a range may not
+    // How often the catalog is asked for, and the time between: its range may not
     // answer yet, or hold a transaction that is still being decided.
     size_t tries = 30;
     std::chrono::milliseconds pause{1000};
   };
-  // Nothing when the store is open, otherwise why it is not.
+  // Nothing when the store is open, otherwise why it is not; the catalog then
+  // stays marked unread, and is never taken for an empty one.
   using Done = std::function<void(std::optional<std::string> refused)>;
 
   // `catalog` is over `store`, which is empty.
@@ -58,16 +55,13 @@ class Opening {
   void stop();
 
  private:
-  struct Wanted {
-    txn::TableId table;
-    std::string name;
-  };
-  void read(const Wanted& wanted, size_t tried);
+  void read(size_t tried);
   // After a pause, or at once when `now`.
-  void again(const Wanted& wanted, size_t tried, bool now);
-  void make_catalog(const Wanted& wanted, size_t tried);
-  void took(const Wanted& wanted);
-  void more();
+  void again(size_t tried, bool now);
+  void make_catalog(size_t tried);
+  // Why the catalog cannot be read, if it cannot.
+  std::optional<std::string> mark_tables();
+  void finish(std::optional<std::string> refused);
 
   txn::Ledger& _ledger;
   txn::Store& _store;
@@ -75,13 +69,9 @@ class Opening {
   const Settings _settings;
   const dannan::contract::Schedule _schedule;
   Done _done;
-  std::vector<Wanted> _wanted;
-  size_t _next = 0;
-  size_t _under_way = 0;
-  // Takes back a table's pause, by its id, until it has passed.
-  std::map<txn::TableId, dannan::contract::Cancel> _pauses;
+  // Set while the catalog waits to be asked for again.
+  dannan::contract::Cancel _pause;
   bool _stopped = false;
-  std::optional<std::string> _refused;
 };
 
 }  // namespace kvasir::catalog

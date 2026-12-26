@@ -126,6 +126,7 @@ class Connection : public std::enable_shared_from_this<Connection> {
   void command_step(CommandStep step);
   void wait_for_lock();
   void wait_for_commit();
+  void wait_for_table();
   void lock_released(uint64_t wait);
   void lock_timed_out(uint64_t wait);
   void cancel_lock_timeout();

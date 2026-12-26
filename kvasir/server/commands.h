@@ -111,7 +111,7 @@ class CommandPhase {
     std::string text;
     // The reply's first sequence.
     uint8_t sequence;
-    // The lock it waits for; nothing while its commit is decided.
+    // The lock it waits for; nothing while its commit is decided or a table read.
     std::optional<exec::LockWaitNeeded> lock;
     // A prepared statement's, run again with the same parameters.
     std::optional<uint32_t> prepared;

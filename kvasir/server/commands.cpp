@@ -256,6 +256,11 @@ CommandStep CommandPhase::run_prepared(uint32_t id, std::vector<exec::Parameter>
     _sequence = first;
     _pending = Pending{std::string(), first, std::nullopt, id, std::move(parameters)};
     step.waiting = step.committing = true;
+  } catch (const txn::TableUnread& e) {
+    step.out.clear();
+    _sequence = first;
+    _pending = Pending{std::string(), first, std::nullopt, id, std::move(parameters), e.table()};
+    step.waiting = step.reading = true;
   }
   return step;
 }
@@ -317,6 +322,12 @@ CommandStep CommandPhase::query(std::string_view text) {
     _sequence = first;
     _pending = Pending{std::string(text), first, std::nullopt, std::nullopt, {}};
     step.waiting = step.committing = true;
+  } catch (const txn::TableUnread& e) {
+    // Nor here: the statement runs again once the table is read.
+    step.out.clear();
+    _sequence = first;
+    _pending = Pending{std::string(text), first, std::nullopt, std::nullopt, {}, e.table()};
+    step.waiting = step.reading = true;
   }
   return step;
 }
@@ -346,7 +357,7 @@ CommandStep CommandPhase::resume() {
 
 CommandStep CommandPhase::commit_answered(txn::Commits::Answer answer, const std::string& why) {
   CommandStep step;
-  if (!_pending || _pending->lock) return step;
+  if (!_pending || _pending->lock || _pending->table) return step;
   _sequence = _pending->sequence;
   try {
     const auto outcome = _session.commit_answered(answer, why);
@@ -359,7 +370,16 @@ CommandStep CommandPhase::commit_answered(txn::Commits::Answer answer, const std
   return settle(std::move(step));
 }
 
-CommandStep CommandPhase::table_answered(txn::Tables::Answer, const std::string&) { return {}; }
+CommandStep CommandPhase::table_answered(txn::Tables::Answer answer, const std::string& why) {
+  CommandStep step;
+  if (!_pending || !_pending->table) return step;
+  if (answer == txn::Tables::Answer::read) return resume();
+  const auto refused = _session.table_not_read(*_pending->table, answer, why);
+  _sequence = _pending->sequence;
+  _pending.reset();
+  error(step.out, refused.code(), refused.sqlstate(), refused.what());
+  return settle(std::move(step));
+}
 
 CommandStep CommandPhase::give_up() {
   CommandStep step;
