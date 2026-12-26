@@ -163,8 +163,8 @@ Nothing is built or run against it yet. In order, waiting on nobody:
    `TheOldCatalogIsForgottenWhenContactIsBack`), `ServerStorage.AChangeOfStandingForgetsNoTable`,
    `RangeCommitters.ATableIsReadAsHeldHereAndNothingIsFinished`.
    The standing hold (Decisions, "The standing hold comes before the catalog") is
-   written, formatted and committed, never compiled: `build/wt-hold` 8b2d5ad (code 968f727), its red
-   `build/wt-hold-red` 2436c88, `build/hold-queue.txt` started behind `cut-queue.txt`
+   written, formatted and committed, never compiled: `build/wt-hold` 616584d (code 968f727), its red
+   `build/wt-hold-red` 45b0e5a, `build/hold-queue.txt` started behind `cut-queue.txt`
    (logs `build/hold-red.log` and `hold-green.log`). To fail in the red, `CatalogOpening`
    5 (`TheSeatsAreHeldBeforeTheCatalogIsMade`, `WhileTheSeatsAreNotHeldNoCatalogIsMade`,
    `AHoldRefusedForAClusterNotThereYetIsAskedForWhenItIs`,
@@ -175,19 +175,15 @@ Nothing is built or run against it yet. In order, waiting on nobody:
    own count, not before (Decisions, "The directory's stop waits for tables of their own
    count").
 5. Then out with the single-member wiring in `server::Storage`: the replica set
-   of itself, and adverts kept in a local map. Written in `build/wt-alone` 1b21b10,
+   of itself, and adverts kept in a local map. Written in `build/wt-alone` e8cc5b4,
    off `wt-hold`, never compiled, last in line (`alone-queue.txt`; green alone, for it
    changes no behaviour) (Decisions, "What a node of one has in a cluster's place"). Next:
    two `Storage`s over one `FakeRegisters`, so that several nodes are tested before
    there is a cluster to link.
 
-**Asked, open:** of Dannan, through the coordinator (`build/to-ldc-2026-12-26-pass8.md`,
-in its inbox since 2026-12-26 evening): whether the hold below also covers the
-host-laid transaction record. Until the answer the cross-range code stays as it is.
-Kvasir's two conditions on entry 124 (the administrators' seed) are met by entry 128.
-On 126 and 127 (sent 2026-12-26): no objection, one condition on 127: a set opened with
-no store is readable as lost at any later start, not only told once, or a node that
-starts later makes an empty catalog over a lost one. The reader's push of a pending transaction record is in draft
+**Asked, open:** nothing. Draft 4g is answered to entry 131 (text f3dba9e4e561105e), no
+objection; 128 and 130 meet Kvasir's conditions on 124 and 127.
+The reader's push of a pending transaction record is in draft
 4g as Kvasir meant it (its section 5, entry 111; Decisions, "Kvasir on draft 4g").
 The coordinator was sent Kvasir's answer on entries 89 to 114 on 2026-12-26: no
 objection.
@@ -196,7 +192,9 @@ objection.
 (the paper's 4.7), which is Dannan's engine-laid `transact()`. Kvasir does not call it. HOLD from Dannan,
 2026-12-26 evening: the model broke the rule in four ways, one of which brings a removed
 value back; nobody builds changes over several keys or several sets until the coordinator
-says it has ended. Kvasir's cross-range code stays as it is, neither merged nor extended.
+says it has ended. It does NOT cover Kvasir's host-laid transaction record (Dannan,
+through the coordinator, 2026-12-26): the cross-range code goes on, over fakes and today's
+Dannan. A break found since in the model's two-round sweep keeps the hold standing.
 
 **Waits on others:**
 - Dannan: the transaction record's header; founding, joining, the list, its events and states;
@@ -800,6 +798,17 @@ coordinator). Each is one record under a random id; a removal marker beats any l
 of that id, and Dagda keeps the marker for good; adding the person again makes a new id.
 Other edits stay later-write-wins. Why it matters: an edit made on a cut-off side must
 not bring back somebody who was removed. Nothing of it is Kvasir's to build.
+
+A space's options are fixed when it is founded (Dagda, 2026-12-26, from its code, not run):
+the administrators' space must name `tombstone_wins`, `TombstonePolicy::never` and
+`ConcurrentRule::later_write_wins` at its founding, the last because the default is
+`keep_both`. Kvasir has founded none, so nothing is carried over; to be checked when the
+kit's adapter is linked.
+
+A set opened with no store carries its loss mark for good, the loss unknown, on every
+decided answer and in the list of names (4g, entry 130). `lost()` reads it there at any
+start, so a late starter never makes an empty catalog over a lost one. Red test with the
+adapter over contract 2.
 
 ### Refusals by name, their shape (2026-12-26, Kvasir's own; written, not run)
 
