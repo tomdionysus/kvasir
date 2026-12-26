@@ -61,6 +61,7 @@ class RangesLedger final : public Ledger {
   void read(Keys keys, Read done) override;
   void read_table(TableId table, Read done) override;
   void read_table_held(TableId table, Read done) override;
+  void draw(TableId table, const Store::Draw& draw, std::function<void(std::optional<Drawn>)> done) override;
 
  private:
   struct Reading;

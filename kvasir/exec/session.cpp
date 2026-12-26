@@ -4499,7 +4499,7 @@ Outcome Session::insert(const sql::Statement& statement) {
         key = encode_key(*table, table->keys[*primary], row);
       } else {
         key.assign(8, '\0');
-        uint64_t id = _rows.next_row_id(table->id, row_count - r);
+        uint64_t id = _rows.next_row_id(table->id, row_count);
         for (int b = 7; b >= 0; --b, id >>= 8) key[static_cast<size_t>(b)] = static_cast<char>(id & 0xff);
       }
       const auto names = unique_names(*table, primary, row);

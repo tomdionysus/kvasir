@@ -61,6 +61,7 @@ class Alone final : public txn::ClusterEvents {
   dannan::contract::Cancel subscribe(Told told) override;
   std::optional<std::string> waiting() const override { return std::nullopt; }
   std::optional<std::string> cut_off() const override { return std::nullopt; }
+  bool others() const override { return false; }
   std::optional<std::string> lost(dannan::agree::Slot) const override { return std::nullopt; }
   // There is no other member to wait for.
   void hold_seats(boost::asio::any_io_executor executor, Held held) override;

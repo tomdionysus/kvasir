@@ -8,9 +8,17 @@
 #include "kvasir/txn/store.h"
 
 #include <algorithm>
+#include <limits>
 #include <utility>
 
 namespace kvasir::txn {
+
+namespace {
+
+// Where a counter's numbers end.
+constexpr uint64_t last_value = std::numeric_limits<uint64_t>::max();
+
+}  // namespace
 
 std::string Store::lock_name(TableId table, const std::string& name) { return table.text() + ":" + name; }
 
@@ -687,7 +695,7 @@ void Store::draw_values() {
 std::optional<Store::Draw> Store::wanted(TableId table) const {
   dannan::contract::Lock lock(_mutex);
   const auto found = _tables.find(table);
-  if (found == _tables.end()) return std::nullopt;
+  if (found == _tables.end() || _unread.contains(table)) return std::nullopt;
   const auto& rows = found->second;
   if (rows.autos.wanted == 0 && rows.row_ids.wanted == 0) return std::nullopt;
   const auto size = [](const Rows::Block& block) { return block.wanted == 0 ? 0 : block.wanted + block.ahead; };
