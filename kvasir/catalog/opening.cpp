@@ -8,6 +8,7 @@
 #include "kvasir/catalog/opening.h"
 
 #include <exception>
+#include <set>
 #include <string>
 #include <utility>
 
@@ -16,13 +17,22 @@
 namespace kvasir::catalog {
 
 txn::Opened open_catalog(txn::Store& store, uint64_t marking, txn::Ledger::Agreed agreed) {
-  store.open_table(catalog_table, marking, agreed.rows, std::move(agreed.names), agreed.counters);
+  if (store.marking(catalog_table) != marking) return {txn::Opened::How::not_so_marked, {}};
+  std::set<txn::TableId> defined;
   try {
-    for (const auto& defined : agreed.rows)
-      if (defined.row && is_table_key(defined.key)) store.mark_unread(decode_table(defined.row->at(0).value()).id);
+    for (const auto& row : agreed.rows)
+      if (row.row && is_table_key(row.key)) defined.insert(decode_table(row.row->at(0).value()).id);
   } catch (const std::exception& e) {
     return {txn::Opened::How::damaged, e.what()};
   }
+  const auto tables = store.tables();
+  const std::set<txn::TableId> held(tables.begin(), tables.end());
+  for (const auto table : defined)
+    if (!held.contains(table)) store.mark_unread(table);
+  if (!store.open_table(catalog_table, marking, std::move(agreed.rows), std::move(agreed.names), agreed.counters))
+    return {txn::Opened::How::not_so_marked, {}};
+  for (const auto table : held)
+    if (table != catalog_table && !defined.contains(table)) store.drop_table(table);
   return {};
 }
 
@@ -46,8 +56,12 @@ void Opening::read(size_t tried) {
   _ledger.read_table(catalog_table, [this, tried, marking](std::optional<txn::Ledger::Agreed> agreed) {
     if (_stopped) return;
     const bool absent = agreed && !agreed->absent.empty();
+    // Forgotten since it was asked for: what came, even that it is not there, says
+    // nothing of what the cluster holds now, and was no failed try.
+    if (absent && _store.marking(catalog_table) != marking) return read(tried);
     if (agreed && !absent) {
       const auto opened = open_catalog(_store, marking, std::move(*agreed));
+      if (opened.how == txn::Opened::How::not_so_marked) return read(tried);
       return finish(opened.how == txn::Opened::How::damaged ? std::optional("cannot read the catalog: " + opened.why) : std::nullopt);
     }
     if (tried >= _settings.tries) return finish("cannot read the catalog: tried " + std::to_string(tried) + " times");

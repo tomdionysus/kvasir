@@ -44,7 +44,8 @@
 // connection's strand); its answer comes back on the connection's executor.
 // A statement that meets another transaction's lock waits without reading:
 // woken (posted here) when the lock is let go, or answered 1205 at
-// innodb_lock_wait_timeout. Everything else runs on that executor; not
+// innodb_lock_wait_timeout. A sign-in that names a database is answered once the
+// catalog has been read. Everything else runs on that executor; not
 // thread-safe otherwise.
 namespace kvasir::server {
 
@@ -111,7 +112,8 @@ class Connection : public std::enable_shared_from_this<Connection> {
   // connection's executor; returns at once.
   void start();
 
-  bool signed_in() const noexcept { return _session != nullptr; }
+  // Told so: not while the database it named waits to be looked for.
+  bool signed_in() const noexcept { return _commands != nullptr; }
   bool finished() const noexcept { return _finished; }
 
  private:
@@ -123,6 +125,10 @@ class Connection : public std::enable_shared_from_this<Connection> {
   // _packet has arrived whole.
   void packet_arrived();
   void sign_in_step(SignInStep step);
+  void use_database(SignInStep step);
+  // Puts the refusal in the place of the step's OK.
+  void refuse_sign_in(SignInStep& step, const exec::SqlError& why);
+  void answer_sign_in(SignInStep step);
   void command_step(CommandStep step);
   void wait_for_lock();
   void wait_for_commit();

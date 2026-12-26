@@ -71,7 +71,9 @@ void LedgerTables::took(TableId table, uint64_t marking, std::optional<Ledger::A
     return more();
   }
   if (agreed->absent.empty()) {
-    if (_open(table, marking, std::move(*agreed)).how == Opened::How::opened) return finish(table, Answer::read);
+    const auto opened = _open(table, marking, std::move(*agreed));
+    if (opened.how == Opened::How::opened) return finish(table, Answer::read);
+    if (opened.how == Opened::How::damaged) return finish(table, Answer::lost, opened.why);
   } else if (_store.marking(table) == marking) {
     return finish(table, Answer::lost);
   }

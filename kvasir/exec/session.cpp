@@ -449,11 +449,16 @@ std::string bracketed(std::string why) {
   return why.empty() ? why : " (" + why + ")";
 }
 
-// `database`.`table`, or its identity when it is no longer in the catalog.
+// `database`.`table`, or its identity when it is no longer in the catalog, or the
+// catalog cannot be read either.
 std::string name_of(const catalog::Catalog& catalog, txn::TableId id) {
-  for (const auto& database : catalog.database_names())
-    for (const auto& name : catalog.table_names(database).value_or(std::vector<std::string>{}))
-      if (const auto table = catalog.table({database, name}); table && table->id == id) return "`" + database + "`.`" + name + "`";
+  if (id == catalog::catalog_table) return "`mysql`.`tables`";
+  try {
+    for (const auto& database : catalog.database_names())
+      for (const auto& name : catalog.table_names(database).value_or(std::vector<std::string>{}))
+        if (const auto table = catalog.table({database, name}); table && table->id == id) return "`" + database + "`.`" + name + "`";
+  } catch (const txn::TableUnread&) {
+  }
   return id.text();
 }
 
@@ -463,10 +468,11 @@ SqlError Session::table_not_read(txn::TableId table, txn::Tables::Answer answer,
   // The statement is over: what it would have used up is gone with it.
   if (!_in_transaction) _next = {};
   const auto name = name_of(_catalog, table);
+  const auto what = table == catalog::catalog_table ? "the catalog" : "the rows of " + name;
   const auto error =
       answer == txn::Tables::Answer::lost
           ? SqlError(er_tablespace_missing, "HY000", "Tablespace is missing for table " + name + ".")
-          : SqlError(er_get_temporary_errmsg, "HY000", "Got temporary error 1 'the rows of " + name + " cannot be read now" + bracketed(why) + "' from Kvasir");
+          : SqlError(er_get_temporary_errmsg, "HY000", "Got temporary error 1 '" + what + " cannot be read now" + bracketed(why) + "' from Kvasir");
   record_error(error.code(), error.what());
   return error;
 }
@@ -839,6 +845,10 @@ Prepared Session::prepare(sql::Statement statement) {
     _warnings.insert(_warnings.begin(), literals.begin(), literals.end());
     _warnings.push_back({"Error", e.code(), e.what()});
     _row_count = -1;
+    throw;
+  } catch (const txn::TableUnread&) {
+    // It is prepared again from its text once the table is read.
+    _warnings = std::move(_previous);
     throw;
   }
 }

@@ -102,14 +102,8 @@ CommandStep CommandPhase::receive(const protocol::Packet& packet) {
       }
       case command::query:
         return query(body);
-      case command::init_db: {
-        sql::Statement use;
-        use.kind = sql::Statement::Kind::use;
-        use.database = _session.from_client_bytes(body);
-        _session.execute(use);
-        ok(step.out);
-        return step;
-      }
+      case command::init_db:
+        return init_db(body);
       case command::reset_connection:
         _session.reset();
         _statements.clear();
@@ -185,6 +179,23 @@ void CommandPhase::respond(protocol::Bytes& out, const exec::Outcome& outcome, b
   }
 }
 
+CommandStep CommandPhase::init_db(std::string_view database) {
+  CommandStep step;
+  try {
+    sql::Statement use;
+    use.kind = sql::Statement::Kind::use;
+    use.database = _session.from_client_bytes(database);
+    _session.execute(use);
+    ok(step.out);
+  } catch (const exec::SqlError& e) {
+    error(step.out, e.code(), e.sqlstate(), e.what());
+  } catch (const txn::TableUnread& e) {
+    _pending = Pending{std::string(database), _sequence, std::nullopt, std::nullopt, {}, e.table(), command::init_db};
+    step.waiting = step.reading = true;
+  }
+  return step;
+}
+
 CommandStep CommandPhase::prepare(std::string_view text) {
   CommandStep step;
   const uint8_t first = _sequence;
@@ -207,6 +218,10 @@ CommandStep CommandPhase::prepare(std::string_view text) {
         Statement{std::vector<std::optional<protocol::ValueType>>(p.params.size()), std::vector<std::optional<std::string>>(p.params.size()), false};
   } catch (const exec::SqlError& e) {
     refuse(e.code(), e.sqlstate(), e.what());
+  } catch (const txn::TableUnread& e) {
+    // Nothing was sent, nor the statement kept.
+    _pending = Pending{std::string(text), first, std::nullopt, std::nullopt, {}, e.table(), command::stmt_prepare};
+    step.waiting = step.reading = true;
   }
   return step;
 }
@@ -352,6 +367,8 @@ CommandStep CommandPhase::resume() {
   _pending.reset();
   _sequence = pending.sequence;
   if (pending.prepared) return settle(run_prepared(*pending.prepared, std::move(pending.parameters)));
+  if (pending.command == command::stmt_prepare) return settle(prepare(pending.text));
+  if (pending.command == command::init_db) return settle(init_db(pending.text));
   return settle(query(pending.text));
 }
 

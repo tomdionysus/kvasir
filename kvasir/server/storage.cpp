@@ -75,18 +75,31 @@ Storage::Storage(Parts parts)
 void Storage::open(catalog::Opening::Done done) {
   if (!_parts.acceptors->ready())
     return boost::asio::post(_parts.executor, [done = std::move(done)] { done("the storage may not vote: it was lost, or was never made"); });
+  // Before anything is read, so that no set is formed again unheard.
+  _subscription = _parts.events.subscribe([this](std::optional<dannan::agree::Slot> slot) { forget(slot); });
   _opening.open(std::move(done));
 }
 
 void Storage::stop() {
   _stopped = true;
+  if (const auto cancel = std::exchange(_subscription, nullptr)) cancel();
   _opening.stop();
   _tables.stop();
   _commits.stop();
   for (auto& [range, one] : _proposers) one.batches->stop();
 }
 
+void Storage::forget(std::optional<dannan::agree::Slot> slot) {
+  for (const auto table : _rows.tables())
+    if (!slot || home(table).slot == *slot) _rows.forget_table(table);
+}
+
 txn::Opened Storage::open_table(txn::TableId table, uint64_t marking, txn::Ledger::Agreed agreed) {
+  if (table == catalog::catalog_table) {
+    auto opened = catalog::open_catalog(_rows, marking, std::move(agreed));
+    if (opened.how == txn::Opened::How::damaged) _parts.log.error("the catalog is damaged: " + opened.why);
+    return opened;
+  }
   const bool opened = _rows.open_table(table, marking, std::move(agreed.rows), std::move(agreed.names), agreed.counters);
   return {opened ? txn::Opened::How::opened : txn::Opened::How::not_so_marked, {}};
 }

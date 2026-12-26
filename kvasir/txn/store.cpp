@@ -350,12 +350,22 @@ void Store::apply(Transaction& t, std::optional<uint64_t> stamp) {
 }
 
 void Store::change_tables(Transaction& t, uint64_t at) {
+  const auto refused = _refused.find(t._id);
   for (const auto& [table, made] : t._table_changes) {
-    if (made) {
-      _tables[table].created = at;
-    } else {
+    if (!made) {
       drop(table);
+      continue;
     }
+    const bool gone = refused != _refused.end() && refused->second.contains(table);
+    if (!gone && !_unread.contains(table)) {
+      _tables[table].created = at;
+      continue;
+    }
+    // Another node may have written to it since it was decided: what `t` wrote is no
+    // longer known to be all it holds, and its range is asked.
+    _tables.erase(table);
+    std::erase_if(_unfolded, [&](const auto& waiting) { return waiting.first == table; });
+    if (!_unread.contains(table)) _unread[table] = ++_last_marking;
   }
 }
 

@@ -224,29 +224,50 @@ void Connection::sign_in_step(SignInStep step) {
     _session =
         std::make_unique<exec::Session>(_node.registry, _node.catalog, _node.rows, _node.clock,
                                         exec::SessionInfo{_sign_in.user(), _transport->peer_host(), _settings.connection_id, _sign_in.client_collation()});
-    if (const auto& database = _sign_in.database()) {
-      // The database the response named; one that is not there is refused
-      // in place of the OK (observed), and the connection ends.
-      try {
-        sql::Statement use;
-        use.kind = sql::Statement::Kind::use;
-        use.database = *database;
-        _session->execute(use);
-      } catch (const exec::SqlError& e) {
-        // The OK is the last packet of this step.
-        size_t last = 0;
-        for (size_t at = 0; at + 4 <= step.out.size();) {
-          last = at;
-          at += 4 + (size_t{step.out[at]} | size_t{step.out[at + 1]} << 8 | size_t{step.out[at + 2]} << 16);
-        }
-        uint8_t sequence = step.out.empty() ? _sign_in.sequence() : step.out[last + 3];
-        step.out.resize(last);
-        protocol::frame(protocol::encode(protocol::Err{e.code(), e.sqlstate(), e.what()}), sequence, step.out);
-        step.close = true;
-        _session.reset();
-      }
-    }
+    if (_sign_in.database()) return use_database(std::move(step));
   }
+  answer_sign_in(std::move(step));
+}
+
+// The database the response named; one that is not there is refused in place of the
+// OK (observed), and the connection ends. Nothing of the step is sent while the
+// catalog that says so waits to be read.
+void Connection::use_database(SignInStep step) {
+  try {
+    sql::Statement use;
+    use.kind = sql::Statement::Kind::use;
+    use.database = *_sign_in.database();
+    _session->execute(use);
+  } catch (const exec::SqlError& e) {
+    refuse_sign_in(step, e);
+  } catch (const txn::TableUnread& e) {
+    _node.tables.read(e.table(), _executor,
+                      [self = shared_from_this(), table = e.table(), held = std::make_shared<SignInStep>(std::move(step))](txn::Tables::Answer answer, const std::string& why) {
+                        if (self->_finished) return;
+                        if (answer == txn::Tables::Answer::read) return self->use_database(std::move(*held));
+                        self->refuse_sign_in(*held, self->_session->table_not_read(table, answer, why));
+                        self->answer_sign_in(std::move(*held));
+                      });
+    return;
+  }
+  answer_sign_in(std::move(step));
+}
+
+void Connection::refuse_sign_in(SignInStep& step, const exec::SqlError& why) {
+  // The OK is the last packet of this step.
+  size_t last = 0;
+  for (size_t at = 0; at + 4 <= step.out.size();) {
+    last = at;
+    at += 4 + (size_t{step.out[at]} | size_t{step.out[at + 1]} << 8 | size_t{step.out[at + 2]} << 16);
+  }
+  uint8_t sequence = step.out.empty() ? _sign_in.sequence() : step.out[last + 3];
+  step.out.resize(last);
+  protocol::frame(protocol::encode(protocol::Err{why.code(), why.sqlstate(), why.what()}), sequence, step.out);
+  step.close = true;
+  _session.reset();
+}
+
+void Connection::answer_sign_in(SignInStep step) {
   if (!step.out.empty()) _transport->send(as_string(step.out));
   if (step.close) {
     _transport->close();

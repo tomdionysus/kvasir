@@ -118,6 +118,8 @@ class CommandPhase {
     std::vector<exec::Parameter> parameters;
     // The table it waits to be read.
     std::optional<txn::TableId> table = std::nullopt;
+    // What `text` came with: a statement, one to prepare, or a database's name.
+    uint8_t command = command::query;
   };
   // What the command phase keeps of a prepared statement: the types its
   // parameters were last bound with, and what COM_STMT_SEND_LONG_DATA sent
@@ -129,6 +131,7 @@ class CommandPhase {
     bool too_long = false;
   };
   CommandStep receive(const protocol::Packet& packet);
+  CommandStep init_db(std::string_view database);
   CommandStep prepare(std::string_view text);
   CommandStep execute(std::span<const uint8_t> body);
   CommandStep run_prepared(uint32_t id, std::vector<exec::Parameter> parameters);
