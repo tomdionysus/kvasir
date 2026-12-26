@@ -127,13 +127,12 @@ Nothing is built or run against it yet. In order, waiting on nobody:
    branch after the identities, remove both worktrees.
    Then a node's start (the map's item 4), read for and its shape settled
    (Decisions, "A node's start, its shape"), in `build/wt-start` (detached, on bad2565).
-   State, 2026-12-26: the red tests with their stubs (d4ce196, 2785f27, 53d7dfd) and
-   the code (ba4d582) are written, never compiled, not formatted. Next: check by
-   reading what a TableUnread thrown after `SET autocommit = 1` handed over a commit
-   does (`Session::_deciding`), the tests that restart a node and count rows
-   (`catalog_ddl_sim_test`), and the opening test that came with the code
-   (`ARefusedOpeningCanBeAskedForAgain`); then format, a red worktree at 53d7dfd, and a
-   queue behind `build/refusals-queue.txt`.
+   State, 2026-12-26: written and formatted, never compiled: the code at 5c887a5, the red
+   tree `build/wt-start-red` at ac35a0e. `build/start-queue.txt` waits for the refusals'
+   queue to end, then builds and runs the named tests once on each; logs
+   `build/start-red.log` and `start-green.log`. Change no code in either worktree until
+   both are copied over. Next: read both, mend, put it on the feature branch after the
+   refusals, remove both worktrees; bring the storage design's "Opening" into line.
 4. Red tests from the paper's text over the fake: not founded; cut off, and a
    cut-off member that restarts must serve; `directory_recovering` stopping only
    what needs a birth or an ending; `set_reformed` before the first answer; the standing hold
@@ -794,6 +793,9 @@ later; no needless round trip; nothing needs all members. What they mean here:
   tells nobody: a statement is waiting for the one, and only the node for the other.
 - The catalog is marked unread as the opening begins, and stays so when it cannot be
   read: looked at too soon it throws, never shows an empty catalog.
+- A `TableUnread` never passes a commit already handed over: SET computes every value
+  before it assigns one, and every other statement that commits first ends there. So
+  `execute_whole` treats it as it does a lock wait.
 - The errors' words: 1812 "Tablespace is missing for table `d`.`t`."; 1297 "Got
   temporary error 1 'the rows of `d`.`t` cannot be read now (<why>)' from Kvasir". Both
   numbers and SQLSTATEs are still to be checked in the 8.4 error reference.
