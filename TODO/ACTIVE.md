@@ -86,8 +86,20 @@ Nothing is built or run against it yet. In order, waiting on nobody:
    record as gone and undo it, and a node behind could commit rows to a dropped table.
    Limits: a DROP that meets another node's laid commit is 1213, where MySQL waits; a
    table dropped while a node opens refuses that opening; an ended range's register
-   stays, empty. Then random identities for databases, tables
-   and views in place of numbered ids.
+   stays, empty.
+   State, 2026-12-26: every file it touches is read, no test or code written.
+   Order: unit tests in `txn_range_commit_test.cpp`; the answers in
+   `txn_range_committers_test.cpp` (over `FakeRegisters`) and
+   `txn_ledger_commits_test.cpp`; `Store::prepare` naming the tables; then the
+   ledger, opening, slot-range and DDL sims. Two existing tests change with the
+   requirement, neither is removed:
+   `TxnSlotRangesSim.ASlotsRangesAreWhatTheCatalogHoldsNow` says a dropped table's
+   range is not listed (it is to be, until the old version is trimmed: resolving a
+   range the transaction never wrote leaves it as it was, so an extra one is harmless
+   and a missing one loses a write), and `TxnRangesLedgerSim.AWholeTableIsRead` says a
+   table never written is empty (it is absent). The ledger beds make their tables
+   first. A session already tells `table_gone` as 1213, "Table definition has changed".
+   Then random identities for databases, tables and views in place of numbered ids.
 4. Red tests from the paper's text over the fake: not founded; cut off, and a
    cut-off member that restarts must serve; `change_pending` tried again until
    the statement's own deadline; `directory_recovering` stopping only what needs a
