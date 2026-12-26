@@ -65,6 +65,12 @@ struct Bed {
 
   explicit Bed(size_t size = 3) : world(1, World::faults(), size) { world.with_slots(dannan::agree::default_slots); }
 
+  // Every node is stopped, and what it was owed run to its end, before any goes.
+  ~Bed() {
+    for (auto& [at, node] : nodes) node->storage->stop();
+    run_for(30'000);
+  }
+
   boost::asio::any_io_executor executor() { return world.sim().io.get_executor(); }
   bool run_until(const std::function<bool()>& done) {
     world.sim().run_until(done, 1'000'000);
@@ -81,10 +87,10 @@ struct Bed {
     auto& one = nodes[at];
     one = std::make_unique<Node>();
     one->registers = world.registers(at);
-    one->storage = std::make_unique<Storage>(Storage::Parts{
-        *one->registers, executor(), clock,
-        [this](std::chrono::milliseconds after, std::function<void()> then) { return world.sim().schedule_cancel(after, std::move(then)); }, one->events,
-        new_id, dannan::status::ScopedLogger(log, "storage")});
+    one->storage = std::make_unique<Storage>(
+        Storage::Parts{*one->registers, executor(), clock,
+                       [this](std::chrono::milliseconds after, std::function<void()> then) { return world.sim().schedule_cancel(after, std::move(then)); },
+                       one->events, new_id, dannan::status::ScopedLogger(log, "storage")});
     one->storage->open([node = one.get()](std::optional<std::string> refused) { node->opened = std::move(refused); });
   }
   void start(std::initializer_list<size_t> which) {
