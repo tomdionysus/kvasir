@@ -8,6 +8,7 @@
 #pragma once
 
 #include <chrono>
+#include <cstddef>
 #include <cstdint>
 #include <functional>
 #include <memory>
@@ -62,6 +63,18 @@ class Registers {
   using Resolver = std::function<void(dannan::agree::Slot slot, const dannan::agree::TxnId& id, dannan::agree::TxnState state, uint64_t commit_stamp,
                                       std::function<void(std::string why)> done)>;
 
+  // What a sweep found and did.
+  struct Swept {
+    // Transactions finished whose owners had not.
+    size_t finished = 0;
+    // Left for another sweep, `why` giving the first one's reason; or why the
+    // sweep ended early.
+    size_t left = 0;
+    std::string why{};
+    // Every slot was gone through.
+    bool whole = false;
+  };
+
   // A transaction begun, whose intents its owner lays by change(); then ended
   // once, by commit() or abort(). One dropped without either expires.
   class Transaction {
@@ -110,6 +123,10 @@ class Registers {
   // Pending is a live one, and nothing was done.
   virtual void finish(dannan::agree::Slot slot, const RangeState::Intent& met, Resolver resolver, Deadline deadline,
                       std::function<void(std::optional<dannan::agree::TxnState>)> done) = 0;
+  // Finishes every transaction whose owner died, of the records this node holds:
+  // one on every node finds them all. A live one's is left. Safe beside anything
+  // else, and beside another node's.
+  virtual void sweep(Resolver resolver, Deadline deadline, std::function<void(Swept)> done) = 0;
 };
 
 // Why nothing is asked of a slot this node knows no set for.

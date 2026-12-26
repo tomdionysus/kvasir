@@ -118,13 +118,25 @@ void AgreementRegisters::finish(dannan::agree::Slot slot, const RangeState::Inte
   part.slot = slot;
   part.replicas = std::move(set->nodes);
   part.version = set->version;
-  const auto serving = [locate = _locate](dannan::agree::Slot asked) { return locate(asked).value_or(dannan::agree::ReplicaSet{}); };
   _agreement.txn_finish(
-      _space, dannan::agree::Intent{met.id, met.record_slot, std::nullopt}, std::move(part), serving, _now(), deadline, _executor,
+      _space, dannan::agree::Intent{met.id, met.record_slot, std::nullopt}, std::move(part), serving(), _now(), deadline, _executor,
       [done = std::move(done)](std::optional<dannan::agree::TxnState> state, dannan::agree::TxnRecord, dannan::agree::Outcome outcome) {
         done(outcome.committed ? state : std::nullopt);
       },
       std::move(resolver));
+}
+
+void AgreementRegisters::sweep(Resolver resolver, Deadline deadline, std::function<void(Swept)> done) {
+  _agreement.txn_sweep(
+      _space, serving(), _now(), deadline, _executor,
+      [done = std::move(done)](dannan::agree::Agreement::Swept swept) {
+        done({swept.finished, swept.left, std::move(swept.why), swept.whole});
+      },
+      std::move(resolver));
+}
+
+dannan::agree::Agreement::Serving AgreementRegisters::serving() const {
+  return [locate = _locate](dannan::agree::Slot asked) { return locate(asked).value_or(dannan::agree::ReplicaSet{}); };
 }
 
 }  // namespace kvasir::txn

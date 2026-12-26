@@ -69,6 +69,9 @@ class FakeRegisters final : public Registers {
   void finish(dannan::agree::Slot, const RangeState::Intent&, Resolver, Deadline, std::function<void(std::optional<dannan::agree::TxnState>)> done) override {
     boost::asio::post(_executor, [done = std::move(done)] { done(std::nullopt); });
   }
+  void sweep(Resolver resolver, Deadline deadline, std::function<void(Swept)> done) override {
+    sweeps.push_back({std::move(resolver), deadline, std::move(done)});
+  }
 
   // Takes a change or a read, the oldest first by its place. Not heard, it took
   // effect and its caller is told that nobody can say.
@@ -108,6 +111,11 @@ class FakeRegisters final : public Registers {
     boost::asio::post(_executor, [done = std::exchange(decides.at(which).second, nullptr), outcome = std::move(outcome)] { done(outcome); });
   }
 
+  // A sweep ended so.
+  void swept(size_t which, Swept as) {
+    boost::asio::post(_executor, [done = std::exchange(sweeps.at(which).done, nullptr), as = std::move(as)] { done(as); });
+  }
+
   std::optional<dannan::agree::Bytes> value(const Range& range) const {
     const auto found = values.find(range);
     return found == values.end() ? std::nullopt : std::optional(found->second);
@@ -122,6 +130,12 @@ class FakeRegisters final : public Registers {
     bool held = false;
   };
   std::vector<Call> calls;
+  struct Sweep {
+    Resolver resolver;
+    Deadline deadline;
+    std::function<void(Swept)> done;
+  };
+  std::vector<Sweep> sweeps;
   std::vector<std::pair<std::shared_ptr<Transaction>, std::function<void(std::shared_ptr<Transaction>, std::string)>>> begun;
   // Each commit of a record: what it must follow, and its answer.
   std::vector<std::pair<uint64_t, std::function<void(dannan::agree::TxnOutcome)>>> decides;

@@ -29,6 +29,7 @@
 #include "kvasir/txn/registers.h"
 #include "kvasir/txn/slot_ranges.h"
 #include "kvasir/txn/store.h"
+#include "kvasir/txn/sweeper.h"
 
 // What a node keeps its tables in, put together
 // (TODO/2026-12-24-storage-design.md, "Opening"): the ranges, over the registers it
@@ -91,7 +92,8 @@ class Storage {
   };
   txn::RangeProposer& proposer(const Range& range);
   void damaged(const Range& range, const std::string& why);
-  // Forgets every table of a set formed again, the catalog's own among them.
+  // Forgets every table of a set formed again, the catalog's own among them, and
+  // brings the next sweep forward.
   void hear(const txn::ClusterEvents::Event& event);
   txn::Opened open_table(txn::TableId table, uint64_t marking, txn::Ledger::Agreed agreed);
 
@@ -105,6 +107,8 @@ class Storage {
   txn::LedgerCommits _commits;
   txn::LedgerTables _tables;
   catalog::Opening _opening;
+  // From the opening on.
+  txn::Sweeper _sweeper;
   // Of the cluster's events, from open() to stop().
   dannan::contract::Cancel _subscription;
   bool _stopped = false;

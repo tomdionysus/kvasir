@@ -43,19 +43,25 @@ Storage::Storage(Parts parts)
                {[this] { return _parts.events.waiting(); }, [this] { return _parts.events.lost(home(catalog::catalog_table).slot); },
                 [this](const std::string& why) { _parts.log.warn("waiting for the cluster: " + why); }, [this] { return _parts.events.cut_off(); },
                 [this](const std::string& why) { _parts.log.warn("cut off: the catalog is the one this node last held, and may be old: " + why); },
-                [this](txn::ClusterEvents::Held held) { _parts.events.hold_seats(_parts.executor, std::move(held)); }}) {}
+                [this](txn::ClusterEvents::Held held) { _parts.events.hold_seats(_parts.executor, std::move(held)); }}),
+      _sweeper(_parts.registers, _across.resolver(), {}, _parts.schedule,
+               [this](const std::string& why) { _parts.log.warn("what dead nodes left is not all finished yet: " + why); }) {}
 
 void Storage::open(catalog::Opening::Done done) {
   // Before anything is read, so that no set is formed again unheard.
   _subscription = _parts.events.subscribe([this](const txn::ClusterEvents::Event& event) { hear(event); });
   if (_parts.events.others()) _rows.draw_values();
-  _opening.open(std::move(done));
+  _opening.open([this, done = std::move(done)](std::optional<std::string> refused) {
+    if (!refused) _sweeper.start();
+    done(std::move(refused));
+  });
 }
 
 void Storage::stop() {
   _stopped = true;
   if (const auto cancel = std::exchange(_subscription, nullptr)) cancel();
   _opening.stop();
+  _sweeper.stop();
   _tables.stop();
   _commits.stop();
   for (auto& [range, one] : _proposers) one.batches->stop();
@@ -70,6 +76,7 @@ void Storage::hear(const txn::ClusterEvents::Event& event) {
     for (const auto table : _rows.tables())
       if (event.what != What::formed_again || home(table).slot == event.slot) _rows.forget_table(table);
   _opening.wake();
+  _sweeper.soon();
 }
 
 txn::Opened Storage::open_table(txn::TableId table, uint64_t marking, txn::Ledger::Agreed agreed) {

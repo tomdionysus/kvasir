@@ -379,6 +379,39 @@ TEST(ServerStorage, AStoppedStorageLeavesNoWait) {
   EXPECT_EQ(b.live(), 0u);
 }
 
+// What dead owners left is swept for from the opening on, and soon after an event of
+// the cluster; not by a node that did not open, nor by one stopped.
+TEST(ServerStorage, ItSweepsFromItsOpeningUntilItIsStopped) {
+  const txn::Sweeper::Settings times;
+  Bed b;
+  b.build();
+  bool told = false;
+  b.storage->open([&](std::optional<std::string> refused) {
+    told = true;
+    EXPECT_EQ(refused, std::nullopt);
+  });
+  EXPECT_EQ(b.live(times.soon), 0u);
+  ASSERT_TRUE(b.world.run_until([&] { return told; }, 1'000'000));
+  EXPECT_EQ(b.live(times.soon), 1u);
+  // It ends whole on a node of one, so the next is a long way off.
+  ASSERT_TRUE(b.world.run_until([&] { return b.live(times.every) == 1; }, 1'000'000));
+  EXPECT_EQ(b.live(times.soon), 0u);
+  b.standing_changed();
+  EXPECT_EQ(b.live(times.soon), 1u);
+  EXPECT_EQ(b.live(times.every), 0u);
+  b.storage->stop();
+  EXPECT_EQ(b.live(times.soon), 0u);
+  b.drop();
+  EXPECT_EQ(b.live(), 0u);
+}
+
+TEST(ServerStorage, OneRefusedSweepsNothing) {
+  Bed b;
+  b.events.losses[Storage::home(catalog::catalog_table).slot] = "its disks are gone";
+  ASSERT_TRUE(b.start());
+  EXPECT_EQ(b.live(txn::Sweeper::Settings{}.soon), 0u);
+}
+
 TEST(ServerStorage, OneStoppedAsItOpensLeavesNoWait) {
   const auto pause = catalog::Opening::Settings{}.pause;
   Bed b;

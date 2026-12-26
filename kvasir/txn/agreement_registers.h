@@ -46,10 +46,13 @@ class AgreementRegisters final : public Registers {
              std::function<void(std::optional<dannan::agree::TxnState>, uint64_t commit_stamp)> done) override;
   void finish(dannan::agree::Slot slot, const RangeState::Intent& met, Resolver resolver, Deadline deadline,
               std::function<void(std::optional<dannan::agree::TxnState>)> done) override;
+  void sweep(Resolver resolver, Deadline deadline, std::function<void(Swept)> done) override;
 
  private:
   class Begun;
   void unserved(dannan::agree::Slot slot, Done done) const;
+  // `_locate` as Dannan asks it: a slot not known is an empty set.
+  dannan::agree::Agreement::Serving serving() const;
 
   dannan::agree::Agreement& _agreement;
   const boost::asio::any_io_executor _executor;

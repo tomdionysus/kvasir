@@ -120,6 +120,7 @@ add_library(kvasir STATIC
   txn/slot_ranges.cpp
   txn/snapshot_reader.cpp
   txn/store.cpp
+  txn/sweeper.cpp
   version.cpp
 )
 target_include_directories(kvasir

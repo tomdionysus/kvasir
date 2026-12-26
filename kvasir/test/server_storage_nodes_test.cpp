@@ -7,6 +7,7 @@
 
 #include <gtest/gtest.h>
 
+#include <algorithm>
 #include <chrono>
 #include <cstddef>
 #include <cstdint>
@@ -180,6 +181,18 @@ struct Bed {
       for (const auto& name : names)
         ASSERT_EQ(s.rows().insert(t, s.catalog().table({"d", name})->id, key, {}, txn::Row{value}, nullptr), txn::Store::Inserted::inserted);
     };
+  }
+  // Whether an intent lies in the table's range, as the others agree it with node `at`.
+  bool held(size_t at, txn::TableId table) {
+    std::optional<txn::Registers::Told> told;
+    nodes.at(at)->registers->read(Storage::home(table), std::chrono::seconds(2), [&told](txn::Registers::Told as) { told = std::move(as); });
+    EXPECT_TRUE(run_until([&told] { return told.has_value(); }));
+    if (!told || !told->committed || !told->value) {
+      ADD_FAILURE() << "a range could not be read: " << (told ? told->why : "");
+      return false;
+    }
+    const auto state = txn::decode_range(*told->value);
+    return std::any_of(state.rows.begin(), state.rows.end(), [](const auto& row) { return row.second.intent.has_value(); });
   }
   // The next AUTO_INCREMENT value of the table on node `at`, or its next hidden row id,
   // drawn first where the node has none.
@@ -451,6 +464,58 @@ TEST(ServerStorageNodes, ANodeThatDiesInItsCommitLeavesItWholeAndTheOthersGoOn) 
   // It fell on both sides of the decision, or the test showed nothing.
   EXPECT_GT(whole, 0u);
   EXPECT_GT(none, 0u);
+}
+
+// What a node that died left in two ranges is finished by the others' own sweeps, it
+// still down and nobody asking for the rows; once it is back nothing of it is left.
+TEST(ServerStorageNodes, WhatADeadNodeLeftIsFinishedUnasked) {
+  constexpr uint64_t bound = 100;
+  const txn::Sweeper::Settings times;
+  bool ended = false;
+  size_t decided = 0, undecided = 0;
+  for (uint64_t ms = 0; !ended; ++ms) {
+    ASSERT_LT(ms, bound);
+    SCOPED_TRACE(ms);
+    Bed b;
+    b.set_up({1, 2});
+    const auto t = b.id(1, "t"), u = b.id(1, "u");
+    const auto dying = b.send(0, Bed::insert({"t", "u"}, "k", "of 0"));
+    b.run_for(ms);
+    ended = dying->answer.has_value();
+    b.cut(0);
+    // What was on its way lands.
+    b.run_for(100);
+    // Of those it died in, the ones that left both rows held.
+    if (!b.held(1, t) || !b.held(1, u)) continue;
+    // The first sweep, or where it came too soon for an undecided one, the next.
+    b.run_for(static_cast<uint64_t>((times.soon + times.again + 2 * times.deadline).count()));
+    ASSERT_FALSE(b.held(1, t));
+    ASSERT_FALSE(b.held(1, u));
+    b.stop(0);
+    b.stop(2);
+    b.start_again(2);
+    const auto left = b.value(2, "t", "k");
+    EXPECT_EQ(b.value(2, "u", "k"), left);
+    left == "none" ? ++undecided : ++decided;
+    b.world.cluster().unblock_all();
+    b.start_again(0);
+    b.run_for(static_cast<uint64_t>((times.again + 2 * times.deadline).count()));
+    for (size_t at = 0; at < 3; ++at) {
+      std::optional<txn::Registers::Swept> swept;
+      b.nodes.at(at)->registers->sweep(
+          [](dannan::agree::Slot, const dannan::agree::TxnId&, dannan::agree::TxnState, uint64_t, std::function<void(std::string)> done) {
+            done("a transaction was left");
+          },
+          times.deadline, [&swept](txn::Registers::Swept as) { swept = std::move(as); });
+      ASSERT_TRUE(b.run_until([&swept] { return swept.has_value(); }));
+      EXPECT_TRUE(swept->whole) << at << ": " << swept->why;
+      EXPECT_EQ(swept->left, 0u) << at << ": " << swept->why;
+      EXPECT_EQ(swept->finished, 0u) << at;
+    }
+  }
+  // It died on both sides of the decision, or the test showed nothing.
+  EXPECT_GT(decided, 0u);
+  EXPECT_GT(undecided, 0u);
 }
 
 // The minority's side: with no majority in reach no commit is told as made, and

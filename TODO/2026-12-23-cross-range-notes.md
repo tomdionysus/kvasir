@@ -185,11 +185,15 @@ it: `2026-12-24-storage-design.md`, "Several ranges share a slot".
   and one that meets an intent asks `txn_state(..., at = S)`:
   pending, the floor is raised so it commits above S and the kept row is read;
   committed above S, the kept row; committed at or below S, the new row.
-- Each node calls `txn_sweep` with the resolver now and then, from a timer the
-  composition root owns, and after a member is lost (Dannan has no timer).
-  With a replica down a sweep finishes what it meets but is not whole: names
-  are forgotten on every replica or not at all, and at 9cfb925a it stops at
-  the first slot with one to forget (reported to Dannan).
+- Each node sweeps for what nobody meets (`Registers::sweep`, Dannan's
+  `txn_sweep` with the resolver): `txn::Sweeper`, which `server::Storage` starts
+  once it has opened, says when. The first comes 15 seconds after that or after
+  an event of the cluster, the next an hour after one that left nothing and five
+  minutes after any other; each has 20 seconds. Every node sweeps, for each
+  goes through the records its own store holds. With a replica down every slot's
+  records are finished, and the cleared records' names are left for a later one,
+  since a name is forgotten on every replica or not at all (Dannan 455e77b4;
+  before it a sweep stopped at the first such slot).
 
 ### The snapshot read
 
