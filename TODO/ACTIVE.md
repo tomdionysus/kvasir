@@ -88,43 +88,18 @@ Nothing is built or run against it yet. In order, waiting on nobody:
    Limits: a DROP that meets another node's laid commit is 1213, where MySQL waits; a
    table dropped while a node opens refuses that opening; an ended range's register
    stays, empty.
-   State, 2026-12-26: the red step is whole and committed in the worktree (710b556),
-   unbuilt and unformatted. It declares what the tests need: `RowWrite::Header`,
-   `Verdict::absent`, `absent` in the three `Answer` enums (until the green step it
-   falls in with `unknown` in the two `answer_of` and in `LedgerCommits::decided`),
-   `Store::Prepared::tables`, `Ledger::Agreed::absent`, `SnapshotReader::Found`.
-   Tests: the range, the committers, the proposer, the store, the ledger, the client's
-   answer, snapshots, slot ranges, opening and the DDL sims. Beds: `LedgerBed::make`
-   makes tables 1 and 2 and so on; `World::make` makes bare ranges;
-   `coordinator_dies` makes its own two ranges beside its "old" rows, so its callers
-   must not make them first; `CatalogDdlSim`'s bed has 32 slots throughout. Two
-   existing tests changed with the requirement, neither removed:
-   `TxnSlotRangesSim.ASlotsRangesAreWhatTheCatalogHoldsNow` and
-   `TxnRangesLedgerSim.AWholeTableIsRead`.
-   Next: the code below, a commit, then one build for red (at 710b556) and one for
-   green, the named tests once each; format; merge onto the feature branch.
-   The code, file by file:
-   - `txn/range_commit.cpp`: the header's three writes in `apply_commit`, `apply_lay`
-     (its "laid before" goes by the first write that lays an intent) and
-     `apply_resolve`; absent judged before refused, and noted in the applied window;
-     `read_applied`'s bound raised to verdict 7; `trim` and `forget`.
-   - `txn/range_proposer.cpp`: a batch holds no two commits that share a key, and every
-     commit now writes the header's: it counts as shared only when one of the two is a
-     `make` or `end`, or each batch would hold one commit.
-   - `txn/range_committer.cpp` (`lay`, `told_of`) and `txn/cross_range_committer.cpp`
-     (`lay`, `laid`): say `absent`; one part absent makes the commit `absent`, even
-     beside a part refused or lost, since running it again cannot help.
-   - `txn/ranges_ledger.cpp`: one header write a table in `commit` (a dropped table's
-     own rows, names and counters are not sent); reads name the absent tables and give
-     no row or name of them; an intent on the header is met and finished too.
-   - `txn/ledger_commits.cpp`: `absent` rolls back, tells `table_gone`, reads nothing.
-     Settling after a refused or unknown commit must also end when a table is absent.
-   - `txn/store.cpp` `prepare()`: names the tables made and dropped.
-   - `txn/snapshot_reader.cpp`: judges the header, finishes an intent on it whatever
-     keys are wanted, and leaves it out of the rows. `txn/slot_ranges.cpp` `found()`:
-     every version of a catalog row, not the newest.
-   - `catalog/opening.cpp`: catalog absent: make it, whatever the answer read it again
-     as one of the tries; a table absent: refuse at once, by name.
+   State, 2026-12-26: written, red step (710b556, worktree `build/wt-absent-red`) and
+   code (8bfaa78, formatted in 22c57b7, worktree `build/wt-absent`). Neither has been
+   built. `build/absent-queue.txt` waits for one core behind the mend's queue, then
+   builds and runs the named tests once on each; logs `build/absent-red.log` and
+   `absent-green.log`. Change no code in either worktree until both are copied over.
+   Next: read both; mend; put it on the feature branch after the mend; remove both
+   worktrees. Two existing tests changed with the requirement, neither removed:
+   `TxnSlotRangesSim.ASlotsRangesAreWhatTheCatalogHoldsNow` (a dropped table's range
+   is listed while a version of its row is kept) and
+   `TxnRangesLedgerSim.AWholeTableIsRead` (a table never made is absent, not empty).
+   Beds: `LedgerBed::make` and `World::make` make tables and bare ranges;
+   `coordinator_dies` makes its own two, so its callers must not make them first.
    Then random identities for databases, tables and views in place of numbered ids.
 4. Red tests from the paper's text over the fake: not founded; cut off, and a
    cut-off member that restarts must serve; `change_pending` tried again until
