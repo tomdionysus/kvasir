@@ -153,9 +153,18 @@ Nothing is built or run against it yet. In order, waiting on nobody:
    code ea0e5b1. `build/events-queue.txt` is started and waits for the reform's queue
    to end (logs `build/events-red.log` and `events-green.log`).
    `LedgerTables.ATableIsOpenedUnderTheMarkingItWasAskedFor` may pass in the red.
-   Next, in a new worktree on 56115cf: a first start, a wait and a loss told apart
-   (Decisions, under that name), red first, in `CatalogOpening` and `ServerStorage`.
-   Then the other red tests from the paper's text over the fake: not founded; cut off, and a
+   In hand, in `build/wt-found` (detached, on 56115cf): a first start, a wait and a
+   loss told apart (Decisions, under that name). The red is written and committed,
+   not formatted, never compiled: `CatalogOpening` 5 new, `ServerStorage` 2, over
+   `Opening::Cluster`, a `wake()` that does nothing yet, and `waiting()` and `lost()`
+   on `txn::ClusterEvents`. To fail in the red: `ACatalogThatMayHaveBeenLostIsNotMade`,
+   `AClusterNotThereYetIsWaitedFor`, `AWaitIsToldOncePerReason`, and both of
+   `ServerStorage`; the other two hold already. Next: keep the red in
+   `build/wt-found-red`; the code in `Opening` (one place decides after a read or a
+   making that failed: wait, end, or pause) and `Storage::forget`, which wakes it after
+   the tables are forgotten; format; `build/found-queue.txt` behind `events-queue.txt`;
+   the map's words on the first start.
+   Then the other red tests from the paper's text over the fake: cut off, and a
    cut-off member that restarts must serve; `directory_recovering` stopping only
    what needs a birth or an ending; the standing hold
    and its end for one member.
@@ -946,7 +955,7 @@ that `LedgerTables` must not read the catalog and `Opening` runs again):
 - `ClusterEvents` for a node of one, which tells nothing, is a member of `server::Node`
   declared before `_storage`.
 
-### A first start, a wait and a loss told apart (2026-12-26, Kvasir's own; not written)
+### A first start, a wait and a loss told apart (2026-12-26, Kvasir's own; the tests written)
 
 Found by reading: `Opening` makes a new catalog whenever it finds none. After the
 catalog's set has lost its holders, a node that starts would make an empty one over
@@ -966,6 +975,9 @@ tables that were acknowledged. So:
   opening logs why once, and reads again when an event is told. It asks on the ranges'
   executor, where the event comes too, so a wait that ends in between is not missed.
 - An operator's act to begin again without the lost catalog is owed; no code yet.
+- An absent catalog read while `waiting()` answers is waited for too, never made, and so
+  is a making that was not taken. An event while a read is out or a pause is booked
+  starts no second read.
 - A node of one waits for nothing and has lost nothing.
 
 ### Dannan's contract 2, first headers (2026-12-26)
