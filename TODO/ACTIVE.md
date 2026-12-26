@@ -38,8 +38,8 @@ Nothing is built or run against it yet. In order, waiting on nobody:
 1. The map of Kvasir onto it: written, proposed, `TODO/2026-12-26-cluster-map.md`
    on the feature branch (`feature/cluster-conform`). It has
    the spaces, identities, kinds of call, refusals, events, a node's start, the red
-   tests and the order of building. Left: bring the design, storage and
-   mergeable-table papers into line with it.
+   tests and the order of building. The storage design is in line with it
+   (`build/wt-sweep` 5de18f2). Left: the design and the mergeable-table paper.
 2. A port under `server::Storage` and the range classes for what they use of
    Dannan, with a fake. Today `StampedCommitter`, `CrossRangeCommitter`,
    `SnapshotReader`, `RangesLedger` and `SlotRanges` hold `Agreement&` itself.
@@ -213,7 +213,7 @@ Nothing is built or run against it yet. In order, waiting on nobody:
    and CREATE TABLE ... SELECT is refused (1235); whichever adds one of them draws nothing
    for a table that has none.
 7. **The sweep of dead owners' records** (free of the hold; written 2026-12-26 in
-   `build/wt-sweep` 13d7c1e, off `wt-blocks` 7ab3116; red `build/wt-sweep-red` b7e4f83, a
+   `build/wt-sweep` 5de18f2 (code 13d7c1e), off `wt-blocks` 7ab3116; red `build/wt-sweep-red` b7e4f83, a
    sweeper that never sweeps; formatted, neither compiled). Shape: Decisions, "When a node sweeps". There: the port's `sweep` in
    `Registers`, `AgreementRegisters` and `FakeRegisters`; `kvasir/txn/sweeper.h`;
    `server::Storage` starting it once opened, waking it at the cluster's events and
