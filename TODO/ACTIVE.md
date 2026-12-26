@@ -35,10 +35,11 @@ it ASAP." Questions for the maintainer go to the coordinator, who puts them.
 never edit it). Kvasir answered "no objection" and sent its plan the same day.
 Nothing is built or run against it yet. In order, waiting on nobody:
 
-1. The map of Kvasir onto it: one domain, declared fixed; the shared register
-   table for tables on default settings; an own one, by random identity, for a
-   table with its own replica count or spread; the range map; users and roles as
-   cluster data.
+1. The map of Kvasir onto it: written, proposed, `TODO/2026-12-26-cluster-map.md`
+   on the feature branch (committed in `build/wt-mend`, on top of the mend). It has
+   the spaces, identities, kinds of call, refusals, events, a node's start, the red
+   tests and the order of building. Left: bring the design, storage and
+   mergeable-table papers into line with it.
 2. A port under `server::Storage` and the range classes for what they use of
    Dannan, with a fake. Today `StampedCommitter`, `CrossRangeCommitter`,
    `SnapshotReader`, `RangesLedger` and `SlotRanges` hold `Agreement&` itself.
@@ -68,7 +69,9 @@ Nothing is built or run against it yet. In order, waiting on nobody:
    only the fake gives until Dannan does. Then the six constructors, their simulator
    tests and `server::Storage` move onto it, no behaviour changed: the named tests
    of `feature/storage` (91) must pass as they stand.
-3. Random identities for databases, tables and views in place of numbered ids.
+3. An absent range is never an empty table (Decisions, "Kvasir on draft 4f"): only
+   DDL makes a range. Red tests first. Then random identities for databases, tables
+   and views in place of numbered ids.
 4. Red tests from the paper's text over the fake: not founded; cut off, and a
    cut-off member that restarts must serve; `change_pending` tried again until
    the statement's own deadline; `directory_recovering` stopping only what needs a
@@ -82,7 +85,9 @@ transaction record (`txn_begin`, the lays, the resolver, `txn_sweep`) stay? The
 paper names it nowhere. Commits over several tables rest on it, with intents on
 rows. The paper's own change over several sets puts its intent on the whole
 register, and one of ours is a table: every other commit to it would wait, where
-MySQL locks rows. Recommended: keep it. (Answered the same day: design papers go
+MySQL locks rows. Recommended: keep it. Added the same day: one transaction must
+be able to name slots of several register tables, since the catalog, the default
+tables and a table with its own replica count are each in another. (Answered the same day: design papers go
 in git, on the feature branch.)
 
 **Not built until its model passes:** the change over several keys of one set
@@ -594,6 +599,23 @@ later; no needless round trip; nothing needs all members. What they mean here:
 - `change_pending` is tried again first, until the deadline (above).
 - Red first, over the fake; which of Dannan's answers is which name is the
   adapter's alone, so its new contract changes one file.
+
+### Kvasir on draft 4f (2026-12-26, Kvasir's own, proposed)
+
+- The catalog has a register table of its own, held by all who store: DDL then works
+  exactly when the member list can change, and any node cut off and restarted has the
+  definitions and users. Cost: a DDL statement writes to every node.
+- Only CREATE TABLE, TRUNCATE and a split make a range. Today `commit_change` reads an
+  absent register as a range with no rows; after a set is re-formed with a loss,
+  acknowledged rows would read as an empty table and be written over. Absent and named
+  by the catalog: lost, refused by name. Absent and not named: 1146.
+- CREATE and DROP TABLE on default settings are one commit over the catalog and the
+  table's range, so a crash leaves nothing over. A table with its own register table
+  goes through a `making` or `removing` row, since its birth is in no transaction.
+- A current read stays refused when cut off; only a session that opted in reads what
+  the node holds (ruling 25).
+- 1297 for a refusal that passes by itself, 1296 for one that needs a person; to be
+  checked in the 8.4 error reference before either is written.
 
 ### Dannan's contract 2, first headers (2026-12-26)
 
