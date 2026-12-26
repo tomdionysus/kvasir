@@ -125,8 +125,10 @@ Nothing is built or run against it yet. In order, waiting on nobody:
    worktree until both are copied over. Every new test is to fail in the red but
    `ARefusedCommitKeepsMySqlsWords`. Next: read both, mend, put it on the feature
    branch after the identities, remove both worktrees.
-   Then a node's start (the map's item 4): the catalog first, a range when it is
-   first asked for.
+   Then a node's start (the map's item 4), read for and its shape settled
+   (Decisions, "A node's start, its shape"); no test or code yet. Next: a detached
+   worktree `build/wt-start` off bad2565, red tests first, then a queue behind
+   `build/refusals-queue.txt`.
 4. Red tests from the paper's text over the fake: not founded; cut off, and a
    cut-off member that restarts must serve; `directory_recovering` stopping only
    what needs a birth or an ending; `set_reformed` before the first answer; the standing hold
@@ -731,6 +733,31 @@ later; no needless round trip; nothing needs all members. What they mean here:
   MySQL's. Over several ranges it is the first lay lost, in the ranges' order.
 - A commit of unknown end that a strict read does not find keeps the reason its change
   was given, not the read's.
+
+### A node's start, its shape (2026-12-26, Kvasir's own; not written)
+
+- `Opening` reads the catalog alone, and the node then listens. A table is read when a
+  statement first needs its rows. Why: one lost or unreachable range must not keep the
+  node from serving the others, and a start must not cost the size of the data.
+- The store is told which defined tables it has not read. Today it takes a table it
+  does not hold for an empty one and makes it silently, so an unread table must be
+  marked, and never be reached as empty.
+- A statement that meets one is undone and run again once the table is read, as it is
+  for a lock or a commit: a third kind of wait beside `LockWaitNeeded` and
+  `CommitNeeded`. Those who ask at once share one read. The wait has a deadline.
+- A table that cannot be had fails that statement alone, by name. Proposed, each still
+  to be checked in the 8.4 error reference: 1812 (tablespace is missing) for lost rows,
+  1297 (temporary error, with the reason) for no majority or the deadline. Kvasir does
+  not take "not found" for "no rows".
+- A table read late is readable by a snapshot taken before the read. Today
+  `Store::open_table` stamps it as made at that moment, which would refuse a REPEATABLE
+  READ transaction its second table with 1412. Limit until the snapshot reads: with
+  several nodes, such a read may show another node's commit newer than the snapshot.
+- DROP TABLE needs no rows, so it does not read the table. SHOW CREATE TABLE does, for
+  its AUTO_INCREMENT. To check while writing: information_schema, and
+  `LedgerCommits`' settle.
+- A catalog that cannot be read still refuses the start, until a cut-off member can
+  read it from its own disk (Dannan's and Dagda's 4f line).
 
 ### Dannan's contract 2, first headers (2026-12-26)
 
