@@ -127,9 +127,13 @@ Nothing is built or run against it yet. In order, waiting on nobody:
    branch after the identities, remove both worktrees.
    Then a node's start (the map's item 4), read for and its shape settled
    (Decisions, "A node's start, its shape"), in `build/wt-start` (detached, on bad2565).
-   State, 2026-12-26: every red test written with its stubs (d4ce196, 2785f27, 53d7dfd),
-   neither formatted nor built. Next: the code, format, a red worktree at the last red
-   commit, then a queue behind `build/refusals-queue.txt`.
+   State, 2026-12-26: the red tests with their stubs (d4ce196, 2785f27, 53d7dfd) and
+   the code (ba4d582) are written, never compiled, not formatted. Next: check by
+   reading what a TableUnread thrown after `SET autocommit = 1` handed over a commit
+   does (`Session::_deciding`), the tests that restart a node and count rows
+   (`catalog_ddl_sim_test`), and the opening test that came with the code
+   (`ARefusedOpeningCanBeAskedForAgain`); then format, a red worktree at 53d7dfd, and a
+   queue behind `build/refusals-queue.txt`.
 4. Red tests from the paper's text over the fake: not founded; cut off, and a
    cut-off member that restarts must serve; `directory_recovering` stopping only
    what needs a birth or an ending; `set_reformed` before the first answer; the standing hold
@@ -735,7 +739,7 @@ later; no needless round trip; nothing needs all members. What they mean here:
 - A commit of unknown end that a strict read does not find keeps the reason its change
   was given, not the read's.
 
-### A node's start, its shape (2026-12-26, Kvasir's own; not written)
+### A node's start, its shape (2026-12-26, Kvasir's own; written, not built)
 
 - `Opening` reads the catalog alone, and the node then listens. A table is read when a
   statement first needs its rows. Why: one lost or unreachable range must not keep the
@@ -790,8 +794,6 @@ later; no needless round trip; nothing needs all members. What they mean here:
   tells nobody: a statement is waiting for the one, and only the node for the other.
 - The catalog is marked unread as the opening begins, and stays so when it cannot be
   read: looked at too soon it throws, never shows an empty catalog.
-- The red tests are all written in `build/wt-start` (to 53d7dfd, unbuilt); next the
-  code.
 - The errors' words: 1812 "Tablespace is missing for table `d`.`t`."; 1297 "Got
   temporary error 1 'the rows of `d`.`t` cannot be read now (<why>)' from Kvasir". Both
   numbers and SQLSTATEs are still to be checked in the 8.4 error reference.
