@@ -95,6 +95,7 @@ add_library(kvasir STATIC
   protocol/packet.cpp
   protocol/statements.cpp
   server/accounts.cpp
+  server/alone.cpp
   server/commands.cpp
   server/connection.cpp
   server/node.cpp

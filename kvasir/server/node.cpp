@@ -44,27 +44,28 @@ dannan::sched::WorkerPoolConfig pool_config(const char* name, size_t threads) {
   return config;
 }
 
+// Waits on `time`, whose ends run on `io`.
+dannan::contract::Schedule schedule_on(boost::asio::io_context& io, const dannan::contract::TimeSource& time) {
+  return [&io, &time](std::chrono::milliseconds after, std::function<void()> then) {
+    // A wait keeps itself until it is over.
+    const std::weak_ptr<dannan::contract::TimeWait> wait = dannan::contract::TimeWait::start(io.get_executor(), time, time.now() + after, std::move(then));
+    return dannan::contract::Cancel([wait] {
+      if (const auto held = wait.lock()) held->cancel();
+    });
+  };
+}
+
 // A node of one, its ranges in memory: what it keeps goes with it, so it is a new
 // node at every start.
-Storage::Parts storage_parts(boost::asio::io_context& io, const dannan::contract::TimeSource& time, const dannan::contract::WallClock& clock,
-                             dannan::crypto::Entropy& entropy, txn::ClusterEvents& events, dannan::status::ScopedLogger log) {
+Alone::Parts alone_parts(boost::asio::io_context& io, const dannan::contract::TimeSource& time, const dannan::contract::WallClock& clock,
+                         dannan::crypto::Entropy& entropy) {
   return {dannan::identity::NodeId::random(entropy),
           dannan::identity::NodeId::random(entropy),
           std::make_shared<dannan::agree::MemoryStore>(io.get_executor(), true),
           io.get_executor(),
           time,
           clock,
-          [&io, &time](std::chrono::milliseconds after, std::function<void()> then) {
-            // A wait keeps itself until it is over.
-            const std::weak_ptr<dannan::contract::TimeWait> wait =
-                dannan::contract::TimeWait::start(io.get_executor(), time, time.now() + after, std::move(then));
-            return dannan::contract::Cancel([wait] {
-              if (const auto held = wait.lock()) held->cancel();
-            });
-          },
-          events,
-          [&entropy] { return drawn_from(entropy); },
-          std::move(log)};
+          schedule_on(io, time)};
 }
 
 // What MySQL's clients offer today, after the Suite's: classical key exchange,
@@ -107,7 +108,8 @@ Node::Node(const NodeSettings& settings, const dannan::contract::TimeSource& tim
            const dannan::crypto::TlsAlgorithms& tls, dannan::status::ScopedLogger log, NodeIdentity identity)
     : _identity(std::move(identity)),
       _registry(settings.ack_level, _identity.server_version, _identity.version_comment, settings.max_allowed_packet),
-      _storage(storage_parts(_ranges_io, time, clock, entropy, _events, log)),
+      _alone(alone_parts(_ranges_io, time, clock, entropy)),
+      _storage({_alone.registers(), _ranges_io.get_executor(), clock, schedule_on(_ranges_io, time), _alone, [&entropy] { return drawn_from(entropy); }, log}),
       _ranges_gates(&time),
       _ranges_pool(pool_config("kvasir-ranges", 1), _ranges_gates, &time),
       _accounts(settings.users),
@@ -149,6 +151,7 @@ Node::~Node() {
 
 // On the calling thread, the ranges' only one until serve_ranges().
 void Node::open_storage() {
+  if (const auto why = _alone.refused()) throw std::runtime_error("the node's storage: " + *why);
   bool told = false;
   std::optional<std::string> refused;
   _storage.open([&](std::optional<std::string> why) {

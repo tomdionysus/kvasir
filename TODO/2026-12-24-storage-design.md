@@ -134,23 +134,27 @@ must be seen to fail first. The design it serves is
    refuses every stamped change. Dagda keeps it from 0.10.0 (its answer,
    2026-12-24), so the disk waits for that; the rest is built over
    `MemoryStore`.
-   **The composition** (decided 2026-12-24, written): one class at the
-   root, `server::Storage` (`kvasir/server/storage.h`), which `Node` and the
-   kill schedules' bed both construct, so what is tested is what runs. It is
-   given: the node's id and durability epoch, the `AcceptorStore` (a
-   `MemoryStore` without a data directory, Dagda's `DurableStore` with one: it
-   does not know which), the ranges' executor (an io
-   context of their own, run by one thread of a worker pool: not a strand of
+   **The composition** (decided 2026-12-24; in two parts since 2026-12-26): two
+   classes at the root, which `Node` and the kill schedules' bed both construct, so
+   what is tested is what runs. `server::Storage` (`kvasir/server/storage.h`) is given
+   the registers (`txn::Registers`), the cluster's events (`txn::ClusterEvents`), what
+   gives a table its identity, the ranges' executor (an io context of their own, run by one thread of a worker pool: not a strand of
    the connections' context, which is destroyed first, and a strand locks a
-   mutex of its context when it goes), a time source, a wall clock (its
+   mutex of its context when it goes), a wall clock (its
    milliseconds are the stamp, as the simulator's), a schedule and a logger. It
-   owns, in this order: the `Agreement` (one node its genesis set, Dannan's
-   default slot count, adverts kept to itself, since `stamps_advert` must be
-   read back; its `Call` answers nobody), `SlotRanges`, `CrossRangeCommitter`,
+   owns, in this order: `SlotRanges`, `CrossRangeCommitter`,
    the proposers, one a range, made when first asked for, `RangesLedger`,
-   `Store`, `Catalog`, `LedgerCommits`, `LedgerTables` and `Opening`. `open(done)`
-   refuses, by what the store says, where it may not vote. `stop()` stops the
+   `Store`, `Catalog`, `LedgerCommits`, `LedgerTables` and `Opening`. `stop()` stops the
    opening, the tables, the commits, then the proposers, and it is destroyed when its executor runs nothing more.
+   `server::Alone` (`kvasir/server/alone.h`) is what a node of one has in a cluster's
+   place, and the one place that knows it is alone: given the node's id and durability
+   epoch and the `AcceptorStore` (a `MemoryStore` without a data directory, Dagda's
+   `DurableStore` with one: it does not know which), it owns the `Agreement` (one node
+   its genesis set, Dannan's default slot count, adverts kept to itself, since
+   `stamps_advert` must be read back; its `Call` answers nobody) and its registers, and
+   answers for a cluster in which nothing happens. `refused()` says, by what the store
+   says, that it may not vote; the node asks it before it opens the storage. It is
+   destroyed after the storage. The adapter over Dannan's contract 2 takes its place.
    `Home`: table `t` is in the slot of its low bits (`low % slots`), its
    range named "t" and the id as 32 hex digits; the catalog is table 0 by the same rule. Tests, first: DDL and
    rows committed, the composition destroyed and made again over the same

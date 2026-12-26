@@ -114,7 +114,7 @@ Five stand apart, and why:
 | 75 | the deadline keeps the commit | txn/ledger_commits.cpp | none | no test |
 | 76 | an answered commit keeps its client | txn/ledger_commits.cpp | LedgerCommits.NothingOfTheClientsIsKeptOnceItIsAnswered | yes |
 | 77 | a commit after the stop is sent | txn/ledger_commits.cpp | LedgerCommits.StoppingAnswersThoseWaitingAndSendsNothingMore | yes |
-| 78 | a store that may not vote is served | server/storage.cpp | ServerStorage.AStoreThatMayNotVoteIsRefused | yes |
+| 78 | a store that may not vote is served | server/alone.cpp | ServerStorage.AStoreThatMayNotVoteIsRefused | yes |
 | 79 | two tables of one slot share a range | server/storage.cpp | ServerStorage.TwoTablesInOneSlotHaveARangeEach | yes |
 | 80 | the catalog is another range | server/storage.cpp | ServerStorage.ACommitOfTwoRangesCutOffIsWholeOrNotAtAll | yes |
 | 81 | a stopped storage keeps its commits | server/storage.cpp | ServerStorage.AStoppedStorageTellsItsCommits | yes |

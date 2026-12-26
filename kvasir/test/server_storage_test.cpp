@@ -23,6 +23,7 @@
 #include "dannan/test/fixtures/recording_sink.h"
 #include "dannan/test/fixtures/sim/world.h"
 #include "kvasir/catalog/catalog_codec.h"
+#include "kvasir/server/alone.h"
 #include "kvasir/server/storage.h"
 #include "kvasir/test/counting_ids.h"
 
@@ -127,17 +128,23 @@ struct Bed {
       storage->stop();
       world.run_until([] { return false; }, 1'000'000);
       EXPECT_FALSE(world.step()) << "a stopped storage goes on";
-      storage.reset();
+      drop();
     }
     ++epoch.bytes[0];
     power = std::make_shared<PoweredStore>(acceptors);
-    storage = std::make_unique<Storage>(Storage::Parts{self, epoch, power, world.io.get_executor(), time, clock,
-                                                       [this](std::chrono::milliseconds after, std::function<void()> then) {
-                                                         auto held = std::make_shared<const char>();
-                                                         waits.emplace_back(after, held);
-                                                         return world.schedule_cancel(after, [held, then = std::move(then)] { then(); });
-                                                       },
-                                                       events, new_id, dannan::status::ScopedLogger(log, "storage")});
+    const dannan::contract::Schedule schedule = [this](std::chrono::milliseconds after, std::function<void()> then) {
+      auto held = std::make_shared<const char>();
+      waits.emplace_back(after, held);
+      return world.schedule_cancel(after, [held, then = std::move(then)] { then(); });
+    };
+    alone = std::make_unique<Alone>(Alone::Parts{self, epoch, power, world.io.get_executor(), time, clock, schedule});
+    storage = std::make_unique<Storage>(
+        Storage::Parts{alone->registers(), world.io.get_executor(), clock, schedule, events, new_id, dannan::status::ScopedLogger(log, "storage")});
+  }
+  // As a node lets go of them.
+  void drop() {
+    storage.reset();
+    alone.reset();
   }
   // How many waits are on the clock, or of them how many `after` long: neither
   // run nor cancelled, either of which lets go of what they held.
@@ -148,6 +155,7 @@ struct Bed {
   // Why it was refused, or nothing.
   std::optional<std::string> start() {
     build();
+    if (auto why = alone->refused()) return why;
     std::optional<std::string> refused;
     bool told = false;
     storage->open([&](std::optional<std::string> why) {
@@ -214,6 +222,7 @@ struct Bed {
   FakeEvents events;
   // This start's hold on them.
   std::shared_ptr<PoweredStore> power;
+  std::unique_ptr<Alone> alone;
   std::unique_ptr<Storage> storage;
 };
 
@@ -353,7 +362,7 @@ TEST(ServerStorage, OneStoppedAsATableIsReadLeavesNoWait) {
   EXPECT_EQ(b.live(deadline), 0u);
   b.world.run_until([&] { return told.has_value(); }, 1000);
   EXPECT_EQ(told, txn::Tables::Answer::unavailable);
-  b.storage.reset();
+  b.drop();
   EXPECT_EQ(b.live(), 0u);
 }
 
@@ -390,7 +399,7 @@ TEST(ServerStorage, AStoppedStorageLeavesNoWait) {
   b.storage->stop();
   EXPECT_EQ(b.live(deadline), 0u);
   EXPECT_EQ(b.live(window), 0u);
-  b.storage.reset();
+  b.drop();
   EXPECT_EQ(b.live(), 0u);
 }
 
@@ -405,7 +414,7 @@ TEST(ServerStorage, OneStoppedAsItOpensLeavesNoWait) {
   ASSERT_TRUE(b.world.run_until([&] { return b.live(pause) == 1; }, 1'000'000));
   b.storage->stop();
   EXPECT_EQ(b.live(pause), 0u);
-  b.storage.reset();
+  b.drop();
   EXPECT_EQ(b.live(), 0u);
   EXPECT_FALSE(told);
 }
@@ -414,6 +423,16 @@ TEST(ServerStorage, OneStoppedAsItOpensLeavesNoWait) {
 TEST(ServerStorage, AStoreThatMayNotVoteIsRefused) {
   Bed b(false);
   EXPECT_EQ(b.start(), "the storage may not vote: it was lost, or was never made");
+}
+
+// Nor is it one that holds no catalog yet, to a storage opened over it all the same.
+TEST(ServerStorage, AStoreThatMayNotVoteIsNotTakenForAnEmptyOne) {
+  Bed b(false);
+  b.build();
+  std::optional<std::string> refused;
+  b.storage->open([&](std::optional<std::string> why) { refused = std::move(why); });
+  EXPECT_TRUE(b.world.run_until([&] { return refused.has_value(); }, 1'000'000));
+  EXPECT_EQ(b.events.holds, 0u);
 }
 
 // What was held of the slot's tables may be more than the cluster now holds; the

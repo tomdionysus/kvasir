@@ -9,12 +9,9 @@
 
 #include <atomic>
 #include <boost/asio/io_context.hpp>
-#include <boost/asio/post.hpp>
 #include <cstdint>
 #include <memory>
-#include <optional>
 #include <string>
-#include <utility>
 
 #include "dannan/contract/time_source.h"
 #include "dannan/crypto/ports.h"
@@ -25,13 +22,13 @@
 #include "dannan/status/log.h"
 #include "kvasir/exec/variables.h"
 #include "kvasir/server/accounts.h"
+#include "kvasir/server/alone.h"
 #include "kvasir/server/connection.h"
 #include "kvasir/server/node_settings.h"
 #include "kvasir/server/pool_checker.h"
 #include "kvasir/server/sign_in.h"
 #include "kvasir/server/statistics.h"
 #include "kvasir/server/storage.h"
-#include "kvasir/txn/cluster_events.h"
 
 // One node, in memory: what every connection refers to, the pool that checks
 // passwords away from the connections, and the listener serving the MySQL
@@ -90,20 +87,8 @@ class Node {
   // The ranges' own, run by one thread. Not a strand of _io, which goes before
   // the storage does and may not leave a strand behind. It goes last of all.
   boost::asio::io_context _ranges_io;
-  // The sets of a node of one are never formed again.
-  struct NoEvents final : txn::ClusterEvents {
-    dannan::contract::Cancel subscribe(Told) override {
-      return [] {};
-    }
-    std::optional<std::string> waiting() const override { return std::nullopt; }
-    std::optional<std::string> cut_off() const override { return std::nullopt; }
-    std::optional<std::string> lost(dannan::agree::Slot) const override { return std::nullopt; }
-    // There is no other member to wait for.
-    void hold_seats(boost::asio::any_io_executor executor, Held held) override {
-      boost::asio::post(executor, [held = std::move(held)] { held(std::nullopt); });
-    }
-  };
-  NoEvents _events;
+  // Goes after the storage, whose ranges it holds.
+  Alone _alone;
   Storage _storage;
   dannan::sched::ClassGates _ranges_gates;
   dannan::sched::WorkerPool _ranges_pool;

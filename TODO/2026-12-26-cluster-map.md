@@ -208,7 +208,8 @@ nothing tells a node that it is cut off.
 
 ## What goes
 
-`server::Storage`'s replica set of itself; the adverts in a local map; numbered
+The replica set of itself and the adverts in a local map, which are `server::Alone`'s
+and no longer `server::Storage`'s: `Alone` goes whole when the adapter comes; numbered
 table ids and their counter; `Locate`; `SlotRanges` reading the catalog to find
 which ranges a slot holds, if the record can name the ranges it laid in.
 
