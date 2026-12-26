@@ -42,6 +42,18 @@ Nothing is built or run against it yet. In order, waiting on nobody:
 2. A port under `server::Storage` and the range classes for what they use of
    Dannan, with a fake. Today `StampedCommitter`, `CrossRangeCommitter`,
    `SnapshotReader`, `RangesLedger` and `SlotRanges` hold `Agreement&` itself.
+   In hand, before item 1's paper: branch `feature/cluster-conform`, worktree
+   `build/wt-conform`, off `feature/storage` at e94a206; no code written yet. The
+   shape: `kvasir/txn/registers.h`, one port of seven calls (change, with an optional
+   floor raise; stamped change; strict read; begin a transaction, whose handle is a
+   port too; finish one met; a transaction's state; an operation id). A caller names
+   a slot and a range and nothing else: the space, replica set, version and executor
+   move into the adapter over `Agreement`, and with them `Locate` out of five
+   classes, since a host names no set under the new design. The answer says why not
+   by name (`change_pending`, `directory_recovering`, no majority, not founded), which
+   only the fake gives until Dannan does. Then the six constructors, their simulator
+   tests and `server::Storage` move onto it, no behaviour changed: the named tests
+   of `feature/storage` (91) must pass as they stand.
 3. Random identities for databases, tables and views in place of numbered ids.
 4. Red tests from the paper's text over the fake: not founded; cut off, and a
    cut-off member that restarts must serve; `change_pending` tried again until
