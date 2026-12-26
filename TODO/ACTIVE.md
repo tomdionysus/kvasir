@@ -160,6 +160,8 @@ Nothing is built or run against it yet. In order, waiting on nobody:
    `ACatalogThatMayHaveBeenLostIsNotMade`, `AClusterNotThereYetIsWaitedFor`,
    `AWaitIsToldOncePerReason`; `ServerStorage`: `ANodeWhoseCatalogWasLostDoesNotOpen`,
    `ANodeNotFoundedWaitsAndOpensOnceItIs`. The other two new ones hold already.
+   Next, in a new worktree on 500ecf3: a node cut off that starts again (Decisions, "Cut
+   off and started again, its shape"), red first.
    Then the other red tests from the paper's text over the fake: cut off, and a
    cut-off member that restarts must serve; `directory_recovering` stopping only
    what needs a birth or an ending; the standing hold
@@ -950,6 +952,32 @@ that `LedgerTables` must not read the catalog and `Opening` runs again):
   its name is in the catalog, and the error must not itself wait for it.
 - `ClusterEvents` for a node of one, which tells nothing, is a member of `server::Node`
   declared before `_storage`.
+
+### Cut off and started again, its shape (2026-12-26, Kvasir's own; not written)
+
+A member with no majority in reach that restarts must listen and let people sign in
+(draft 4g, `cut_off`; the maintainer's rule that no node is unworkable for being
+alone). `Opening` today asks for a strict read thirty times and refuses.
+
+- `txn::Registers` and `txn::Ledger` gain a local read of one table: what this node
+  holds, maybe old (contract 2's `read_local`, never refused for a majority). An intent
+  met is left alone, and the version before it is answered: whether it was decided
+  cannot be learnt here.
+- `txn::ClusterEvents` gains `cut_off()`, why no majority is in reach, or nothing; and
+  what it tells says which it is: a set formed again, any set, or this node's standing
+  changed. A changed standing forgets no rows, or every short cut would cost them all.
+- `Opening`: a strict read that failed while `cut_off()` answers is followed by a local
+  one. Found, the node opens on it, a warning says that it is old, and no try is used.
+  Not found, or not to be had, it waits as for a cluster not there yet; it is never made
+  and never called lost.
+- `server::Storage` remembers that the catalog is an old one, and when the standing
+  changes and the node is no longer cut off it forgets the catalog, that alone, so the
+  next statement reads it strictly.
+- Safe because nothing is decided on it: a commit and a DDL statement are strict, and
+  conditional on the versions of the rows they read; a table's rows are still read
+  strictly, so refused by name while cut off.
+- Limit: SHOW and information_schema on such a node name what it last held. The local
+  read of rows comes with the session's opt-in to stale reads (ruling 25), not here.
 
 ### A first start, a wait and a loss told apart (2026-12-26, Kvasir's own; built, not run)
 
