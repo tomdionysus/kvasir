@@ -107,11 +107,18 @@ Nothing is built or run against it yet. In order, waiting on nobody:
    formatted (`txn::TableId`; `Catalog` and `Storage::Parts` take a `txn::NewId`,
    drawn in `server/node.cpp` from the node's `Entropy`; `Ledger::Keys::tables`,
    `Store::settle` given the absent tables and `Database::id`, which nothing uses
-   yet; the tests moved, over `test/counting_ids.h`). To check: that the `Entropy`
-   may be called from any thread, as the catalog is; (2) next, the red tests: a table made and one dropped by a
-   commit of unknown end, settled by the header though it has no rows; two tables
-   made at once; TRUNCATE; a database's identity kept by ALTER; (3) the code, and
-   `id_name`, the counter and `held_in` go.
+   yet; the tests moved, over `test/counting_ids.h`); (2) the red tests: written,
+   b33e09d and 4e0c152, not run. To fail there: `TxnStore.ASettledCommitMakesA
+   TableTheLedgerHolds`, `...DropsATableOnlyIfTheLedgerDid`, `LedgerCommits.ATable
+   AnUnknownCommitMadeIsThereIfItsRangeIs`, `...DroppedIsGoneIfItsRangeIs`,
+   `TxnRangesLedgerSim.ATableIsAskedAfterByItselfAlone`, `CatalogCatalog.WhatIsMade
+   HasTheIdentityDrawnForIt`, `...ADatabaseKeepsItsIdentityUntilItIsDropped`,
+   `CatalogDdlSim.TablesMadeOnTwoNodesAtOnceAreBothMade` and the codec's database
+   round trip; (3) next, the code: `id_name`, the counter and `held_in` go, a
+   database's identity is written and kept by ALTER, the settling read asks for the
+   tables a commit makes and drops. Then the format, the storage design's text (the
+   next table id; "A table's id is never given twice"; the range's name), and one
+   queue run red then green, as the absent range's.
 4. Red tests from the paper's text over the fake: not founded; cut off, and a
    cut-off member that restarts must serve; `change_pending` tried again until
    the statement's own deadline; `directory_recovering` stopping only what needs a
