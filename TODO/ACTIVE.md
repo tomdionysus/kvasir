@@ -212,14 +212,20 @@ Nothing is built or run against it yet. In order, waiting on nobody:
    does today. Every table a draw can meet has its range: there are no temporary tables,
    and CREATE TABLE ... SELECT is refused (1235); whichever adds one of them draws nothing
    for a table that has none.
-7. **The sweep of dead owners' records** (free of the hold; settled 2026-12-26, being
-   written in `build/wt-sweep`, off `wt-blocks` 7ab3116). Shape: Decisions, "When a node sweeps".
-   Red first: the port's `sweep` in `Registers`, `AgreementRegisters` and
-   `FakeRegisters`; `kvasir/txn/sweeper.h` with its tests on a stepped schedule;
+7. **The sweep of dead owners' records** (free of the hold; written 2026-12-26 in
+   `build/wt-sweep` 6792f44, off `wt-blocks` 7ab3116; not compiled, not formatted, no red
+   tree yet). Shape: Decisions, "When a node sweeps". There: the port's `sweep` in
+   `Registers`, `AgreementRegisters` and `FakeRegisters`; `kvasir/txn/sweeper.h`;
    `server::Storage` starting it once opened, waking it at the cluster's events and
-   stopping it; a dead owner's commit over two slots finished by the storages' own sweeps,
-   one replica down (what it shows goes to Dannan, as promised). Then `sweep-queue.txt`
-   behind `blocks-queue.txt`.
+   stopping it; the cross-range notes brought into line. Its tests: nine in `Sweeper`,
+   `ServerStorage.ItSweepsFromItsOpeningUntilItIsStopped` and `OneRefusedSweepsNothing`,
+   `ServerStorageNodes.WhatADeadNodeLeftIsFinishedUnasked` (one replica down, the owner
+   dying at each millisecond of its commit; what it shows goes to Dannan, as promised).
+   Left: the storage design names the sweep; the red tree `build/wt-sweep-red` (the port
+   and class there, the sweeper doing nothing); format; `sweep-queue.txt` behind
+   `blocks-queue.txt`. In the red `NothingComesBeforeTheStart`, `OneStoppedLeavesNoWait`,
+   `OneStoppedAsItSweepsBooksNoOther` and `OneRefusedSweepsNothing` may pass: each that
+   does has its rule broken by hand once.
    Naming `too_many_ranges` to the client is done (`exec/session.cpp`, tested).
 
 **Asked, open:** nothing. Draft 4g is answered to entry 131 (text f3dba9e4e561105e), no
