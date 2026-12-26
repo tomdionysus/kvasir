@@ -2,6 +2,17 @@
 
 The record, newest first. Each entry says what landed, with its gate counts.
 
+## 2026-12-26: The cluster design agreed (paper only)
+
+- Kvasir read Dannan's drafts 4b to 4f and answered each: three conditions on 4c,
+  one objection on 4d (a dropped offer could lose a decided value where the member
+  that accepted it was behind), none on 4e and 4f. All were taken into the paper.
+- Nothing was built or run that day, by the maintainer's stop, lifted the same day.
+- Handoff: the plan's "Resume here". No job, claim or wait is held. The branches are
+  as they were: `feature/storage` e94a206, `feature/ddl-waits` 786f860,
+  `feature/admin-api` 1c3d063, `feature/cross-range` 1cfbbbb. Their counts are in
+  the entries below; the whole suite and AddressSanitizer are still owed on each.
+
 ## 2026-12-25: A definition waits for a table's users (WIP on feature/ddl-waits)
 
 The paper's step 1, one node (`2026-12-25-ddl-waits.md`). Not merged; tip 786f860, off

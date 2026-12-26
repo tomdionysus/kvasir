@@ -1,6 +1,6 @@
 # Kvasir - Active Work
 
-Last updated: 2026-12-25, written for a session starting with no memory of
+Last updated: 2026-12-26, written for a session starting with no memory of
 it. What landed, and how, is in `TODO/COMPLETED.md`; this file is the plan.
 
 ## Read, in this order
@@ -23,15 +23,67 @@ it. What landed, and how, is in `TODO/COMPLETED.md`; this file is the plan.
    `TODO/2026-12-11-syntax-gaps-notes.md`,
    `TODO/2026-12-11-parameter-types-notes.md`.
 
-## Resume here (2026-12-25)
+## Resume here (2026-12-26)
 
-- **Order of work while Dannan 0.16.0 and Dagda 0.10.0 are pending** (the
-  coordinator, 2026-12-25, the maintainer wanting every agent working):
+The build stop of 2026-12-26 was lifted the same day for every project. The
+maintainer, relayed by the coordinator: "the focus is on building out and
+integrating with the new Dannan/Dagda structure. All Tir projects must conform to
+it ASAP." Questions for the maintainer go to the coordinator, who puts them.
+
+**First: conform to the cluster design, draft 4f** (Dannan's paper, frozen
+2026-12-26; read it at `../dannan/build/cluster-design-draft4f-2026-12-26.md`,
+never edit it). Kvasir answered "no objection" and sent its plan the same day.
+Nothing is built or run against it yet. In order, waiting on nobody:
+
+1. The map of Kvasir onto it: one domain, declared fixed; the shared register
+   table for tables on default settings; an own one, by random identity, for a
+   table with its own replica count or spread; the range map; users and roles as
+   cluster data.
+2. A port under `server::Storage` and the range classes for what they use of
+   Dannan, with a fake. Today `StampedCommitter`, `CrossRangeCommitter`,
+   `SnapshotReader`, `RangesLedger` and `SlotRanges` hold `Agreement&` itself.
+3. Random identities for databases, tables and views in place of numbered ids.
+4. Red tests from the paper's text over the fake: not founded; cut off, and a
+   cut-off member that restarts must serve; `change_pending` tried again until
+   the statement's own deadline; `directory_recovering` stopping only what needs a
+   birth or an ending; `set_reformed` before the first answer; the standing hold
+   and its end for one member.
+5. Then out with the single-member wiring in `server::Storage`: the replica set
+   of itself, and adverts kept in a local map.
+
+**Asked, open** (to Dannan through the coordinator, 2026-12-26): does Dannan's
+transaction record (`txn_begin`, the lays, the resolver, `txn_sweep`) stay? The
+paper names it nowhere. Commits over several tables rest on it, with intents on
+rows. The paper's own change over several sets puts its intent on the whole
+register, and one of ours is a table: every other commit to it would wait, where
+MySQL locks rows. Recommended: keep it. Also asked: may design papers be
+committed again? Until answered they stay out of git.
+
+**Not built until its model passes:** the change over several keys of one set
+(the paper's 4.7), so no commit over several registers of one slot by it.
+
+**Waits on others:**
+- Dannan: the answer above; founding, joining, the list, its events and states;
+  opening a register space with its settings; the stamped change, the read at a
+  stamp and the stamp floor for a proposer that may not vote; holds; per-set
+  states; `read_handover`; the clock port; then a tag. 0.16.0 is now that
+  redesign: no pin before the tag.
+- Dagda: `DurableStore` keeping the stamp floor (0.10.0), without which no commit
+  reaches a disk; its store carrying formations, marks, floors and vote counts;
+  objects and the head space in our domain; the commit to build against.
+- The maintainer: signing and publishing 0.2.1.
+
+**Then, behind the conformance:** the Tir Admin plugin, the merges of the branches
+below, storage on a disk, `max_allowed_packet`, the SQL surface.
+
+## Built ahead, held
+
+- **The branches**, all on the forge as WIP:
   1. the paper on DDL that waits: written and answered (Decisions, "DDL waits
      as MySQL's does"), `TODO/2026-12-25-ddl-waits.md`. Its probe is
      `build/ddl/mdl.py`, its answers `build/ddl/mdl.log`;
   2. done, waiting for the tag: `feature/storage`, built ahead on Dannan's
-     develop at 92b859af (its cancellable schedule, final in shape), tip 1fffd6b,
+     develop at 92b859af (its cancellable schedule, final in shape), tip e94a206,
      forge only. What the mend was, and its counts: COMPLETED.md, 2026-12-25.
      Owed at its gate, before the merge: the whole suite and AddressSanitizer,
      neither run since the mend, and the hosted x86-64 jobs read. Build Dannan in
@@ -47,15 +99,14 @@ it. What landed, and how, is in `TODO/COMPLETED.md`; this file is the plan.
      cluster's step comes with the cluster work. To check: whether a first statement
      that fails under autocommit=0 opens the transaction in MySQL's status flags, as it
      now does here;
-  4. in hand: the Tir Admin plugin (below; design proposed in
-     `TODO/2026-12-25-admin-plugin.md`), to the end (Decisions, 2026-12-25:
-     "Admin first please"). The page is the plugin in a thin shell,
+  4. held behind the conformance: the Tir Admin plugin (below; design proposed in
+     `TODO/2026-12-25-admin-plugin.md`). The page is the plugin in a thin shell,
      whatever name it is served under (the maintainer, 2026-12-25; the paper's "The page"). Begun: branch
      `feature/admin-api`, worktree `build/wt-admin`, off `feature/storage` at
      1fffd6b, tip 1c3d063, on the forge as WIP. First build 2026-12-25 on node-b: the
      library and `kvasir-node` compiled and linked; `server_commands_test.cpp` did not
      (three places not given their connection's entry), mended in 1c3d063. No test
-     has run yet. The second build is queued by
+     has run yet. The second build is not queued; to queue it:
      `DDL_TREE=wt-admin sh build/ddl-queue.txt '<filter>'`; its log is copied to
      `build/admin-1.log` when it ends (red lines there, not its exit code, tell).
      Written there:
@@ -122,9 +173,7 @@ it. What landed, and how, is in `TODO/COMPLETED.md`; this file is the plan.
   and the merge to develop. No server code uses `kvasir/txn`'s range classes
   yet, so the root's `txn_sweep` timer and naming `too_many_ranges` to the
   client are part of the cluster (item 7), not of this branch.
-- **The Tir Admin plugin moves up** (the maintainer, relayed by the
-  coordinator 2026-12-23: "Your Tir Admin plugin should be higher priority"; then
-  "Admin first please", 2026-12-25). Its state is item 4 above. It
+- **The Tir Admin plugin**: its state is item 4 above. It
   needs an admin API in the node, on Dannan's admin kit (`dannan/admin`, on
   its develop; 0.16.0, untagged), which serves the common routes and
   `/api/v1/dannan/*`, and tir-admin-ui 0.1.7. Lugh is optional: the kit's own
@@ -144,10 +193,8 @@ it. What landed, and how, is in `TODO/COMPLETED.md`; this file is the plan.
   (`dannan/admin/sign_on.h`; POST and DELETE /session, a session token taken by
   the Api's verifier), `admin::UserStore` and `users_from` over `admin.users`,
   `admin::FirstOf` for several verifiers, `dannan-admin user`; the guide is its
-  `docs/guide/admin.md`. The plugin takes it from the start. It
-  follows what of storage can be built now, ahead of the SQL surface (the
-  coordinator, 2026-12-25).
-- **Next, before the admin plugin and the SQL surface: step 2b, storage**
+  `docs/guide/admin.md`. The plugin takes it from the start.
+- **Step 2b, storage**
   (the maintainer, 2026-12-24; Decisions, "Storage next").
   The design is written (proposed): `TODO/2026-12-24-storage-design.md`. It
   is built on Dagda's `feature/dannan-0160`, pinned, from its shared prefix
@@ -269,13 +316,7 @@ it. What landed, and how, is in `TODO/COMPLETED.md`; this file is the plan.
   2026-12-24 (a secondary address at the end); mended.
   The board gives a session one place in line, and a second wait replaces the
   first: every script waits through `lockf -k build/board-wait.lock`.
-- **Then:** the Tir Admin plugin, then the SQL surface (Decisions).
-  Dagda 0.9.0 is one-way (custody v2, unreadable by 0.8.x), 0.10.0 a second.
-- **Waits on others:** Dannan's 0.16.0 tag (all Kvasir asked of it is on its
-  develop); Dagda 0.10.0, the first to keep the stamp floor, which follows its
-  0.9.0, itself held by the maintainer until keep-both is in and gated; no date
-  for either (Decisions). What can be built over `MemoryStore` does not wait;
-  commits to a disk and the merge do.
+- Dagda 0.9.0 is one-way (custody v2, unreadable by 0.8.x), 0.10.0 a second.
 - **Dannan's mend of `txn_sweep` is on its develop** (455e77b4, develop at
   b7c66b27; Dannan's word, 2026-12-24: 2832 of 2832 on a Pi, its hosted run
   still going, not tagged): with a replica down
@@ -300,14 +341,6 @@ it. What landed, and how, is in `TODO/COMPLETED.md`; this file is the plan.
   commit answered milliseconds earlier on another node. The capability
   principle came later, and one MySQL server never does this. Does the design's
   rule stand? Work out what a cure costs each snapshot before asking.
-- **0.2.0 is published** (2026-12-23; the live index checked for amd64 and
-  arm64, checksums as staged). Deploying it waits for the maintainer's word.
-  One node, in memory, `ephemeral` only: a prototype until it has a durable
-  store and has run on a cluster.
-- **Told the maintainer 2026-12-22:** the defects 0.1.0 and 0.1.1 carry (a
-  literal or ROUND past 81 digits, DIV past 2^53, a quotient past 81
-  digits, a computed DOUBLE's text, quotients grouped or sorted by digits
-  not shown, ROUND overflow); all fixed on develop.
 - Kvasir runs no collector of its own; Dagda's runs always (Dagda's rule).
 - Found, for later:
   - Index hints and SQL_BIG_RESULT are refused with 1064.
@@ -369,7 +402,7 @@ it. What landed, and how, is in `TODO/COMPLETED.md`; this file is the plan.
 ## Next, in order
 
 Items 1 to 3 (Dannan 0.15.0, IoC, P0 crypto) are done: COMPLETED.md, 2026-12-10
-and 2026-12-22. The order now is "Resume here"; the numbers are kept because
+and 2026-12-22. The order now is "Resume here" (2026-12-26); the numbers are kept because
 other text cites them.
 
 4. **SQL, while the store and cluster wait**: the list under "Resume here",
@@ -485,6 +518,37 @@ to the coordinator with its cause and layer before any fix.
 
 The maintainer's, on the date given; relayed ones say who relayed them.
 
+### Conform to the cluster design first (2026-12-26, relayed by the coordinator)
+
+The maintainer lifted the build stop and set the order: conform to the new
+Dannan and Dagda structure, all else behind it. This replaces "Admin first
+please" of the day before. "Build stable parts, model 4.7": the rule for a change
+over several keys waits for its model.
+
+### Kvasir in the cluster model (2026-12-25 and 26)
+
+The maintainer's rules, relayed: a node alone is never unworkable for that; a
+disconnected node refuses only what must have a majority; other writes merge
+later; no needless round trip; nothing needs all members. What they mean here:
+
+- Standard tables stay decided, for every WHERE. A mergeable table is declared at
+  CREATE, per table, never by default. "Answered now, decided later" is a queue
+  held on Kvasir's disk, then an ordinary decided operation.
+- Accepting a name now and confirming it later is for named things, never for a
+  value in a standard table's UNIQUE or PRIMARY KEY.
+- Databases, users, roles, standard tables and views get a random identity when
+  made, so two made apart under one name never merge. A mergeable table's name is
+  the thing itself.
+- Tables on default settings share one register table, since a list step for each
+  CREATE would cost the whole cluster. A table with its own replica count or
+  spread has its own; moving a table between them is Kvasir's work.
+- Founding is an explicit act: the operator runs it once, on one node too, and the
+  Debian package never does, since a lost mount looks like a first start. A node
+  upgraded from 0.2.x waits for it; the release notes and guide must say so.
+- One standing hold for the whole system. No leases. Clusters founded apart are
+  not merged: export and import between them is Kvasir's to build and test.
+- `change_pending` is tried again until the statement's own deadline, documented.
+
 ### DDL waits as MySQL's does (2026-12-25, relayed by the coordinator)
 
 "Wait as MySQL, both steps." A schema change waits for the readers and writers
@@ -557,10 +621,7 @@ The release needs the audit's points 1 to 3 below closed: joining and leaving,
 the range map with splits, and rows read on demand. What waits on others:
 Dagda 0.10.0, Dannan 0.16.0 and 0.17.0.
 
-The order, asked at the same time: "Admin first please." After the schema
-changes in hand, the Tir Admin plugin is finished (listener, lists, page), then
-the cluster parts that wait on nobody: the range map's design and format, and
-rows read on demand.
+The order given then, "Admin first please", was replaced on 2026-12-26 (above).
 
 ### Any number of nodes (2026-12-24, the maintainer, relayed by the coordinator)
 
@@ -1036,10 +1097,10 @@ DECIMAL, collation and ROUND mends 0.1.1 lacks, gated green everywhere.
 ### The maintainer's answers to the conflicts (2026-12-07, question tool)
 
 - **Mirror to the forge: yes.** Every branch pushed to origin and to the
-  forge (`git.tomcully.com`, remote "forge"): origin first, then
+  forge (remote "forge"): origin first, then
   `git push forge 'refs/heads/*:refs/heads/*'`, tags with `--tags`; never
   force, `--mirror`, or remote refs (Ilmarinen, which runs the forge). The
-  token is `~/.claude/git.tomcully.com/kvasir.token`, read by the
+  token is `~/.claude/<the forge>/kvasir.token`, read by the
   repository's credential helper; never printed.
 - **Self-tag and stage debs: yes.** A minor or patch is tagged by Kvasir
   when its full gate passes, the tag reported to the coordinator and the
