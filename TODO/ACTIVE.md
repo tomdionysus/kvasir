@@ -25,6 +25,52 @@ it. What landed, and how, is in `TODO/COMPLETED.md`; this file is the plan.
 
 ## Resume here (2026-12-26)
 
+**STOOD DOWN, 2026-12-26 19:40Z, by the maintainer's order** (relayed by the
+coordinator): "Everyone is to finish up their current task and stand down, except:
+Dannan, Dagda, TirML and Forestquest." No run, branch, design question or new work
+until the coordinator says work starts again. What was stopped, and how to go on:
+
+- Every queue of items 3 to 7 is stopped, none is waiting for cores. Only the
+  identities' red run was let finish (node-e, `build/ids-red.log`); its green was not
+  started. Where the text below says a queue waits or is started, it is not: none of
+  refusals, start, reformed, events, found, cut, hold, alone, nodes, blocks or sweep
+  has been compiled.
+- The code of items 3 to 7 is committed in detached worktrees under `build/`, on this
+  machine only. Never remove one before its commits are on a branch.
+- To go on: (1) the mend below, red first; (2) read the identities' red log; (3) start
+  the queue scripts again in the order of the items, each once, from the main tree by
+  absolute path (`build/ids-queue.txt` runs its red again: take that step out first);
+  (4) read, mend and put each on `feature/cluster-conform` in order.
+- The forge refused pushes on 2026-12-26 (its control store was full). Do not retry
+  until the coordinator says it is mended; then push once. It holds develop to 50d93e6.
+
+**The fault to mend first: two transactions begun in one millisecond get one id.**
+Found 2026-12-26 by reading, after the absent range's green run (22c57b7, node-e) gave
+314 passed and 3 failed; not proven by a run, not mended.
+- The three: `ServerStorage.WhatWasCommittedIsThereWhenItIsStartedAgain`,
+  `.ACommitOfTwoRangesCutOffIsWholeOrNotAtAll`, `.AStoppedStorageTellsItsCommits`. In
+  each the second table made in one start is answered `unavailable`.
+- Why: Dannan's `TxnId` is stamp, node and epoch, and is unique only if one node's
+  stamps never repeat. `server::Storage` gives `AgreementRegisters` plain
+  `unix_ms()` as the stamp (`storage.cpp`, line 59 in `build/wt-absent`). Making a
+  table is a commit over two ranges since the absent range, so two in one millisecond
+  collide. It is a fault of the product and not of the tests: two open at once under
+  one id could take each other's intents for their own, which breaks atomicity.
+- The mend proposed: Dannan's `contract::HybridClock` over the injected wall clock,
+  owned by the composition. Its stamps are milliseconds shifted left by 16 bits, so
+  `Settings::lifetime` (10,000 stamp units, in `cross_range_committer.h` and
+  `range_committer.h`) must change with it, or a transaction may be aborted by others
+  after 0.15 ms. To settle: where its ceiling is kept; that `now()` may throw;
+  whether `StampedCommitter`'s clock (`storage.cpp`, line 88), which also fills
+  `now_unix_ms` and `issued_unix_ms`, stays in milliseconds; every other reader of a
+  stamp.
+- Red first: two cross-range commits begun in one millisecond both commit, and two
+  open at once have different ids. Also keep the reason `txn_begin` gives when it
+  fails, which `AgreementRegisters::begin` drops.
+- Every later worktree stands on this one, so expect the same three to fail there.
+  To check: `server::Alone` (from `build/wt-alone` on), and `feature/storage` and
+  `feature/cross-range`, for the same clock.
+
 The build stop of 2026-12-26 was lifted the same day for every project. The
 maintainer, relayed by the coordinator: "the focus is on building out and
 integrating with the new Dannan/Dagda structure. All Tir projects must conform to
@@ -84,11 +130,9 @@ Nothing is built or run against it yet. In order, waiting on nobody:
    `RangeProposer.ACommitThatMakesOrEndsTheRangeGoesAlone` and
    `TxnRangeCommit.AnAbortedEndLeavesAllAsItWas`: break each one's rule by hand once and
    see it fail before the merge. The code (8bfaa78, formatted in 22c57b7, worktree
-   `build/wt-absent`) is building in the same queue, `build/absent-queue.txt`; logs
-   `build/absent-red.log` and `absent-green.log`. Change no code in either worktree until
-   both are copied over.
-   Next: read the green log; mend; put it on the feature branch after the mend; remove both
-   worktrees. Two existing tests changed with the requirement, neither removed:
+   `build/wt-absent`) was built and run on node-e: 314 passed, 3 failed, by the
+   repeated transaction id (above); logs `build/absent-red.log` and `absent-green.log`.
+   Next: that mend; put it on the feature branch; remove both worktrees. Two existing tests changed with the requirement, neither removed:
    `TxnSlotRangesSim.ASlotsRangesAreWhatTheCatalogHoldsNow` (a dropped table's range
    is listed while a version of its row is kept) and
    `TxnRangesLedgerSim.AWholeTableIsRead` (a table never made is absent, not empty).
@@ -228,9 +272,11 @@ Nothing is built or run against it yet. In order, waiting on nobody:
    does has its rule broken by hand once.
    Naming `too_many_ranges` to the client is done (`exec/session.cpp`, tested).
 
-**Asked, open:** nothing. Draft 4g is answered to entry 131 (text f3dba9e4e561105e), no
-objection; 128 and 130 meet Kvasir's conditions on 124 and 127. All 14 projects have now
-answered its tenth pass without one, and Dannan is adding entry 132.
+**Asked, open:** nothing. Draft 4g is answered to entry 134 (text dac7293271f004d0), no
+objection. Of 132 and 133, for Kvasir: `admin.users` seeds the kit's `UserStore` once,
+by the node that ran the founding act, and a node's own setting that names a removed
+administrator grants nothing once the removal has reached that node. Kvasir has founded
+no space and keeps no administrators yet.
 The reader's push of a pending transaction record is in draft
 4g as Kvasir meant it (its section 5, entry 111; Decisions, "Kvasir on draft 4g").
 The coordinator was sent Kvasir's answer on entries 89 to 114 on 2026-12-26: no
