@@ -125,6 +125,12 @@ void Store::release(Transaction& t) {
   t._snapshot.reset();
   _snapshots.erase(t._id);
   _refused.erase(t._id);
+  for (const auto table : t._used) {
+    const auto users = _users.find(table);
+    users->second.erase(t._id);
+    if (users->second.empty()) _users.erase(users);
+  }
+  t._used.clear();
 }
 
 bool Store::holds_anything(uint64_t holder) const {
@@ -264,7 +270,7 @@ void Store::settle(Transaction& t, std::vector<AgreedRow> rows, std::vector<Agre
   std::vector<std::function<void()>> wakes;
   {
     dannan::contract::Lock lock(_mutex);
-    forget_dropped(t);
+    leave_out_gone(t);
     std::vector<std::pair<TableId, std::string>> written;
     const uint64_t at = ++_last_commit;
     for (auto& agreed : rows) {
@@ -304,13 +310,17 @@ void Store::settle(Transaction& t, std::vector<AgreedRow> rows, std::vector<Agre
   for (auto& wake : wakes) wake();
 }
 
-void Store::forget_dropped(Transaction& t) {
-  if (const auto dropped = _refused.find(t._id); dropped != _refused.end())
-    for (const auto table : dropped->second) t._writes.erase(table);
+void Store::leave_out_gone(Transaction& t) {
+  const auto found = _refused.find(t._id);
+  if (found == _refused.end()) return;
+  // A copy: forgetting again adds to what `t` is refused for.
+  const auto gone = found->second;
+  for (const auto& [table, how] : gone)
+    if (t._writes.erase(table) > 0 && how == Gone::forgotten) forget(table);
 }
 
 void Store::apply(Transaction& t, std::optional<uint64_t> stamp) {
-  forget_dropped(t);
+  leave_out_gone(t);
   std::vector<std::pair<TableId, std::string>> written;
   if (!t._writes.empty() || !t._table_changes.empty()) {
     const uint64_t at = ++_last_commit;
@@ -476,7 +486,7 @@ void Store::take_locks(Transaction& t, const std::vector<std::string>& names) {
 
 bool Store::lock_rows(Transaction& t, TableId table, const std::vector<std::string>& keys, LockMode mode, uint64_t* holder) {
   dannan::contract::Lock lock(_mutex);
-  refuse_unread(table);
+  use(t, table);
   std::vector<std::string> names;
   for (const auto& key : keys) names.push_back(lock_name(table, "k" + key));
   for (const auto& name : names)
@@ -490,13 +500,14 @@ bool Store::lock_rows(Transaction& t, TableId table, const std::vector<std::stri
 
 bool Store::held_by_other(const Transaction& t, TableId table, const std::string& key, LockMode mode) {
   dannan::contract::Lock lock(_mutex);
+  refuse_forgotten(t, table);
   refuse_unread(table);
   return conflicting(t, lock_name(table, "k" + key), mode).has_value();
 }
 
 bool Store::lock_range(Transaction& t, TableId table, const KeyRange& range, uint64_t* holder) {
   dannan::contract::Lock lock(_mutex);
-  refuse_unread(table);
+  use(t, table);
   // Another's write in the range not yet committed holds its row's lock
   // exclusively; the names of one table's rows sort as their keys.
   const std::string prefix = lock_name(table, "k");
@@ -528,7 +539,7 @@ void Store::write(Transaction& t, TableId table, const std::string& key, Transac
 Store::Inserted Store::insert(Transaction& t, TableId table, const std::string& key, const std::vector<std::string>& unique, Row row, std::string* duplicate_of,
                               uint64_t* holder) {
   dannan::contract::Lock lock(_mutex);
-  refuse_unread(table);
+  use(t, table);
   auto& rows = _tables[table];
   // The names this row must hold: its key, and each unique value.
   std::vector<std::string> names{lock_name(table, "k" + key)};
@@ -557,7 +568,7 @@ Store::Inserted Store::insert(Transaction& t, TableId table, const std::string& 
 Store::Inserted Store::update(Transaction& t, TableId table, const std::string& key, const std::string& new_key, const std::vector<std::string>& unique,
                               Row row, std::string* duplicate_of, uint64_t* holder) {
   dannan::contract::Lock lock(_mutex);
-  refuse_unread(table);
+  use(t, table);
   auto& rows = _tables[table];
   std::vector<std::string> names{lock_name(table, "k" + key)};
   if (new_key != key) names.push_back(lock_name(table, "k" + new_key));
@@ -584,7 +595,7 @@ Store::Inserted Store::update(Transaction& t, TableId table, const std::string& 
 
 bool Store::remove(Transaction& t, TableId table, const std::string& key, uint64_t* holder) {
   dannan::contract::Lock lock(_mutex);
-  refuse_unread(table);
+  use(t, table);
   _tables[table];
   const std::vector<std::string> names{lock_name(table, "k" + key)};
   if (const auto other = locked_by_other(t, names)) {
@@ -621,7 +632,7 @@ std::vector<std::string> Store::latest_keys(TableId table, const std::string& pr
 
 std::vector<Row> Store::rows(Transaction& t, TableId table) {
   dannan::contract::Lock lock(_mutex);
-  refuse_unread(table);
+  use(t, table);
   if (!t._snapshot) set_snapshot(t, _last_commit);
   std::map<std::string, const std::optional<Row>*> seen;
   if (const auto found = _tables.find(table); found != _tables.end()) {
@@ -646,7 +657,7 @@ std::vector<Row> Store::rows(Transaction& t, TableId table) {
 
 std::vector<Store::Keyed> Store::current(Transaction& t, TableId table) {
   dannan::contract::Lock lock(_mutex);
-  refuse_unread(table);
+  use(t, table);
   std::map<std::string, const std::optional<Row>*> seen;
   if (const auto found = _tables.find(table); found != _tables.end())
     for (const auto& [key, versions] : found->second.by_key) seen[key] = &versions.back().row;
@@ -720,17 +731,50 @@ std::optional<uint64_t> Store::marking(TableId table) const {
   return found == _unread.end() ? std::nullopt : std::optional(found->second);
 }
 
-void Store::forget_table(TableId) {}
+void Store::forget_table(TableId table) {
+  dannan::contract::Lock lock(_mutex);
+  forget(table);
+}
 
-std::vector<TableId> Store::tables() const { return {}; }
+void Store::forget(TableId table) {
+  if (!_tables.contains(table) && !_unread.contains(table)) return;
+  if (const auto users = _users.find(table); users != _users.end())
+    for (const auto user : users->second) _refused[user][table] = Gone::forgotten;
+  _tables.erase(table);
+  std::erase_if(_unfolded, [&](const auto& waiting) { return waiting.first == table; });
+  _unread[table] = ++_last_marking;
+}
+
+std::vector<TableId> Store::tables() const {
+  dannan::contract::Lock lock(_mutex);
+  std::set<TableId> all;
+  for (const auto& [table, rows] : _tables) all.insert(table);
+  for (const auto& [table, marking] : _unread) all.insert(table);
+  return {all.begin(), all.end()};
+}
 
 void Store::refuse_unread(TableId table) const {
   if (_unread.contains(table)) throw TableUnread(table);
 }
 
-bool Store::open_table(TableId table, uint64_t, std::vector<AgreedRow> rows, std::vector<AgreedName> names, const std::vector<Counters>& counters) {
+void Store::refuse_forgotten(const Transaction& t, TableId table) const {
+  const auto refused = _refused.find(t._id);
+  if (refused == _refused.end()) return;
+  const auto gone = refused->second.find(table);
+  if (gone != refused->second.end() && gone->second == Gone::forgotten) throw TransactionRefused(table);
+}
+
+void Store::use(Transaction& t, TableId table) {
+  refuse_forgotten(t, table);
+  refuse_unread(table);
+  if (t._used.insert(table).second) _users[table].insert(t._id);
+}
+
+bool Store::open_table(TableId table, uint64_t marking, std::vector<AgreedRow> rows, std::vector<AgreedName> names, const std::vector<Counters>& counters) {
   dannan::contract::Lock lock(_mutex);
-  if (_unread.erase(table) == 0) return false;
+  const auto unread = _unread.find(table);
+  if (unread == _unread.end() || unread->second != marking) return false;
+  _unread.erase(unread);
   // Made and written before any commit counted here, so every snapshot sees it.
   auto& opened = _tables[table];
   for (auto& agreed : rows)
@@ -759,11 +803,11 @@ void Store::drop(TableId table) {
   // Every write and locking read holds a lock named for its table.
   const auto prefix = lock_name(table, "");
   for (auto it = _locks.lower_bound(prefix); it != _locks.end() && it->first.starts_with(prefix); ++it) {
-    if (it->second.exclusive != 0) _refused[it->second.exclusive].insert(table);
-    for (const auto holder : it->second.shared) _refused[holder].insert(table);
+    if (it->second.exclusive != 0) _refused[it->second.exclusive].try_emplace(table, Gone::dropped);
+    for (const auto holder : it->second.shared) _refused[holder].try_emplace(table, Gone::dropped);
   }
   for (const auto& r : _ranges)
-    if (r.table == table) _refused[r.holder].insert(table);
+    if (r.table == table) _refused[r.holder].try_emplace(table, Gone::dropped);
   _unread.erase(table);
   _tables.erase(table);
   std::erase_if(_unfolded, [&](const auto& waiting) { return waiting.first == table; });

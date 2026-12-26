@@ -96,6 +96,8 @@ class Transaction {
   std::map<TableId, std::map<std::string, Pending>> _writes;
   // Lock names it holds.
   std::set<std::string> _locks;
+  // The tables it has read, written or locked rows of.
+  std::set<TableId> _used;
   // The tables it makes (true) and drops.
   std::map<TableId, bool> _table_changes;
   // What it changed, oldest first, undone in reverse: the statement's under way
@@ -389,6 +391,10 @@ class Store {
   // Throws TableUnread for a table marked unread: first in every operation on a
   // table's contents, before it changes anything.
   void refuse_unread(TableId table) const DANNAN_REQUIRES(_mutex);
+  // Throws TransactionRefused for a table forgotten since `t` used it.
+  void refuse_forgotten(const Transaction& t, TableId table) const DANNAN_REQUIRES(_mutex);
+  // Both, and then `t` has used the table: first in every operation of a transaction.
+  void use(Transaction& t, TableId table) DANNAN_REQUIRES(_mutex);
   // Sets `t`'s snapshot and registers it as live.
   void set_snapshot(Transaction& t, uint64_t at) DANNAN_REQUIRES(_mutex);
   // The commits the live snapshots read at.
@@ -429,8 +435,11 @@ class Store {
   void change_tables(Transaction& t, uint64_t at) DANNAN_REQUIRES(_mutex);
   // drop_table(), under the lock.
   void drop(TableId table) DANNAN_REQUIRES(_mutex);
-  // Leaves out what it wrote in tables dropped since it locked them.
-  void forget_dropped(Transaction& t) DANNAN_REQUIRES(_mutex);
+  // forget_table(), under the lock.
+  void forget(TableId table) DANNAN_REQUIRES(_mutex);
+  // Leaves out what it wrote in tables dropped or forgotten since it used them, and
+  // forgets the latter again.
+  void leave_out_gone(Transaction& t) DANNAN_REQUIRES(_mutex);
   // The wakes of those waiting for `holder`, taken out to be called once the
   // lock is let go.
   std::vector<std::function<void()>> waking(uint64_t holder) DANNAN_REQUIRES(_mutex);
@@ -447,8 +456,12 @@ class Store {
   std::vector<RangeLock> _ranges DANNAN_GUARDED_BY(_mutex);
   uint64_t _next_range DANNAN_GUARDED_BY(_mutex) = 1;
   uint64_t _last_commit DANNAN_GUARDED_BY(_mutex) = 0;
-  // Transactions that held a lock in a table dropped since, and those tables.
-  std::map<uint64_t, std::set<TableId>> _refused DANNAN_GUARDED_BY(_mutex);
+  enum class Gone : uint8_t { dropped, forgotten };
+  // Transactions that held a lock in a table dropped since, or used one forgotten
+  // since, and those tables.
+  std::map<uint64_t, std::map<TableId, Gone>> _refused DANNAN_GUARDED_BY(_mutex);
+  // The live transactions that have used each table.
+  std::map<TableId, std::set<uint64_t>> _users DANNAN_GUARDED_BY(_mutex);
   // Live snapshots, by transaction id.
   std::map<uint64_t, uint64_t> _snapshots DANNAN_GUARDED_BY(_mutex);
   // Rows with versions a live snapshot still needed when last folded.

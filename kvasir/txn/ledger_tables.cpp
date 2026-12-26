@@ -69,10 +69,17 @@ void LedgerTables::took(TableId table, uint64_t marking, std::optional<Ledger::A
     }
     return more();
   }
-  if (!agreed->absent.empty()) return finish(table, Answer::lost);
-  // Whether it did or not: a table no longer unread is there or was dropped.
-  _store.open_table(table, marking, std::move(agreed->rows), std::move(agreed->names), agreed->counters);
-  finish(table, Answer::read);
+  if (agreed->absent.empty()) {
+    if (_store.open_table(table, marking, std::move(agreed->rows), std::move(agreed->names), agreed->counters)) return finish(table, Answer::read);
+  } else if (_store.marking(table) == marking) {
+    return finish(table, Answer::lost);
+  }
+  // Dropped as it came, or forgotten since it was asked for: then what came says
+  // nothing of what the cluster holds now, and it is asked again.
+  if (!_store.is_unread(table)) return finish(table, Answer::read);
+  if (!reading.askers.empty()) return want(table);
+  _readings.erase(table);
+  more();
 }
 
 void LedgerTables::finish(TableId table, Answer answer) {

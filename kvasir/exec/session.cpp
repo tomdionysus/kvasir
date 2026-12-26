@@ -1275,6 +1275,15 @@ Outcome Session::execute_whole(const sql::Statement& statement) {
   // NOW() and its kin read the statement's start, fixed for its length.
   _statement_us = static_cast<int64_t>(_clock.unix_us());
   const auto next = _next;
+  const auto failed = [&](const SqlError& e) {
+    _warnings.insert(_warnings.begin(), literals.begin(), literals.end());
+    _warnings.insert(_warnings.end(), e.before().begin(), e.before().end());
+    _warnings.push_back({"Error", e.code(), e.what()});
+    _row_count = -1;
+    if (!_deciding) throw SqlError(e);
+    // SET autocommit=1, and then an assignment refused: the commit stands.
+    _kept = e;
+  };
   try {
     auto outcome = run(statement);
     // One a subquery opened, in a statement with no table of its own.
@@ -1292,13 +1301,11 @@ Outcome Session::execute_whole(const sql::Statement& statement) {
     _kept = std::move(outcome);
   } catch (const SqlError& e) {
     end_statement(true);
-    _warnings.insert(_warnings.begin(), literals.begin(), literals.end());
-    _warnings.insert(_warnings.end(), e.before().begin(), e.before().end());
-    _warnings.push_back({"Error", e.code(), e.what()});
-    _row_count = -1;
-    if (!_deciding) throw;
-    // SET autocommit=1, and then an assignment refused: the commit stands.
-    _kept = e;
+    failed(e);
+  } catch (const txn::TransactionRefused&) {
+    // All of it goes, as a deadlock's victim does: what it read may be gone.
+    rollback();
+    failed(commit_refused());
   } catch (const LockWaitNeeded&) {
     // Not run yet, as far as anyone can tell: the diagnostics stay the
     // statement before's, and it finds SET TRANSACTION's again.
