@@ -955,8 +955,8 @@ TEST(ServerCommands, ACommitThatDidNotHappenIsAnError) {
   for (const char* sql : {"CREATE DATABASE d", "USE d", "CREATE TABLE t (a INT PRIMARY KEY)"}) TwoClients::ran(c.pa, sql);
   exec::Session session{registry(), c.node, c.rows, c.clock, exec::SessionInfo{"root", "10.0.0.3", 9}};
   CommandPhase phase(session, capability::protocol_41 | capability::deprecate_eof, c.stats);
-  for (const auto& [answer, code] : {std::pair{txn::Commits::Answer::refused, 1213}, std::pair{txn::Commits::Answer::unknown, 1180},
-                                     std::pair{txn::Commits::Answer::unavailable, 1180}}) {
+  for (const auto& [answer, code] :
+       {std::pair{txn::Commits::Answer::refused, 1213}, std::pair{txn::Commits::Answer::unknown, 1180}, std::pair{txn::Commits::Answer::unavailable, 1180}}) {
     EXPECT_TRUE(phase.received(command(command::query, "INSERT INTO d.t VALUES (1)")).committing);
     const auto t = phase.take_commit();
     c.rows.rollback(*t);

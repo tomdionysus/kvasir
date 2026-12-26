@@ -520,8 +520,8 @@ void Store::write(Transaction& t, TableId table, const std::string& key, Transac
   writes[key] = std::move(pending);
 }
 
-Store::Inserted Store::insert(Transaction& t, TableId table, const std::string& key, const std::vector<std::string>& unique, Row row,
-                              std::string* duplicate_of, uint64_t* holder) {
+Store::Inserted Store::insert(Transaction& t, TableId table, const std::string& key, const std::vector<std::string>& unique, Row row, std::string* duplicate_of,
+                              uint64_t* holder) {
   dannan::contract::Lock lock(_mutex);
   auto& rows = _tables[table];
   // The names this row must hold: its key, and each unique value.
