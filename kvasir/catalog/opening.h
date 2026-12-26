@@ -26,8 +26,9 @@
 // rows (txn::Tables). So a start costs the same however much the tables hold, and
 // a table that is lost or not to be had stops nobody but those who ask for it.
 // Without its catalog a node serves nothing, and says why. Where there is no
-// catalog yet it is made, by whichever node comes first; but not where it may have
-// been lost, or its tables would be taken for never made. While the cluster is not
+// catalog yet it is made, by whichever node comes first, once every member's seats
+// are held; but not where it may have been lost, or its tables would be taken for
+// never made. While the cluster is not
 // there for this node yet it waits, however long. A node cut off, which can read
 // nothing strictly, opens on the catalog as it holds it, so that people can sign
 // in: what it says may be old, and nothing is decided on it, since a commit is
@@ -100,8 +101,14 @@ class Opening {
   // opening is woken.
   bool wait(size_t tried);
   void wait_for(size_t tried, std::string why);
+  // Once for each reason in turn.
+  void tell(std::string why);
   // After a pause, or at once when `now`.
   void again(size_t tried, bool now);
+  // The seats held first: with no catalog there is no table yet, so whatever stops
+  // this between the two, no table is ever without the hold having been placed. Two
+  // nodes that do it at once may place two, which costs an operator a second ending.
+  void hold(size_t tried);
   void make_catalog(size_t tried);
   void finish(std::optional<std::string> refused);
 

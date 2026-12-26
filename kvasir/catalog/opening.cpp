@@ -77,7 +77,7 @@ void Opening::read(size_t tried) {
       if (const auto lost = _cluster.lost()) return finish("the catalog is lost: " + *lost);
     }
     if (tried >= _settings.tries) return finish("cannot read the catalog: tried " + std::to_string(tried) + " times");
-    if (absent) return make_catalog(tried);
+    if (absent) return hold(tried);
     again(tried, false);
   });
 }
@@ -116,6 +116,10 @@ bool Opening::wait(size_t tried) {
 
 void Opening::wait_for(size_t tried, std::string why) {
   _waiting = tried;
+  tell(std::move(why));
+}
+
+void Opening::tell(std::string why) {
   if (_waits_for == why) return;
   _waits_for = std::move(why);
   _cluster.waits(*_waits_for);
@@ -126,6 +130,19 @@ void Opening::again(size_t tried, bool now) {
   _pause = _schedule(_settings.pause, [this, tried] {
     _pause = nullptr;
     read(tried + 1);
+  });
+}
+
+void Opening::hold(size_t tried) {
+  const auto marking = _store.marking(catalog_table);
+  _cluster.hold([this, tried, marking](std::optional<std::string> refused) {
+    if (_stopped) return;
+    // Its set was formed again since it was found absent.
+    if (_store.marking(catalog_table) != marking) return read(tried);
+    if (!refused) return make_catalog(tried);
+    if (wait(tried)) return;
+    tell("the members' seats are not held: " + *refused);
+    again(tried, false);
   });
 }
 
