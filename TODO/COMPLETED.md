@@ -2,6 +2,19 @@
 
 The record, newest first. Each entry says what landed, with its gate counts.
 
+## 2026-12-26: The registers port, and a commit the cluster could not take (WIP on feature/cluster-conform)
+
+Not merged; tip ee8395d, off `feature/storage` e94a206, on Dannan develop 92b859af.
+Both runs on node-a, release, named tests once each.
+
+- `txn::Registers` and its adapter over the agreement; the range classes and
+  `server::Storage` stand on it. Kvasir's map onto the cluster design is on the branch.
+- Red (68af1b7): 13 failed and 73 passed, the thirteen each for a commit not taken that
+  was called a deadlock.
+- Green (6ab1ef4): 203 of 203, the red's suites with `RangeProposer`, `Txn*`,
+  `ServerStorage`, `CatalogOpening` and `IocCheck`.
+- Not run: the whole suite and AddressSanitizer, both for the gate.
+
 ## 2026-12-26: The cluster design agreed (paper only)
 
 - Kvasir read Dannan's drafts 4b to 4f and answered each: three conditions on 4c,

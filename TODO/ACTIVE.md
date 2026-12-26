@@ -36,26 +36,17 @@ never edit it). Kvasir answered "no objection" and sent its plan the same day.
 Nothing is built or run against it yet. In order, waiting on nobody:
 
 1. The map of Kvasir onto it: written, proposed, `TODO/2026-12-26-cluster-map.md`
-   on the feature branch (committed in `build/wt-mend`, on top of the mend). It has
+   on the feature branch (`feature/cluster-conform`). It has
    the spaces, identities, kinds of call, refusals, events, a node's start, the red
    tests and the order of building. Left: bring the design, storage and
    mergeable-table papers into line with it.
 2. A port under `server::Storage` and the range classes for what they use of
    Dannan, with a fake. Today `StampedCommitter`, `CrossRangeCommitter`,
    `SnapshotReader`, `RangesLedger` and `SlotRanges` hold `Agreement&` itself.
-   In hand, before item 1's paper: branch `feature/cluster-conform`, worktree
-   `build/wt-conform`, off `feature/storage` at e94a206. Written: the port and its
-   adapter (`txn/registers.h`, `txn/agreement_registers.{h,cpp}`), the five range
-   classes, `server::Storage` and the tests' beds over them. Its first build
-   (2026-12-26) ended with six files failed, every one for an include missing from
-   the port, mended in d085cdc; the rest compiled, nothing linked, and no test of the
-   branch has run. On top, the commit the cluster could not take
-   (Decisions, under that name): 68af1b7 carries the answer through and has the fake
-   `Registers` and the red tests (`wt-conform` stands here), 6ab1ef4 is the mend
-   (`build/wt-mend`, detached). `build/mend2-queue.txt` waits for one core, then runs
-   the named tests once on each; logs `build/mend-red.log` and `mend-green.log`.
-   Next: read both, mend, format, fast-forward the branch to the mend, push it to
-   the forge, remove `wt-mend`.
+   Done, WIP on `feature/cluster-conform` (worktree `build/wt-conform`, tip ee8395d,
+   on the forge), off `feature/storage` at e94a206, with the commit the cluster could
+   not take on top: red 13, green 203 of 203 (COMPLETED.md, 2026-12-26). The branch
+   moves on to each later step as its two logs are read.
    `Registers::holds(slot)` keeps the rule that a slot nobody serves is refused
    before anything is begun. The
    shape: `kvasir/txn/registers.h`, one port of seven calls (change, with an optional
@@ -171,8 +162,16 @@ Nothing is built or run against it yet. In order, waiting on nobody:
    `ContactThatComesBackAsTheHeldCatalogIsReadHasItReadStrictly`,
    `TheOldCatalogIsForgottenWhenContactIsBack`), `ServerStorage.AChangeOfStandingForgetsNoTable`,
    `RangeCommitters.ATableIsReadAsHeldHereAndNothingIsFinished`.
-   Next: the standing hold and its end for one member, behind a port with a fake, red
-   first; nothing of it is written. `directory_recovering` is built with tables of their
+   The standing hold (Decisions, "The standing hold comes before the catalog") is
+   written, formatted and committed, never compiled: `build/wt-hold` 8b2d5ad (code 968f727), its red
+   `build/wt-hold-red` 2436c88, `build/hold-queue.txt` started behind `cut-queue.txt`
+   (logs `build/hold-red.log` and `hold-green.log`). To fail in the red, `CatalogOpening`
+   5 (`TheSeatsAreHeldBeforeTheCatalogIsMade`, `WhileTheSeatsAreNotHeldNoCatalogIsMade`,
+   `AHoldRefusedForAClusterNotThereYetIsAskedForWhenItIs`,
+   `ACatalogForgottenAsTheSeatsAreHeldIsReadBeforeItIsMade`,
+   `OneStoppedAsTheSeatsAreHeldMakesNoCatalog`) and
+   `ServerStorage.TheSeatsAreHeldAtTheFirstStartAlone`;
+   `ACatalogThatIsThereHasNoHoldPlacedAgain` holds already. `directory_recovering` is built with tables of their
    own count, not before (Decisions, "The directory's stop waits for tables of their own
    count").
 5. Then out with the single-member wiring in `server::Storage`: the replica set
@@ -965,6 +964,24 @@ that `LedgerTables` must not read the catalog and `Opening` runs again):
   its name is in the catalog, and the error must not itself wait for it.
 - `ClusterEvents` for a node of one, which tells nothing, is a member of `server::Node`
   declared before `_storage`.
+
+### The standing hold comes before the catalog (2026-12-26, Kvasir's own)
+
+- A node that finds no catalog places the hold, for any member and all of Kvasir's
+  data, and only then makes the catalog. This replaces "at the `member` event with the
+  cause founded" in the map. Why: a node that died between the founding and the hold
+  would leave a cluster with none, and nothing to show it was missed. With no catalog
+  there is no table, so none ever exists without the hold having been placed, whichever
+  node does it. A catalog that is there has no hold placed again: an operator may have
+  ended it.
+- The hold refused makes no catalog: the opening waits where the cluster is not there
+  yet, else tries again as for a read, the reason logged. A catalog's set formed again
+  meanwhile has the catalog read again before it is made.
+- Ending it for one member is Dannan's act (contract 2, `Operator::end_hold` with the
+  hold's version and the member), so Kvasir writes none; the list shows whom it was
+  ended for.
+- Limit: two nodes that open first at the same moment may each place one. Nothing is
+  lost by it; an operator then ends both.
 
 ### The directory's stop waits for tables of their own count (2026-12-26, Kvasir's own)
 
