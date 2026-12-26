@@ -148,8 +148,10 @@ Kvasir ever asks Dannan for such a change.
 
 - **`set_reformed`** comes before the first decided answer of the new formation.
   Every row held in memory from that set is dropped before the event is
-  acknowledged, and read again. An open transaction that read from it is refused at
-  COMMIT with 1213, since what it saw may be gone.
+  acknowledged, and read again. An open transaction that read from it is refused
+  with 1213, at its next use of the table or at COMMIT, since what it saw may be gone.
+  A commit already handed over is left to its decision, and its table read once more
+  after it.
 - **`founded_over`**: all of memory is dropped, then opened again.
 - **The hand-over** of a former member's decided values: shown to an operator,
   none applied.
