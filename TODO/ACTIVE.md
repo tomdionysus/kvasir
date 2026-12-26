@@ -177,9 +177,10 @@ Nothing is built or run against it yet. In order, waiting on nobody:
 5. Then out with the single-member wiring in `server::Storage`: the replica set
    of itself, and adverts kept in a local map. Written in `build/wt-alone` e8cc5b4,
    off `wt-hold`, never compiled, last in line (`alone-queue.txt`; green alone, for it
-   changes no behaviour) (Decisions, "What a node of one has in a cluster's place"). Next:
-   two `Storage`s over one `FakeRegisters`, so that several nodes are tested before
-   there is a cluster to link.
+   changes no behaviour) (Decisions, "What a node of one has in a cluster's place"). In hand:
+   three `Storage`s over the simulator's three nodes (Decisions, "Several nodes tested
+   over the real agreement"), tests first, in `build/wt-nodes` (detached, off e8cc5b4),
+   nothing written yet; it queues behind `alone-queue.txt`.
 
 **Asked, open:** nothing. Draft 4g is answered to entry 131 (text f3dba9e4e561105e), no
 objection; 128 and 130 meet Kvasir's conditions on 124 and 127.
@@ -997,6 +998,18 @@ that `LedgerTables` must not read the catalog and `Opening` runs again):
 - That a store may not vote is `Alone`'s to say, and the node asks it before it opens the
   storage. In a cluster the same state is a wait, not a refusal (4g: until it meets a
   holder or an operator tells it to start again), so it is no part of the port.
+
+### Several nodes tested over the real agreement (2026-12-26, Kvasir's own)
+
+The several-node tests of `server::Storage` run three of them, one a simulated node, each
+over an `AgreementRegisters` on Dannan's own `Agreement` in the simulator
+(`txn::cross_range::World::registers`), not over one `FakeRegisters` as first planned.
+Reason: the storage takes only the registers port, and the simulator already gives each
+node one, with real quorums, crashes, restarts and lost messages. `FakeRegisters` answers
+only what a test tells it, so two storages over it would need a second, weaker agreement
+written for tests. The host-laid transaction record is not under the hold, so commits
+over several tables run there too. The fake stays for the orders and refusals that
+today's Dannan cannot give.
 
 ### The standing hold comes before the catalog (2026-12-26, Kvasir's own)
 
