@@ -101,8 +101,16 @@ Nothing is built or run against it yet. In order, waiting on nobody:
    Beds: `LedgerBed::make` and `World::make` make tables and bare ranges;
    `coordinator_dies` makes its own two, so its callers must not make them first.
    Then random identities for databases, tables and views in place of numbered ids.
-   Shape settled (Decisions, "Random identities, their shape"); to be written red
-   first in `build/wt-ids`, which stands on the absent range (16994bf).
+   Shape settled (Decisions, "Random identities, their shape"); in hand in
+   `build/wt-ids`, which stands on the absent range (16994bf). In three commits:
+   (1) no behaviour changed: the type `txn::TableId` in place of `uint64_t`
+   (`txn/table_id.h`; written in the library, not built), then the tests' beds and
+   literals moved to it, and the new shapes with nothing using them yet (`Catalog`
+   taking `txn::NewId`, `Ledger::Keys::tables`, `Store::settle` given the absent
+   tables, `Database::id`); (2) the red tests: a table made and one dropped by a
+   commit of unknown end, settled by the header though it has no rows; two tables
+   made at once; TRUNCATE; a database's identity kept by ALTER; (3) the code, and
+   `id_name`, the counter and `held_in` go.
 4. Red tests from the paper's text over the fake: not founded; cut off, and a
    cut-off member that restarts must serve; `change_pending` tried again until
    the statement's own deadline; `directory_recovering` stopping only what needs a
