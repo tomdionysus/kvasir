@@ -43,12 +43,15 @@ Nothing is built or run against it yet. In order, waiting on nobody:
    Dannan, with a fake. Today `StampedCommitter`, `CrossRangeCommitter`,
    `SnapshotReader`, `RangesLedger` and `SlotRanges` hold `Agreement&` itself.
    In hand, before item 1's paper: branch `feature/cluster-conform`, worktree
-   `build/wt-conform`, off `feature/storage` at e94a206; no code written yet. The
+   `build/wt-conform`, off `feature/storage` at e94a206. The port and its adapter
+   (`txn/registers.h`, `txn/agreement_registers.{h,cpp}`) are written, not yet built,
+   and nothing uses them yet. The
    shape: `kvasir/txn/registers.h`, one port of seven calls (change, with an optional
    floor raise; stamped change; strict read; begin a transaction, whose handle is a
    port too; finish one met; a transaction's state; an operation id). A caller names
    a slot and a range and nothing else: the space, replica set, version and executor
-   move into the adapter over `Agreement`, and with them `Locate` out of five
+   move into the adapter over `Agreement`, as does the hybrid clock (a stamp is never
+   Kvasir's pick), and with them `Locate` out of five
    classes, since a host names no set under the new design. The answer says why not
    by name (`change_pending`, `directory_recovering`, no majority, not founded), which
    only the fake gives until Dannan does. Then the six constructors, their simulator
