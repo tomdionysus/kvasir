@@ -7,14 +7,17 @@ Not used: the change over several keys of one set, until its model passes.
 
 ## What rests on an answer from others
 
-1. **Dannan's transaction record.** A commit over several ranges uses it, with
-   intents on rows. The draft names it nowhere; asked, recommended to keep.
-2. **It must cover slots of several register tables.** Today a transaction is
-   one `Agreement`'s, so one table of slots. The catalog and a table with its own
-   replica count are each in another (below). Without this, CREATE TABLE could not
-   commit the definition and the first range together.
-3. **The stamped change, the floor and the results**: the corrections sent for
-   `registers.h`.
+1. **Dannan's transaction record.** Kept (draft 4g): a commit over several ranges
+   uses it, with intents on rows. Its header is not written yet. One condition is
+   sent, unanswered: a reader that meets a pending record leaves it decided that it
+   commits only above the reader's snapshot.
+2. **Slots of several register tables.** Answered yes (draft 4g): one transaction
+   may name registers in any slots of any spaces, so CREATE TABLE can commit the
+   definition and the first range together. The sweep ends before a space that holds
+   lays, or the record, is ended.
+3. **The stamped change, the floor and the results.** Taken into draft 4g. The engine
+   has no read at an earlier stamp: a snapshot is a strict read that raises the floor,
+   and Kvasir picks the versions from the range's own value.
 
 ## Spaces
 
