@@ -147,12 +147,22 @@ Kvasir ever asks Dannan for such a change.
 ## Events, and the copy in memory
 
 - **`set_reformed`** comes before the first decided answer of the new formation.
-  Every row held in memory from that set is dropped before the event is
-  acknowledged, and read again. An open transaction that read from it is refused
+  Every row held in memory from that set is dropped before the call that tells of it
+  returns; there is no acknowledgement. Each of its tables is read again when a
+  statement next needs it. An open transaction that read from it is refused
   with 1213, at its next use of the table or at COMMIT, since what it saw may be gone.
   A commit already handed over is left to its decision, and its table read once more
   after it.
-- **`founded_over`**: all of memory is dropped, then opened again.
+  When the set is the catalog's, the catalog alone is dropped; rows held of other sets
+  stay. Read again, it leaves unread the tables it defines that are not held, and
+  drops those held that it no longer defines. A running node never makes a catalog: an
+  absent one is lost.
+- **`founded_over`**, and an event that may have been missed: every table is dropped
+  in the same way, the catalog with them. The node goes on listening.
+- Both come to Kvasir through one port, `txn::ClusterEvents`, which tells of one slot
+  or of all of them. A node of one is told nothing.
+- A statement, a COM_STMT_PREPARE, a COM_INIT_DB and a sign-in that names a database
+  each wait for a dropped catalog to be read, and are answered by name if it cannot be.
 - **The hand-over** of a former member's decided values: shown to an operator,
   none applied.
 - **`set_moving`** changes nothing: a commit goes to whichever formation is open.
@@ -168,6 +178,11 @@ Kvasir ever asks Dannan for such a change.
 | member, majority in reach | as now: the catalog and the ranges read, then listening |
 | member, cut off, restarted | listens after reading the catalog locally; each call as in the table above |
 | stores lost | listens; the lost data refused by name |
+
+A domain that has not reached the node yet (`no_entry`, draft 4g) is waited for: 1297 by
+name to a client, 503 on the admin API, and the opening goes on at the event. It is
+never an absent range, nor a lost table. No code meets it before the adapter over
+Dannan's contract 2; its red test is owed with that.
 
 Written, not yet built: `Opening` reads the catalog alone, the node listens, and a
 table is read when a statement first needs its rows. The catalog is still read
@@ -195,7 +210,8 @@ which ranges a slot holds, if the record can name the ranges it laid in.
 9. Cut off and restarted: signs in, an opted-in read answers, a commit is refused
    at once.
 10. `set_reformed`: no row from before it is served after it.
-11. The same on one node and on three (the maintainer's word of 2026-12-25).
+11. `no_entry` for Kvasir's domain: waited for, no catalog made, no table lost.
+12. The same on one node and on three (the maintainer's word of 2026-12-25).
 
 ## Order
 
