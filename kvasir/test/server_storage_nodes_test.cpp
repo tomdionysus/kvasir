@@ -287,6 +287,49 @@ TEST(ServerStorageNodes, NoNodesAdditionIsLost) {
   }
 }
 
+// One node drops a table as another writes to it. A write told as made is there or
+// went with the table; a table dropped is gone for every node, and takes no write.
+TEST(ServerStorageNodes, ATableDroppedOnOneNodeTakesNoWriteFromAnother) {
+  Bed b;
+  b.set_up({1});
+  std::map<std::string, std::string> kept;
+  size_t dropped = 0;
+  for (uint64_t ms = 0; ms < 16; ++ms) {
+    SCOPED_TRACE(ms);
+    const auto name = "x" + std::to_string(ms);
+    ASSERT_EQ(b.commit(0, Bed::make(name)), Answer::committed);
+    b.stop(1);
+    b.start_again(1);
+    b.id(1, name);
+    const auto drop = b.send(0, [&name](Storage& s, txn::Transaction& t) {
+      uint64_t holder = 0;
+      std::vector<catalog::TableName> missing;
+      ASSERT_EQ(s.catalog().drop_tables(t, {{"d", name}}, false, missing, holder), Changed::done);
+    });
+    b.run_for(ms);
+    const auto write = b.send(1, Bed::insert({name}, "k", "of 1"));
+    const auto gone = b.end(0, drop), written = b.end(1, write);
+    if (gone == Answer::committed) {
+      ++dropped;
+      EXPECT_FALSE(b.storage(0).catalog().table({"d", name}));
+    } else {
+      // Only the other's write stood in its way.
+      EXPECT_EQ(gone, Answer::refused);
+      EXPECT_EQ(written, Answer::committed);
+      kept[name] = "of 1";
+    }
+  }
+  EXPECT_GT(dropped, 0u);
+  b.start({2});
+  for (uint64_t ms = 0; ms < 16; ++ms) {
+    const auto name = "x" + std::to_string(ms);
+    ASSERT_EQ(b.storage(2).catalog().table({"d", name}).has_value(), kept.contains(name)) << name;
+    if (kept.contains(name)) {
+      EXPECT_EQ(b.value(2, name, "k"), "of 1") << name;
+    }
+  }
+}
+
 // Two nodes write the same two rows of two tables at once: on every node both are
 // one node's, or neither is there.
 TEST(ServerStorageNodes, ACommitOverTwoTablesIsWholeOnEveryNode) {
