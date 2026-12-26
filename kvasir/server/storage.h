@@ -22,6 +22,7 @@
 #include "dannan/status/log.h"
 #include "kvasir/catalog/catalog.h"
 #include "kvasir/catalog/opening.h"
+#include "kvasir/txn/agreement_registers.h"
 #include "kvasir/txn/cross_range_committer.h"
 #include "kvasir/txn/ledger_commits.h"
 #include "kvasir/txn/range_committer.h"
@@ -42,7 +43,7 @@ namespace kvasir::server {
 
 class Storage {
  public:
-  using Range = txn::CrossRangeCommitter::Range;
+  using Range = txn::Range;
 
   // All of it outlives this.
   struct Parts {
@@ -88,7 +89,6 @@ class Storage {
     std::unique_ptr<txn::RangeProposer> batches;
   };
   txn::RangeProposer& proposer(const Range& range);
-  std::optional<dannan::agree::ReplicaSet> served() const { return _replicas; }
   void damaged(const Range& range, const std::string& why);
 
   const Parts _parts;
@@ -96,6 +96,7 @@ class Storage {
   // What this node publishes of itself, which only it reads.
   std::map<std::string, dannan::agree::Bytes> _adverts;
   dannan::agree::Agreement _agreement;
+  txn::AgreementRegisters _registers;
   txn::SlotRanges _slot_ranges;
   txn::CrossRangeCommitter _across;
   std::map<Range, Proposer> _proposers;

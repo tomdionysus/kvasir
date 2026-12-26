@@ -58,6 +58,8 @@ void AgreementRegisters::unserved(dannan::agree::Slot slot, Done done) const {
   boost::asio::post(_executor, [told = std::move(told), done = std::move(done)] { done(told); });
 }
 
+bool AgreementRegisters::holds(dannan::agree::Slot slot) const { return _locate(slot).has_value(); }
+
 dannan::agree::OperationId AgreementRegisters::operation_id() { return _agreement.operation_id(); }
 
 void AgreementRegisters::change(const Range& range, dannan::agree::Change change, std::optional<uint64_t> raise, Deadline deadline, Done done) {

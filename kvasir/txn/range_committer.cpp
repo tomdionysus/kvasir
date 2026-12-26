@@ -17,14 +17,14 @@ namespace kvasir::txn {
 struct StepwiseCommitter::Batch {
   std::vector<std::vector<RowWrite>> commits;
   Done done;
-  std::shared_ptr<dannan::agree::Agreement::Transaction> transaction;
+  std::shared_ptr<Registers::Transaction> transaction;
   // Per commit: whether its lay was taken.
   std::vector<bool> laid;
   std::vector<Told> told;
 };
 
-StepwiseCommitter::StepwiseCommitter(dannan::agree::Agreement& agreement, boost::asio::any_io_executor executor, Settings settings, Stamp now)
-    : _agreement(agreement), _executor(std::move(executor)), _settings(std::move(settings)), _now(std::move(now)) {}
+StepwiseCommitter::StepwiseCommitter(Registers& registers, boost::asio::any_io_executor executor, Settings settings)
+    : _registers(registers), _executor(std::move(executor)), _settings(std::move(settings)) {}
 
 void StepwiseCommitter::commit(std::vector<std::vector<RowWrite>> commits, Done done) {
   auto batch = std::make_shared<Batch>();
@@ -33,40 +33,32 @@ void StepwiseCommitter::commit(std::vector<std::vector<RowWrite>> commits, Done 
   batch->commits = std::move(commits);
   batch->done = std::move(done);
   if (batch->commits.empty()) return answer(batch);
-  dannan::agree::Agreement::TxnOptions options;
-  options.now = _now;
-  options.lifetime = _settings.lifetime;
-  _agreement.txn_begin(_settings.space, _settings.slot, _settings.replicas, _settings.version, std::move(options), _settings.deadline, _executor,
-                       [this, batch](std::shared_ptr<dannan::agree::Agreement::Transaction> transaction, dannan::agree::Outcome) {
-                         // No record: nothing was laid, so nothing took effect.
-                         if (!transaction) return answer(batch);
-                         batch->transaction = std::move(transaction);
-                         lay(batch);
-                       });
+  _registers.begin(_settings.range.slot, _settings.lifetime, _settings.deadline, [this, batch](std::shared_ptr<Registers::Transaction> transaction) {
+    // No record: nothing was laid, so nothing took effect.
+    if (!transaction) return answer(batch);
+    batch->transaction = std::move(transaction);
+    lay(batch);
+  });
 }
 
 void StepwiseCommitter::lay(std::shared_ptr<Batch> batch) {
   txn::Batch lays;
   for (const auto& writes : batch->commits) lays.operations.push_back(Lay{batch->transaction->id(), batch->transaction->record_slot(), writes});
-  _agreement.change(
-      _settings.space, _settings.slot, {_settings.name}, _settings.replicas, _settings.version, commit_change(std::move(lays)), {}, _settings.deadline,
-      _executor,
-      [this, batch](dannan::agree::Outcome outcome) {
-        if (!outcome.committed) return abort(batch);
-        const auto applied = decode_applied(outcome.result);
-        bool any = false;
-        for (size_t i = 0; i < batch->commits.size() && i < applied.size(); ++i) {
-          batch->laid[i] = applied[i].verdict == Verdict::laid;
-          any = any || batch->laid[i];
-        }
-        if (!any) return abort(batch);
-        decide(batch, outcome.stamp_floor.value_or(0));
-      },
-      0);
+  _registers.change(_settings.range, commit_change(std::move(lays)), 0, _settings.deadline, [this, batch](Registers::Told told) {
+    if (!told.committed) return abort(batch);
+    const auto applied = decode_applied(told.result);
+    bool any = false;
+    for (size_t i = 0; i < batch->commits.size() && i < applied.size(); ++i) {
+      batch->laid[i] = applied[i].verdict == Verdict::laid;
+      any = any || batch->laid[i];
+    }
+    if (!any) return abort(batch);
+    decide(batch, told.floor);
+  });
 }
 
 void StepwiseCommitter::decide(std::shared_ptr<Batch> batch, uint64_t after) {
-  batch->transaction->commit({_settings.slot}, after, resolver(), _settings.deadline, _executor, [this, batch](dannan::agree::TxnOutcome outcome) {
+  batch->transaction->commit({_settings.range.slot}, after, resolver(), _settings.deadline, [this, batch](dannan::agree::TxnOutcome outcome) {
     for (size_t i = 0; i < batch->commits.size(); ++i)
       if (batch->laid[i])
         batch->told[i] = outcome.committed ? Told{Answer::committed, outcome.commit_stamp} : Told{outcome.unknown ? Answer::unknown : Answer::refused};
@@ -75,7 +67,7 @@ void StepwiseCommitter::decide(std::shared_ptr<Batch> batch, uint64_t after) {
 }
 
 void StepwiseCommitter::abort(std::shared_ptr<Batch> batch) {
-  batch->transaction->abort({_settings.slot}, resolver(), _executor);
+  batch->transaction->abort({_settings.range.slot}, resolver());
   answer(batch);
 }
 
@@ -83,28 +75,23 @@ void StepwiseCommitter::answer(const std::shared_ptr<Batch>& batch) {
   boost::asio::post(_executor, [batch] { batch->done(batch->told); });
 }
 
-void resolve_range(dannan::agree::Agreement& agreement, const boost::asio::any_io_executor& executor, const std::string& space, dannan::agree::Slot slot,
-                   const dannan::agree::Name& name, const std::vector<dannan::identity::NodeId>& replicas, uint64_t version, std::chrono::milliseconds deadline,
-                   const dannan::agree::TxnId& id, dannan::agree::TxnState state, uint64_t commit_stamp, std::function<void(std::string)> done) {
+void resolve_range(Registers& registers, const Range& range, std::chrono::milliseconds deadline, const dannan::agree::TxnId& id, dannan::agree::TxnState state,
+                   uint64_t commit_stamp, std::function<void(std::string)> done) {
   const bool committed = state == dannan::agree::TxnState::committed;
   Batch resolve;
   resolve.operations.push_back(Resolve{id, committed, committed ? commit_stamp : 0});
   std::optional<uint64_t> raise;
   if (committed) raise = commit_stamp;
-  agreement.change(
-      space, slot, {name}, replicas, version, commit_change(std::move(resolve)), {}, deadline, executor,
-      [done = std::move(done)](dannan::agree::Outcome outcome) {
-        done(outcome.committed ? std::string() : outcome.why.empty() ? std::string("the range's resolve did not commit") : outcome.why);
-      },
-      raise);
+  registers.change(range, commit_change(std::move(resolve)), raise, deadline, [done = std::move(done)](Registers::Told told) {
+    done(told.committed ? std::string() : told.why.empty() ? std::string("the range's resolve did not commit") : told.why);
+  });
 }
 
-dannan::agree::Agreement::Resolver StepwiseCommitter::resolver() {
-  return
-      [this](dannan::agree::Slot, const dannan::agree::TxnId& id, dannan::agree::TxnState state, uint64_t commit_stamp, std::function<void(std::string)> done) {
-        resolve_range(_agreement, _executor, _settings.space, _settings.slot, _settings.name, _settings.replicas, _settings.version, _settings.deadline, id,
-                      state, commit_stamp, std::move(done));
-      };
+Registers::Resolver StepwiseCommitter::resolver() {
+  return [this](dannan::agree::Slot, const dannan::agree::TxnId& id, dannan::agree::TxnState state, uint64_t commit_stamp,
+                std::function<void(std::string)> done) {
+    resolve_range(_registers, _settings.range, _settings.deadline, id, state, commit_stamp, std::move(done));
+  };
 }
 
 namespace {
@@ -117,8 +104,8 @@ RangeCommitter::Told told_of(const Applied& applied) {
 
 }  // namespace
 
-StampedCommitter::StampedCommitter(dannan::agree::Agreement& agreement, boost::asio::any_io_executor executor, Settings settings, Clock now, Clock unix_ms)
-    : _agreement(agreement), _executor(std::move(executor)), _settings(std::move(settings)), _now(std::move(now)), _unix_ms(std::move(unix_ms)) {}
+StampedCommitter::StampedCommitter(Registers& registers, boost::asio::any_io_executor executor, Settings settings, Clock unix_ms)
+    : _registers(registers), _executor(std::move(executor)), _settings(std::move(settings)), _unix_ms(std::move(unix_ms)) {}
 
 void StampedCommitter::commit(std::vector<std::vector<RowWrite>> commits, Done done) {
   if (commits.empty()) return answer({}, {}, std::move(done));
@@ -126,13 +113,13 @@ void StampedCommitter::commit(std::vector<std::vector<RowWrite>> commits, Done d
   batch.now_unix_ms = _unix_ms();
   Ids ids;
   for (auto& writes : commits) {
-    ids.push_back(_agreement.operation_id());
+    ids.push_back(_registers.operation_id());
     _open.insert(ids.back().counter());
     batch.operations.push_back(Commit{ids.back(), batch.now_unix_ms, std::move(writes)});
   }
   batch.release = Batch::Release{ids.front().issuer(), *_open.begin()};
-  _agreement.change_stamped(_settings.space, _settings.slot, {_settings.name}, _settings.replicas, _settings.version, stamped_commit_change(std::move(batch)),
-                            _now, _settings.deadline, _executor, [this, ids = std::move(ids), done = std::move(done)](dannan::agree::Outcome outcome) {
+  _registers.change_stamped(_settings.range, stamped_commit_change(std::move(batch)), _settings.deadline,
+                            [this, ids = std::move(ids), done = std::move(done)](Registers::Told outcome) {
                               if (outcome.unknown) return settle(ids, done);
                               // Each commit's own stamp, not the outcome's: an attempt
                               // that met it already applied commits at a later one.
@@ -145,24 +132,23 @@ void StampedCommitter::commit(std::vector<std::vector<RowWrite>> commits, Done d
 }
 
 void StampedCommitter::settle(Ids ids, Done done) {
-  _agreement.read(_settings.space, _settings.slot, {_settings.name}, _settings.replicas, _settings.version, {}, _settings.deadline, _executor,
-                  [this, ids = std::move(ids), done = std::move(done)](dannan::agree::Outcome outcome) {
-                    std::vector<Told> told(ids.size());
-                    if (outcome.committed) {
-                      try {
-                        const auto state = outcome.values.empty() || !outcome.values[0] ? RangeState{} : decode_range(*outcome.values[0]);
-                        for (size_t i = 0; i < ids.size(); ++i) {
-                          const auto applied = find_applied(state, ids[i]);
-                          told[i] = applied ? told_of(*applied) : Told{Answer::refused};
-                        }
-                      } catch (const dannan::net::DecodeError&) {
-                        // Damaged: nobody can say. Whoever reads the rows to settle
-                        // the commit meets the damage, and tells of it.
-                        told.assign(ids.size(), Told{});
-                      }
-                    }
-                    answer(ids, std::move(told), done);
-                  });
+  _registers.read(_settings.range, _settings.deadline, [this, ids = std::move(ids), done = std::move(done)](Registers::Told outcome) {
+    std::vector<Told> told(ids.size());
+    if (outcome.committed) {
+      try {
+        const auto state = outcome.value ? decode_range(*outcome.value) : RangeState{};
+        for (size_t i = 0; i < ids.size(); ++i) {
+          const auto applied = find_applied(state, ids[i]);
+          told[i] = applied ? told_of(*applied) : Told{Answer::refused};
+        }
+      } catch (const dannan::net::DecodeError&) {
+        // Damaged: nobody can say. Whoever reads the rows to settle
+        // the commit meets the damage, and tells of it.
+        told.assign(ids.size(), Told{});
+      }
+    }
+    answer(ids, std::move(told), done);
+  });
 }
 
 void StampedCommitter::answer(const Ids& ids, std::vector<Told> told, Done done) {

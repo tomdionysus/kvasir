@@ -74,15 +74,14 @@ struct RangesLedger::Reading {
   bool failed = false;
 };
 
-RangesLedger::RangesLedger(dannan::agree::Agreement& agreement, boost::asio::any_io_executor executor, Settings settings, Home home, Proposer proposer,
-                           CrossRangeCommitter& across, Locate locate, Damaged damaged)
-    : _agreement(agreement),
+RangesLedger::RangesLedger(Registers& registers, boost::asio::any_io_executor executor, Settings settings, Home home, Proposer proposer,
+                           CrossRangeCommitter& across, Damaged damaged)
+    : _registers(registers),
       _executor(std::move(executor)),
       _settings(std::move(settings)),
       _home(std::move(home)),
       _proposer(std::move(proposer)),
       _across(across),
-      _locate(std::move(locate)),
       _damaged(std::move(damaged)) {}
 
 void RangesLedger::commit(Store::Prepared writes, Committed done) {
@@ -124,27 +123,20 @@ void RangesLedger::fetch(const std::shared_ptr<Reading>& reading) {
   // One more than the ranges, so that none of them ends it early.
   reading->asking = reading->ranges.size() + 1;
   for (auto& [range, asked] : reading->ranges) {
-    const auto set = _locate(range.slot);
-    if (!set) {
-      reading->failed = true;
+    _registers.read(range, _settings.deadline, [this, reading, &range, &asked](Registers::Told told) {
+      if (!told.committed) {
+        reading->failed = true;
+        return fetched(reading);
+      }
+      try {
+        asked.state = told.value ? decode_range(*told.value) : RangeState{};
+        if (asked.table) asked.ask_all_it_holds();
+      } catch (const dannan::net::DecodeError& e) {
+        reading->failed = true;
+        _damaged(range, e.what());
+      }
       fetched(reading);
-      continue;
-    }
-    _agreement.read(_settings.space, range.slot, {range.name}, set->nodes, set->version, {}, _settings.deadline, _executor,
-                    [this, reading, &range, &asked](dannan::agree::Outcome outcome) {
-                      if (!outcome.committed) {
-                        reading->failed = true;
-                        return fetched(reading);
-                      }
-                      try {
-                        asked.state = outcome.values.empty() || !outcome.values[0] ? RangeState{} : decode_range(*outcome.values[0]);
-                        if (asked.table) asked.ask_all_it_holds();
-                      } catch (const dannan::net::DecodeError& e) {
-                        reading->failed = true;
-                        _damaged(range, e.what());
-                      }
-                      fetched(reading);
-                    });
+    });
   }
   fetched(reading);
 }

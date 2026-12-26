@@ -33,6 +33,7 @@ class AgreementRegisters final : public Registers {
 
   AgreementRegisters(dannan::agree::Agreement& agreement, boost::asio::any_io_executor executor, std::string space, Locate locate, Stamp now);
 
+  bool holds(dannan::agree::Slot slot) const override;
   dannan::agree::OperationId operation_id() override;
   void change(const Range& range, dannan::agree::Change change, std::optional<uint64_t> raise, Deadline deadline, Done done) override;
   void change_stamped(const Range& range, dannan::agree::StampedChange change, Deadline deadline, Done done) override;

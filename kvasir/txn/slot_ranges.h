@@ -14,9 +14,8 @@
 #include <string>
 #include <vector>
 
-#include "dannan/agree/agreement.h"
-#include "kvasir/txn/cross_range_committer.h"
 #include "kvasir/txn/ranges_ledger.h"
+#include "kvasir/txn/registers.h"
 
 // Every range in a slot, as CrossRangeCommitter's `Ranges` is to tell it: the
 // catalog's range is read strictly, each time, and the tables whose home is the
@@ -29,20 +28,17 @@ namespace kvasir::txn {
 
 class SlotRanges {
  public:
-  using Range = CrossRangeCommitter::Range;
-  using Locate = CrossRangeCommitter::Locate;
   using Home = RangesLedger::Home;
   using Damaged = RangesLedger::Damaged;
   using Done = std::function<void(std::optional<std::vector<dannan::agree::Name>>)>;
 
   struct Settings {
-    std::string space;
     // Where the catalog is.
     Range catalog;
     std::chrono::milliseconds deadline{2000};
   };
 
-  SlotRanges(dannan::agree::Agreement& agreement, boost::asio::any_io_executor executor, Settings settings, Home home, Locate locate, Damaged damaged);
+  SlotRanges(Registers& registers, boost::asio::any_io_executor executor, Settings settings, Home home, Damaged damaged);
 
   // None when the catalog did not answer in time or is damaged: never a list
   // that may be short. `done` is posted once, never called inline.
@@ -51,11 +47,10 @@ class SlotRanges {
  private:
   std::vector<dannan::agree::Name> found(dannan::agree::Slot slot, const RangeState& catalog) const;
 
-  dannan::agree::Agreement& _agreement;
+  Registers& _registers;
   boost::asio::any_io_executor _executor;
   const Settings _settings;
   const Home _home;
-  const Locate _locate;
   const Damaged _damaged;
 };
 

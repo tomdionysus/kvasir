@@ -16,10 +16,10 @@
 #include <optional>
 #include <string>
 
-#include "dannan/agree/agreement.h"
 #include "kvasir/txn/cross_range_committer.h"
 #include "kvasir/txn/ledger.h"
 #include "kvasir/txn/range_proposer.h"
+#include "kvasir/txn/registers.h"
 
 // The ledger over the ranges (TODO/2026-12-24-storage-design.md, "The ranges
 // adapter"). Each table is in one range, which holds no other's rows, as
@@ -36,8 +36,6 @@ namespace kvasir::txn {
 
 class RangesLedger final : public Ledger {
  public:
-  using Range = CrossRangeCommitter::Range;
-  using Locate = CrossRangeCommitter::Locate;
   // The range a table is in.
   using Home = std::function<Range(uint64_t table)>;
   // This node's one proposer for a range.
@@ -47,15 +45,14 @@ class RangesLedger final : public Ledger {
   using Damaged = std::function<void(const Range&, const std::string& why)>;
 
   struct Settings {
-    std::string space;
     // Each round of a read.
     std::chrono::milliseconds deadline{2000};
     // How often a read finishes the transactions it met and reads again.
     size_t rereads = 8;
   };
 
-  RangesLedger(dannan::agree::Agreement& agreement, boost::asio::any_io_executor executor, Settings settings, Home home, Proposer proposer,
-               CrossRangeCommitter& across, Locate locate, Damaged damaged);
+  RangesLedger(Registers& registers, boost::asio::any_io_executor executor, Settings settings, Home home, Proposer proposer, CrossRangeCommitter& across,
+               Damaged damaged);
 
   // Nothing to write is committed, at stamp zero.
   void commit(Store::Prepared writes, Committed done) override;
@@ -71,13 +68,12 @@ class RangesLedger final : public Ledger {
   std::optional<Agreed> agreed(const Reading& reading) const;
   void answer(const std::shared_ptr<Reading>& reading, std::optional<Agreed> agreed);
 
-  dannan::agree::Agreement& _agreement;
+  Registers& _registers;
   boost::asio::any_io_executor _executor;
   const Settings _settings;
   const Home _home;
   const Proposer _proposer;
   CrossRangeCommitter& _across;
-  const Locate _locate;
   const Damaged _damaged;
 };
 

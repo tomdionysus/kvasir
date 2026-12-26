@@ -77,6 +77,10 @@ class Registers {
 
   virtual ~Registers() = default;
 
+  // Whether `slot` is one these registers hold. A change over several asks of
+  // each before it begins anything; a call on one not held is refused.
+  virtual bool holds(dannan::agree::Slot slot) const = 0;
+
   // An id no node and no restart gives twice.
   virtual dannan::agree::OperationId operation_id() = 0;
 

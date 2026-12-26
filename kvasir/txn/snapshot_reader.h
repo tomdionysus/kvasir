@@ -17,9 +17,8 @@
 #include <optional>
 #include <string>
 
-#include "dannan/agree/agreement.h"
-#include "kvasir/txn/cross_range_committer.h"
 #include "kvasir/txn/range_commit.h"
+#include "kvasir/txn/registers.h"
 
 // Reads ranges as they stood at one commit stamp, the snapshot
 // (TODO/2026-12-23-cross-range-notes.md, "Meeting an intent"). Each range read
@@ -37,14 +36,11 @@ namespace kvasir::txn {
 
 class SnapshotReader {
  public:
-  using Range = CrossRangeCommitter::Range;
-  using Locate = CrossRangeCommitter::Locate;
   // Told each time a read meets bytes that are not a range's: they will not
   // mend by being read again, and somebody must hear of it.
   using Damaged = std::function<void(const Range&, const std::string& why)>;
 
   struct Settings {
-    std::string space;
     // Each step's deadline.
     std::chrono::milliseconds deadline{2000};
     // How many times a range is read again because a transaction met in it was
@@ -65,7 +61,7 @@ class SnapshotReader {
   // guess.
   using Done = std::function<void(std::optional<Rows>)>;
 
-  SnapshotReader(dannan::agree::Agreement& agreement, boost::asio::any_io_executor executor, Settings settings, Locate locate, Damaged damaged);
+  SnapshotReader(Registers& registers, boost::asio::any_io_executor executor, Settings settings, Damaged damaged);
 
   // The rows `keys` of `range` at `snapshot`, a stamp of the hybrid
   // clock no older than the horizon the range was trimmed to. `done` is posted
@@ -79,10 +75,9 @@ class SnapshotReader {
   void asked(const std::shared_ptr<Reading>& reading);
   void answer(const std::shared_ptr<Reading>& reading, std::optional<Rows> rows);
 
-  dannan::agree::Agreement& _agreement;
+  Registers& _registers;
   boost::asio::any_io_executor _executor;
   const Settings _settings;
-  const Locate _locate;
   const Damaged _damaged;
 };
 

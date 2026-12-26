@@ -17,8 +17,8 @@
 #include <string>
 #include <vector>
 
-#include "dannan/agree/agreement.h"
 #include "kvasir/txn/range_commit.h"
+#include "kvasir/txn/registers.h"
 
 // A commit whose rows lie in more than one range (TODO/2026-12-23-cross-range-notes.md,
 // "A commit across ranges"): the ranges counted, a record begun in the first
@@ -50,26 +50,14 @@ class CrossRangeCommitter {
   // node's clock says.
   using Done = std::function<void(Answer, uint64_t stamp)>;
 
-  // A range: its register's name, and the slot it is in. A slot holds any number
-  // of them, since a cluster's slots are fixed and its tables are not.
-  struct Range {
-    dannan::agree::Slot slot = 0;
-    dannan::agree::Name name;
-    friend auto operator<=>(const Range&, const Range&) = default;
-  };
-  // Who serves a slot, and so every range in it; none for a slot not known.
-  using Locate = std::function<std::optional<dannan::agree::ReplicaSet>(dannan::agree::Slot)>;
   // Every range in a slot, told once on the committer's executor: all of those
   // there when it was asked, read strictly and never from a copy that may be
   // behind, or none when that cannot be had. A transaction's record names its
   // slots and not its ranges, so a range left out here would keep its intent
   // after the record was cleared, and a committed write would be lost.
   using Ranges = std::function<void(dannan::agree::Slot, std::function<void(std::optional<std::vector<dannan::agree::Name>>)>)>;
-  // The hybrid clock's stamp now, as Dannan's TxnOptions::now takes it.
-  using Stamp = std::function<uint64_t()>;
 
   struct Settings {
-    std::string space;
     // Each step's deadline.
     std::chrono::milliseconds deadline{2000};
     // How many stamp units after begin another may abort a record still
@@ -77,10 +65,10 @@ class CrossRangeCommitter {
     uint64_t lifetime = 10'000;
   };
 
-  CrossRangeCommitter(dannan::agree::Agreement& agreement, boost::asio::any_io_executor executor, Settings settings, Locate locate, Ranges ranges, Stamp now);
+  CrossRangeCommitter(Registers& registers, boost::asio::any_io_executor executor, Settings settings, Ranges ranges);
 
   // Commits `writes`, each range's rows, whole or not at all; `done` is posted
-  // once, never called inline. A slot nobody is known to serve is refused before
+  // once, never called inline. A slot the registers do not hold is refused before
   // anything is begun. The bound of `too_many_ranges` counts slots.
   void commit(std::map<Range, std::vector<RowWrite>> writes, Done done);
 
@@ -104,11 +92,11 @@ class CrossRangeCommitter {
   // the transaction never wrote being left as it was, and answers "not resolved"
   // when it cannot tell which they are: the record then stays for another try.
   // This node's own commits resolve the ranges they wrote and ask nobody.
-  dannan::agree::Agreement::Resolver resolver();
+  Registers::Resolver resolver();
 
  private:
   struct Commit;
-  dannan::agree::Agreement::Resolver resolver_of(std::shared_ptr<Commit> commit);
+  Registers::Resolver resolver_of(std::shared_ptr<Commit> commit);
   // Resolves `names`, all in `slot`; `done` is told once, of the first that failed.
   void resolve(dannan::agree::Slot slot, const std::vector<dannan::agree::Name>& names, const dannan::agree::TxnId& id, dannan::agree::TxnState state,
                uint64_t commit_stamp, std::function<void(std::string)> done);
@@ -116,12 +104,10 @@ class CrossRangeCommitter {
   void laid(const std::shared_ptr<Commit>& commit);
   void answer(const std::shared_ptr<Commit>& commit, Answer answer, uint64_t stamp = 0);
 
-  dannan::agree::Agreement& _agreement;
+  Registers& _registers;
   boost::asio::any_io_executor _executor;
   const Settings _settings;
-  const Locate _locate;
   const Ranges _ranges;
-  const Stamp _now;
 };
 
 }  // namespace kvasir::txn

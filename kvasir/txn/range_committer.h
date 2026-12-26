@@ -16,8 +16,8 @@
 #include <string>
 #include <vector>
 
-#include "dannan/agree/agreement.h"
 #include "kvasir/txn/range_commit.h"
+#include "kvasir/txn/registers.h"
 
 // How a batch of commits reaches one range (TODO/2026-12-23-cross-range-notes.md,
 // "The seam"). The port: each commit's rows are checked against the versions
@@ -53,12 +53,11 @@ class RangeCommitter {
 // or, for an aborted one, puts the rows back; either way the id is remembered.
 // `done` is told why not, or empty once it committed. What every resolver of
 // Kvasir's hands Dannan does.
-void resolve_range(dannan::agree::Agreement& agreement, const boost::asio::any_io_executor& executor, const std::string& space, dannan::agree::Slot slot,
-                   const dannan::agree::Name& name, const std::vector<dannan::identity::NodeId>& replicas, uint64_t version, std::chrono::milliseconds deadline,
-                   const dannan::agree::TxnId& id, dannan::agree::TxnState state, uint64_t commit_stamp, std::function<void(std::string)> done);
+void resolve_range(Registers& registers, const Range& range, std::chrono::milliseconds deadline, const dannan::agree::TxnId& id, dannan::agree::TxnState state,
+                   uint64_t commit_stamp, std::function<void(std::string)> done);
 
-// The stepwise adapter: a record begun with txn_begin() in the range's own
-// slot; one change laying every commit as intents of it, with raise_stamp 0 so
+// The stepwise adapter: a record begun in the range's own
+// slot; one change laying every commit as intents of it, with a raise of 0 so
 // the slot's stamp floor is told; the record committed above that floor; then
 // one change turning the intents into versions at the commit stamp, raising the
 // floor to it. Four rounds where the stamped adapter takes one, for the same
@@ -75,27 +74,21 @@ void resolve_range(dannan::agree::Agreement& agreement, const boost::asio::any_i
 class StepwiseCommitter final : public RangeCommitter {
  public:
   struct Settings {
-    std::string space;
-    dannan::agree::Slot slot = 0;
-    dannan::agree::Name name;
-    std::vector<dannan::identity::NodeId> replicas;
-    uint64_t version = 0;
+    Range range;
     // Each step's deadline.
     std::chrono::milliseconds deadline{2000};
     // How many stamp units after begin another may abort a record still
     // pending: it outlasts the lay and the commit.
     uint64_t lifetime = 10'000;
   };
-  // The hybrid clock's stamp now, as Dannan's TxnOptions::now takes it.
-  using Stamp = std::function<uint64_t()>;
 
-  StepwiseCommitter(dannan::agree::Agreement& agreement, boost::asio::any_io_executor executor, Settings settings, Stamp now);
+  StepwiseCommitter(Registers& registers, boost::asio::any_io_executor executor, Settings settings);
 
   void commit(std::vector<std::vector<RowWrite>> commits, Done done) override;
 
   // What finishes this range's intents of a transaction: the resolver this
   // node's sweeps and finishers give Dannan, as well as its own commits.
-  dannan::agree::Agreement::Resolver resolver();
+  Registers::Resolver resolver();
 
  private:
   struct Batch;
@@ -104,10 +97,9 @@ class StepwiseCommitter final : public RangeCommitter {
   void abort(std::shared_ptr<Batch> batch);
   void answer(const std::shared_ptr<Batch>& batch);
 
-  dannan::agree::Agreement& _agreement;
+  Registers& _registers;
   boost::asio::any_io_executor _executor;
   const Settings _settings;
-  const Stamp _now;
 };
 
 // The stamped adapter: the whole batch is one of Dannan's stamped changes, each
@@ -126,19 +118,14 @@ class StepwiseCommitter final : public RangeCommitter {
 class StampedCommitter final : public RangeCommitter {
  public:
   struct Settings {
-    std::string space;
-    dannan::agree::Slot slot = 0;
-    dannan::agree::Name name;
-    std::vector<dannan::identity::NodeId> replicas;
-    uint64_t version = 0;
+    Range range;
     // The change's deadline, and that of the read that settles it.
     std::chrono::milliseconds deadline{2000};
   };
-  // `now` is the hybrid clock's stamp; `unix_ms` this node's wall clock, which
-  // dates the operation ids.
+  // This node's wall clock, which dates the operation ids.
   using Clock = std::function<uint64_t()>;
 
-  StampedCommitter(dannan::agree::Agreement& agreement, boost::asio::any_io_executor executor, Settings settings, Clock now, Clock unix_ms);
+  StampedCommitter(Registers& registers, boost::asio::any_io_executor executor, Settings settings, Clock unix_ms);
 
   void commit(std::vector<std::vector<RowWrite>> commits, Done done) override;
 
@@ -147,10 +134,9 @@ class StampedCommitter final : public RangeCommitter {
   void settle(Ids ids, Done done);
   void answer(const Ids& ids, std::vector<Told> told, Done done);
 
-  dannan::agree::Agreement& _agreement;
+  Registers& _registers;
   boost::asio::any_io_executor _executor;
   const Settings _settings;
-  const Clock _now;
   const Clock _unix_ms;
   // The counters of the ids issued here and not yet answered.
   std::set<uint64_t> _open;

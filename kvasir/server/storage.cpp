@@ -21,20 +21,7 @@ inline constexpr uint64_t first_version = 0;
 
 txn::SlotRanges::Settings slot_settings() {
   txn::SlotRanges::Settings settings;
-  settings.space = space;
   settings.catalog = Storage::home(0);
-  return settings;
-}
-
-txn::CrossRangeCommitter::Settings across_settings() {
-  txn::CrossRangeCommitter::Settings settings;
-  settings.space = space;
-  return settings;
-}
-
-txn::RangesLedger::Settings ledger_settings() {
-  txn::RangesLedger::Settings settings;
-  settings.space = space;
   return settings;
 }
 
@@ -68,15 +55,13 @@ Storage::Storage(Parts parts)
             if (const auto found = _adverts.find(key); found != _adverts.end()) told.emplace_back(_parts.self, found->second);
             return told;
           }),
-      _slot_ranges(
-          _agreement, _parts.executor, slot_settings(), home, [this](dannan::agree::Slot) { return served(); },
-          [this](const Range& range, const std::string& why) { damaged(range, why); }),
-      _across(
-          _agreement, _parts.executor, across_settings(), [this](dannan::agree::Slot) { return served(); },
-          [this](dannan::agree::Slot slot, txn::SlotRanges::Done done) { _slot_ranges.in(slot, std::move(done)); }, [this] { return _parts.clock.unix_ms(); }),
+      _registers(
+          _agreement, _parts.executor, space, [this](dannan::agree::Slot) { return _replicas; }, [this] { return _parts.clock.unix_ms(); }),
+      _slot_ranges(_registers, _parts.executor, slot_settings(), home, [this](const Range& range, const std::string& why) { damaged(range, why); }),
+      _across(_registers, _parts.executor, {}, [this](dannan::agree::Slot slot, txn::SlotRanges::Done done) { _slot_ranges.in(slot, std::move(done)); }),
       _ledger(
-          _agreement, _parts.executor, ledger_settings(), home, [this](const Range& range) -> txn::RangeProposer& { return proposer(range); }, _across,
-          [this](dannan::agree::Slot) { return served(); }, [this](const Range& range, const std::string& why) { damaged(range, why); }),
+          _registers, _parts.executor, {}, home, [this](const Range& range) -> txn::RangeProposer& { return proposer(range); }, _across,
+          [this](const Range& range, const std::string& why) { damaged(range, why); }),
       _commits(_rows, _ledger, _parts.executor, {}, _parts.schedule),
       _opening(_ledger, _rows, _catalog, {}, _parts.schedule) {
   _agreement.serve(space, space, _parts.acceptors);
@@ -99,13 +84,8 @@ txn::RangeProposer& Storage::proposer(const Range& range) {
   auto& one = _proposers[range];
   if (!one.batches) {
     txn::StampedCommitter::Settings settings;
-    settings.space = space;
-    settings.slot = range.slot;
-    settings.name = range.name;
-    settings.replicas = {_parts.self};
-    settings.version = first_version;
-    const auto unix_ms = [this] { return _parts.clock.unix_ms(); };
-    one.committer = std::make_unique<txn::StampedCommitter>(_agreement, _parts.executor, settings, unix_ms, unix_ms);
+    settings.range = range;
+    one.committer = std::make_unique<txn::StampedCommitter>(_registers, _parts.executor, settings, [this] { return _parts.clock.unix_ms(); });
     one.batches = std::make_unique<txn::RangeProposer>(*one.committer, _parts.executor, txn::RangeProposer::Settings{}, _parts.schedule);
     if (_stopped) one.batches->stop();
   }
