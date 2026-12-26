@@ -183,10 +183,11 @@ Nothing is built or run against it yet. In order, waiting on nobody:
 
 **Asked, open:** of Dannan, through the coordinator (`build/to-ldc-2026-12-26-pass8.md`,
 in its inbox since 2026-12-26 evening): whether the hold below also covers the
-host-laid transaction record. With it, Kvasir's answer on 4g's entries 120 to 125: no
-objection but two conditions on 124 (a founder that stops before or during the seeding
-must find at its next start that it is owed, by a mark written last; a seeding run again
-writes only ids with neither a record nor a removal marker). The reader's push of a pending transaction record is in draft
+host-laid transaction record. Until the answer the cross-range code stays as it is.
+Kvasir's two conditions on entry 124 (the administrators' seed) are met by entry 128.
+On 126 and 127 (sent 2026-12-26): no objection, one condition on 127: a set opened with
+no store is readable as lost at any later start, not only told once, or a node that
+starts later makes an empty catalog over a lost one. The reader's push of a pending transaction record is in draft
 4g as Kvasir meant it (its section 5, entry 111; Decisions, "Kvasir on draft 4g").
 The coordinator was sent Kvasir's answer on entries 89 to 114 on 2026-12-26: no
 objection.
