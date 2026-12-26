@@ -38,6 +38,7 @@
 #include "dannan/test/fixtures/sim/durability.h"
 #include "dannan/test/fixtures/sim/history.h"
 #include "dannan/test/fixtures/sim/serializable.h"
+#include "kvasir/txn/agreement_registers.h"
 #include "kvasir/txn/range_commit.h"
 #include "kvasir/txn/range_committer.h"
 #include "kvasir/txn/range_proposer.h"
@@ -235,24 +236,21 @@ class Schedule {
   }
 
   RangeCommitter& committer(size_t i) {
-    if (!_committers[i] && _path == Path::stepwise) {
-      StepwiseCommitter::Settings range;
-      range.space = sim::Cluster::space;
-      range.slot = range_slot;
-      range.name = range_name;
-      range.replicas = _cluster.ids();
-      range.version = sim::Cluster::genesis_version;
-      _committers[i] = std::make_unique<StepwiseCommitter>(_cluster.agreement(i), _world.io.get_executor(), range, [this] { return stamp_now(); });
-    }
     if (!_committers[i]) {
-      StampedCommitter::Settings range;
-      range.space = sim::Cluster::space;
-      range.slot = range_slot;
-      range.name = range_name;
-      range.replicas = _cluster.ids();
-      range.version = sim::Cluster::genesis_version;
-      _committers[i] = std::make_unique<StampedCommitter>(
-          _cluster.agreement(i), _world.io.get_executor(), range, [this] { return stamp_now(); }, [this] { return _world.now_ms(); });
+      _registers[i] = std::make_unique<AgreementRegisters>(
+          _cluster.agreement(i), _world.io.get_executor(), sim::Cluster::space,
+          [this](dannan::agree::Slot) { return dannan::agree::ReplicaSet::of(_cluster.ids(), sim::Cluster::genesis_version); },
+          [this] { return stamp_now(); });
+      const Range range{range_slot, range_name};
+      if (_path == Path::stepwise) {
+        StepwiseCommitter::Settings settings;
+        settings.range = range;
+        _committers[i] = std::make_unique<StepwiseCommitter>(*_registers[i], _world.io.get_executor(), settings);
+      } else {
+        StampedCommitter::Settings settings;
+        settings.range = range;
+        _committers[i] = std::make_unique<StampedCommitter>(*_registers[i], _world.io.get_executor(), settings, [this] { return _world.now_ms(); });
+      }
     }
     return *_committers[i];
   }
@@ -375,6 +373,7 @@ class Schedule {
   sim::History _history;
   sim::World _world;
   sim::Cluster _cluster;
+  std::array<std::unique_ptr<AgreementRegisters>, 3> _registers;
   std::array<std::unique_ptr<RangeCommitter>, 3> _committers;
   std::array<std::unique_ptr<RangeProposer>, 3> _proposers;
 };

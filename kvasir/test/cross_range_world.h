@@ -22,6 +22,7 @@
 
 #include "dannan/agree/transaction.h"
 #include "dannan/test/fixtures/sim/agreement.h"
+#include "kvasir/txn/agreement_registers.h"
 #include "kvasir/txn/cross_range_committer.h"
 #include "kvasir/txn/range_commit.h"
 #include "kvasir/txn/range_committer.h"
@@ -38,7 +39,6 @@ using Answer = CrossRangeCommitter::Answer;
 inline const dannan::agree::Name range_name{'r'};
 // A second range in a slot.
 inline const dannan::agree::Name beside_name{'s'};
-using Range = CrossRangeCommitter::Range;
 
 // Writes to the range named `range_name` in each slot.
 inline std::map<Range, std::vector<RowWrite>> in_slots(std::map<dannan::agree::Slot, std::vector<RowWrite>> writes) {
@@ -56,41 +56,49 @@ class World {
     for (size_t i = 0; i < _cluster.size(); ++i) _cluster.restart_with_slots(i, count);
   }
 
-  std::optional<dannan::agree::ReplicaSet> served() { return dannan::agree::ReplicaSet::of(_cluster.ids(), sim::Cluster::genesis_version); }
+  // The registers as node `at` asks for them; every slot is of the three nodes.
+  // Whoever asks through them has one of its own, for a restart makes the node a
+  // new agreement.
+  std::unique_ptr<AgreementRegisters> registers(size_t at) {
+    return std::make_unique<AgreementRegisters>(
+        _cluster.agreement(at), _world.io.get_executor(), sim::Cluster::space,
+        [this](dannan::agree::Slot) { return dannan::agree::ReplicaSet::of(_cluster.ids(), sim::Cluster::genesis_version); },
+        [this, at] { return stamp(at); });
+  }
+  // One of Kvasir's classes over registers of its own.
+  template <class T>
+  struct Over {
+    std::unique_ptr<AgreementRegisters> registers;
+    std::unique_ptr<T> one;
+  };
 
-  // Node `at`'s committer; every slot is of the three nodes and holds a range,
+  // Node `at`'s committer; every slot holds a range,
   // and slot 1 a second.
   CrossRangeCommitter& committer(size_t at) {
     auto& slot = _committers[at];
-    if (!slot) {
-      CrossRangeCommitter::Settings settings;
-      settings.space = sim::Cluster::space;
-      slot = std::make_unique<CrossRangeCommitter>(
-          _cluster.agreement(at), _world.io.get_executor(), settings, [this](dannan::agree::Slot) { return served(); },
+    if (!slot.one) {
+      slot.registers = registers(at);
+      slot.one = std::make_unique<CrossRangeCommitter>(
+          *slot.registers, _world.io.get_executor(), CrossRangeCommitter::Settings{},
           [this, at](dannan::agree::Slot of, std::function<void(std::optional<std::vector<dannan::agree::Name>>)> done) {
             if (!_lists[at]) return done(std::nullopt);
             std::vector<dannan::agree::Name> names{range_name};
             if (of == 1) names.push_back(beside_name);
             done(std::move(names));
-          },
-          [this, at] { return stamp(at); });
+          });
     }
-    return *slot;
+    return *slot.one;
   }
   // Node `at`'s committer of the range in slot 1 alone.
   RangeCommitter& range_one(size_t at) {
-    auto& one = _range_one[at];
-    if (!one) {
+    auto& slot = _range_one[at];
+    if (!slot.one) {
       StampedCommitter::Settings settings;
-      settings.space = sim::Cluster::space;
-      settings.slot = 1;
-      settings.name = range_name;
-      settings.replicas = _cluster.ids();
-      settings.version = sim::Cluster::genesis_version;
-      one = std::make_unique<StampedCommitter>(
-          _cluster.agreement(at), _world.io.get_executor(), settings, [this, at] { return stamp(at); }, [this] { return _world.now_ms(); });
+      settings.range = {1, range_name};
+      slot.registers = registers(at);
+      slot.one = std::make_unique<StampedCommitter>(*slot.registers, _world.io.get_executor(), settings, [this] { return _world.now_ms(); });
     }
-    return *one;
+    return *slot.one;
   }
   // Node `at`'s hybrid clock, off the world's by its skew.
   uint64_t stamp(size_t at) { return 1'000'000 + _world.now_ms() + _skew[at]; }
@@ -112,14 +120,12 @@ class World {
 
   SnapshotReader& reader(size_t at) {
     auto& slot = _readers[at];
-    if (!slot) {
-      SnapshotReader::Settings settings;
-      settings.space = sim::Cluster::space;
-      slot = std::make_unique<SnapshotReader>(
-          _cluster.agreement(at), _world.io.get_executor(), settings, [this](dannan::agree::Slot) { return served(); },
-          [this](const Range& range, const std::string&) { damaged.push_back(range.slot); });
+    if (!slot.one) {
+      slot.registers = registers(at);
+      slot.one = std::make_unique<SnapshotReader>(*slot.registers, _world.io.get_executor(), SnapshotReader::Settings{},
+                                                  [this](const Range& range, const std::string&) { damaged.push_back(range.slot); });
     }
-    return *slot;
+    return *slot.one;
   }
   // A range's rows at a snapshot, read from node `at`; none if not answered.
   std::optional<SnapshotReader::Rows> snapshot(size_t at, dannan::agree::Slot slot, uint64_t stamp) {
@@ -269,7 +275,8 @@ class World {
     _dead = transaction;
     _after = after;
     if (death == Death::not_yet) return true;
-    _committers[0].reset();
+    _committers[0].one.reset();
+    _committers[0].registers.reset();
     _cluster.crash(0);
     return true;
   }
@@ -332,9 +339,9 @@ class World {
   sim::Cluster _cluster;
   std::array<uint64_t, 3> _skew{};
   std::array<bool, 3> _lists{true, true, true};
-  std::array<std::unique_ptr<CrossRangeCommitter>, 3> _committers;
-  std::array<std::unique_ptr<StampedCommitter>, 3> _range_one;
-  std::array<std::unique_ptr<SnapshotReader>, 3> _readers;
+  std::array<Over<CrossRangeCommitter>, 3> _committers;
+  std::array<Over<StampedCommitter>, 3> _range_one;
+  std::array<Over<SnapshotReader>, 3> _readers;
   std::shared_ptr<dannan::agree::Agreement::Transaction> _dead;
   uint64_t _between = 0;
   uint64_t _after = 0;

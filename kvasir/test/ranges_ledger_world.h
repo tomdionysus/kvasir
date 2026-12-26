@@ -33,30 +33,25 @@ struct LedgerBed {
     auto& one = proposers[{at, range}];
     if (!one.second) {
       StampedCommitter::Settings settings;
-      settings.space = sim::Cluster::space;
-      settings.slot = range.slot;
-      settings.name = range.name;
-      settings.replicas = world.cluster().ids();
-      settings.version = sim::Cluster::genesis_version;
-      one.first = std::make_unique<StampedCommitter>(
-          world.cluster().agreement(at), executor(), settings, [this, at] { return world.stamp(at); }, [this] { return world.sim().now_ms(); });
+      settings.range = range;
+      one.first.registers = world.registers(at);
+      one.first.one = std::make_unique<StampedCommitter>(*one.first.registers, executor(), settings, [this] { return world.sim().now_ms(); });
       RangeProposer::Settings batches;
       batches.window = 1ms;
-      one.second = std::make_unique<RangeProposer>(*one.first, executor(), batches, schedule());
+      one.second = std::make_unique<RangeProposer>(*one.first.one, executor(), batches, schedule());
     }
     return *one.second;
   }
   RangesLedger& ledger(size_t at) {
-    auto& one = ledgers[at];
-    if (!one) {
-      RangesLedger::Settings settings;
-      settings.space = sim::Cluster::space;
-      one = std::make_unique<RangesLedger>(
-          world.cluster().agreement(at), executor(), settings, [](uint64_t table) { return Range{static_cast<dannan::agree::Slot>(table), range_name}; },
+    auto& slot = ledgers[at];
+    if (!slot.one) {
+      slot.registers = world.registers(at);
+      slot.one = std::make_unique<RangesLedger>(
+          *slot.registers, executor(), RangesLedger::Settings{}, [](uint64_t table) { return Range{static_cast<dannan::agree::Slot>(table), range_name}; },
           [this, at](const Range& range) -> RangeProposer& { return proposer(at, range); }, world.committer(at),
-          [this](dannan::agree::Slot) { return world.served(); }, [this](const Range& range, const std::string&) { damaged.push_back(range.slot); });
+          [this](const Range& range, const std::string&) { damaged.push_back(range.slot); });
     }
-    return *one;
+    return *slot.one;
   }
   boost::asio::any_io_executor executor() { return world.sim().io.get_executor(); }
   dannan::contract::Schedule schedule() {
@@ -90,8 +85,8 @@ struct LedgerBed {
 
   World world;
   std::vector<dannan::agree::Slot> damaged;
-  std::map<std::pair<size_t, Range>, std::pair<std::unique_ptr<StampedCommitter>, std::unique_ptr<RangeProposer>>> proposers;
-  std::map<size_t, std::unique_ptr<RangesLedger>> ledgers;
+  std::map<std::pair<size_t, Range>, std::pair<World::Over<StampedCommitter>, std::unique_ptr<RangeProposer>>> proposers;
+  std::map<size_t, World::Over<RangesLedger>> ledgers;
 };
 
 }  // namespace kvasir::txn::cross_range

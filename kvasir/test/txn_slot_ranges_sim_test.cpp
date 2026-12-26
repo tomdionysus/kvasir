@@ -32,19 +32,20 @@ const Range catalog_range{1, catalog_name};
 Range home(uint64_t id) { return {static_cast<dannan::agree::Slot>(id % 2 ? 1 : 2), {'r', static_cast<uint8_t>(id)}}; }
 
 struct Bed {
-  std::unique_ptr<SlotRanges> ranges(size_t at) {
+  World::Over<SlotRanges> ranges(size_t at) {
     SlotRanges::Settings settings;
-    settings.space = sim::Cluster::space;
     settings.catalog = catalog_range;
-    return std::make_unique<SlotRanges>(
-        world.cluster().agreement(at), world.sim().io.get_executor(), settings, home, [this](dannan::agree::Slot) { return world.served(); },
-        [this](const Range& range, const std::string&) { damaged.push_back(range); });
+    World::Over<SlotRanges> out;
+    out.registers = world.registers(at);
+    out.one = std::make_unique<SlotRanges>(*out.registers, world.sim().io.get_executor(), settings, home,
+                                           [this](const Range& range, const std::string&) { damaged.push_back(range); });
+    return out;
   }
   std::optional<Names> in(size_t at, dannan::agree::Slot slot) {
     const auto asked = ranges(at);
     bool answered = false;
     std::optional<Names> names;
-    asked->in(slot, [&](std::optional<Names> told) {
+    asked.one->in(slot, [&](std::optional<Names> told) {
       answered = true;
       names = std::move(told);
       if (names) std::sort(names->begin(), names->end());
@@ -145,12 +146,9 @@ TEST(TxnSlotRangesSim, ATableMadeJustBeforeTheCommitIsResolved) {
   b.define(0, "a", 1);
   b.define(0, "b", 2);
   const auto ranges = b.ranges(1);
-  CrossRangeCommitter::Settings settings;
-  settings.space = sim::Cluster::space;
   auto& world = b.world;
-  CrossRangeCommitter finisher(
-      world.cluster().agreement(1), world.sim().io.get_executor(), settings, [&](dannan::agree::Slot) { return world.served(); },
-      [&](dannan::agree::Slot slot, SlotRanges::Done done) { ranges->in(slot, std::move(done)); }, [&] { return world.stamp(1); });
+  CrossRangeCommitter finisher(*ranges.registers, world.sim().io.get_executor(), CrossRangeCommitter::Settings{},
+                               [&](dannan::agree::Slot slot, SlotRanges::Done done) { ranges.one->in(slot, std::move(done)); });
 
   const auto executor = world.sim().io.get_executor();
   auto& agreement = world.cluster().agreement(0);
