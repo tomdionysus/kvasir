@@ -189,37 +189,29 @@ Nothing is built or run against it yet. In order, waiting on nobody:
    (the cluster parts' "Rows read on demand"): a node already open does not see another's
    commit, or its new table, until a refused commit or an opening brings it. One node's DROP met by
    another's write is among them.
-6. **Values from several nodes (found 2026-12-26 writing the tests of 5; read for, not written).**
+6. **Values from several nodes (found 2026-12-26 writing the tests of 5; half written).**
    Two nodes that insert into one AUTO_INCREMENT table give out the same value, and one
    client is refused with 1213, which concurrent inserts never are in MySQL. The hidden
    row ids of a table with no primary key collide the same way, so there nearly every
    concurrent insert is refused. No duplicate is ever committed: the row's key refuses it.
-   Shape: Decisions, "Values are drawn in blocks when several nodes write". Red tests
-   first: two nodes inserting at once into each kind of table both commit; a node of one
-   gives the values it gives today, through a restart.
-   In hand in `build/wt-blocks` (detached, off `wt-nodes` 197d1f0; nothing written in it
-   yet). Next: the red tests, for `build/wt-blocks-red`; the code; `blocks-queue.txt`
-   behind `nodes-queue.txt`, made from `hold-queue.txt`.
-   Worked out, not written:
-   - `Store` keeps a table's drawn block (next, end) apart from its counter: settling and
-     opening raise the counter to the range's, which stands past the block, and must not
-     throw the rest of the block away. `reserve_auto` and `next_row_id` take from the
-     block; with too little left they throw, before changing anything, what
-     the connection answers as it does `TableUnread`: draw, then run the statement again.
-     The run undone may leave a gap. A draw is for all the statement has used and needs,
-     and doubles, so a long INSERT ... SELECT is run again a few times, not once a batch.
-   - `Tables` gains the draw, `Ledger` the change behind it: counter = greater of itself
-     and `at_least`, plus n; the answer is where the block began. `at_least` carries the
-     table's AUTO_INCREMENT option and an explicit value seen here and not yet committed.
-     An unknown outcome is a gap: draw again.
-   - An explicit value inside the block moves `next` past it; one above the block ends it.
-   - `ClusterEvents` says whether another node may write; `Alone` says no. Once yes, a
-     node draws until it is started again: its counter may lag what others drew, and
-       only an opening reads it anew.
-   - Where the code goes: the draw is one `Registers::change` of the table's range from
-     `RangesLedger`, not a `RowWrite`, whose answer (`Applied`) has no room for a start. It
-     is refused as absent when the range has no header, never making one. The three fakes
-     of `Ledger` in the tests need the new call.
+   Shape: Decisions, "Values are drawn in blocks when several nodes write".
+   In hand in `build/wt-blocks` (detached, off `wt-nodes` 197d1f0), WIP commit e315004: the
+   product code of `Store`, `LedgerTables`, `RangesLedger`, `range_commit`, `Storage` and
+   the session is in place, never compiled, and no test of it is written. Next, in order:
+   - The gaps known in it: `draw` declared in `ranges_ledger.h`; `others()` in
+     `server::Alone` (false); `last_value` and `<limits>` in `store.cpp`; the fake ledger in
+     `catalog_opening_test.cpp`, where `draw` was put inside another function's body, and
+     the one in `txn_ledger_tables_test.cpp`, which has none; `Bed` in
+     `server_storage_nodes_test.cpp` setting `FakeEvents::several` for more than one node.
+   - To check: a CREATE TABLE ... SELECT, if there is one, whose range is not there to
+     draw from before its commit; that every place that answers `TableUnread` asks
+     `Tables` again when it is thrown for values.
+   - The tests: two nodes inserting at once into each kind of table both commit; a node of
+     one gives the values it gives today, through a restart; the store's blocks (left over,
+     explicit values, the option's start, the numbers' end); one draw shared, asked again,
+     and its table absent; the range's change; a long INSERT ... SELECT short of values once.
+   - The red tree, `build/wt-blocks-red`: the same tests over the calls without what they
+     do. Then `blocks-queue.txt` behind `nodes-queue.txt`, made from `hold-queue.txt`.
 
 **Asked, open:** nothing. Draft 4g is answered to entry 131 (text f3dba9e4e561105e), no
 objection; 128 and 130 meet Kvasir's conditions on 124 and 127. All 14 projects have now
@@ -1345,12 +1337,21 @@ In a cluster of more than one, AUTO_INCREMENT values and hidden row ids are give
 from a block the node has drawn: one agreed change of the table's range that moves its
 counter on by the block and answers where it began, as the design says ("AUTO_INCREMENT").
 A statement that needs more than its node holds stops before it has changed anything,
-the block is drawn, and it runs again, as for a table not yet read (`TableUnread`). Blocks
-start small and grow with use. A node of one draws none and keeps the counter raised by
+the block is drawn, and it runs again, as for a table not yet read. It is the same
+`TableUnread` and the same `Tables` call: the store notes what it wants, so nothing between
+it and the connection learns a second kind of waiting. A node of one draws none and keeps the counter raised by
 its commits (the decision above), so a restart there skips nothing: the cluster must not
 make one node worse. Which of the two holds is the cluster's to say, through its events.
 Why not blocks everywhere: a lone node would skip values at each restart and pay an agreed
 change for them. Why not the counter alone: item 6 of "Resume here".
+How much: what the statement may need in all, which the session knows (its rows are
+counted before the first is written), and 8 beyond it, doubling at each draw to 1,024. So a
+statement is short of values once, however long, and a table seldom written wastes few.
+The block stands apart from the counter, which settling and opening raise past it. An
+explicit value moves the block's next past itself. Both kinds are drawn in one change; an
+unknown outcome is a gap and is drawn again. A range with no header is left absent. Where
+the numbers end nothing is drawn. Once another node may write, a node draws until it is
+started again: only an opening reads its counters anew.
 Costs: gaps, and values out of order between nodes, both of which the design accepts and
 MySQL's own Group Replication has. Limit: as a second node joins, a value the first gave
 to a transaction still open may be drawn again; one of the two is refused, never both
