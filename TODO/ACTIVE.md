@@ -103,11 +103,12 @@ Nothing is built or run against it yet. In order, waiting on nobody:
    Then random identities for databases, tables and views in place of numbered ids.
    Shape settled (Decisions, "Random identities, their shape"); in hand in
    `build/wt-ids`, which stands on the absent range (16994bf). In three commits:
-   (1) no behaviour changed: the type `txn::TableId` in place of `uint64_t`
-   (`txn/table_id.h`; written in the library, not built), then the tests' beds and
-   literals moved to it, and the new shapes with nothing using them yet (`Catalog`
-   taking `txn::NewId`, `Ledger::Keys::tables`, `Store::settle` given the absent
-   tables, `Database::id`); (2) the red tests: a table made and one dropped by a
+   (1) no behaviour changed: written whole, 6ad3ac8 and f6a408a, neither built nor
+   formatted (`txn::TableId`; `Catalog` and `Storage::Parts` take a `txn::NewId`,
+   drawn in `server/node.cpp` from the node's `Entropy`; `Ledger::Keys::tables`,
+   `Store::settle` given the absent tables and `Database::id`, which nothing uses
+   yet; the tests moved, over `test/counting_ids.h`). To check: that the `Entropy`
+   may be called from any thread, as the catalog is; (2) next, the red tests: a table made and one dropped by a
    commit of unknown end, settled by the header though it has no rows; two tables
    made at once; TRUNCATE; a database's identity kept by ALTER; (3) the code, and
    `id_name`, the counter and `held_in` go.
@@ -658,14 +659,15 @@ later; no needless round trip; nothing needs all members. What they mean here:
 - 1297 for a refusal that passes by itself, 1296 for one that needs a person; to be
   checked in the 8.4 error reference before either is written.
 
-### Random identities, their shape (2026-12-26, Kvasir's own; nothing written yet)
+### Random identities, their shape (2026-12-26, Kvasir's own; the types written, the rule not)
 
 - A table's identity is a 128-bit value type in `kvasir/txn` (ordered, made from a
   small number too, so the catalog stays 0 and tests keep their literals), in place
   of `uint64_t` in the Store, Ledger, `Home`, the codec, `Opening` and the session.
 - `Catalog` is given a function that gives a new identity, through its constructor;
-  the root wires Dannan's random bytes, tests a counting fake. Why: the IoC check
-  forbids randomness outside the root.
+  the node draws it from the `Entropy` the root hands it, tests from a counting
+  fake whose copies count together, so that no two nodes of a test give one
+  identity. Why: the IoC check forbids randomness outside the root.
 - The id counter and the unique name for an id (`id_name`) go. Settling a commit of
   unknown end learnt from that name whether its table was made or dropped; it learns
   it from the table's range header instead: made if the range is there, dropped if
