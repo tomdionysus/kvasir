@@ -59,7 +59,7 @@ class Opening {
 
  private:
   struct Wanted {
-    uint64_t table = 0;
+    txn::TableId table;
     std::string name;
   };
   void read(const Wanted& wanted, size_t tried);
@@ -79,7 +79,7 @@ class Opening {
   size_t _next = 0;
   size_t _under_way = 0;
   // Takes back a table's pause, by its id, until it has passed.
-  std::map<uint64_t, dannan::contract::Cancel> _pauses;
+  std::map<txn::TableId, dannan::contract::Cancel> _pauses;
   bool _stopped = false;
   std::optional<std::string> _refused;
 };

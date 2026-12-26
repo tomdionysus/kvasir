@@ -128,7 +128,7 @@ std::string database_key(const std::string& name) { return "d" + name; }
 
 std::string table_key(const TableName& name) { return "t" + name.database + '\0' + name.name; }
 
-std::string id_name(uint64_t id) { return "i" + std::to_string(id); }
+std::string id_name(txn::TableId id) { return "i" + id.text(); }
 
 bool is_table_key(const std::string& key) noexcept { return key.starts_with('t'); }
 
@@ -154,7 +154,8 @@ Database decode_database(const std::string& bytes) {
 std::string encode_table(const Table& table) {
   dannan::net::Writer w;
   w.u8(table_format);
-  w.u64(table.id);
+  w.u64(table.id.high);
+  w.u64(table.id.low);
   w.string(table.name);
   w.u32(static_cast<uint32_t>(table.columns.size()));
   for (const auto& column : table.columns) write_column(w, column);
@@ -171,7 +172,8 @@ std::string encode_table(const Table& table) {
 Table decode_table(const std::string& bytes) {
   auto r = reader_of(bytes, table_format);
   Table table;
-  table.id = r.u64();
+  table.id.high = r.u64();
+  table.id.low = r.u64();
   table.name = read_string(r);
   const auto columns = read_count(r);
   for (uint32_t i = 0; i < columns; ++i) table.columns.push_back(read_column(r));

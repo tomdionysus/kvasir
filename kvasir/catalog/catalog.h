@@ -49,7 +49,7 @@ struct TableName {
 };
 
 // The store's table that holds the catalog; other tables' ids start at 1.
-inline constexpr uint64_t catalog_table = 0;
+inline constexpr txn::TableId catalog_table = 0;
 
 class Catalog {
  public:
@@ -97,7 +97,7 @@ class Catalog {
   };
   // Writes the table under an id no other table has, and makes its rows.
   bool write_new(txn::Transaction& t, const std::string& key, Table table, bool replaces, uint64_t& holder);
-  bool remove_table(txn::Transaction& t, const TableName& name, uint64_t id, uint64_t& holder);
+  bool remove_table(txn::Transaction& t, const TableName& name, txn::TableId id, uint64_t& holder);
 
   txn::Store& _store;
   mutable dannan::contract::Mutex _mutex;

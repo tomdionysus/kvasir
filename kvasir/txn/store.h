@@ -17,6 +17,7 @@
 #include <vector>
 
 #include "dannan/contract/thread_safety.h"
+#include "kvasir/txn/table_id.h"
 
 // A node's rows, in memory (step 2a): every table's rows as versions, each
 // stamped with the commit that wrote it, and the transactions that read and
@@ -63,7 +64,7 @@ class Transaction {
     std::vector<std::string> unique;
   };
   struct Undo {
-    uint64_t table;
+    TableId table;
     std::string key;
     // What the transaction had written there before, if anything.
     std::optional<Pending> before;
@@ -71,17 +72,17 @@ class Transaction {
   // The commit sequence it reads at, once it has read.
   std::optional<uint64_t> _snapshot;
   // Rows it wrote, by table and key, not yet committed.
-  std::map<uint64_t, std::map<std::string, Pending>> _writes;
+  std::map<TableId, std::map<std::string, Pending>> _writes;
   // Lock names it holds.
   std::set<std::string> _locks;
   // A table it makes, or drops: which, and the unique name another table holds
   // for as long as the table is there.
   struct TableChange {
     bool made = false;
-    uint64_t held_in = 0;
+    TableId held_in = 0;
     std::string name;
   };
-  std::map<uint64_t, TableChange> _table_changes;
+  std::map<TableId, TableChange> _table_changes;
   // What it changed, oldest first, undone in reverse: the statement's under way
   // from `_statement_start` on, and what came before it while `_savepoints`.
   std::vector<Undo> _undo;
@@ -112,7 +113,7 @@ class Store {
   // the row was last committed at (0 for one absent or deleted), which the
   // decision checks, and the row it becomes (nothing: deleted).
   struct Write {
-    uint64_t table = 0;
+    TableId table = 0;
     std::string key;
     uint64_t expected = 0;
     std::optional<Row> row;
@@ -122,7 +123,7 @@ class Store {
   // written at (0 for one nobody holds), and the key of the row that holds it
   // now (none: nobody). A name that stays with its row is not written.
   struct NameWrite {
-    uint64_t table = 0;
+    TableId table = 0;
     std::string name;
     uint64_t expected = 0;
     std::optional<std::string> key;
@@ -130,13 +131,13 @@ class Store {
   // A table's counters: the next AUTO_INCREMENT value (0: none given yet) and
   // the next hidden row id. They only rise.
   struct Counters {
-    uint64_t table = 0;
+    TableId table = 0;
     uint64_t next_auto = 0;
     uint64_t next_row_id = 0;
   };
   // A table the commit makes, or drops: its range is made or ended with it.
   struct TableWrite {
-    uint64_t table = 0;
+    TableId table = 0;
     bool made = false;
     bool operator==(const TableWrite&) const = default;
   };
@@ -160,14 +161,14 @@ class Store {
   // A row, or a unique name, as the agreement was read to hold it: the stamp it
   // was written at, and the row or the key it holds (none: absent or deleted).
   struct AgreedRow {
-    uint64_t table = 0;
+    TableId table = 0;
     std::string key;
     uint64_t stamp = 0;
     std::optional<Row> row;
     std::vector<std::string> unique;
   };
   struct AgreedName {
-    uint64_t table = 0;
+    TableId table = 0;
     std::string name;
     uint64_t stamp = 0;
     std::optional<std::string> key;
@@ -199,7 +200,7 @@ class Store {
   // `duplicate_of` is set to the unique name, or "" for the primary key,
   // that another row already holds; `holder` to the transaction holding a
   // lock it needs.
-  Inserted insert(Transaction& t, uint64_t table, const std::string& key, const std::vector<std::string>& unique, Row row, std::string* duplicate_of,
+  Inserted insert(Transaction& t, TableId table, const std::string& key, const std::vector<std::string>& unique, Row row, std::string* duplicate_of,
                   uint64_t* holder = nullptr);
 
   // A transaction (by id) waits for another to release its locks: `wake` is
@@ -216,11 +217,11 @@ class Store {
   // unless its primary key changed), holding the unique names given. Locks
   // both keys and the names; a duplicate is judged as for insert, the row's
   // own old values not counting.
-  Inserted update(Transaction& t, uint64_t table, const std::string& key, const std::string& new_key, const std::vector<std::string>& unique, Row row,
+  Inserted update(Transaction& t, TableId table, const std::string& key, const std::string& new_key, const std::vector<std::string>& unique, Row row,
                   std::string* duplicate_of, uint64_t* holder = nullptr);
   // DELETE: the row under `key` goes. False, with `holder` set, when another
   // transaction holds its lock.
-  bool remove(Transaction& t, uint64_t table, const std::string& key, uint64_t* holder = nullptr);
+  bool remove(Transaction& t, TableId table, const std::string& key, uint64_t* holder = nullptr);
 
   // Locking reads (SELECT ... FOR SHARE and FOR UPDATE, INSERT ... SELECT's
   // source). A row's lock is held by one transaction exclusively (every
@@ -231,10 +232,10 @@ class Store {
   // The rows under `keys` locked for `t` in `mode`, all or none: false, with
   // `holder` set to one of them, when another transaction holds a lock that
   // conflicts.
-  bool lock_rows(Transaction& t, uint64_t table, const std::vector<std::string>& keys, LockMode mode, uint64_t* holder = nullptr);
+  bool lock_rows(Transaction& t, TableId table, const std::vector<std::string>& keys, LockMode mode, uint64_t* holder = nullptr);
   // Whether another transaction holds the row's lock in a way `mode` would
   // conflict with (SKIP LOCKED passes over such rows).
-  bool held_by_other(const Transaction& t, uint64_t table, const std::string& key, LockMode mode);
+  bool held_by_other(const Transaction& t, TableId table, const std::string& key, LockMode mode);
   // Keys from `low` to `high`, each bound inclusive or not; no bound for
   // nothing (every key, by default).
   struct KeyRange {
@@ -248,10 +249,10 @@ class Store {
   // insert of a key in it, or an update that moves a key into it, is locked
   // out until `t` ends. Readers share a range. False, with `holder` set, when
   // another transaction has written a key in it not yet committed.
-  bool lock_range(Transaction& t, uint64_t table, const KeyRange& range, uint64_t* holder = nullptr);
+  bool lock_range(Transaction& t, TableId table, const KeyRange& range, uint64_t* holder = nullptr);
 
   // The rows `t` sees, in key order: its snapshot's, and its own writes.
-  std::vector<Row> rows(Transaction& t, uint64_t table);
+  std::vector<Row> rows(Transaction& t, TableId table);
   // What UPDATE and DELETE read (InnoDB's current read): the latest
   // committed rows and the transaction's own writes, whatever its
   // snapshot, each with its key.
@@ -259,7 +260,7 @@ class Store {
     std::string key;
     Row row;
   };
-  std::vector<Keyed> current(Transaction& t, uint64_t table);
+  std::vector<Keyed> current(Transaction& t, TableId table);
   // The latest committed row under `key`, in no transaction, and the stamp it
   // was committed at: nothing when there is none. Its values are left out when
   // that stamp is `known`, the one the caller has already (0: none).
@@ -267,46 +268,46 @@ class Store {
     uint64_t stamp = 0;
     Row row;
   };
-  std::optional<Latest> latest(uint64_t table, const std::string& key, uint64_t known = 0) const;
+  std::optional<Latest> latest(TableId table, const std::string& key, uint64_t known = 0) const;
   // The keys of the latest committed rows that start with `prefix`, in order.
-  std::vector<std::string> latest_keys(uint64_t table, const std::string& prefix) const;
+  std::vector<std::string> latest_keys(TableId table, const std::string& prefix) const;
 
   // AUTO_INCREMENT: `count` values from the table's counter, the first
   // returned; it starts at `start` the first time.
-  uint64_t reserve_auto(uint64_t table, uint64_t start, uint64_t count);
+  uint64_t reserve_auto(TableId table, uint64_t start, uint64_t count);
   // A value given explicitly: the counter moves past it.
-  void saw_auto(uint64_t table, uint64_t start, uint64_t value);
+  void saw_auto(TableId table, uint64_t start, uint64_t value);
   // The value reserve_auto() would give next. The counter stays.
-  uint64_t next_auto(uint64_t table, uint64_t start) const;
+  uint64_t next_auto(TableId table, uint64_t start) const;
   // The hidden row id of a table with no primary key.
-  uint64_t next_row_id(uint64_t table);
+  uint64_t next_row_id(TableId table);
 
   // `t` makes the table `table`, or drops it, as part of its commit: nothing
   // changes before, and the rows in memory come or go with the commit's other
   // writes, whoever finishes it. `name`, a unique name in the table `held_in`
   // that `t` also takes or gives up, is held for as long as the table is there:
   // it tells settle() whether the table is. Undone by rollback() alone.
-  void make_table(Transaction& t, uint64_t table, uint64_t held_in, std::string name);
-  void unmake_table(Transaction& t, uint64_t table, uint64_t held_in, std::string name);
+  void make_table(Transaction& t, TableId table, TableId held_in, std::string name);
+  void unmake_table(Transaction& t, TableId table, TableId held_in, std::string name);
   // A table is made: snapshots taken before now cannot read it.
-  void create_table(uint64_t table);
+  void create_table(TableId table);
   // A table is made as the agreement was read to hold all of it, when the node
   // opens: `rows`, `names` and `counters` are that table's.
-  void open_table(uint64_t table, std::vector<AgreedRow> rows, std::vector<AgreedName> names, const std::vector<Counters>& counters);
+  void open_table(TableId table, std::vector<AgreedRow> rows, std::vector<AgreedName> names, const std::vector<Counters>& counters);
   // Whether `t` may read the table: false when its snapshot is older than the
   // table. A transaction with no snapshot may.
-  bool readable(const Transaction& t, uint64_t table) const;
+  bool readable(const Transaction& t, TableId table) const;
   // A table is gone: its rows, versions and counters with it. A transaction
   // holding a lock in it can no longer commit. Its id is never used again,
   // and the caller runs no statement on it meanwhile.
-  void drop_table(uint64_t table);
+  void drop_table(TableId table);
 
   // Old versions are folded away: a row keeps only the newest version the
   // oldest live snapshot sees, and those after it; a deleted row goes once no
   // snapshot sees it. Folding runs as commits land and snapshots end. The
   // versions a table holds now, and its keys, for tests and statistics.
-  size_t versions(uint64_t table) const;
-  size_t keys(uint64_t table) const;
+  size_t versions(TableId table) const;
+  size_t keys(TableId table) const;
 
  private:
   // A committed row as of a commit: nothing when deleted then.
@@ -344,21 +345,21 @@ class Store {
   struct RangeLock {
     uint64_t id = 0;
     uint64_t holder = 0;
-    uint64_t table = 0;
+    TableId table = 0;
     KeyRange range;
   };
-  static std::string lock_name(uint64_t table, const std::string& name);
+  static std::string lock_name(TableId table, const std::string& name);
   // Sets `t`'s snapshot and registers it as live.
   void set_snapshot(Transaction& t, uint64_t at) DANNAN_REQUIRES(_mutex);
   // The commits the live snapshots read at.
   std::vector<uint64_t> live_snapshots() const DANNAN_REQUIRES(_mutex);
   // Folds one row's versions to the newest and those `live` snapshots see:
   // true when nothing is left to fold later.
-  bool fold(uint64_t table, const std::string& key, const std::vector<uint64_t>& live) DANNAN_REQUIRES(_mutex);
+  bool fold(TableId table, const std::string& key, const std::vector<uint64_t>& live) DANNAN_REQUIRES(_mutex);
   // Folds the rows a commit wrote, and those still waiting on a snapshot.
-  void fold_written(const std::vector<std::pair<uint64_t, std::string>>& written) DANNAN_REQUIRES(_mutex);
+  void fold_written(const std::vector<std::pair<TableId, std::string>>& written) DANNAN_REQUIRES(_mutex);
   // Another transaction holding a range lock over `key`, if any.
-  std::optional<uint64_t> range_holder(const Transaction& t, uint64_t table, const std::string& key) const DANNAN_REQUIRES(_mutex);
+  std::optional<uint64_t> range_holder(const Transaction& t, TableId table, const std::string& key) const DANNAN_REQUIRES(_mutex);
   // Whether `holder` holds any lock or range now.
   bool holds_anything(uint64_t holder) const DANNAN_REQUIRES(_mutex);
   // The names locked for `t` in `mode`, recording each for the statement's
@@ -367,17 +368,17 @@ class Store {
   // A transaction other than `t` whose hold on `name` conflicts with `mode`.
   std::optional<uint64_t> conflicting(const Transaction& t, const std::string& name, LockMode mode) const DANNAN_REQUIRES(_mutex);
   // Whether a row is under `key` now, as `t` sees it for writing.
-  bool exists(const Transaction& t, uint64_t table, const Rows& rows, const std::string& key) const DANNAN_REQUIRES(_mutex);
+  bool exists(const Transaction& t, TableId table, const Rows& rows, const std::string& key) const DANNAN_REQUIRES(_mutex);
   // The key of another row holding a unique name now, as `t` sees it for
   // writing, leaving out `except`.
-  std::optional<std::string> unique_holder(const Transaction& t, uint64_t table, const Rows& rows, const std::string& name, const std::string& except,
+  std::optional<std::string> unique_holder(const Transaction& t, TableId table, const Rows& rows, const std::string& name, const std::string& except,
                                            const std::string& except_too) const DANNAN_REQUIRES(_mutex);
   // The lock names' holder other than `t`, if any.
   std::optional<uint64_t> locked_by_other(const Transaction& t, const std::vector<std::string>& names) const DANNAN_REQUIRES(_mutex);
   void take_locks(Transaction& t, const std::vector<std::string>& names) DANNAN_REQUIRES(_mutex);
   // Sets what `t` has written under a key, keeping what was there for the
   // statement's undo.
-  void write(Transaction& t, uint64_t table, const std::string& key, Transaction::Pending pending) DANNAN_REQUIRES(_mutex);
+  void write(Transaction& t, TableId table, const std::string& key, Transaction::Pending pending) DANNAN_REQUIRES(_mutex);
   // Its writes from `place` in its undo on undone, newest first.
   void undo_writes(Transaction& t, size_t place) DANNAN_REQUIRES(_mutex);
   void release(Transaction& t) DANNAN_REQUIRES(_mutex);
@@ -387,7 +388,7 @@ class Store {
   // The tables it makes and drops, made at the commit sequence `at` and dropped.
   void change_tables(Transaction& t, uint64_t at) DANNAN_REQUIRES(_mutex);
   // drop_table(), under the lock.
-  void drop(uint64_t table) DANNAN_REQUIRES(_mutex);
+  void drop(TableId table) DANNAN_REQUIRES(_mutex);
   // Leaves out what it wrote in tables dropped since it locked them.
   void forget_dropped(Transaction& t) DANNAN_REQUIRES(_mutex);
   // The wakes of those waiting for `holder`, taken out to be called once the
@@ -397,18 +398,18 @@ class Store {
   mutable dannan::contract::Mutex _mutex;
   // Waiter to what it waits for.
   std::map<uint64_t, Waiting> _waits DANNAN_GUARDED_BY(_mutex);
-  std::map<uint64_t, Rows> _tables DANNAN_GUARDED_BY(_mutex);
+  std::map<TableId, Rows> _tables DANNAN_GUARDED_BY(_mutex);
   // Lock name to the transactions holding it.
   std::map<std::string, Holders> _locks DANNAN_GUARDED_BY(_mutex);
   std::vector<RangeLock> _ranges DANNAN_GUARDED_BY(_mutex);
   uint64_t _next_range DANNAN_GUARDED_BY(_mutex) = 1;
   uint64_t _last_commit DANNAN_GUARDED_BY(_mutex) = 0;
   // Transactions that held a lock in a table dropped since, and those tables.
-  std::map<uint64_t, std::set<uint64_t>> _refused DANNAN_GUARDED_BY(_mutex);
+  std::map<uint64_t, std::set<TableId>> _refused DANNAN_GUARDED_BY(_mutex);
   // Live snapshots, by transaction id.
   std::map<uint64_t, uint64_t> _snapshots DANNAN_GUARDED_BY(_mutex);
   // Rows with versions a live snapshot still needed when last folded.
-  std::set<std::pair<uint64_t, std::string>> _unfolded DANNAN_GUARDED_BY(_mutex);
+  std::set<std::pair<TableId, std::string>> _unfolded DANNAN_GUARDED_BY(_mutex);
   uint64_t _next_transaction DANNAN_GUARDED_BY(_mutex) = 1;
 };
 

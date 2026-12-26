@@ -23,7 +23,7 @@ std::string database_key(const std::string& name);
 std::string table_key(const TableName& name);
 // The unique name a table's row holds for its id, so that two nodes creating at
 // once never commit two tables with one.
-std::string id_name(uint64_t id);
+std::string id_name(txn::TableId id);
 bool is_table_key(const std::string& key) noexcept;
 
 std::string encode_database(const Database& database);

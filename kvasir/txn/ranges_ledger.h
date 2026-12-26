@@ -37,7 +37,7 @@ namespace kvasir::txn {
 class RangesLedger final : public Ledger {
  public:
   // The range a table is in.
-  using Home = std::function<Range(uint64_t table)>;
+  using Home = std::function<Range(TableId table)>;
   // This node's one proposer for a range.
   using Proposer = std::function<RangeProposer&(const Range&)>;
   // Told each time a read meets bytes that are not a range's or a row's: they
@@ -59,7 +59,7 @@ class RangesLedger final : public Ledger {
   // None when a range does not answer, holds damaged bytes, or has a row asked
   // for that a live transaction holds.
   void read(Keys keys, Read done) override;
-  void read_table(uint64_t table, Read done) override;
+  void read_table(TableId table, Read done) override;
 
  private:
   struct Reading;

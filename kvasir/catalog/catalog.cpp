@@ -90,7 +90,7 @@ Catalog::Changed Catalog::drop_tables(txn::Transaction& t, const std::vector<Tab
   std::vector<std::string> keys;
   for (const auto& name : names) keys.push_back(table_key(name));
   if (!_store.lock_rows(t, catalog_table, keys, LockMode::exclusive, &holder)) return Changed::locked;
-  std::vector<std::pair<TableName, uint64_t>> found;
+  std::vector<std::pair<TableName, txn::TableId>> found;
   for (const auto& name : names) {
     if (const auto held = table(name))
       found.emplace_back(name, held->id);
@@ -130,7 +130,7 @@ bool Catalog::write_new(txn::Transaction& t, const std::string& key, Table table
   }
 }
 
-bool Catalog::remove_table(txn::Transaction& t, const TableName& name, uint64_t id, uint64_t& holder) {
+bool Catalog::remove_table(txn::Transaction& t, const TableName& name, txn::TableId id, uint64_t& holder) {
   if (!_store.remove(t, catalog_table, table_key(name), &holder)) return false;
   _store.unmake_table(t, id, catalog_table, id_name(id));
   return true;

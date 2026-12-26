@@ -39,8 +39,8 @@ class Ledger {
 
   // Rows by table and key, unique names by table and name.
   struct Keys {
-    std::set<std::pair<uint64_t, std::string>> rows;
-    std::set<std::pair<uint64_t, std::string>> names;
+    std::set<std::pair<TableId, std::string>> rows;
+    std::set<std::pair<TableId, std::string>> names;
   };
   // One entry for every row and name asked for, there or not, and the counters
   // of every table asked about that has any. But of a table that is not there, never
@@ -50,7 +50,7 @@ class Ledger {
     std::vector<Store::AgreedRow> rows;
     std::vector<Store::AgreedName> names;
     std::vector<Store::Counters> counters = {};
-    std::vector<uint64_t> absent = {};
+    std::vector<TableId> absent = {};
   };
   // None: not to be had now, so try again.
   using Read = std::function<void(std::optional<Agreed>)>;
@@ -72,7 +72,7 @@ class Ledger {
   // The same of all a table holds: every row and name in it, deleted ones it
   // still keeps among them, and its counters if it has any. A table there with
   // nothing in it is empty; one not there is absent.
-  virtual void read_table(uint64_t table, Read done) = 0;
+  virtual void read_table(TableId table, Read done) = 0;
 };
 
 }  // namespace kvasir::txn

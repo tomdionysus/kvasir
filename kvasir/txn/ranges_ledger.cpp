@@ -67,14 +67,14 @@ RowWrite header_write(RowWrite::Header what) {
 struct RangesLedger::Reading {
   // What is asked of one range, by table and key or name, and the range as read.
   struct Asked {
-    std::vector<std::pair<uint64_t, std::string>> rows;
-    std::vector<std::pair<uint64_t, std::string>> names;
+    std::vector<std::pair<TableId, std::string>> rows;
+    std::vector<std::pair<TableId, std::string>> names;
     // This table whole: `rows` and `names` are then what the range is read to hold.
-    std::optional<uint64_t> table;
+    std::optional<TableId> table;
     RangeState state;
 
-    std::set<uint64_t> tables() const {
-      std::set<uint64_t> out;
+    std::set<TableId> tables() const {
+      std::set<TableId> out;
       for (const auto& row : rows) out.insert(row.first);
       for (const auto& name : names) out.insert(name.first);
       if (table) out.insert(*table);
@@ -110,9 +110,9 @@ void RangesLedger::commit(Store::Prepared writes, Committed done) {
   std::map<Range, std::vector<RowWrite>> ranges;
   // What the commit asks of each table's range: to be made, to be ended, or to be
   // there. One it ends takes everything in it along, so nothing else is sent there.
-  std::map<uint64_t, RowWrite::Header> headers;
+  std::map<TableId, RowWrite::Header> headers;
   for (const auto& table : writes.tables) headers[table.table] = table.made ? RowWrite::Header::make : RowWrite::Header::end;
-  const auto ends = [&headers](uint64_t table) { return headers.try_emplace(table, RowWrite::Header::made).first->second == RowWrite::Header::end; };
+  const auto ends = [&headers](TableId table) { return headers.try_emplace(table, RowWrite::Header::made).first->second == RowWrite::Header::end; };
   for (auto& row : writes.rows) {
     if (ends(row.table)) continue;
     std::optional<std::string> value;
@@ -143,7 +143,7 @@ void RangesLedger::read(Keys keys, Read done) {
   fetch(reading);
 }
 
-void RangesLedger::read_table(uint64_t table, Read done) {
+void RangesLedger::read_table(TableId table, Read done) {
   auto reading = std::make_shared<Reading>();
   reading->ranges[_home(table)].table = table;
   reading->done = std::move(done);

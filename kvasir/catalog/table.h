@@ -13,6 +13,8 @@
 #include <string>
 #include <vector>
 
+#include "kvasir/txn/table_id.h"
+
 // A table's shape as the catalog holds it once CREATE TABLE has checked it:
 // its columns with MySQL's data types, and its keys. What a type takes to
 // store and to index is computed here, as InnoDB counts it (observed on MySQL
@@ -141,7 +143,7 @@ struct Table {
   std::string comment;
   // The catalog's number for it, unique on the node for its life, so a table
   // dropped and made again is another table.
-  uint64_t id = 0;
+  txn::TableId id;
 
   // The index of the column named, compared as MySQL compares column names
   // (case-insensitively), or nothing.

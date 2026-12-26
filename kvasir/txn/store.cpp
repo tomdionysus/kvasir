@@ -12,7 +12,7 @@
 
 namespace kvasir::txn {
 
-std::string Store::lock_name(uint64_t table, const std::string& name) { return std::to_string(table) + ":" + name; }
+std::string Store::lock_name(TableId table, const std::string& name) { return table.text() + ":" + name; }
 
 Transaction Store::begin() {
   dannan::contract::Lock lock(_mutex);
@@ -37,7 +37,7 @@ std::vector<uint64_t> Store::live_snapshots() const {
   return live;
 }
 
-bool Store::fold(uint64_t table, const std::string& key, const std::vector<uint64_t>& live) {
+bool Store::fold(TableId table, const std::string& key, const std::vector<uint64_t>& live) {
   const auto found = _tables.find(table);
   if (found == _tables.end()) return true;
   auto& by_key = found->second.by_key;
@@ -70,7 +70,7 @@ bool Store::fold(uint64_t table, const std::string& key, const std::vector<uint6
   return true;
 }
 
-void Store::fold_written(const std::vector<std::pair<uint64_t, std::string>>& written) {
+void Store::fold_written(const std::vector<std::pair<TableId, std::string>>& written) {
   const auto live = live_snapshots();
   for (const auto& [table, key] : written)
     if (!fold(table, key, live)) _unfolded.insert({table, key});
@@ -83,7 +83,7 @@ void Store::fold_written(const std::vector<std::pair<uint64_t, std::string>>& wr
   }
 }
 
-size_t Store::versions(uint64_t table) const {
+size_t Store::versions(TableId table) const {
   dannan::contract::Lock lock(_mutex);
   size_t n = 0;
   if (const auto found = _tables.find(table); found != _tables.end())
@@ -91,7 +91,7 @@ size_t Store::versions(uint64_t table) const {
   return n;
 }
 
-size_t Store::keys(uint64_t table) const {
+size_t Store::keys(TableId table) const {
   dannan::contract::Lock lock(_mutex);
   const auto found = _tables.find(table);
   return found == _tables.end() ? 0 : found->second.by_key.size();
@@ -155,7 +155,7 @@ void Store::take(Transaction& t, const std::string& name, LockMode mode) {
   t._locks.insert(name);
 }
 
-std::optional<uint64_t> Store::range_holder(const Transaction& t, uint64_t table, const std::string& key) const {
+std::optional<uint64_t> Store::range_holder(const Transaction& t, TableId table, const std::string& key) const {
   for (const auto& r : _ranges)
     if (r.table == table && r.holder != t._id && r.range.contains(key)) return r.holder;
   return std::nullopt;
@@ -262,7 +262,7 @@ void Store::settle(Transaction& t, std::vector<AgreedRow> rows, std::vector<Agre
   {
     dannan::contract::Lock lock(_mutex);
     forget_dropped(t);
-    std::vector<std::pair<uint64_t, std::string>> written;
+    std::vector<std::pair<TableId, std::string>> written;
     const uint64_t at = ++_last_commit;
     for (auto& agreed : rows) {
       // It wrote there, so a table left out is one dropped.
@@ -310,7 +310,7 @@ void Store::forget_dropped(Transaction& t) {
 
 void Store::apply(Transaction& t, std::optional<uint64_t> stamp) {
   forget_dropped(t);
-  std::vector<std::pair<uint64_t, std::string>> written;
+  std::vector<std::pair<TableId, std::string>> written;
   if (!t._writes.empty() || !t._table_changes.empty()) {
     const uint64_t at = ++_last_commit;
     for (auto& [table, writes] : t._writes) {
@@ -442,14 +442,14 @@ void Store::undo_statement(Transaction& t) {
   for (auto& wake : wakes) wake();
 }
 
-bool Store::exists(const Transaction& t, uint64_t table, const Rows& rows, const std::string& key) const {
+bool Store::exists(const Transaction& t, TableId table, const Rows& rows, const std::string& key) const {
   if (const auto own = t._writes.find(table); own != t._writes.end())
     if (const auto p = own->second.find(key); p != own->second.end()) return p->second.row.has_value();
   const auto found = rows.by_key.find(key);
   return found != rows.by_key.end() && found->second.back().row.has_value();
 }
 
-std::optional<std::string> Store::unique_holder(const Transaction& t, uint64_t table, const Rows& rows, const std::string& name, const std::string& except,
+std::optional<std::string> Store::unique_holder(const Transaction& t, TableId table, const Rows& rows, const std::string& name, const std::string& except,
                                                 const std::string& except_too) const {
   const auto own = t._writes.find(table);
   if (own != t._writes.end())
@@ -473,7 +473,7 @@ void Store::take_locks(Transaction& t, const std::vector<std::string>& names) {
   for (const auto& name : names) take(t, name, LockMode::exclusive);
 }
 
-bool Store::lock_rows(Transaction& t, uint64_t table, const std::vector<std::string>& keys, LockMode mode, uint64_t* holder) {
+bool Store::lock_rows(Transaction& t, TableId table, const std::vector<std::string>& keys, LockMode mode, uint64_t* holder) {
   dannan::contract::Lock lock(_mutex);
   std::vector<std::string> names;
   for (const auto& key : keys) names.push_back(lock_name(table, "k" + key));
@@ -486,12 +486,12 @@ bool Store::lock_rows(Transaction& t, uint64_t table, const std::vector<std::str
   return true;
 }
 
-bool Store::held_by_other(const Transaction& t, uint64_t table, const std::string& key, LockMode mode) {
+bool Store::held_by_other(const Transaction& t, TableId table, const std::string& key, LockMode mode) {
   dannan::contract::Lock lock(_mutex);
   return conflicting(t, lock_name(table, "k" + key), mode).has_value();
 }
 
-bool Store::lock_range(Transaction& t, uint64_t table, const KeyRange& range, uint64_t* holder) {
+bool Store::lock_range(Transaction& t, TableId table, const KeyRange& range, uint64_t* holder) {
   dannan::contract::Lock lock(_mutex);
   // Another's write in the range not yet committed holds its row's lock
   // exclusively; the names of one table's rows sort as their keys.
@@ -513,7 +513,7 @@ bool Store::lock_range(Transaction& t, uint64_t table, const KeyRange& range, ui
   return true;
 }
 
-void Store::write(Transaction& t, uint64_t table, const std::string& key, Transaction::Pending pending) {
+void Store::write(Transaction& t, TableId table, const std::string& key, Transaction::Pending pending) {
   auto& writes = t._writes[table];
   std::optional<Transaction::Pending> before;
   if (const auto p = writes.find(key); p != writes.end()) before = p->second;
@@ -521,7 +521,7 @@ void Store::write(Transaction& t, uint64_t table, const std::string& key, Transa
   writes[key] = std::move(pending);
 }
 
-Store::Inserted Store::insert(Transaction& t, uint64_t table, const std::string& key, const std::vector<std::string>& unique, Row row,
+Store::Inserted Store::insert(Transaction& t, TableId table, const std::string& key, const std::vector<std::string>& unique, Row row,
                               std::string* duplicate_of, uint64_t* holder) {
   dannan::contract::Lock lock(_mutex);
   auto& rows = _tables[table];
@@ -549,7 +549,7 @@ Store::Inserted Store::insert(Transaction& t, uint64_t table, const std::string&
   return Inserted::inserted;
 }
 
-Store::Inserted Store::update(Transaction& t, uint64_t table, const std::string& key, const std::string& new_key, const std::vector<std::string>& unique,
+Store::Inserted Store::update(Transaction& t, TableId table, const std::string& key, const std::string& new_key, const std::vector<std::string>& unique,
                               Row row, std::string* duplicate_of, uint64_t* holder) {
   dannan::contract::Lock lock(_mutex);
   auto& rows = _tables[table];
@@ -576,7 +576,7 @@ Store::Inserted Store::update(Transaction& t, uint64_t table, const std::string&
   return Inserted::inserted;
 }
 
-bool Store::remove(Transaction& t, uint64_t table, const std::string& key, uint64_t* holder) {
+bool Store::remove(Transaction& t, TableId table, const std::string& key, uint64_t* holder) {
   dannan::contract::Lock lock(_mutex);
   _tables[table];
   const std::vector<std::string> names{lock_name(table, "k" + key)};
@@ -589,7 +589,7 @@ bool Store::remove(Transaction& t, uint64_t table, const std::string& key, uint6
   return true;
 }
 
-std::optional<Store::Latest> Store::latest(uint64_t table, const std::string& key, uint64_t known) const {
+std::optional<Store::Latest> Store::latest(TableId table, const std::string& key, uint64_t known) const {
   dannan::contract::Lock lock(_mutex);
   const auto held = _tables.find(table);
   if (held == _tables.end()) return std::nullopt;
@@ -599,7 +599,7 @@ std::optional<Store::Latest> Store::latest(uint64_t table, const std::string& ke
   return Latest{version.stamp, version.stamp == known ? Row{} : *version.row};
 }
 
-std::vector<std::string> Store::latest_keys(uint64_t table, const std::string& prefix) const {
+std::vector<std::string> Store::latest_keys(TableId table, const std::string& prefix) const {
   dannan::contract::Lock lock(_mutex);
   std::vector<std::string> keys;
   const auto held = _tables.find(table);
@@ -610,7 +610,7 @@ std::vector<std::string> Store::latest_keys(uint64_t table, const std::string& p
   return keys;
 }
 
-std::vector<Row> Store::rows(Transaction& t, uint64_t table) {
+std::vector<Row> Store::rows(Transaction& t, TableId table) {
   dannan::contract::Lock lock(_mutex);
   if (!t._snapshot) set_snapshot(t, _last_commit);
   std::map<std::string, const std::optional<Row>*> seen;
@@ -634,7 +634,7 @@ std::vector<Row> Store::rows(Transaction& t, uint64_t table) {
   return out;
 }
 
-std::vector<Store::Keyed> Store::current(Transaction& t, uint64_t table) {
+std::vector<Store::Keyed> Store::current(Transaction& t, TableId table) {
   dannan::contract::Lock lock(_mutex);
   std::map<std::string, const std::optional<Row>*> seen;
   if (const auto found = _tables.find(table); found != _tables.end())
@@ -647,7 +647,7 @@ std::vector<Store::Keyed> Store::current(Transaction& t, uint64_t table) {
   return out;
 }
 
-uint64_t Store::reserve_auto(uint64_t table, uint64_t start, uint64_t count) {
+uint64_t Store::reserve_auto(TableId table, uint64_t start, uint64_t count) {
   dannan::contract::Lock lock(_mutex);
   auto& rows = _tables[table];
   if (rows.next_auto < start) rows.next_auto = start;
@@ -656,40 +656,40 @@ uint64_t Store::reserve_auto(uint64_t table, uint64_t start, uint64_t count) {
   return first;
 }
 
-void Store::saw_auto(uint64_t table, uint64_t start, uint64_t value) {
+void Store::saw_auto(TableId table, uint64_t start, uint64_t value) {
   dannan::contract::Lock lock(_mutex);
   auto& rows = _tables[table];
   if (rows.next_auto < start) rows.next_auto = start;
   if (value >= rows.next_auto) rows.next_auto = value + 1;
 }
 
-uint64_t Store::next_auto(uint64_t table, uint64_t start) const {
+uint64_t Store::next_auto(TableId table, uint64_t start) const {
   dannan::contract::Lock lock(_mutex);
   const auto found = _tables.find(table);
   return found == _tables.end() ? start : std::max(found->second.next_auto, start);
 }
 
-uint64_t Store::next_row_id(uint64_t table) {
+uint64_t Store::next_row_id(TableId table) {
   dannan::contract::Lock lock(_mutex);
   return _tables[table].next_row_id++;
 }
 
-void Store::make_table(Transaction& t, uint64_t table, uint64_t held_in, std::string name) {
+void Store::make_table(Transaction& t, TableId table, TableId held_in, std::string name) {
   dannan::contract::Lock lock(_mutex);
   t._table_changes[table] = {true, held_in, std::move(name)};
 }
 
-void Store::unmake_table(Transaction& t, uint64_t table, uint64_t held_in, std::string name) {
+void Store::unmake_table(Transaction& t, TableId table, TableId held_in, std::string name) {
   dannan::contract::Lock lock(_mutex);
   t._table_changes[table] = {false, held_in, std::move(name)};
 }
 
-void Store::create_table(uint64_t table) {
+void Store::create_table(TableId table) {
   dannan::contract::Lock lock(_mutex);
   _tables[table].created = ++_last_commit;
 }
 
-void Store::open_table(uint64_t table, std::vector<AgreedRow> rows, std::vector<AgreedName> names, const std::vector<Counters>& counters) {
+void Store::open_table(TableId table, std::vector<AgreedRow> rows, std::vector<AgreedName> names, const std::vector<Counters>& counters) {
   dannan::contract::Lock lock(_mutex);
   auto& opened = _tables[table];
   opened.created = ++_last_commit;
@@ -703,18 +703,18 @@ void Store::open_table(uint64_t table, std::vector<AgreedRow> rows, std::vector<
   }
 }
 
-bool Store::readable(const Transaction& t, uint64_t table) const {
+bool Store::readable(const Transaction& t, TableId table) const {
   dannan::contract::Lock lock(_mutex);
   const auto found = _tables.find(table);
   return !t._snapshot || found == _tables.end() || found->second.created <= *t._snapshot;
 }
 
-void Store::drop_table(uint64_t table) {
+void Store::drop_table(TableId table) {
   dannan::contract::Lock lock(_mutex);
   drop(table);
 }
 
-void Store::drop(uint64_t table) {
+void Store::drop(TableId table) {
   // Every write and locking read holds a lock named for its table.
   const auto prefix = lock_name(table, "");
   for (auto it = _locks.lower_bound(prefix); it != _locks.end() && it->first.starts_with(prefix); ++it) {

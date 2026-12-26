@@ -81,7 +81,7 @@ class Storage {
   txn::LedgerCommits& commits() noexcept { return _commits; }
 
   // The range table `table` is in; the catalog is table 0.
-  static Range home(uint64_t table);
+  static Range home(txn::TableId table);
 
  private:
   struct Proposer {

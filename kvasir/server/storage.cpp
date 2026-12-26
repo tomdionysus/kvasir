@@ -27,9 +27,9 @@ txn::SlotRanges::Settings slot_settings() {
 
 }  // namespace
 
-Storage::Range Storage::home(uint64_t table) {
-  const auto name = "t" + std::to_string(table);
-  return {static_cast<dannan::agree::Slot>(table % dannan::agree::default_slots), dannan::agree::Name(name.begin(), name.end())};
+Storage::Range Storage::home(txn::TableId table) {
+  const auto name = "t" + table.text();
+  return {static_cast<dannan::agree::Slot>(table.low % dannan::agree::default_slots), dannan::agree::Name(name.begin(), name.end())};
 }
 
 Storage::Storage(Parts parts)
