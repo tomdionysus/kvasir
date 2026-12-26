@@ -212,8 +212,8 @@ Nothing is built or run against it yet. In order, waiting on nobody:
    does today. Every table a draw can meet has its range: there are no temporary tables,
    and CREATE TABLE ... SELECT is refused (1235); whichever adds one of them draws nothing
    for a table that has none.
-7. **The sweep of dead owners' records** (free of the hold; settled 2026-12-26, to be
-   written in `build/wt-sweep`, off `wt-blocks`). Shape: Decisions, "When a node sweeps".
+7. **The sweep of dead owners' records** (free of the hold; settled 2026-12-26, being
+   written in `build/wt-sweep`, off `wt-blocks` 7ab3116). Shape: Decisions, "When a node sweeps".
    Red first: the port's `sweep` in `Registers`, `AgreementRegisters` and
    `FakeRegisters`; `kvasir/txn/sweeper.h` with its tests on a stepped schedule;
    `server::Storage` starting it once opened, waking it at the cluster's events and
@@ -1368,8 +1368,10 @@ committed.
 
 `Registers::sweep` finishes the transactions whose owners died and forgets the names of
 records cleared, in the slots this node serves; a class of its own, `txn::Sweeper`, says
-when: soon after the node has opened, soon after an event of the cluster, an hour after a
-whole one ended, and five minutes after one that was not whole or left something. One at a
+when: 15 seconds after the node has opened, or after an event of the cluster if none is
+due sooner, an hour after a whole one ended, and five minutes after one that was not whole
+or left something. One has 20 seconds: a stopped storage waits for what is out, and what a
+short one leaves the next takes. One at a
 time, on the schedule the root gives, and stopped with the storage. A sweep that cannot
 run fails nothing and is logged once until one succeeds. Why: Dannan has no timer and asks
 each member to call it after a start and now and again; one that finds nothing costs a
