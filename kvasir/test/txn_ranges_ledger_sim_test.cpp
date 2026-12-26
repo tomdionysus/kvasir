@@ -178,6 +178,18 @@ TEST(TxnRangesLedgerSim, ATableIsThereFromItsMakingToItsDropping) {
   refused();
 }
 
+// Whether a table is there is told of one with no rows as of any other.
+TEST(TxnRangesLedgerSim, ATableIsAskedAfterByItselfAlone) {
+  Bed b;
+  ASSERT_TRUE(b.make({1}));
+  Ledger::Keys keys;
+  keys.tables = {1, 2};
+  const auto agreed = b.read(1, keys);
+  ASSERT_TRUE(agreed);
+  EXPECT_EQ(agreed->absent, std::vector<TableId>{2});
+  EXPECT_TRUE(agreed->rows.empty() && agreed->names.empty());
+}
+
 // A row written while another node drops its table: either it was committed before
 // the drop, or its client is told that it was not. None is taken after it.
 TEST(TxnRangesLedgerSim, ARowIsNotTakenByATableBeingDropped) {

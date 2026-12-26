@@ -869,17 +869,15 @@ TEST(TxnStore, ASettledCommitDoesNotBringBackADroppedTable) {
 }
 
 // A statement that makes or drops a table is a transaction on the catalog's
-// table (here 9), whose row holds the table's id as a unique name. The table's
-// rows in memory come and go with that commit.
+// table (here 9). The table's rows in memory come and go with that commit.
 void makes(Store& s, Transaction& t, uint64_t table, const std::string& key) {
-  const auto id = "i" + std::to_string(table);
-  EXPECT_EQ(s.insert(t, 9, key, {id}, row(key), nullptr), Store::Inserted::inserted);
-  s.make_table(t, table, 9, id);
+  EXPECT_EQ(s.insert(t, 9, key, {}, row(key), nullptr), Store::Inserted::inserted);
+  s.make_table(t, table, 9, "");
 }
 
 void drops(Store& s, Transaction& t, uint64_t table, const std::string& key) {
   EXPECT_TRUE(s.remove(t, 9, key));
-  s.unmake_table(t, table, 9, "i" + std::to_string(table));
+  s.unmake_table(t, table, 9, "");
 }
 
 // Table 1, made as "t", with one row in it.
@@ -970,46 +968,47 @@ TEST(TxnStore, ACommitRefusedDropsNoTable) {
   EXPECT_EQ(s.keys(1), 1u);
 }
 
-// The outcome not known, the catalog is read again: the table is there if its
-// id is held, whatever another node has made of its row since.
-TEST(TxnStore, ASettledCommitMakesATableTheCatalogHolds) {
+// The outcome not known, the ledger is read again: the table was made if its range
+// is there, whatever another node has made of the catalog's row since. Nothing but
+// that commit makes a range of its identity.
+TEST(TxnStore, ASettledCommitMakesATableTheLedgerHolds) {
   Store s;
   auto before = s.begin();
   s.take_snapshot(before, false);
   auto t = s.begin();
   makes(s, t, 1, "t");
   ASSERT_TRUE(s.prepare(t));
-  s.settle(t, {{9, "t", 800, row("altered since"), {"i1"}}}, {{9, "i1", 700, "t"}});
+  s.settle(t, {{9, "t", 800, row("altered since"), {}}}, {});
   EXPECT_FALSE(s.readable(before, 1));
   auto after = s.begin();
   EXPECT_EQ(values(s, after, 9), (std::vector<std::string>{"altered since"}));
   EXPECT_TRUE(s.readable(after, 1));
 }
 
-TEST(TxnStore, ASettledCommitMakesNoTableTheCatalogLacks) {
+TEST(TxnStore, ASettledCommitMakesNoTableTheLedgerLacks) {
   Store s;
   auto before = s.begin();
   s.take_snapshot(before, false);
   auto t = s.begin();
   makes(s, t, 1, "t");
   ASSERT_TRUE(s.prepare(t));
-  s.settle(t, {{9, "t", 0, std::nullopt, {}}}, {{9, "i1", 0, std::nullopt}});
+  s.settle(t, {{9, "t", 0, std::nullopt, {}}}, {}, {}, {1});
   // Never made: no snapshot is too old for it.
   EXPECT_TRUE(s.readable(before, 1));
 }
 
-TEST(TxnStore, ASettledCommitDropsATableOnlyIfTheCatalogDid) {
+TEST(TxnStore, ASettledCommitDropsATableOnlyIfTheLedgerDid) {
   Store s;
   one_table(s);
   auto t = s.begin();
   drops(s, t, 1, "t");
   ASSERT_TRUE(s.prepare(t));
-  s.settle(t, {{9, "t", 700, row("t"), {"i1"}}}, {{9, "i1", 700, "t"}});
+  s.settle(t, {{9, "t", 700, row("t"), {}}}, {});
   EXPECT_EQ(s.keys(1), 1u);
   auto again = s.begin();
   drops(s, again, 1, "t");
   ASSERT_TRUE(s.prepare(again));
-  s.settle(again, {{9, "t", 0, std::nullopt, {}}}, {{9, "i1", 0, std::nullopt}});
+  s.settle(again, {{9, "t", 0, std::nullopt, {}}}, {}, {}, {1});
   EXPECT_EQ(s.keys(1), 0u);
 }
 

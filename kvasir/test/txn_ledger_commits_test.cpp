@@ -240,6 +240,57 @@ TEST(LedgerCommits, AnUnknownCommitThatTookNoEffectIsGoneOnceRead) {
   EXPECT_EQ(b.met("a", {"u"}), Store::Inserted::inserted);
 }
 
+// A table made or dropped by a commit whose end is not known: the read asks for its
+// range too, which says which, though the table has no row to read.
+TEST(LedgerCommits, ATableAnUnknownCommitMadeIsThereIfItsRangeIs) {
+  for (const bool made : {true, false}) {
+    SCOPED_TRACE(made);
+    Bed b;
+    auto before = b.store.begin();
+    b.store.take_snapshot(before, false);
+    auto t = std::make_unique<Transaction>(b.store.begin());
+    ASSERT_EQ(b.store.insert(*t, 9, "t", {}, Row{"t"}, nullptr), Store::Inserted::inserted);
+    b.store.make_table(*t, 1, 9, "");
+    b.commits.commit(std::move(t), b.client_io.get_executor(), [&](Commits::Answer a) { b.told.push_back(a); });
+    b.run();
+    b.decide(0, Ledger::Answer::unknown);
+    ASSERT_EQ(b.ledger.reads.size(), 1u);
+    EXPECT_EQ(b.ledger.reads[0].tables, std::set<TableId>{1});
+    Ledger::Agreed agreed;
+    agreed.rows.push_back({9, "t", made ? 700u : 0u, made ? std::optional(Row{"t"}) : std::nullopt, {}});
+    if (!made) agreed.absent = {1};
+    b.tell_read(0, agreed);
+    EXPECT_EQ(b.commits.unsettled(), 0u);
+    // A snapshot from before a table was made may not read it.
+    EXPECT_EQ(b.store.readable(before, 1), !made);
+  }
+}
+
+TEST(LedgerCommits, ATableAnUnknownCommitDroppedIsGoneIfItsRangeIs) {
+  for (const bool dropped : {true, false}) {
+    SCOPED_TRACE(dropped);
+    Bed b;
+    auto rows = b.store.begin();
+    ASSERT_EQ(b.store.insert(rows, 9, "t", {}, Row{"t"}, nullptr), Store::Inserted::inserted);
+    ASSERT_EQ(b.store.insert(rows, 1, "a", {}, Row{"1"}, nullptr), Store::Inserted::inserted);
+    ASSERT_TRUE(b.store.commit(rows));
+    auto t = std::make_unique<Transaction>(b.store.begin());
+    ASSERT_TRUE(b.store.remove(*t, 9, "t"));
+    b.store.unmake_table(*t, 1, 9, "");
+    b.commits.commit(std::move(t), b.client_io.get_executor(), [&](Commits::Answer a) { b.told.push_back(a); });
+    b.run();
+    b.decide(0, Ledger::Answer::unknown);
+    ASSERT_EQ(b.ledger.reads.size(), 1u);
+    EXPECT_EQ(b.ledger.reads[0].tables, std::set<TableId>{1});
+    Ledger::Agreed agreed;
+    agreed.rows.push_back({9, "t", dropped ? 0u : 700u, dropped ? std::nullopt : std::optional(Row{"t"}), {}});
+    if (dropped) agreed.absent = {1};
+    b.tell_read(0, agreed);
+    EXPECT_EQ(b.commits.unsettled(), 0u);
+    EXPECT_EQ(b.store.keys(1), dropped ? 0u : 1u);
+  }
+}
+
 // Refused because this node was behind: run again without the read, it would be
 // refused for ever.
 TEST(LedgerCommits, ARefusedCommitBringsTheStoreUpToTheLedger) {
