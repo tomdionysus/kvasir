@@ -67,7 +67,9 @@ Storage::Storage(Parts parts)
       _tables(
           _rows, _ledger, [this](txn::TableId table, uint64_t marking, txn::Ledger::Agreed agreed) { return open_table(table, marking, std::move(agreed)); },
           _parts.executor, {}, _parts.schedule),
-      _opening(_ledger, _rows, {}, _parts.schedule) {
+      _opening(_ledger, _rows, {}, _parts.schedule,
+               {[this] { return _parts.events.waiting(); }, [this] { return _parts.events.lost(home(catalog::catalog_table).slot); },
+                [this](const std::string& why) { _parts.log.warn("waiting for the cluster: " + why); }}) {
   _agreement.serve(space, space, _parts.acceptors);
 }
 

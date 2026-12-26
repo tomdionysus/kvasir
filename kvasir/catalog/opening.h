@@ -26,7 +26,9 @@
 // rows (txn::Tables). So a start costs the same however much the tables hold, and
 // a table that is lost or not to be had stops nobody but those who ask for it.
 // Without its catalog a node serves nothing, and says why. Where there is no
-// catalog yet it is made, by whichever node comes first.
+// catalog yet it is made, by whichever node comes first; but not where it may have
+// been lost, or its tables would be taken for never made. While the cluster is not
+// there for this node yet it waits, however long.
 //
 // Thread safety: none of its own. Its calls and completions run on the ledger's
 // one executor. It outlives the opening it was asked for,
@@ -49,15 +51,29 @@ class Opening {
     size_t tries = 30;
     std::chrono::milliseconds pause{1000};
   };
+  // What the cluster says of the catalog's range (txn::ClusterEvents), asked on the
+  // ledger's executor.
+  struct Cluster {
+    // Why it cannot be used here yet, or nothing.
+    std::function<std::optional<std::string>()> waiting;
+    // What its set has lost, or nothing.
+    std::function<std::optional<std::string>()> lost;
+    // Told why the opening waits, once for each reason in turn.
+    std::function<void(const std::string& why)> waits;
+  };
   // Nothing when the store is open, otherwise why it is not; the catalog then
   // stays marked unread, and is never taken for an empty one.
   using Done = std::function<void(std::optional<std::string> refused)>;
 
-  Opening(txn::Ledger& ledger, txn::Store& store, Settings settings, dannan::contract::Schedule schedule);
+  Opening(txn::Ledger& ledger, txn::Store& store, Settings settings, dannan::contract::Schedule schedule, Cluster cluster);
 
   // Once. `done` is told once, never inline, with nothing still being read;
   // after stop(), never.
   void open(Done done);
+
+  // The cluster has told something: an opening that waits for it asks again. On the
+  // ledger's executor.
+  void wake();
 
   // Before the ledger goes: nothing more is read, and no pause is left on the
   // clock. Whoever stops it is going, and waits for no answer.
@@ -74,6 +90,7 @@ class Opening {
   txn::Store& _store;
   const Settings _settings;
   const dannan::contract::Schedule _schedule;
+  const Cluster _cluster;
   Done _done;
   // Set while the catalog waits to be asked for again.
   dannan::contract::Cancel _pause;

@@ -35,14 +35,16 @@ txn::Opened open_catalog(txn::Store& store, uint64_t marking, txn::Ledger::Agree
   return {};
 }
 
-Opening::Opening(txn::Ledger& ledger, txn::Store& store, Settings settings, dannan::contract::Schedule schedule)
-    : _ledger(ledger), _store(store), _settings(settings), _schedule(std::move(schedule)) {}
+Opening::Opening(txn::Ledger& ledger, txn::Store& store, Settings settings, dannan::contract::Schedule schedule, Cluster cluster)
+    : _ledger(ledger), _store(store), _settings(settings), _schedule(std::move(schedule)), _cluster(std::move(cluster)) {}
 
 void Opening::open(Done done) {
   _done = std::move(done);
   _store.mark_unread(catalog_table);
   read(1);
 }
+
+void Opening::wake() {}
 
 void Opening::stop() {
   _stopped = true;

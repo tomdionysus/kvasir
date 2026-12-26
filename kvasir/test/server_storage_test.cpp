@@ -10,6 +10,7 @@
 #include <algorithm>
 #include <chrono>
 #include <functional>
+#include <map>
 #include <memory>
 #include <optional>
 #include <span>
@@ -94,6 +95,13 @@ struct FakeEvents final : txn::ClusterEvents {
     told = std::move(of);
     return [this] { told = nullptr; };
   }
+  std::optional<std::string> waiting() const override { return waits_for; }
+  std::optional<std::string> lost(Slot slot) const override {
+    const auto found = losses.find(slot);
+    return found == losses.end() ? std::nullopt : std::optional(found->second);
+  }
+  std::optional<std::string> waits_for;
+  std::map<Slot, std::string> losses;
   size_t subscriptions = 0;
   // While somebody is subscribed.
   Told told;
@@ -485,6 +493,36 @@ TEST(ServerStorage, ASetFormedAgainAsTheNodeOpensStopsNoOpening) {
   EXPECT_TRUE(b.world.run_until([&] { return told; }, 1'000'000));
   EXPECT_EQ(refused, std::nullopt);
   EXPECT_TRUE(b.storage->catalog().table({"d", "t"}));
+}
+
+// Its set was formed again with nothing in it: a node that starts makes no empty
+// catalog in the lost one's place.
+TEST(ServerStorage, ANodeWhoseCatalogWasLostDoesNotOpen) {
+  Bed b;
+  b.events.losses[Storage::home(catalog::catalog_table).slot] = "its seats were lost";
+  EXPECT_EQ(b.start(), "the catalog is lost: its seats were lost");
+  b.events.losses = {{Storage::home(catalog::catalog_table).slot + 1, "another's were"}};
+  EXPECT_EQ(b.start(), std::nullopt);
+}
+
+TEST(ServerStorage, ANodeNotFoundedWaitsAndOpensOnceItIs) {
+  Bed b;
+  b.events.waits_for = "not founded";
+  b.build();
+  bool told = false;
+  std::optional<std::string> refused;
+  b.storage->open([&](std::optional<std::string> why) {
+    told = true;
+    refused = std::move(why);
+  });
+  b.world.run_until([&] { return told; }, 1'000'000);
+  EXPECT_FALSE(told);
+  EXPECT_EQ(b.log->count(dannan::status::LogLevel::warn, "waiting for the cluster: not founded"), 1u);
+  b.events.waits_for = std::nullopt;
+  b.formed_again(std::nullopt);
+  EXPECT_TRUE(b.world.run_until([&] { return told; }, 1'000'000));
+  EXPECT_EQ(refused, std::nullopt);
+  EXPECT_EQ(b.live(catalog::Opening::Settings{}.pause), 0u);
 }
 
 TEST(ServerStorage, AStoppedStorageIsToldOfNoSet) {

@@ -84,8 +84,11 @@ struct Bed : txn::Ledger {
       next();
     }
   }
+  Opening::Cluster cluster() {
+    return {[this] { return waiting; }, [this] { return lost; }, [this](const std::string& why) { waits.push_back(why); }};
+  }
   Refused open(Opening::Settings settings = {}) {
-    Opening opening(*this, store, settings, pauses.schedule());
+    Opening opening(*this, store, settings, pauses.schedule(), cluster());
     size_t told = 0;
     Refused refused;
     opening.open([&](Refused why) {
@@ -112,6 +115,9 @@ struct Bed : txn::Ledger {
   std::vector<txn::TableId> asked;
   std::deque<std::function<void()>> posted;
   size_t under_way = 0, most = 0;
+  // What the cluster answers, and what was told of it.
+  std::optional<std::string> waiting, lost;
+  std::vector<std::string> waits;
   dannan::test::HandSchedule pauses;
 };
 
@@ -166,6 +172,109 @@ TEST(CatalogOpening, ACatalogThatCannotBeMadeRefusesTheOpening) {
   EXPECT_EQ(b.open({.tries = 3}), "cannot read the catalog: tried 3 times");
 }
 
+// Made again it would be an empty one, over tables whose commits were answered.
+TEST(CatalogOpening, ACatalogThatMayHaveBeenLostIsNotMade) {
+  Bed b;
+  b.lost = "two of three seats lost";
+  EXPECT_EQ(b.open(), "the catalog is lost: two of three seats lost");
+  EXPECT_EQ(b.births, 0U);
+  EXPECT_EQ(b.asked.size(), 1U);
+  EXPECT_TRUE(b.store.is_unread(catalog_table));
+}
+
+// Its set lost something, and the catalog is there.
+TEST(CatalogOpening, ACatalogFoundInASetThatLostSomethingIsOpened) {
+  Bed b;
+  b.define("d", "t", 3);
+  b.lost = "two of three seats lost";
+  EXPECT_EQ(b.open(), std::nullopt);
+  EXPECT_TRUE(b.catalog.table({"d", "t"}));
+}
+
+// Neither a failed read, nor one that finds nothing, nor a making that was not
+// taken says anything of a cluster that is not there yet. No try is used up and no
+// clock runs: it goes on when it is told to.
+TEST(CatalogOpening, AClusterNotThereYetIsWaitedFor) {
+  for (const std::string how : {"unread", "absent", "unmade"}) {
+    SCOPED_TRACE(how);
+    Bed b;
+    if (how == "unread") b.fails[catalog_table] = 1;
+    if (how == "unmade") {
+      b.born = txn::Ledger::Answer::unavailable;
+      b.birth = [&b] { b.waiting = "not founded"; };
+    } else {
+      b.waiting = "not founded";
+    }
+    Opening opening(b, b.store, {.tries = 2}, b.pauses.schedule(), b.cluster());
+    size_t told = 0;
+    Refused refused;
+    opening.open([&](Refused why) {
+      ++told;
+      refused = std::move(why);
+    });
+    b.run();
+    EXPECT_EQ(told, 0U);
+    EXPECT_EQ(b.pauses.ever(), 0U);
+    EXPECT_EQ(b.asked.size(), 1U);
+    EXPECT_EQ(b.births, how == "unmade" ? 1U : 0U);
+    EXPECT_EQ(b.waits, std::vector<std::string>{"not founded"});
+    b.birth = nullptr;
+    b.waiting = std::nullopt;
+    b.define("d", "t", 3);
+    opening.wake();
+    b.run();
+    EXPECT_EQ(told, 1U);
+    EXPECT_EQ(refused, std::nullopt);
+    EXPECT_EQ(b.asked.size(), 2U);
+    EXPECT_TRUE(b.catalog.table({"d", "t"}));
+  }
+}
+
+// Told of a cluster that is still not there, it waits on, and says so again only
+// when the reason is another.
+TEST(CatalogOpening, AWaitIsToldOncePerReason) {
+  Bed b;
+  b.fails[catalog_table] = 100;
+  b.waiting = "not founded";
+  Opening opening(b, b.store, {.tries = 1}, b.pauses.schedule(), b.cluster());
+  size_t told = 0;
+  opening.open([&](Refused) { ++told; });
+  b.run();
+  opening.wake();
+  b.run();
+  EXPECT_EQ(b.waits, std::vector<std::string>{"not founded"});
+  b.waiting = "joining";
+  opening.wake();
+  b.run();
+  EXPECT_EQ(b.waits, (std::vector<std::string>{"not founded", "joining"}));
+  EXPECT_EQ(b.asked.size(), 3U);
+  EXPECT_EQ(told, 0U);
+  opening.stop();
+  opening.wake();
+  b.run();
+  EXPECT_EQ(b.asked.size(), 3U);
+}
+
+// An event while its read is out, or its pause booked, starts no second read.
+TEST(CatalogOpening, OneThatWaitsForNoClusterIsNotWoken) {
+  Bed b;
+  b.define("d", "t", 3);
+  b.fails[catalog_table] = 1;
+  Opening opening(b, b.store, {.tries = 2}, b.pauses.schedule(), b.cluster());
+  size_t told = 0;
+  opening.open([&](Refused) { ++told; });
+  opening.wake();
+  b.run();
+  ASSERT_EQ(b.pauses.live(), 1U);
+  opening.wake();
+  b.run();
+  EXPECT_EQ(b.asked.size(), 1U);
+  b.pauses.run();
+  b.run();
+  EXPECT_EQ(told, 1U);
+  EXPECT_EQ(b.asked.size(), 2U);
+}
+
 // A table whose rows are lost, or not to be had, is refused to whoever asks for
 // it, not to the node.
 TEST(CatalogOpening, ATableThatIsNotThereStopsNoOpening) {
@@ -196,7 +305,7 @@ TEST(CatalogOpening, StoppingLeavesNoPauseAndReadsNothingMore) {
   for (const bool pausing : {true, false}) {
     Bed b;
     b.fails = {{catalog_table, 1}};
-    Opening opening(b, b.store, {.tries = 3}, b.pauses.schedule());
+    Opening opening(b, b.store, {.tries = 3}, b.pauses.schedule(), b.cluster());
     size_t told = 0;
     opening.open([&](Refused) { ++told; });
     if (pausing) b.run();
@@ -224,7 +333,7 @@ TEST(CatalogOpening, ACatalogNotReadIsNotAnEmptyOne) {
   Bed b;
   b.define("d", "t", 3);
   b.fails[catalog_table] = 1;
-  Opening opening(b, b.store, {.tries = 1}, b.pauses.schedule());
+  Opening opening(b, b.store, {.tries = 1}, b.pauses.schedule(), b.cluster());
   Refused refused;
   opening.open([&](Refused why) { refused = std::move(why); });
   EXPECT_THROW(b.catalog.database_names(), txn::TableUnread);
@@ -261,7 +370,7 @@ TEST(CatalogOpening, ACatalogForgottenWhileItIsReadIsReadAgain) {
     SCOPED_TRACE(found);
     Bed b;
     if (found) b.define("d", "before", 3);
-    Opening opening(b, b.store, {.tries = 1}, b.pauses.schedule());
+    Opening opening(b, b.store, {.tries = 1}, b.pauses.schedule(), b.cluster());
     size_t told = 0;
     Refused refused;
     opening.open([&](Refused why) {
