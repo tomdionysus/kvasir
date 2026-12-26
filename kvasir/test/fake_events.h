@@ -31,6 +31,7 @@ struct FakeEvents final : txn::ClusterEvents {
   }
   std::optional<std::string> waiting() const override { return waits_for; }
   std::optional<std::string> cut_off() const override { return std::nullopt; }
+  bool others() const override { return several; }
   std::optional<std::string> lost(dannan::agree::Slot slot) const override {
     const auto found = losses.find(slot);
     return found == losses.end() ? std::nullopt : std::optional(found->second);
@@ -40,6 +41,7 @@ struct FakeEvents final : txn::ClusterEvents {
     boost::asio::post(executor, [held = std::move(held)] { held(std::nullopt); });
   }
   size_t holds = 0;
+  bool several = false;
   std::optional<std::string> waits_for;
   std::map<dannan::agree::Slot, std::string> losses;
   size_t subscriptions = 0;

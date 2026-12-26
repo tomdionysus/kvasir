@@ -82,6 +82,15 @@ class Ledger {
   // or finished; what stood before it is answered. Absent here says nothing of
   // whether the cluster has the table.
   virtual void read_table_held(TableId table, Read done) = 0;
+
+  // Where a draw's values begin; none: the table is not there, and nothing was drawn.
+  struct Drawn {
+    std::optional<Store::Counters> first;
+  };
+  // Moves the table's counters past values that are then the caller's alone. None: not
+  // to be had now, or not known, and then they may be drawn and are nobody's: try
+  // again. `done` is posted once, by the ledger's own deadline.
+  virtual void draw(TableId table, const Store::Draw& draw, std::function<void(std::optional<Drawn>)> done) = 0;
 };
 
 }  // namespace kvasir::txn

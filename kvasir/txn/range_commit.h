@@ -221,4 +221,17 @@ dannan::agree::Change commit_change(Batch batch, RangeBounds bounds = {});
 // handed, whatever Batch::stamp says.
 dannan::agree::StampedChange stamped_commit_change(Batch batch, RangeBounds bounds = {});
 
+// Values taken off a range's counter, outside any transaction: `count` of them from no
+// less than `at_least`.
+struct CounterDraw {
+  std::string name;
+  uint64_t at_least = 0;
+  uint64_t count = 0;
+};
+// The agreed change that takes them all, its result where each begins. A range not
+// there is left so, and that is the result. Applied twice, it takes twice: a gap.
+dannan::agree::Change draw_change(std::vector<CounterDraw> draws);
+// Where each begins, in the draws' order; none: the range is not there.
+std::optional<std::vector<uint64_t>> decode_drawn(std::span<const uint8_t> bytes);
+
 }  // namespace kvasir::txn

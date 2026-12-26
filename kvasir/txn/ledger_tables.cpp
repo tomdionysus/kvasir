@@ -24,7 +24,7 @@ void LedgerTables::read(TableId table, boost::asio::any_io_executor executor, Do
 void LedgerTables::ask(TableId table, boost::asio::any_io_executor executor, Done done) {
   Asker asker{std::move(executor), std::move(done), nullptr};
   if (_stopped) return tell(std::move(asker), Answer::unavailable, "the node is stopping");
-  if (!_store.is_unread(table)) return tell(std::move(asker), Answer::read, {});
+  if (!_store.is_unread(table) && !_store.wanted(table)) return tell(std::move(asker), Answer::read, {});
   const uint64_t id = _next_asker++;
   asker.deadline = _schedule(_settings.deadline, [this, table, id] { expire(table, id); });
   _readings[table].askers.emplace(id, std::move(asker));
@@ -47,6 +47,10 @@ void LedgerTables::more() {
     reading.queued = false;
     reading.out = true;
     ++_out;
+    if (const auto draw = _store.wanted(table)) {
+      _ledger.draw(table, *draw, [this, table, draw = *draw](std::optional<Ledger::Drawn> drawn) { drew(table, draw, std::move(drawn)); });
+      continue;
+    }
     const auto marking = _store.marking(table).value_or(0);
     _ledger.read_table(table, [this, table, marking](std::optional<Ledger::Agreed> agreed) { took(table, marking, std::move(agreed)); });
   }
@@ -59,17 +63,7 @@ void LedgerTables::took(TableId table, uint64_t marking, std::optional<Ledger::A
   reading.out = false;
   // Dropped meanwhile: gone, not lost, and nothing to ask for again.
   if (!_store.is_unread(table)) return finish(table, Answer::read);
-  if (!agreed) {
-    if (reading.askers.empty()) {
-      _readings.erase(table);
-    } else {
-      reading.pause = _schedule(_settings.pause, [this, table] {
-        _readings.at(table).pause = nullptr;
-        want(table);
-      });
-    }
-    return more();
-  }
+  if (!agreed) return again(table);
   if (agreed->absent.empty()) {
     const auto opened = _open(table, marking, std::move(*agreed));
     if (opened.how == Opened::How::opened) return finish(table, Answer::read);
@@ -82,6 +76,32 @@ void LedgerTables::took(TableId table, uint64_t marking, std::optional<Ledger::A
   if (!_store.is_unread(table)) return finish(table, Answer::read);
   if (!reading.askers.empty()) return want(table);
   _readings.erase(table);
+  more();
+}
+
+void LedgerTables::drew(TableId table, const Store::Draw& draw, std::optional<Ledger::Drawn> drawn) {
+  --_out;
+  if (_stopped) return;
+  _readings.at(table).out = false;
+  // Dropped or forgotten meanwhile: the statement finds out which. What was drawn is
+  // nobody's.
+  if (!_store.wanted(table)) return finish(table, Answer::read);
+  if (!drawn) return again(table);
+  if (!drawn->first) return finish(table, Answer::lost);
+  _store.drawn(table, draw, *drawn->first);
+  finish(table, Answer::read);
+}
+
+void LedgerTables::again(TableId table) {
+  auto& reading = _readings.at(table);
+  if (reading.askers.empty()) {
+    _readings.erase(table);
+  } else {
+    reading.pause = _schedule(_settings.pause, [this, table] {
+      _readings.at(table).pause = nullptr;
+      want(table);
+    });
+  }
   more();
 }
 

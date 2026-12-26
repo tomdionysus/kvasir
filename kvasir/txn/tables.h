@@ -14,14 +14,14 @@
 
 #include "kvasir/txn/table_id.h"
 
-// How the rows of a table this node has not read yet are had, when a statement
-// first needs them (Store::mark_unread). The port: the node owns it, and it
-// outlives every session.
+// How what a statement needs of a table and this node lacks is had: its rows, not
+// read yet (Store::mark_unread), or more of its values (Store::wanted). The port: the
+// node owns it, and it outlives every session.
 namespace kvasir::txn {
 
 class Tables {
  public:
-  // read: the store holds the table now, or the table is gone, and the statement
+  // read: the store holds what it lacked, or the table is gone, and the statement
   // that met it may run again. lost: it is defined and its rows are nowhere; it is
   // never taken for an empty one. unavailable: it could not be read in time.
   enum class Answer : uint8_t { read, lost, unavailable };
@@ -30,7 +30,8 @@ class Tables {
 
   virtual ~Tables() = default;
 
-  // Reads `table`. Those who ask for one table at once share one read. `done` is
+  // Reads `table`, or draws the values it wants. Those who ask for one table at once
+  // share one read, or one draw, which may leave one of them short again. `done` is
   // posted to `executor` once, never called inline, by this port's own deadline
   // at the latest.
   // Thread safety: safe from any thread.

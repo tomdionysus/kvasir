@@ -679,14 +679,66 @@ std::vector<Store::Keyed> Store::current(Transaction& t, TableId table) {
   return out;
 }
 
-uint64_t Store::reserve_auto(TableId table, uint64_t start, uint64_t count) {
+void Store::draw_values() {
+  dannan::contract::Lock lock(_mutex);
+  _drawing = true;
+}
+
+std::optional<Store::Draw> Store::wanted(TableId table) const {
+  dannan::contract::Lock lock(_mutex);
+  const auto found = _tables.find(table);
+  if (found == _tables.end()) return std::nullopt;
+  const auto& rows = found->second;
+  if (rows.autos.wanted == 0 && rows.row_ids.wanted == 0) return std::nullopt;
+  const auto size = [](const Rows::Block& block) { return block.wanted == 0 ? 0 : block.wanted + block.ahead; };
+  return Draw{{table, rows.next_auto, rows.next_row_id}, size(rows.autos), size(rows.row_ids)};
+}
+
+void Store::drawn(TableId table, const Draw& draw, const Counters& first) {
+  static constexpr uint64_t most_ahead = 1024;
+  dannan::contract::Lock lock(_mutex);
+  const auto found = _tables.find(table);
+  if (found == _tables.end()) return;
+  const auto add = [](Rows::Block& block, uint64_t& counter, uint64_t from, uint64_t count) {
+    if (count == 0 || block.wanted == 0) return;
+    // What is left goes on into it, or is a gap.
+    if (block.next >= block.end || block.end != from) block.next = from;
+    block.end = from > last_value - count ? last_value : from + count;
+    block.next = std::max(block.next, block.seen);
+    block.wanted = 0;
+    block.ahead = std::min(2 * block.ahead, most_ahead);
+    counter = std::max(counter, from);
+  };
+  auto& rows = found->second;
+  add(rows.autos, rows.next_auto, first.next_auto, draw.autos);
+  add(rows.row_ids, rows.next_row_id, first.next_row_id, draw.row_ids);
+}
+
+uint64_t Store::give(TableId table, uint64_t& counter, Rows::Block& block, uint64_t count, uint64_t whole) {
+  // Where the numbers end there is nothing to draw, and the row's key alone tells
+  // whether a value is free.
+  if (!_drawing || counter > last_value - count) {
+    const uint64_t first = counter;
+    counter += count;
+    return first;
+  }
+  if (block.next >= block.end || block.end - block.next < count) {
+    block.wanted = std::max({block.wanted, count, whole});
+    throw TableUnread(table);
+  }
+  const uint64_t first = block.next;
+  block.next += count;
+  counter = std::max(counter, block.next);
+  return first;
+}
+
+uint64_t Store::reserve_auto(TableId table, uint64_t start, uint64_t count, uint64_t whole) {
   dannan::contract::Lock lock(_mutex);
   refuse_unread(table);
   auto& rows = _tables[table];
-  if (rows.next_auto < start) rows.next_auto = start;
-  const uint64_t first = rows.next_auto;
-  rows.next_auto += count;
-  return first;
+  rows.next_auto = std::max(rows.next_auto, start);
+  rows.autos.next = std::max(rows.autos.next, start);
+  return give(table, rows.next_auto, rows.autos, count, whole);
 }
 
 void Store::saw_auto(TableId table, uint64_t start, uint64_t value) {
@@ -695,19 +747,25 @@ void Store::saw_auto(TableId table, uint64_t start, uint64_t value) {
   auto& rows = _tables[table];
   if (rows.next_auto < start) rows.next_auto = start;
   if (value >= rows.next_auto) rows.next_auto = value + 1;
+  if (value == last_value) return;
+  rows.autos.seen = std::max(rows.autos.seen, value + 1);
+  rows.autos.next = std::max(rows.autos.next, rows.autos.seen);
 }
 
 uint64_t Store::next_auto(TableId table, uint64_t start) const {
   dannan::contract::Lock lock(_mutex);
   refuse_unread(table);
   const auto found = _tables.find(table);
-  return found == _tables.end() ? start : std::max(found->second.next_auto, start);
+  if (found == _tables.end()) return start;
+  const auto& block = found->second.autos;
+  return std::max(block.next < block.end ? block.next : found->second.next_auto, start);
 }
 
-uint64_t Store::next_row_id(TableId table) {
+uint64_t Store::next_row_id(TableId table, uint64_t whole) {
   dannan::contract::Lock lock(_mutex);
   refuse_unread(table);
-  return _tables[table].next_row_id++;
+  auto& rows = _tables[table];
+  return give(table, rows.next_row_id, rows.row_ids, 1, whole);
 }
 
 void Store::make_table(Transaction& t, TableId table) {

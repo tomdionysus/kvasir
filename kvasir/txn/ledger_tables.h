@@ -22,8 +22,9 @@
 #include "kvasir/txn/store.h"
 #include "kvasir/txn/tables.h"
 
-// Tables read from the ledger into the store when they are first needed. One that
-// does not answer is asked for again for as long as anybody waits for it.
+// Tables read from the ledger into the store when they are first needed, and more of
+// a table's values drawn when the store wants them. What does not answer is asked for
+// again for as long as anybody waits for it.
 //
 // Thread safety: read() from any thread; the rest on `executor`, the ledger's,
 // which runs one thing at a time. It outlives the reads still out, or is stopped.
@@ -45,7 +46,7 @@ using OpenTable = std::function<Opened(TableId table, uint64_t marking, Ledger::
 class LedgerTables final : public Tables {
  public:
   struct Settings {
-    // Tables read at the same time; more wait their turn.
+    // Tables read, or drawn from, at the same time; more wait their turn.
     size_t at_once = 16;
     // How long whoever asks is kept.
     std::chrono::milliseconds deadline{30'000};
@@ -83,6 +84,9 @@ class LedgerTables final : public Tables {
   void want(TableId table);
   void more();
   void took(TableId table, uint64_t marking, std::optional<Ledger::Agreed> agreed);
+  void drew(TableId table, const Store::Draw& draw, std::optional<Ledger::Drawn> drawn);
+  // Asked for again after a pause, if anybody still waits.
+  void again(TableId table);
   void finish(TableId table, Answer answer, const std::string& why = {});
   void expire(TableId table, uint64_t asker);
   static void tell(Asker asker, Answer answer, const std::string& why);

@@ -166,6 +166,23 @@ void RangesLedger::read_table_held(TableId table, Read done) {
   fetch(reading);
 }
 
+void RangesLedger::draw(TableId table, const Store::Draw& draw, std::function<void(std::optional<Drawn>)> done) {
+  const auto range = _home(table);
+  _registers.change(range, draw_change({{auto_counter, draw.at_least.next_auto, draw.autos}, {row_id_counter, draw.at_least.next_row_id, draw.row_ids}}),
+                    std::nullopt, _settings.deadline, [this, table, range, done = std::move(done)](Registers::Told told) {
+                      if (!told.committed) return done(std::nullopt);
+                      std::optional<std::vector<uint64_t>> first;
+                      try {
+                        first = decode_drawn(told.result);
+                        if (first && first->size() != 2) throw dannan::net::DecodeError("a draw's answer is of another draw");
+                      } catch (const dannan::net::DecodeError& e) {
+                        _damaged(range, e.what());
+                        return done(std::nullopt);
+                      }
+                      done(first ? Drawn{Store::Counters{table, first->at(0), first->at(1)}} : Drawn{});
+                    });
+}
+
 void RangesLedger::fetch(const std::shared_ptr<Reading>& reading) {
   // One more than the ranges, so that none of them ends it early.
   reading->asking = reading->ranges.size() + 1;

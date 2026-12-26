@@ -48,6 +48,7 @@ Storage::Storage(Parts parts)
 void Storage::open(catalog::Opening::Done done) {
   // Before anything is read, so that no set is formed again unheard.
   _subscription = _parts.events.subscribe([this](const txn::ClusterEvents::Event& event) { hear(event); });
+  if (_parts.events.others()) _rows.draw_values();
   _opening.open(std::move(done));
 }
 
@@ -62,6 +63,9 @@ void Storage::stop() {
 
 void Storage::hear(const txn::ClusterEvents::Event& event) {
   using What = txn::ClusterEvents::Event::What;
+  // Once so it stays so until this node is started again: its counters may lag what
+  // the others drew, and only an opening reads them anew.
+  if (_parts.events.others()) _rows.draw_values();
   if (event.what != What::standing)
     for (const auto table : _rows.tables())
       if (event.what != What::formed_again || home(table).slot == event.slot) _rows.forget_table(table);

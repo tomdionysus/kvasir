@@ -19,7 +19,7 @@
 // What the cluster tells a node about the sets that hold its ranges, and the one
 // thing a node asks of it for them.
 //
-// waiting(), cut_off() and lost() answer what stands when an event is told, or later.
+// waiting(), cut_off(), others() and lost() answer what stands when an event is told, or later.
 //
 // Thread safety: from any thread. Nothing waits.
 namespace kvasir::txn {
@@ -34,7 +34,7 @@ class ClusterEvents {
       formed_again,
       // Any set may have been: the cluster was founded over, or events were missed.
       any_formed_again,
-      // How this node stands is another: what waiting() or cut_off() answers.
+      // How this node stands is another: what waiting(), cut_off() or others() answers.
       standing,
     };
     What what = What::any_formed_again;
@@ -56,6 +56,10 @@ class ClusterEvents {
   // Nothing is decided here meanwhile, and nothing read strictly; what this node
   // holds may be read (Registers::read_held). Never so on a node of one.
   virtual std::optional<std::string> cut_off() const = 0;
+
+  // Whether another node writes to the ranges, or may: one is a member with this one,
+  // reached or not. Never so on a node of one.
+  virtual bool others() const = 0;
 
   // What the set of `slot` was formed again without, ever, for a person; nothing
   // when it has lost nothing. So a range not found there may have been lost.

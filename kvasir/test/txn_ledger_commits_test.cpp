@@ -41,6 +41,7 @@ struct FakeLedger final : Ledger {
 
   void read_table(uint64_t, Read) override { ADD_FAILURE() << "a commit read a whole table"; }
   void read_table_held(TableId, Read) override { ADD_FAILURE() << "a commit read without a majority"; }
+  void draw(TableId, const Store::Draw&, std::function<void(std::optional<Drawn>)>) override { ADD_FAILURE() << "values were drawn"; }
 
   std::vector<Store::Prepared> commits;
   std::vector<Committed> committed;

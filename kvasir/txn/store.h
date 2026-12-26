@@ -50,11 +50,13 @@ using Row = std::vector<std::optional<std::string>>;
 class Store;
 
 // Thrown by whatever would read or change the contents of a table marked unread
-// (Store::mark_unread), before it changed anything. Whoever ran it undoes its
-// statement, has the table read (Tables), and runs it again.
+// (Store::mark_unread), or needs more of its values than this node has drawn
+// (Store::draw_values), before it changed anything. Whoever ran it undoes its
+// statement, has the store given what it lacks of the table (Tables), and runs it
+// again.
 class TableUnread : public std::runtime_error {
  public:
-  explicit TableUnread(TableId table) : std::runtime_error("table " + table.text() + " is not read yet"), _table(table) {}
+  explicit TableUnread(TableId table) : std::runtime_error("table " + table.text() + " is not ready yet"), _table(table) {}
   TableId table() const noexcept { return _table; }
 
  private:
@@ -295,15 +297,31 @@ class Store {
   // The keys of the latest committed rows that start with `prefix`, in order.
   std::vector<std::string> latest_keys(TableId table, const std::string& prefix) const;
 
+  // From now on another node may give a table's values too: AUTO_INCREMENT values
+  // and hidden row ids are given only from a block this node has drawn, and what
+  // would need more throws TableUnread and is noted in wanted(). Never undone.
+  void draw_values();
+  // What is to be drawn of a table: from no less than `at_least`, so many of each.
+  struct Draw {
+    Counters at_least;
+    uint64_t autos = 0;
+    uint64_t row_ids = 0;
+  };
+  // What the table's values are short of, or nothing.
+  std::optional<Draw> wanted(TableId table) const;
+  // `draw` was drawn, and nobody else is ever given it: its first values are `first`.
+  // Nothing for a table that wants none now.
+  void drawn(TableId table, const Draw& draw, const Counters& first);
   // AUTO_INCREMENT: `count` values from the table's counter, the first
-  // returned; it starts at `start` the first time.
-  uint64_t reserve_auto(TableId table, uint64_t start, uint64_t count);
+  // returned; it starts at `start` the first time. `whole`, where it is more, is
+  // what the statement may need of them in all, so that it is short of them once.
+  uint64_t reserve_auto(TableId table, uint64_t start, uint64_t count, uint64_t whole = 0);
   // A value given explicitly: the counter moves past it.
   void saw_auto(TableId table, uint64_t start, uint64_t value);
   // The value reserve_auto() would give next. The counter stays.
   uint64_t next_auto(TableId table, uint64_t start) const;
-  // The hidden row id of a table with no primary key.
-  uint64_t next_row_id(TableId table);
+  // The hidden row id of a table with no primary key; `whole` as above.
+  uint64_t next_row_id(TableId table, uint64_t whole = 1);
 
   // `t` makes the table `table`, or drops it, as part of its commit: nothing
   // changes before, and the rows in memory come or go with the commit's other
@@ -371,6 +389,20 @@ class Store {
     uint64_t created = 0;
     uint64_t next_auto = 0;
     uint64_t next_row_id = 1;
+    // What this node has drawn of a counter's values and not given: [next, end). The
+    // counter itself may stand past it, raised to the range's.
+    struct Block {
+      uint64_t next = 0;
+      uint64_t end = 0;
+      // Above every value given explicitly: none below it is given.
+      uint64_t seen = 0;
+      // What a statement was short of; none: 0.
+      uint64_t wanted = 0;
+      // Drawn beyond what is wanted, more each time.
+      uint64_t ahead = 8;
+    };
+    Block autos;
+    Block row_ids;
   };
   struct Waiting {
     uint64_t holder = 0;
@@ -391,6 +423,9 @@ class Store {
   // Throws TableUnread for a table marked unread: first in every operation on a
   // table's contents, before it changes anything.
   void refuse_unread(TableId table) const DANNAN_REQUIRES(_mutex);
+  // `count` values of one counter, the first returned: from its block once values are
+  // drawn, throwing TableUnread when that holds too few.
+  uint64_t give(TableId table, uint64_t& counter, Rows::Block& block, uint64_t count, uint64_t whole) DANNAN_REQUIRES(_mutex);
   // Throws TransactionRefused for a table forgotten since `t` used it.
   void refuse_forgotten(const Transaction& t, TableId table) const DANNAN_REQUIRES(_mutex);
   // Both, and then `t` has used the table: first in every operation of a transaction.
@@ -451,6 +486,7 @@ class Store {
   // There, and not in `_tables`: what they hold is not known here.
   std::map<TableId, uint64_t> _unread DANNAN_GUARDED_BY(_mutex);
   uint64_t _last_marking DANNAN_GUARDED_BY(_mutex) = 0;
+  bool _drawing DANNAN_GUARDED_BY(_mutex) = false;
   // Lock name to the transactions holding it.
   std::map<std::string, Holders> _locks DANNAN_GUARDED_BY(_mutex);
   std::vector<RangeLock> _ranges DANNAN_GUARDED_BY(_mutex);

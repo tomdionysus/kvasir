@@ -61,6 +61,7 @@ struct Bed : txn::Ledger {
   }
 
   void read_table_held(txn::TableId table, Read done) override {
+  void draw(txn::TableId, const txn::Store::Draw&, std::function<void(std::optional<Drawn>)>) override { ADD_FAILURE() << "values were drawn"; }
     EXPECT_EQ(table, txn::TableId(catalog_table));
     ++asked_held;
     ++under_way;

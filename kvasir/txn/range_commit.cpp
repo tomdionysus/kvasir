@@ -396,4 +396,37 @@ dannan::agree::StampedChange stamped_commit_change(Batch batch, RangeBounds boun
   };
 }
 
+dannan::agree::Change draw_change(std::vector<CounterDraw> draws) {
+  return [draws = std::move(draws)](std::span<const std::optional<dannan::agree::Bytes>> current) {
+    auto held = current.empty() ? std::nullopt : current[0];
+    auto state = held ? decode_range(*held) : RangeState{};
+    dannan::net::Writer w;
+    // One being made or dropped counts as there: a counter in a range that comes to
+    // nothing harms nobody.
+    const auto header = state.rows.find(header_key);
+    if (header == state.rows.end() || (header->second.version() == 0 && !header->second.intent)) {
+      w.u32(0);
+      return dannan::agree::Changed{{std::move(held)}, w.take()};
+    }
+    w.u32(static_cast<uint32_t>(draws.size()));
+    for (const auto& draw : draws) {
+      auto& counter = state.counters[draw.name];
+      const auto first = std::max(counter, draw.at_least);
+      counter = first > std::numeric_limits<uint64_t>::max() - draw.count ? std::numeric_limits<uint64_t>::max() : first + draw.count;
+      w.u64(first);
+    }
+    return dannan::agree::Changed{{encode_range(state)}, w.take()};
+  };
+}
+
+std::optional<std::vector<uint64_t>> decode_drawn(std::span<const uint8_t> bytes) {
+  dannan::net::Reader r(bytes);
+  const auto count = r.u32();
+  if (count > r.remaining()) throw dannan::net::DecodeError("a list of what was drawn claims more than its bytes hold");
+  std::vector<uint64_t> out;
+  for (uint32_t i = 0; i < count; ++i) out.push_back(r.u64());
+  r.finish();
+  return out.empty() ? std::nullopt : std::optional(std::move(out));
+}
+
 }  // namespace kvasir::txn

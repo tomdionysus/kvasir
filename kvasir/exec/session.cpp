@@ -4486,7 +4486,8 @@ Outcome Session::insert(const sql::Statement& statement) {
           } else {
             reserved = row_count - r;
           }
-          next_auto = _rows.reserve_auto(table->id, table->auto_increment, reserved);
+          // The batches of a source come to less than twice its rows.
+          next_auto = _rows.reserve_auto(table->id, table->auto_increment, reserved, source ? 2 * row_count : reserved);
         }
         generated = next_auto++;
         --reserved;
@@ -4498,7 +4499,7 @@ Outcome Session::insert(const sql::Statement& statement) {
         key = encode_key(*table, table->keys[*primary], row);
       } else {
         key.assign(8, '\0');
-        uint64_t id = _rows.next_row_id(table->id);
+        uint64_t id = _rows.next_row_id(table->id, row_count - r);
         for (int b = 7; b >= 0; --b, id >>= 8) key[static_cast<size_t>(b)] = static_cast<char>(id & 0xff);
       }
       const auto names = unique_names(*table, primary, row);
