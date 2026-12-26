@@ -1,0 +1,196 @@
+# Kvasir on the cluster design (2026-12-26, proposed)
+
+How Kvasir's spaces, identities, calls and refusals fall on Dannan's cluster
+design, draft 4f. Nothing here is built unless it says so. Where this and
+`2026-12-24-storage-design.md` differ, this wins; the ack levels are unchanged.
+Not used: the change over several keys of one set, until its model passes.
+
+## What rests on an answer from others
+
+1. **Dannan's transaction record.** A commit over several ranges uses it, with
+   intents on rows. The draft names it nowhere; asked, recommended to keep.
+2. **It must cover slots of several register tables.** Today a transaction is
+   one `Agreement`'s, so one table of slots. The catalog and a table with its own
+   replica count are each in another (below). Without this, CREATE TABLE could not
+   commit the definition and the first range together.
+3. **The stamped change, the floor and the results**: the corrections sent for
+   `registers.h`.
+
+## Spaces
+
+One system, `kvasir`; one domain, declared fixed, so its directory entry never
+changes.
+
+| Register table | Slots | Replicas | Holds |
+|---|---|---|---|
+| `catalog` | 1 | all who store | databases, table definitions, views, users, roles, grants |
+| `rows` | fixed at birth | the cluster default (three, proposed) | the ranges of every table on default settings |
+| one a table, named by its identity | fixed at birth | the table's own count and spread | that table's ranges |
+
+- **Why the catalog is with all who store.** Its deciding half is then more than
+  half of the cluster: a DDL statement works exactly when the member list can
+  change, never needs all members, and any node, cut off and restarted, still has
+  the definitions and the users to serve what it holds. The cost is that a DDL
+  statement writes to every node. It is rare, and rows never pay it.
+- **Why default tables share one.** An own register table costs a directory birth
+  and a set to move for each table.
+- The catalog is one register today and so has a size limit. It is split as a
+  table is (below) before the limit is offered to anyone.
+- A table moves between `rows` and its own by a copy and one commit. Later work.
+
+## Identity
+
+- Databases, tables, views, users and roles get 128 random bits when made. A name
+  is an attribute. TRUNCATE gives a table a new identity, as it gives a new id now.
+- The unique row for an id in the catalog, and the id counter, go: nobody proposes
+  the next number any more.
+- A range is named `<table identity>/<range identity>`, both random. A name is
+  never used twice, so a range that has ended needs no mark left behind.
+- AUTO_INCREMENT counters stay in the table's ranges, as built.
+
+## A range is born, and an absent one is never empty
+
+Found while writing this. `commit_change` reads a register that is not there as a
+range with no rows (`txn/range_commit.cpp`, `changed_by`), so the first commit
+makes it. Under the new design a set can be re-formed after losing its holders,
+and a register can then be missing whose rows were acknowledged. The table would
+read as empty and take new rows over the loss. It also lets a commit from another
+node bring back the range of a dropped table.
+
+The rule:
+
+- Only CREATE TABLE, TRUNCATE and a split make a range. A row commit that meets an
+  absent one changes nothing and is answered so.
+- The catalog names the range and the register is absent on a strict read: the
+  table's data is lost. Statements on it are refused by name, an operator is told,
+  and nothing is written there. It is never "no rows".
+- The catalog, read again, no longer names it: the table was dropped, 1146.
+- The catalog's own register absent on a founded cluster is the same loss, and is
+  not a first start. The first start is the `member` event with the cause founded.
+
+This also keeps the promise to the coordinator for stage 2, that "not found" for
+something a committed record names is never read as "no such row".
+
+## DDL
+
+- **CREATE TABLE, default settings:** one commit over two ranges: the definition in
+  `catalog`, and the birth of the table's range in `rows`. DROP and TRUNCATE the
+  same way, the old range ended in that commit. Nothing is left over by a crash.
+- **Ending a range** lays its intent on the range itself, not on a row, so a row
+  commit that is already laid finishes first and a later one is refused.
+- **CREATE TABLE with its own count or spread:** the register table is born in the
+  directory, which no transaction covers. So: a `making` row is committed in the
+  catalog; the register table is born; one commit makes the range and turns the
+  row into the definition. A `making` row is not seen by any statement but holds the
+  name. A node that finds one left behind removes the row, conditional on its
+  version, then ends the register table. The maker's last commit is conditional on
+  the same version, so exactly one of the two wins, however slow the maker was.
+  DROP is the reverse, by a `removing` row.
+  Open: a birth that lands after the end was asked for leaves an empty register
+  table that nothing names. Harmless, but it is never collected.
+
+## The range map
+
+Needed once a table can split; until then the definition names the one range.
+
+- The map is part of the table's definition: low key and range identity, in order.
+- Each range carries its own bounds and refuses a key outside them, so a node with
+  an old map is corrected by the refusal and reads the map again.
+- A split is one commit: the old range ended, two born, the map changed. It
+  waits for the intents laid in the old range to finish.
+- Unique names live in the table's range today. With more than one they need
+  ranges of their own, by index, and an INSERT is then a commit over several.
+
+## Which kind each call is
+
+| Call | Kind | Cut off from the majority |
+|---|---|---|
+| COMMIT at `decided` or `replicated`, standard tables | decided, every condition in it | refused at once |
+| COMMIT at `ephemeral` or `persisted` | held on this node, then decided | accepted, decided later, can be refused then |
+| DDL, users and grants, on either kind of table | decided | refused at once |
+| a current read (SELECT, FOR UPDATE, FOR SHARE) | strict read | refused at once |
+| a read in a session that opted in to stale reads (ruling 25) | local read | answered, where this node holds the range |
+| signing in | local read of the catalog | answered |
+| INSERT, UPDATE, DELETE on a mergeable table | merged, this node's own guard | accepted |
+
+Nothing in SQL is an outside protocol's optional condition: a WHERE chooses rows.
+
+## Refusals, as the client sees them
+
+At COMMIT the answer is 1180 and the transaction is rolled back at once (written,
+not yet run). Elsewhere proposed: 1297 (HY000, "Got temporary error %d '%s' from
+%s") for what passes by itself, 1296 ("Got error %d '%s' from %s") for what needs
+a person. MySQL uses both for its own cluster engine. To check in the 8.4 error
+reference before they are written.
+
+| Reason | What Kvasir does |
+|---|---|
+| `change_pending` | tries again until the statement's own deadline, then 1297 |
+| `no_majority`, `lease_wait`, `arriving`, `not_caught_up`, `joining`, `leaving` | 1297 at once; a commit 1180 |
+| `directory_recovering` | only a birth or an end of a register table: 1297. Everything else goes on |
+| `not_founded` | no statement is served; the refusal names the found command |
+| `stores_lost`, `store_unavailable` | 1296, naming the store |
+| `retired`, `not_a_member`, `other_founding`, `other_cluster`, `chains_differ` | 1296; an operator is told |
+| `capability_missing`, `version_refused`, `format_not_read`, `options_differ` | 1296; a fault in an upgrade |
+| `space_ending`, `domain_ended` | the catalog is read again: 1146 if the table went |
+| outcome not known | 1180 saying so; settled in the background, as built |
+
+## Events, and the copy in memory
+
+- **`set_reformed`** comes before the first decided answer of the new formation.
+  Every row held in memory from that set is dropped before the event is
+  acknowledged, and read again. An open transaction that read from it is refused at
+  COMMIT with 1213, since what it saw may be gone.
+- **`founded_over`**: all of memory is dropped, then opened again.
+- **The hand-over** of a former member's decided values: shown to an operator,
+  none applied.
+- **`set_moving`** changes nothing: a commit goes to whichever formation is open.
+- **The standing hold**, for any member and all of Kvasir's data, is placed at the
+  `member` event with the cause founded. An operator ends it for one member. Until
+  then the sets that lost a majority wait, and the rest re-form by consent.
+
+## A node's start
+
+| State | What a client meets |
+|---|---|
+| not founded, no store | not served; the log and Status name the command |
+| member, majority in reach | as now: the catalog and the ranges read, then listening |
+| member, cut off, restarted | listens after reading the catalog locally; each call as in the table above |
+| stores lost | listens; the lost data refused by name |
+
+Today `Opening` reads every range strictly before the node listens, and gives up
+after 30 tries. That has to become: read the catalog, listen, read a range when it
+is first asked for.
+
+## What goes
+
+`server::Storage`'s replica set of itself; the adverts in a local map; numbered
+table ids and their counter; `Locate`; `SlotRanges` reading the catalog to find
+which ranges a slot holds, if the record can name the ranges it laid in.
+
+## Red tests, over the fake, before the code
+
+1. A row commit on an absent range writes nothing.
+2. An absent range the catalog names is refused as lost, on SELECT, INSERT and at
+   opening; one it does not name is 1146.
+3. A commit laid before a DROP finishes; one after it is refused.
+4. Two nodes make one name: one wins, and the loser leaves no range behind.
+5. A left-over `making` row: the cleaner and the slow maker, both ways round.
+6. `change_pending` clears before the deadline: the statement succeeds. It does
+   not: 1297 at the deadline and not before.
+7. `directory_recovering`: rows commit, a default CREATE TABLE commits, one with
+   its own count is refused.
+8. Not founded: no statement is served.
+9. Cut off and restarted: signs in, an opted-in read answers, a commit is refused
+   at once.
+10. `set_reformed`: no row from before it is served after it.
+11. The same on one node and on three (the maintainer's word of 2026-12-25).
+
+## Order
+
+1. The absent range, and birth in CREATE TABLE. It is right on today's Dannan too.
+2. Random identities.
+3. Refusals by name, and `change_pending`.
+4. Start: the catalog first, ranges when asked for.
+5. The register tables, events and hold, over fakes until Dannan's step 7.
+6. Splits.
