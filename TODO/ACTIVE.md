@@ -895,6 +895,20 @@ that `LedgerTables` must not read the catalog and `Opening` runs again):
 - `table_not_read` names the catalog without looking in it: 1297 "Got temporary error 1
   'the catalog cannot be read now (why)' from Kvasir" when it is unavailable, and 1812
   for `mysql`.`tables` when it is lost, the table MySQL keeps its own definitions in.
+- A table whose maker is still finishing (found by reading, 2026-12-26). The catalog
+  read again can come before the commit of a CREATE TABLE is finished here, in two ways.
+  It defines the table, which is marked unread, and the finish then puts the commit's
+  own rows beside what the range is read to hold. Or it does not define it yet, though
+  a counter already holds it here, so it is dropped; the finish leaves the writes out
+  and makes the table, which is then served as an empty one. So in the store: a table a
+  commit makes, that is marked unread or whose writes were left out of that commit, is
+  left unread with nothing held, and is read from its range. Two red tests in
+  `TxnStore`, before `open_catalog`.
+- `Opening` no longer needs the `Catalog`: `open_catalog` decodes what was read. An
+  absence read under an old marking makes no catalog; it is read again. A read that was
+  forgotten uses up none of the opening's tries, as nothing failed.
+- `ClusterEvents` for a node of one, which tells nothing, is a member of `server::Node`
+  declared before `_storage`.
 
 ### Dannan's contract 2, first headers (2026-12-26)
 
