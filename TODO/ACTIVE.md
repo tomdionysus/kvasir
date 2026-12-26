@@ -164,10 +164,8 @@ Nothing is built or run against it yet. In order, waiting on nobody:
 5. Then out with the single-member wiring in `server::Storage`: the replica set
    of itself, and adverts kept in a local map.
 
-**Asked, open** (with the coordinator, 2026-12-26): that draft 4g and the transaction
-record's header keep a reader's push of a pending record (Decisions, "Kvasir on draft
-4g"). The coordinator sent it to Dannan as written, all three points (2026-12-26);
-Dannan's answer is awaited. Item 3 does not wait on it; the cross-node snapshot reads do.
+**Asked, open:** nothing. The reader's push of a pending transaction record is in draft
+4g as Kvasir meant it (its section 5, entry 111; Decisions, "Kvasir on draft 4g").
 
 **Not built until its model passes:** the change over several keys of one set
 (the paper's 4.7), which is Dannan's engine-laid `transact()`. Kvasir does not call it.
@@ -747,6 +745,20 @@ later; no needless round trip; nothing needs all members. What they mean here:
 - One transaction may name registers in any slots of any spaces (draft 4g), so a DDL
   commit may cover the catalog, the default tables and a table with its own replica
   count. The sweep must end before a space that holds lays, or the record, is ended.
+- Entries 89 to 114 (the file whose sha256 begins bfea9e73): no objection, no
+  condition; the push is in the text. "Above the floors its lays were told" is met by
+  `after`, which Kvasir's coordinator raises to the highest floor a lay answered.
+- `no_entry` for Kvasir's one fixed domain means waiting: a client gets 1297 with the
+  reason by name, the admin API 503, and the opening goes on at the event that tells
+  the identity has arrived. Never an absent range, which would make a second catalog,
+  nor a lost table (1812). Owed with the adapter over contract 2, red first.
+- Administrators are to be kept as cluster data, in the merged space Dagda's adapter
+  gives the kit's `UserStore`, break-glass staying on the node (told to the
+  coordinator). Why: `admin.users` is a node's configuration, so who may sign in would
+  differ from node to node. MySQL accounts and grants stay in Kvasir's own tables.
+- Any end of a wait after a change was sent is `timed_out` with `not_known`, a
+  shutdown's too: the adapter answers `unknown` for it, and `refused` or `unavailable`
+  only where nothing was sent.
 - Kvasir's own work, not the engine's: how long versions are kept for open
   snapshots, and a snapshot recent enough to hold what other nodes have acknowledged.
 
