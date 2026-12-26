@@ -785,9 +785,12 @@ later; no needless round trip; nothing needs all members. What they mean here:
 - The connection: `CommandStep::reading` beside `committing`, `CommandPhase::table_needed()`
   and `table_answered()`; `Tables&` joins the node's services beside the commits. The
   error names the table, looked up in the catalog by its identity.
-- Written so far in `build/wt-start` (uncompiled): the store's and the reader's red
-  tests with stubs. Then the session's, the command phase's, the connection's, the
-  opening's and the storage's; then the code.
+- Written so far in `build/wt-start` (two WIP commits to 2785f27, uncompiled): the red
+  tests of the store, the reader, the session, the command phase and the connection,
+  with stubs. Next the opening's and the storage's; then the code.
+- The errors' words: 1812 "Tablespace is missing for table `d`.`t`."; 1297 "Got
+  temporary error 1 'the rows of `d`.`t` cannot be read now (<why>)' from Kvasir". Both
+  numbers and SQLSTATEs are still to be checked in the 8.4 error reference.
 - A catalog that cannot be read still refuses the start, until a cut-off member can
   read it from its own disk (Dannan's and Dagda's 4f line).
 
