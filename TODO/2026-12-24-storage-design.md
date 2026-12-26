@@ -6,6 +6,12 @@ This says how the server moves off its own memory, in what order, and what
 must be seen to fail first. The design it serves is
 `2026-11-15-kvasir-design.md` ("Storage", "One truth").
 
+Since 2026-12-26 the cluster under it is Dannan's cluster design (draft 4f and
+4g), and `2026-12-26-cluster-map.md` says how Kvasir falls on it: spaces,
+identities, events, a node's start, refusals. Where the two differ, that wins;
+this one stays the design of the node's own half (the Store, the commit's three
+parts, the ledger, DDL, the opening).
+
 ## Where it starts
 
 - The server commits to `txn::Store` and `catalog::Catalog`, two structures in
@@ -151,8 +157,8 @@ must be seen to fail first. The design it serves is
    milliseconds are the stamp, as the simulator's), a schedule and a logger. It
    owns, in this order: `SlotRanges`, `CrossRangeCommitter`,
    the proposers, one a range, made when first asked for, `RangesLedger`,
-   `Store`, `Catalog`, `LedgerCommits`, `LedgerTables` and `Opening`. `stop()` stops the
-   opening, the tables, the commits, then the proposers, and it is destroyed when its executor runs nothing more.
+   `Store`, `Catalog`, `LedgerCommits`, `LedgerTables`, `Opening` and `Sweeper`. `stop()`
+   stops the opening, the sweeper, the tables, the commits, then the proposers, and it is destroyed when its executor runs nothing more.
    `server::Alone` (`kvasir/server/alone.h`) is what a node of one has in a cluster's
    place, and the one place that knows it is alone: given the node's id and durability
    epoch and the `AcceptorStore` (a `MemoryStore` without a data directory, Dagda's
@@ -167,8 +173,9 @@ must be seen to fail first. The design it serves is
    rows committed, the composition destroyed and made again over the same
    acceptors, and everything there; a store that may not vote is refused; a
    second table in a slot keeps apart from the first.
-7. **`fresh`** is given by an explicit first-start action by the operator, never
-   guessed from an empty directory: a missing mount looks the same.
+7. **A cluster is founded** by an explicit act of the operator, once, never guessed
+   from an empty directory: a missing mount looks the same. Any other node joins (the
+   cluster map, a node's start).
 
 ## DDL as commits
 
@@ -314,8 +321,8 @@ half (c29f646) and `LedgerCommits` over a fake ledger (`txn/ledger.h`,
   function from a table to its `Range` (one range a table: the rows' keys do
   not name the table), one from a range to this node's one `RangeProposer` for
   it (the composition root makes and keeps them, since a node runs one
-  `StampedCommitter` a range), the `CrossRangeCommitter`, the agreement and
-  `Locate`. A commit in one range goes to its proposer, a wider one to the
+  `StampedCommitter` a range), the `CrossRangeCommitter` and the registers
+  (`txn::Registers`, which know who serves a slot). A commit in one range goes to its proposer, a wider one to the
   cross-range committer. A read asks every range at once, strictly; an intent
   on a row asked for is finished and all of it read again, up to 8 times; one
   still live, or a range that does not answer, is "not to be had now". Absent
@@ -364,21 +371,12 @@ half (c29f646) and `LedgerCommits` over a fake ledger (`txn/ledger.h`,
 
 ## The order
 
-1. **Versions.** Commits that touch two tables need `CrossRangeCommitter`, so
-   Dannan 0.16.0 (develop until tagged), while Dagda's develop is built on
-   0.15.0. Dagda's branch `feature/dannan-0160` (c32134309, 2026-12-23) holds
-   its develop on Dannan 0.16.0; its whole suite passes on that commit
-   (Dagda's word, 2026-12-24). Link its shared prefix read-only (in
-   since 2026-12-24),
-   `/root/dagda-0160/dagda-prefix/usr` on the build machines (a COMMIT file
-   beside it), on Dannan 5ad4c7ea in `/root/dagda-0160/prefix/usr`; it tells us
-   before either is rebuilt.
-   Read `durable_store.h` on that branch, not on develop. The interface is
-   expected to hold; **the file format is not fixed before the tag**, so no
-   data is kept across a pin, and a change to how a kept delta is checked may
-   come (Dannan's chained Codec call). Nothing merges before both tags, and
-   Dagda's is held until its keep-both is in (ACTIVE.md, Decisions).
-2. **Stage 1, one node**, tests first:
+1. **Versions.** Nothing is pinned before the tags of Dannan's and Dagda's draft-4f
+   lines, which replace 0.16.0 and 0.9.0 as releases. Until then the code is built on
+   Dannan's develop at 92b859af, over `MemoryStore`. Stage 1 waits besides for the
+   Dagda that keeps the stamp floor (planned for 0.10.0); its **file format is not
+   fixed before its tag**, so no data is kept across a pin.
+2. **Stage 1, a disk under each node**, tests first, on one node and on three:
    - *the kill schedules*, on Dannan's simulated disk, which crashes at a named
      point: killed before the commit's sync, after the sync and before the
      answer, and after the answer; and between the parts of a commit on two
