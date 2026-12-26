@@ -70,7 +70,8 @@ Storage::Storage(Parts parts)
       _opening(_ledger, _rows, {}, _parts.schedule,
                {[this] { return _parts.events.waiting(); }, [this] { return _parts.events.lost(home(catalog::catalog_table).slot); },
                 [this](const std::string& why) { _parts.log.warn("waiting for the cluster: " + why); }, [this] { return _parts.events.cut_off(); },
-                [this](const std::string& why) { _parts.log.warn("cut off: the catalog is the one this node last held, and may be old: " + why); }}) {
+                [this](const std::string& why) { _parts.log.warn("cut off: the catalog is the one this node last held, and may be old: " + why); },
+                [this](txn::ClusterEvents::Held held) { _parts.events.hold_seats(_parts.executor, std::move(held)); }}) {
   _agreement.serve(space, space, _parts.acceptors);
 }
 

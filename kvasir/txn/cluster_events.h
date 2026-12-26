@@ -7,6 +7,7 @@
 
 #pragma once
 
+#include <boost/asio/any_io_executor.hpp>
 #include <cstdint>
 #include <functional>
 #include <optional>
@@ -15,7 +16,8 @@
 #include "dannan/agree/caspaxos.h"
 #include "dannan/contract/completion.h"
 
-// What the cluster tells a node about the sets that hold its ranges.
+// What the cluster tells a node about the sets that hold its ranges, and the one
+// thing a node asks of it for them.
 //
 // waiting(), cut_off() and lost() answer what stands when an event is told, or later.
 //
@@ -58,6 +60,14 @@ class ClusterEvents {
   // What the set of `slot` was formed again without, ever, for a person; nothing
   // when it has lost nothing. So a range not found there may have been lost.
   virtual std::optional<std::string> lost(dannan::agree::Slot slot) const = 0;
+
+  // `refused` says why, for a person, or nothing once the hold stands.
+  using Held = std::function<void(std::optional<std::string> refused)>;
+  // Places the standing hold: no set of Kvasir's that may lose something by it is
+  // formed again without a member's own answer, whichever member is gone, until an
+  // operator ends the hold for that one. Placed already, it is not placed twice.
+  // `held` is posted to `executor`, within a deadline of the port's own.
+  virtual void hold_seats(boost::asio::any_io_executor executor, Held held) = 0;
 };
 
 }  // namespace kvasir::txn

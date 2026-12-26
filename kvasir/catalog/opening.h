@@ -67,6 +67,8 @@ class Opening {
     std::function<std::optional<std::string>()> cut_off;
     // Told, with why, that the catalog opened is the one held here.
     std::function<void(const std::string& why)> old;
+    // Has every member's seats held (txn::ClusterEvents::hold_seats); never told inline.
+    std::function<void(std::function<void(std::optional<std::string> refused)> held)> hold;
   };
   // Nothing when the store is open, otherwise why it is not; the catalog then
   // stays marked unread, and is never taken for an empty one.

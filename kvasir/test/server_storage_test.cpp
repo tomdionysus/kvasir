@@ -8,6 +8,7 @@
 #include <gtest/gtest.h>
 
 #include <algorithm>
+#include <boost/asio/post.hpp>
 #include <chrono>
 #include <functional>
 #include <map>
@@ -101,6 +102,11 @@ struct FakeEvents final : txn::ClusterEvents {
     const auto found = losses.find(slot);
     return found == losses.end() ? std::nullopt : std::optional(found->second);
   }
+  void hold_seats(boost::asio::any_io_executor executor, Held held) override {
+    ++holds;
+    boost::asio::post(executor, [held = std::move(held)] { held(std::nullopt); });
+  }
+  size_t holds = 0;
   std::optional<std::string> waits_for;
   std::map<Slot, std::string> losses;
   size_t subscriptions = 0;
@@ -509,6 +515,14 @@ TEST(ServerStorage, ANodeWhoseCatalogWasLostDoesNotOpen) {
   EXPECT_EQ(b.start(), "the catalog is lost: its seats were lost");
   b.events.losses = {{Storage::home(catalog::catalog_table).slot + 1, "another's were"}};
   EXPECT_EQ(b.start(), std::nullopt);
+}
+
+TEST(ServerStorage, TheSeatsAreHeldAtTheFirstStartAlone) {
+  Bed b;
+  ASSERT_EQ(b.start(), std::nullopt);
+  EXPECT_EQ(b.events.holds, 1u);
+  ASSERT_EQ(b.start(), std::nullopt);
+  EXPECT_EQ(b.events.holds, 1u);
 }
 
 TEST(ServerStorage, ANodeNotFoundedWaitsAndOpensOnceItIs) {

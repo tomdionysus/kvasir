@@ -97,7 +97,14 @@ struct Bed : txn::Ledger {
   }
   Opening::Cluster cluster() {
     return {[this] { return waiting; }, [this] { return lost; }, [this](const std::string& why) { waits.push_back(why); }, [this] { return cut_off; },
-            [this](const std::string& why) { old.push_back(why); }};
+            [this](const std::string& why) { old.push_back(why); },
+            [this](std::function<void(Refused)> held) {
+              ++holds;
+              posted.push_back([this, held = std::move(held)] {
+                if (while_holding) while_holding();
+                held(unheld);
+              });
+            }};
   }
   Refused open(Opening::Settings settings = {}) {
     Opening opening(*this, store, settings, pauses.schedule(), cluster());
@@ -138,6 +145,10 @@ struct Bed : txn::Ledger {
   size_t asked_held = 0;
   // Each time it was opened on that one.
   std::vector<std::string> old;
+  // Why the members' seats are not held, or nothing; and what happens meanwhile.
+  Refused unheld;
+  std::function<void()> while_holding;
+  size_t holds = 0;
   dannan::test::HandSchedule pauses;
 };
 
@@ -190,6 +201,85 @@ TEST(CatalogOpening, ACatalogThatCannotBeMadeRefusesTheOpening) {
   b.birth = nullptr;
   b.born = txn::Ledger::Answer::unavailable;
   EXPECT_EQ(b.open({.tries = 3}), "cannot read the catalog: tried 3 times");
+}
+
+// Until there is a catalog there is no table, so none was ever without the hold: not
+// even where the founding node went between the two.
+TEST(CatalogOpening, TheSeatsAreHeldBeforeTheCatalogIsMade) {
+  Bed b;
+  b.while_holding = [&b] { EXPECT_EQ(b.births, 0U); };
+  EXPECT_EQ(b.open(), std::nullopt);
+  EXPECT_EQ(b.holds, 1U);
+  EXPECT_EQ(b.births, 1U);
+}
+
+// An operator may have ended it.
+TEST(CatalogOpening, ACatalogThatIsThereHasNoHoldPlacedAgain) {
+  Bed b;
+  b.define("d", "t", 3);
+  EXPECT_EQ(b.open(), std::nullopt);
+  EXPECT_EQ(b.holds, 0U);
+}
+
+TEST(CatalogOpening, WhileTheSeatsAreNotHeldNoCatalogIsMade) {
+  Bed b;
+  b.unheld = "no answer in time";
+  EXPECT_EQ(b.open({.tries = 3}), "cannot read the catalog: tried 3 times");
+  EXPECT_EQ(b.births, 0U);
+  EXPECT_EQ(b.holds, 2U);
+  EXPECT_EQ(b.waits, std::vector<std::string>{"the members' seats are not held: no answer in time"});
+}
+
+TEST(CatalogOpening, AHoldRefusedForAClusterNotThereYetIsAskedForWhenItIs) {
+  Bed b;
+  b.unheld = "not a member";
+  b.while_holding = [&b] { b.waiting = "joining"; };
+  Opening opening(b, b.store, {.tries = 2}, b.pauses.schedule(), b.cluster());
+  size_t told = 0;
+  Refused refused;
+  opening.open([&](Refused why) {
+    ++told;
+    refused = std::move(why);
+  });
+  b.run();
+  EXPECT_EQ(told, 0U);
+  EXPECT_EQ(b.pauses.ever(), 0U);
+  EXPECT_EQ(b.births, 0U);
+  EXPECT_EQ(b.waits, std::vector<std::string>{"joining"});
+  b.unheld = std::nullopt;
+  b.while_holding = nullptr;
+  b.waiting = std::nullopt;
+  opening.wake();
+  b.run();
+  EXPECT_EQ(told, 1U);
+  EXPECT_EQ(refused, std::nullopt);
+  EXPECT_EQ(b.holds, 2U);
+  EXPECT_EQ(b.births, 1U);
+}
+
+// Its set was formed again after the read that found none: that read is worth nothing.
+TEST(CatalogOpening, ACatalogForgottenAsTheSeatsAreHeldIsReadBeforeItIsMade) {
+  Bed b;
+  b.while_holding = [&b] {
+    b.store.forget_table(catalog_table);
+    b.lost = "two of three seats lost";
+  };
+  EXPECT_EQ(b.open(), "the catalog is lost: two of three seats lost");
+  EXPECT_EQ(b.births, 0U);
+  EXPECT_EQ(b.asked.size(), 2U);
+  EXPECT_EQ(b.pauses.ever(), 0U);
+}
+
+TEST(CatalogOpening, OneStoppedAsTheSeatsAreHeldMakesNoCatalog) {
+  Bed b;
+  Opening opening(b, b.store, {}, b.pauses.schedule(), b.cluster());
+  size_t told = 0;
+  opening.open([&](Refused) { ++told; });
+  b.while_holding = [&opening] { opening.stop(); };
+  b.run();
+  EXPECT_EQ(b.holds, 1U);
+  EXPECT_EQ(b.births, 0U);
+  EXPECT_EQ(told, 0U);
 }
 
 // Made again it would be an empty one, over tables whose commits were answered.

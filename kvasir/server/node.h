@@ -9,9 +9,12 @@
 
 #include <atomic>
 #include <boost/asio/io_context.hpp>
+#include <boost/asio/post.hpp>
 #include <cstdint>
 #include <memory>
+#include <optional>
 #include <string>
+#include <utility>
 
 #include "dannan/contract/time_source.h"
 #include "dannan/crypto/ports.h"
@@ -95,6 +98,10 @@ class Node {
     std::optional<std::string> waiting() const override { return std::nullopt; }
     std::optional<std::string> cut_off() const override { return std::nullopt; }
     std::optional<std::string> lost(dannan::agree::Slot) const override { return std::nullopt; }
+    // There is no other member to wait for.
+    void hold_seats(boost::asio::any_io_executor executor, Held held) override {
+      boost::asio::post(executor, [held = std::move(held)] { held(std::nullopt); });
+    }
   };
   NoEvents _events;
   Storage _storage;
