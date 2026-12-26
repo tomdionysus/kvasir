@@ -132,10 +132,13 @@ Nothing is built or run against it yet. In order, waiting on nobody:
    queue to end, then builds and runs the named tests once on each; logs
    `build/start-red.log` and `start-green.log`. Change no code in either worktree until
    both are copied over. Next: read both, mend, put it on the feature branch after the
-   refusals, remove both worktrees; bring the storage design's "Opening" into line.
-4. Red tests from the paper's text over the fake: not founded; cut off, and a
+   refusals, remove both worktrees. The storage design's "Opening" and the map are in
+   line with it (356cf63, on top of the code in `build/wt-start`; papers only).
+4. Next to write, in a new worktree on 356cf63, red tests first: a set re-formed
+   (Decisions, "A set re-formed, its shape"), the rows' tables before the catalog.
+   Then the other red tests from the paper's text over the fake: not founded; cut off, and a
    cut-off member that restarts must serve; `directory_recovering` stopping only
-   what needs a birth or an ending; `set_reformed` before the first answer; the standing hold
+   what needs a birth or an ending; the standing hold
    and its end for one member.
 5. Then out with the single-member wiring in `server::Storage`: the replica set
    of itself, and adverts kept in a local map.
@@ -801,6 +804,37 @@ later; no needless round trip; nothing needs all members. What they mean here:
   numbers and SQLSTATEs are still to be checked in the 8.4 error reference.
 - A catalog that cannot be read still refuses the start, until a cut-off member can
   read it from its own disk (Dannan's and Dagda's 4f line).
+
+### A set re-formed, its shape (2026-12-26, Kvasir's own; nothing written)
+
+What Kvasir does at `set_reformed`: the rows it holds from that set may include some
+the cluster has lost, so none of them may be served or built on.
+
+- `Store::forget_table`: what is held of a table goes (rows, versions, names, counters),
+  and it is marked unread, so the next statement that needs it reads it again, as at a
+  start. No second way of reading is made.
+- Every open transaction that used the table is refused with 1213, one that only read
+  it without a lock too, since what it saw may be gone. So the store notes the
+  tables each transaction has read; today it knows only those it holds locks in.
+- It is refused at its next use of that table as well as at COMMIT, and rolled back
+  whole. Why not only at COMMIT, as the map says: under REPEATABLE READ it would
+  otherwise read the table again and be shown two states of it in one transaction.
+- A commit already handed over is left to its decision: the register checks the stamps
+  it expected. When it ends, its writes to a forgotten table are left out of memory
+  and the table is forgotten again. Why: a read made before the decision may already
+  have filled the table without that commit, and an acknowledged row would be missing.
+- So a read is of one marking. A table is marked with a number, `open_table` is given the
+  number its read began under, and fills nothing when the table was marked again since;
+  `LedgerTables` then reads again. Without it a read begun before the re-form could put
+  the lost rows back.
+- The event is acted on as it is delivered, on the storage's executor. Dannan delivers it
+  before the first decided answer of the new formation, so nothing newer is dropped.
+- The tables concerned are those whose range is in the slot the event names.
+- The catalog's own set re-formed, and `founded_over`: everything is forgotten and the
+  catalog read again. Second, since it needs one more thing: the tables of the catalog
+  just read must be marked unread before any statement can see their definitions, or
+  one new here would be taken for empty. `LedgerTables` must not read the catalog by
+  itself for that reason.
 
 ### Dannan's contract 2, first headers (2026-12-26)
 
