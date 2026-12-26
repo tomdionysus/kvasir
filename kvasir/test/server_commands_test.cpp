@@ -973,7 +973,7 @@ TEST(ServerCommands, AStatementWaitsForATableToBeRead) {
     EXPECT_TRUE(phase.wait([] {}).out.empty());
     EXPECT_TRUE(phase.give_up().out.empty());
     EXPECT_TRUE(phase.commit_answered(txn::Commits::Answer::committed).out.empty());
-    c.rows.open_table(id, {{id, "k", 7, txn::Row{"5"}, {}}}, {}, {});
+    c.rows.open_table(id, c.rows.marking(id).value_or(0), {{id, "k", 7, txn::Row{"5"}, {}}}, {}, {});
     step = phase.table_answered(txn::Tables::Answer::read);
     EXPECT_FALSE(step.waiting);
     // The count, the column, the row and the end.

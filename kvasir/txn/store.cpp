@@ -706,7 +706,7 @@ void Store::create_table(TableId table) {
 
 void Store::mark_unread(TableId table) {
   dannan::contract::Lock lock(_mutex);
-  _unread.insert(table);
+  _unread[table] = ++_last_marking;
 }
 
 bool Store::is_unread(TableId table) const {
@@ -714,11 +714,21 @@ bool Store::is_unread(TableId table) const {
   return _unread.contains(table);
 }
 
+std::optional<uint64_t> Store::marking(TableId table) const {
+  dannan::contract::Lock lock(_mutex);
+  const auto found = _unread.find(table);
+  return found == _unread.end() ? std::nullopt : std::optional(found->second);
+}
+
+void Store::forget_table(TableId) {}
+
+std::vector<TableId> Store::tables() const { return {}; }
+
 void Store::refuse_unread(TableId table) const {
   if (_unread.contains(table)) throw TableUnread(table);
 }
 
-bool Store::open_table(TableId table, std::vector<AgreedRow> rows, std::vector<AgreedName> names, const std::vector<Counters>& counters) {
+bool Store::open_table(TableId table, uint64_t, std::vector<AgreedRow> rows, std::vector<AgreedName> names, const std::vector<Counters>& counters) {
   dannan::contract::Lock lock(_mutex);
   if (_unread.erase(table) == 0) return false;
   // Made and written before any commit counted here, so every snapshot sees it.

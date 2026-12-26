@@ -61,6 +61,14 @@ class TableUnread : public std::runtime_error {
   TableId _table;
 };
 
+// Thrown by whatever would read or change, for a transaction, a table forgotten
+// since that transaction used it (Store::forget_table), before it changed anything:
+// what it saw may be gone, so it is to be rolled back whole.
+class TransactionRefused : public std::runtime_error {
+ public:
+  explicit TransactionRefused(TableId table) : std::runtime_error("table " + table.text() + " was forgotten since the transaction used it") {}
+};
+
 // One transaction's state. Belongs to one session; the store reads and
 // changes it only under its own lock, through the calls below.
 class Transaction {
@@ -112,7 +120,8 @@ class Store {
   void take_snapshot(Transaction& t, bool fresh);
   // Makes its writes visible, as one commit, and frees its locks. False, and
   // everything it wrote dropped as rollback() does, when a table it wrote or
-  // held locks in was dropped since: no part of it is kept without the rest.
+  // held locks in was dropped since, or one it used was forgotten: no part of it is
+  // kept without the rest.
   [[nodiscard]] bool commit(Transaction& t);
 
   // The same commit in two halves, for one decided elsewhere (the range's
@@ -162,8 +171,9 @@ class Store {
   // false.
   [[nodiscard]] std::optional<Prepared> prepare(Transaction& t);
   // Decided, at `stamp`: its writes become visible as one commit and its
-  // locks go. A table dropped since it was prepared stays gone; the rest of
-  // the commit stands.
+  // locks go. A table dropped since it was prepared stays gone, and one forgotten
+  // is forgotten again, since it may have been read before this was decided; the
+  // rest of the commit stands.
   void finish(Transaction& t, uint64_t stamp);
   // A row, or a unique name, as the agreement was read to hold it: the stamp it
   // was written at, and the row or the key it holds (none: absent or deleted).
@@ -188,7 +198,8 @@ class Store {
   // counters of its tables rise to those read, and never fall. Of the tables it
   // was to make or drop, those in `absent` were read not to be there and the rest
   // to be: nothing but `t` makes a table of that identity, so it was made, or
-  // dropped, accordingly. A table dropped since stays gone.
+  // dropped, accordingly. A table dropped since stays gone, and one forgotten is
+  // forgotten again.
   void settle(Transaction& t, std::vector<AgreedRow> rows, std::vector<AgreedName> names, const std::vector<Counters>& counters = {},
               const std::vector<TableId>& absent = {});
   // Drops its writes and frees its locks.
@@ -304,11 +315,22 @@ class Store {
   // TableUnread, never taken for an empty table's.
   void mark_unread(TableId table);
   bool is_unread(TableId table) const;
+  // Which marking the table stands under, taken before it is read for
+  // open_table(); nothing when it is not marked. No two are the same.
+  std::optional<uint64_t> marking(TableId table) const;
   // A table marked unread is made as the agreement was read to hold all of it:
-  // `rows`, `names` and `counters` are that table's. Every snapshot sees it,
-  // those taken before it was read too. False, and nothing done, when it is not
-  // marked: it was read already, or dropped while it was.
-  bool open_table(TableId table, std::vector<AgreedRow> rows, std::vector<AgreedName> names, const std::vector<Counters>& counters);
+  // `rows`, `names` and `counters` are that table's, asked for under `marking`.
+  // Every snapshot sees it, those taken before it was read too. False, and nothing
+  // done, when it does not stand under that marking: it was read already, dropped, or
+  // marked again since, and then what was read may be what the cluster has lost.
+  bool open_table(TableId table, uint64_t marking, std::vector<AgreedRow> rows, std::vector<AgreedName> names, const std::vector<Counters>& counters);
+  // The cluster may have lost some of what is held of the table: all of it goes, and
+  // the table is marked unread. Every transaction that has used it, by a lock or by
+  // a read alone, is refused (TransactionRefused, commit()); one already prepared is
+  // left to its decision. Nothing for a table neither held nor marked.
+  void forget_table(TableId table);
+  // Every table held or marked unread.
+  std::vector<TableId> tables() const;
   // Whether `t` may read the table: false when its snapshot is older than the
   // table. A transaction with no snapshot may.
   bool readable(const Transaction& t, TableId table) const;
@@ -418,7 +440,8 @@ class Store {
   std::map<uint64_t, Waiting> _waits DANNAN_GUARDED_BY(_mutex);
   std::map<TableId, Rows> _tables DANNAN_GUARDED_BY(_mutex);
   // There, and not in `_tables`: what they hold is not known here.
-  std::set<TableId> _unread DANNAN_GUARDED_BY(_mutex);
+  std::map<TableId, uint64_t> _unread DANNAN_GUARDED_BY(_mutex);
+  uint64_t _last_marking DANNAN_GUARDED_BY(_mutex) = 0;
   // Lock name to the transactions holding it.
   std::map<std::string, Holders> _locks DANNAN_GUARDED_BY(_mutex);
   std::vector<RangeLock> _ranges DANNAN_GUARDED_BY(_mutex);

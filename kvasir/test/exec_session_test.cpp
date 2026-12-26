@@ -4847,7 +4847,7 @@ struct UnreadBed : CommitBed {
     rows.drop_table(id);
     rows.mark_unread(id);
   }
-  void read() { EXPECT_TRUE(rows.open_table(id, {{id, "k1", 7, txn::Row{"1"}, {}}, {id, "k2", 7, txn::Row{"2"}, {}}}, {}, {})); }
+  void read() { EXPECT_TRUE(rows.open_table(id, rows.marking(id).value_or(0), {{id, "k1", 7, txn::Row{"1"}, {}}, {id, "k2", 7, txn::Row{"2"}, {}}}, {}, {})); }
   bool unread(const std::string& sql) {
     try {
       ask(sql);
@@ -4917,6 +4917,44 @@ TEST(ExecSessionUnread, ATransactionGoesOnWithATableReadLate) {
   EXPECT_EQ(row(b.ask("SELECT COUNT(*) FROM other")), std::vector<std::string>{"1"});
   EXPECT_TRUE(b.waits("COMMIT"));
   b.decide();
+}
+
+// What it read of the table may be gone: the whole of it is rolled back, as a
+// deadlock's victim is, and the client runs it again.
+TEST(ExecSessionUnread, ATransactionThatReadAForgottenTableIsRolledBackAtItsNextUse) {
+  UnreadBed b;
+  b.read();
+  b.ask("BEGIN");
+  b.ask("INSERT INTO other VALUES (1)");
+  b.ask("SELECT * FROM t");
+  b.rows.forget_table(b.id);
+  try {
+    b.ask("SELECT * FROM t");
+    ADD_FAILURE() << "not refused";
+  } catch (const SqlError& e) {
+    EXPECT_EQ(e.code(), 1213);
+    EXPECT_EQ(e.sqlstate(), "40001");
+  }
+  EXPECT_EQ(row(b.ask("SHOW WARNINGS")).at(1), "1213");
+  EXPECT_EQ(row(b.ask("SELECT COUNT(*) FROM other")), std::vector<std::string>{"0"});
+  // No transaction is open: this one is its own, and the table is read first.
+  EXPECT_TRUE(b.waits("INSERT INTO other VALUES (1)"));
+  b.decide();
+  EXPECT_TRUE(b.unread("SELECT * FROM t"));
+}
+
+TEST(ExecSessionUnread, ATransactionThatOnlyReadAForgottenTableIsRefusedAtCommit) {
+  UnreadBed b;
+  b.read();
+  b.ask("BEGIN");
+  b.ask("SELECT * FROM t");
+  b.rows.forget_table(b.id);
+  try {
+    b.ask("COMMIT");
+    ADD_FAILURE() << "not refused";
+  } catch (const SqlError& e) {
+    EXPECT_EQ(e.code(), 1213);
+  }
 }
 
 TEST(ExecSessionUnread, ATableThatCannotBeReadIsAnsweredByName) {

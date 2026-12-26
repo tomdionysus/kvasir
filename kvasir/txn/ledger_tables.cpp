@@ -46,11 +46,12 @@ void LedgerTables::more() {
     reading.queued = false;
     reading.out = true;
     ++_out;
-    _ledger.read_table(table, [this, table](std::optional<Ledger::Agreed> agreed) { took(table, std::move(agreed)); });
+    const auto marking = _store.marking(table).value_or(0);
+    _ledger.read_table(table, [this, table, marking](std::optional<Ledger::Agreed> agreed) { took(table, marking, std::move(agreed)); });
   }
 }
 
-void LedgerTables::took(TableId table, std::optional<Ledger::Agreed> agreed) {
+void LedgerTables::took(TableId table, uint64_t marking, std::optional<Ledger::Agreed> agreed) {
   --_out;
   if (_stopped) return;
   auto& reading = _readings.at(table);
@@ -70,7 +71,7 @@ void LedgerTables::took(TableId table, std::optional<Ledger::Agreed> agreed) {
   }
   if (!agreed->absent.empty()) return finish(table, Answer::lost);
   // Whether it did or not: a table no longer unread is there or was dropped.
-  _store.open_table(table, std::move(agreed->rows), std::move(agreed->names), agreed->counters);
+  _store.open_table(table, marking, std::move(agreed->rows), std::move(agreed->names), agreed->counters);
   finish(table, Answer::read);
 }
 

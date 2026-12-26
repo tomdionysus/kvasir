@@ -67,7 +67,7 @@ class LedgerTables final : public Tables {
   void ask(TableId table, boost::asio::any_io_executor executor, Done done);
   void want(TableId table);
   void more();
-  void took(TableId table, std::optional<Ledger::Agreed> agreed);
+  void took(TableId table, uint64_t marking, std::optional<Ledger::Agreed> agreed);
   void finish(TableId table, Answer answer);
   void expire(TableId table, uint64_t asker);
   static void tell(Asker asker, Answer answer, const std::string& why);

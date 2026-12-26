@@ -794,7 +794,7 @@ TEST(ServerConnection, AStatementHasTheTableItNeedsRead) {
   before = packets(bed.transport->sent).size();
   ask();
   ASSERT_EQ(bed.tables.asked.size(), 2u);
-  bed.rows.open_table(id, {{id, "k", 7, txn::Row{"5"}, {}}}, {}, {});
+  bed.rows.open_table(id, bed.rows.marking(id).value_or(0), {{id, "k", 7, txn::Row{"5"}, {}}}, {}, {});
   bed.tables.answer(txn::Tables::Answer::read);
   bed.run();
   EXPECT_EQ(bed.sent_after(before).size(), 4u);

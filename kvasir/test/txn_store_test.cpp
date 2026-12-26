@@ -257,7 +257,7 @@ TEST(TxnStore, AnOpenedTableIsAsTheAgreementHeldIt) {
   Store s;
   s.mark_unread(1);
   EXPECT_TRUE(
-      s.open_table(1, {{1, "a", 700, row("a"), {"n"}}, {1, "gone", 0, std::nullopt, {}}}, {{1, "n", 600, "a"}, {1, "free", 0, std::nullopt}}, {{1, 9, 4}}));
+      s.open_table(1, s.marking(1).value_or(0), {{1, "a", 700, row("a"), {"n"}}, {1, "gone", 0, std::nullopt, {}}}, {{1, "n", 600, "a"}, {1, "free", 0, std::nullopt}}, {{1, 9, 4}}));
   // Of a deleted row nothing is kept.
   EXPECT_EQ(s.keys(1), 1u);
   auto t = s.begin();
@@ -314,7 +314,7 @@ TEST(TxnStore, WhateverTouchesAnUnreadTableIsRefusedByItsNumber) {
   }
   // None of it left a row, a lock or a counter behind.
   EXPECT_FALSE(t.has_writes());
-  EXPECT_TRUE(s.open_table(7, {}, {}, {}));
+  EXPECT_TRUE(s.open_table(7, s.marking(7).value_or(0), {}, {}, {}));
   auto other = s.begin();
   EXPECT_EQ(s.insert(other, 7, "a", {}, row("a"), nullptr), Store::Inserted::inserted);
   EXPECT_EQ(s.next_auto(7, 1), 1u);
@@ -328,7 +328,7 @@ TEST(TxnStore, ATableReadLateIsSeenByAnEarlierSnapshot) {
   s.mark_unread(2);
   auto t = s.begin();
   s.take_snapshot(t, false);
-  EXPECT_TRUE(s.open_table(2, {{2, "a", 700, row("a"), {}}}, {}, {}));
+  EXPECT_TRUE(s.open_table(2, s.marking(2).value_or(0), {{2, "a", 700, row("a"), {}}}, {}, {}));
   EXPECT_FALSE(s.is_unread(2));
   EXPECT_TRUE(s.readable(t, 2));
   EXPECT_EQ(values(s, t, 2), std::vector<std::string>{"a"});
@@ -338,19 +338,19 @@ TEST(TxnStore, ATableReadLateIsSeenByAnEarlierSnapshot) {
 // brings back a table dropped while it was out.
 TEST(TxnStore, OnlyATableStillUnreadIsOpened) {
   Store s;
-  EXPECT_FALSE(s.open_table(1, {{1, "a", 700, row("a"), {}}}, {}, {}));
+  EXPECT_FALSE(s.open_table(1, s.marking(1).value_or(0), {{1, "a", 700, row("a"), {}}}, {}, {}));
   EXPECT_EQ(s.keys(1), 0u);
   s.mark_unread(2);
-  EXPECT_TRUE(s.open_table(2, {{2, "a", 700, row("a"), {}}}, {}, {}));
+  EXPECT_TRUE(s.open_table(2, s.marking(2).value_or(0), {{2, "a", 700, row("a"), {}}}, {}, {}));
   auto t = s.begin();
   EXPECT_TRUE(s.remove(t, 2, "a"));
   EXPECT_TRUE(s.commit(t));
-  EXPECT_FALSE(s.open_table(2, {{2, "a", 700, row("a"), {}}}, {}, {}));
+  EXPECT_FALSE(s.open_table(2, s.marking(2).value_or(0), {{2, "a", 700, row("a"), {}}}, {}, {}));
   EXPECT_FALSE(s.latest(2, "a"));
   s.mark_unread(3);
   s.drop_table(3);
   EXPECT_FALSE(s.is_unread(3));
-  EXPECT_FALSE(s.open_table(3, {{3, "a", 700, row("a"), {}}}, {}, {}));
+  EXPECT_FALSE(s.open_table(3, s.marking(3).value_or(0), {{3, "a", 700, row("a"), {}}}, {}, {}));
   EXPECT_EQ(s.keys(3), 0u);
 }
 
@@ -362,6 +362,133 @@ TEST(TxnStore, AnUnreadTableIsDroppedByACommit) {
   s.unmake_table(t, 2);
   EXPECT_TRUE(s.commit(t));
   EXPECT_FALSE(s.is_unread(2));
+}
+
+// A set re-formed may have lost what was held of it: nothing of it is served
+// again until it is read again.
+TEST(TxnStore, AForgottenTableIsUnreadAndHoldsNothing) {
+  Store s;
+  auto t = s.begin();
+  s.insert(t, 1, "a", {"n"}, row("a"), nullptr);
+  s.insert(t, 2, "b", {}, row("b"), nullptr);
+  s.reserve_auto(1, 5, 3);
+  ASSERT_TRUE(s.commit(t));
+  s.forget_table(1);
+  EXPECT_TRUE(s.is_unread(1));
+  EXPECT_THROW(s.latest(1, "a"), TableUnread);
+  EXPECT_TRUE(s.latest(2, "b"));
+  EXPECT_TRUE(s.open_table(1, s.marking(1).value_or(0), {}, {}, {}));
+  EXPECT_EQ(s.keys(1), 0u);
+  EXPECT_EQ(s.next_auto(1, 1), 1u);
+  // Its unique name went with it.
+  auto later = s.begin();
+  EXPECT_EQ(s.insert(later, 1, "c", {"n"}, row("c"), nullptr), Store::Inserted::inserted);
+}
+
+TEST(TxnStore, ATableNeverHeardOfIsNotForgotten) {
+  Store s;
+  s.create_table(1);
+  s.mark_unread(2);
+  s.forget_table(3);
+  EXPECT_FALSE(s.is_unread(3));
+  EXPECT_EQ(s.tables(), (std::vector<TableId>{1, 2}));
+}
+
+// What it saw may be gone, though it took no lock on it.
+TEST(TxnStore, ATransactionThatReadAForgottenTableIsRefused) {
+  Store s;
+  s.create_table(1);
+  s.create_table(2);
+  auto reader = s.begin();
+  auto current = s.begin();
+  auto other = s.begin();
+  s.rows(reader, 1);
+  s.current(current, 1);
+  s.rows(other, 2);
+  s.insert(reader, 2, "r", {}, row("r"), nullptr);
+  s.insert(other, 2, "o", {}, row("o"), nullptr);
+  s.forget_table(1);
+  EXPECT_FALSE(s.commit(reader));
+  EXPECT_FALSE(s.prepare(current));
+  EXPECT_TRUE(s.commit(other));
+  EXPECT_FALSE(s.latest(2, "r"));
+  EXPECT_TRUE(s.latest(2, "o"));
+}
+
+// Else it would be shown two states of one table.
+TEST(TxnStore, ARefusedTransactionIsToldAtItsNextUseOfTheTable) {
+  Store s;
+  s.create_table(1);
+  auto t = s.begin();
+  s.rows(t, 1);
+  s.forget_table(1);
+  EXPECT_THROW(s.rows(t, 1), TransactionRefused);
+  ASSERT_TRUE(s.open_table(1, s.marking(1).value_or(0), {}, {}, {}));
+  EXPECT_THROW(s.rows(t, 1), TransactionRefused);
+  EXPECT_THROW(s.current(t, 1), TransactionRefused);
+  EXPECT_THROW(s.insert(t, 1, "a", {}, row("a"), nullptr), TransactionRefused);
+  EXPECT_THROW(s.update(t, 1, "a", "a", {}, row("a"), nullptr), TransactionRefused);
+  EXPECT_THROW(s.remove(t, 1, "a"), TransactionRefused);
+  EXPECT_THROW(s.lock_rows(t, 1, {"a"}, Store::LockMode::shared), TransactionRefused);
+  EXPECT_THROW(s.lock_range(t, 1, {}), TransactionRefused);
+  s.rollback(t);
+  // The next one reads the table as it is now.
+  auto next = s.begin();
+  EXPECT_TRUE(values(s, next, 1).empty());
+  EXPECT_TRUE(s.commit(next));
+}
+
+// A read begun before the set was re-formed could put the lost rows back.
+TEST(TxnStore, AReadFromBeforeATableWasForgottenFillsNothing) {
+  Store s;
+  s.mark_unread(1);
+  const auto before = s.marking(1);
+  ASSERT_TRUE(before);
+  s.forget_table(1);
+  EXPECT_FALSE(s.open_table(1, *before, {{1, "lost", 700, row("lost"), {}}}, {}, {}));
+  EXPECT_TRUE(s.is_unread(1));
+  ASSERT_TRUE(s.marking(1));
+  EXPECT_NE(s.marking(1), before);
+  EXPECT_TRUE(s.open_table(1, *s.marking(1), {{1, "kept", 700, row("kept"), {}}}, {}, {}));
+  EXPECT_EQ(s.latest_keys(1, ""), std::vector<std::string>{"kept"});
+}
+
+// The register decides it. The table was read again without it meanwhile, so it
+// is read once more: an acknowledged row must not be missing.
+TEST(TxnStore, ACommitDecidedAfterItsTableWasForgottenHasItReadAgain) {
+  for (const bool settled : {false, true}) {
+    SCOPED_TRACE(settled ? "settled" : "finished");
+    Store s;
+    s.create_table(1);
+    s.create_table(2);
+    auto t = s.begin();
+    s.insert(t, 1, "a", {}, row("a"), nullptr);
+    s.insert(t, 2, "b", {}, row("b"), nullptr);
+    ASSERT_TRUE(s.prepare(t));
+    s.forget_table(1);
+    ASSERT_TRUE(s.open_table(1, s.marking(1).value_or(0), {}, {}, {}));
+    if (settled) {
+      s.settle(t, {{1, "a", 900, row("a"), {}}, {2, "b", 900, row("b"), {}}}, {});
+    } else {
+      s.finish(t, 900);
+    }
+    EXPECT_TRUE(s.is_unread(1));
+    ASSERT_TRUE(s.latest(2, "b"));
+    EXPECT_EQ(s.latest(2, "b")->stamp, 900u);
+  }
+}
+
+// Dropped is not forgotten: nothing is left to be read again.
+TEST(TxnStore, ACommitDecidedAfterItsTableWasDroppedLeavesItGone) {
+  Store s;
+  s.create_table(1);
+  auto t = s.begin();
+  s.insert(t, 1, "a", {}, row("a"), nullptr);
+  ASSERT_TRUE(s.prepare(t));
+  s.forget_table(1);
+  s.drop_table(1);
+  s.finish(t, 900);
+  EXPECT_FALSE(s.is_unread(1));
 }
 
 std::vector<std::string> current_values(Store& s, Transaction& t, uint64_t table) {

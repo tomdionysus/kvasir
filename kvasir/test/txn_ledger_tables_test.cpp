@@ -167,6 +167,41 @@ TEST(LedgerTables, ATableDroppedWhileItIsReadDoesNotComeBack) {
   }
 }
 
+// Its set was re-formed while its read was out: what comes back is from before,
+// be it rows or their absence, and says nothing of what the cluster holds now.
+TEST(LedgerTables, ATableForgottenWhileItIsReadIsReadAgain) {
+  for (const bool found : {true, false}) {
+    SCOPED_TRACE(found);
+    Bed b;
+    b.store.mark_unread(3);
+    b.ask(3);
+    b.store.forget_table(3);
+    b.answer(0, found ? holding(3, "before") : absent(3));
+    EXPECT_TRUE(b.told.empty());
+    EXPECT_TRUE(b.store.is_unread(3));
+    // At once: nothing failed.
+    EXPECT_EQ(b.pauses.live(), 0u);
+    ASSERT_EQ(b.ledger.asked, (std::vector<TableId>{3, 3}));
+    b.answer(1, holding(3, "after"));
+    EXPECT_EQ(b.told, (Told{{Tables::Answer::read, ""}}));
+    EXPECT_EQ(b.store.latest_keys(3, ""), std::vector<std::string>{"after"});
+    EXPECT_EQ(b.live(), 0u);
+  }
+}
+
+TEST(LedgerTables, ATableForgottenWithNobodyWaitingIsNotReadAgain) {
+  Bed b;
+  b.store.mark_unread(3);
+  b.ask(3);
+  EXPECT_TRUE(b.deadlines.run_one());
+  b.run();
+  b.store.forget_table(3);
+  b.answer(0, holding(3, "before"));
+  EXPECT_TRUE(b.store.is_unread(3));
+  EXPECT_EQ(b.ledger.asked.size(), 1u);
+  EXPECT_EQ(b.live(), 0u);
+}
+
 // Each is kept as long as it has itself waited, and no longer.
 TEST(LedgerTables, OneWhoWaitedTooLongIsToldAndTheOthersWaitOn) {
   Bed b;

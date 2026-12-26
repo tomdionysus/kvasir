@@ -30,11 +30,12 @@ void Opening::stop() {
 }
 
 void Opening::read(size_t tried) {
-  _ledger.read_table(catalog_table, [this, tried](std::optional<txn::Ledger::Agreed> agreed) {
+  const auto marking = _store.marking(catalog_table).value_or(0);
+  _ledger.read_table(catalog_table, [this, tried, marking](std::optional<txn::Ledger::Agreed> agreed) {
     if (_stopped) return;
     const bool absent = agreed && !agreed->absent.empty();
     if (agreed && !absent) {
-      _store.open_table(catalog_table, std::move(agreed->rows), std::move(agreed->names), agreed->counters);
+      _store.open_table(catalog_table, marking, std::move(agreed->rows), std::move(agreed->names), agreed->counters);
       return finish(mark_tables());
     }
     if (tried >= _settings.tries) return finish("cannot read the catalog: tried " + std::to_string(tried) + " times");
