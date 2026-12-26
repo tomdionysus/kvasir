@@ -144,7 +144,7 @@ Nothing is built or run against it yet. In order, waiting on nobody:
    worktree until both are copied over. Every new test is to fail in the red but
    `TxnStore.ACommitDecidedAfterItsTableWasDroppedLeavesItGone`. On top, the map's words
    (21c6954).
-   Next, in `build/wt-events` (new, detached, on 21c6954, nothing written): the port
+   Next, in `build/wt-events` (detached on 21c6954; only the port's header written, not committed): the port
    the events come through, with its fake, and the catalog's own set with
    `founded_over`, red tests first (Decisions, same heading, "The events' port" and
    "The catalog read again").
@@ -886,6 +886,15 @@ that `LedgerTables` must not read the catalog and `Opening` runs again):
   database (`CommandPhase::prepare`, `receive`; `connection.cpp`, the USE at sign-in),
   where `TableUnread` would pass every catch; and `Session::table_not_read`, which looks
   the table's name up in the catalog and would throw it again. Each needs its red test.
+- The function in code (settled 2026-12-26): it does the opening itself, given the
+  table, the marking and what was read, and answers opened, not under this marking, or
+  damaged and why. The catalog's is a free function in `catalog`, used by `Opening` and
+  by `server::Storage`, which gives every other table to `Store::open_table`. One that
+  only looked first could not drop after the yes. The client is told why; `Storage`
+  logs a damaged catalog.
+- `table_not_read` names the catalog without looking in it: 1297 "Got temporary error 1
+  'the catalog cannot be read now (why)' from Kvasir" when it is unavailable, and 1812
+  for `mysql`.`tables` when it is lost, the table MySQL keeps its own definitions in.
 
 ### Dannan's contract 2, first headers (2026-12-26)
 
