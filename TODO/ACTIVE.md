@@ -177,13 +177,21 @@ Nothing is built or run against it yet. In order, waiting on nobody:
 5. Then out with the single-member wiring in `server::Storage`: the replica set
    of itself, and adverts kept in a local map.
 
-**Asked, open:** nothing. The reader's push of a pending transaction record is in draft
+**Asked, open:** of Dannan, through the coordinator (`build/to-ldc-2026-12-26-pass8.md`;
+delivery not confirmed, to be sent again): whether the hold below also covers the
+host-laid transaction record. With it, Kvasir's answer on 4g's entries 120 to 125: no
+objection but two conditions on 124 (a founder that stops before or during the seeding
+must find at its next start that it is owed, by a mark written last; a seeding run again
+writes only ids with neither a record nor a removal marker). The reader's push of a pending transaction record is in draft
 4g as Kvasir meant it (its section 5, entry 111; Decisions, "Kvasir on draft 4g").
 The coordinator was sent Kvasir's answer on entries 89 to 114 on 2026-12-26: no
 objection.
 
 **Not built until its model passes:** the change over several keys of one set
-(the paper's 4.7), which is Dannan's engine-laid `transact()`. Kvasir does not call it.
+(the paper's 4.7), which is Dannan's engine-laid `transact()`. Kvasir does not call it. HOLD from Dannan,
+2026-12-26 evening: the model broke the rule in four ways, one of which brings a removed
+value back; nobody builds changes over several keys or several sets until the coordinator
+says it has ended. Kvasir's cross-range code stays as it is, neither merged nor extended.
 
 **Waits on others:**
 - Dannan: the transaction record's header; founding, joining, the list, its events and states;
