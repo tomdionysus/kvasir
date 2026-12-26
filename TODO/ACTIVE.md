@@ -179,7 +179,7 @@ Nothing is built or run against it yet. In order, waiting on nobody:
    off `wt-hold`, never compiled, last in line (`alone-queue.txt`; green alone, for it
    changes no behaviour) (Decisions, "What a node of one has in a cluster's place"). And
    three `Storage`s over the simulator's three nodes (Decisions, "Several nodes tested
-   over the real agreement"): written in `build/wt-nodes` 21ff45e, off e8cc5b4,
+   over the real agreement"): written in `build/wt-nodes` 197d1f0, off e8cc5b4,
    formatted, never compiled, last in line (`nodes-queue.txt`, log
    `build/nodes-green.log`; no code changed, so a test that fails there is a finding,
    put here before it is mended). `kvasir/test/server_storage_nodes_test.cpp`: the same
@@ -187,8 +187,16 @@ Nothing is built or run against it yet. In order, waiting on nobody:
    on one counter; a commit over two tables against another's; a node dying at each
    moment of one; a node with no majority. Not tested, for want of the freshness check
    (the cluster parts' "Rows read on demand"): a node already open does not see another's
-   commit, or its new table, until a refused commit or an opening brings it. Owed also:
-   AUTO_INCREMENT values from several nodes, and one node's DROP met by another's write.
+   commit, or its new table, until a refused commit or an opening brings it. One node's DROP met by
+   another's write is among them.
+6. **Values from several nodes (found 2026-12-26 writing the tests of 5; not started).**
+   Two nodes that insert into one AUTO_INCREMENT table give out the same value, and one
+   client is refused with 1213, which concurrent inserts never are in MySQL. The hidden
+   row ids of a table with no primary key collide the same way, so there nearly every
+   concurrent insert is refused. No duplicate is ever committed: the row's key refuses it.
+   Shape: Decisions, "Values are drawn in blocks when several nodes write". Red tests
+   first: two nodes inserting at once into each kind of table both commit; a node of one
+   gives the values it gives today, through a restart.
 
 **Asked, open:** nothing. Draft 4g is answered to entry 131 (text f3dba9e4e561105e), no
 objection; 128 and 130 meet Kvasir's conditions on 124 and 127.
@@ -1294,7 +1302,25 @@ An AUTO_INCREMENT counter written as a row at the version it was read at would
 make concurrent inserts into one table refuse one another with 1213, which
 MySQL's never do. So a range raises a counter to at least the value a commit
 names, which refuses nobody; an aborted commit costs a gap, as in InnoDB.
-Blocks of values taken ahead would skip values at every restart.
+Blocks of values taken ahead would skip values at every restart. With several
+nodes writing, blocks are drawn after all: next entry.
+
+### Values are drawn in blocks when several nodes write (2026-12-26, Kvasir's own)
+
+In a cluster of more than one, AUTO_INCREMENT values and hidden row ids are given only
+from a block the node has drawn: one agreed change of the table's range that moves its
+counter on by the block and answers where it began, as the design says ("AUTO_INCREMENT").
+A statement that needs more than its node holds stops before it has changed anything,
+the block is drawn, and it runs again, as for a table not yet read (`TableUnread`). Blocks
+start small and grow with use. A node of one draws none and keeps the counter raised by
+its commits (the decision above), so a restart there skips nothing: the cluster must not
+make one node worse. Which of the two holds is the cluster's to say, through its events.
+Why not blocks everywhere: a lone node would skip values at each restart and pay an agreed
+change for them. Why not the counter alone: item 6 of "Resume here".
+Costs: gaps, and values out of order between nodes, both of which the design accepts and
+MySQL's own Group Replication has. Limit: as a second node joins, a value the first gave
+to a transaction still open may be drawn again; one of the two is refused, never both
+committed.
 
 ### The node owns a commit in flight, not the session (2026-12-24, Kvasir's own)
 
