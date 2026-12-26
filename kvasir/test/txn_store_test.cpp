@@ -255,7 +255,8 @@ TEST(TxnStore, ACommitCarriesItsTablesCounters) {
 
 TEST(TxnStore, AnOpenedTableIsAsTheAgreementHeldIt) {
   Store s;
-  s.open_table(1, {{1, "a", 700, row("a"), {"n"}}, {1, "gone", 0, std::nullopt, {}}}, {{1, "n", 600, "a"}, {1, "free", 0, std::nullopt}}, {{1, 9, 4}});
+  s.mark_unread(1);
+  EXPECT_TRUE(s.open_table(1, {{1, "a", 700, row("a"), {"n"}}, {1, "gone", 0, std::nullopt, {}}}, {{1, "n", 600, "a"}, {1, "free", 0, std::nullopt}}, {{1, 9, 4}}));
   // Of a deleted row nothing is kept.
   EXPECT_EQ(s.keys(1), 1u);
   auto t = s.begin();
@@ -276,6 +277,90 @@ TEST(TxnStore, AnOpenedTableIsAsTheAgreementHeldIt) {
   EXPECT_EQ(writes->names[1].expected, 600u);
   EXPECT_EQ(s.next_auto(1, 1), 9u);
   EXPECT_EQ(s.next_row_id(1), 4u);
+}
+
+// Each of these would take the table for an empty one.
+TEST(TxnStore, WhateverTouchesAnUnreadTableIsRefusedByItsNumber) {
+  Store s;
+  s.mark_unread(7);
+  EXPECT_TRUE(s.is_unread(7));
+  EXPECT_FALSE(s.is_unread(8));
+  auto t = s.begin();
+  const std::vector<std::pair<std::string, std::function<void()>>> touches{
+      {"insert", [&] { s.insert(t, 7, "a", {}, row("a"), nullptr); }},
+      {"update", [&] { s.update(t, 7, "a", "a", {}, row("a"), nullptr); }},
+      {"remove", [&] { s.remove(t, 7, "a"); }},
+      {"lock_rows", [&] { s.lock_rows(t, 7, {"a"}, Store::LockMode::shared); }},
+      {"held_by_other", [&] { s.held_by_other(t, 7, "a", Store::LockMode::shared); }},
+      {"lock_range", [&] { s.lock_range(t, 7, {}); }},
+      {"rows", [&] { s.rows(t, 7); }},
+      {"current", [&] { s.current(t, 7); }},
+      {"latest", [&] { s.latest(7, "a"); }},
+      {"latest_keys", [&] { s.latest_keys(7, ""); }},
+      {"reserve_auto", [&] { s.reserve_auto(7, 1, 1); }},
+      {"saw_auto", [&] { s.saw_auto(7, 1, 5); }},
+      {"next_auto", [&] { s.next_auto(7, 1); }},
+      {"next_row_id", [&] { s.next_row_id(7); }},
+  };
+  for (const auto& [name, touch] : touches) {
+    SCOPED_TRACE(name);
+    try {
+      touch();
+      ADD_FAILURE() << "not refused";
+    } catch (const TableUnread& e) {
+      EXPECT_EQ(e.table(), 7u);
+    }
+  }
+  // None of it left a row, a lock or a counter behind.
+  EXPECT_FALSE(t.has_writes());
+  EXPECT_TRUE(s.open_table(7, {}, {}, {}));
+  auto other = s.begin();
+  EXPECT_EQ(s.insert(other, 7, "a", {}, row("a"), nullptr), Store::Inserted::inserted);
+  EXPECT_EQ(s.next_auto(7, 1), 1u);
+  EXPECT_EQ(s.next_row_id(7), 1u);
+}
+
+// It was there all along: only its reading is late.
+TEST(TxnStore, ATableReadLateIsSeenByAnEarlierSnapshot) {
+  Store s;
+  s.create_table(1);
+  s.mark_unread(2);
+  auto t = s.begin();
+  s.take_snapshot(t, false);
+  EXPECT_TRUE(s.open_table(2, {{2, "a", 700, row("a"), {}}}, {}, {}));
+  EXPECT_FALSE(s.is_unread(2));
+  EXPECT_TRUE(s.readable(t, 2));
+  EXPECT_EQ(values(s, t, 2), std::vector<std::string>{"a"});
+}
+
+// A read that comes back late neither undoes what was committed since, nor
+// brings back a table dropped while it was out.
+TEST(TxnStore, OnlyATableStillUnreadIsOpened) {
+  Store s;
+  EXPECT_FALSE(s.open_table(1, {{1, "a", 700, row("a"), {}}}, {}, {}));
+  EXPECT_EQ(s.keys(1), 0u);
+  s.mark_unread(2);
+  EXPECT_TRUE(s.open_table(2, {{2, "a", 700, row("a"), {}}}, {}, {}));
+  auto t = s.begin();
+  EXPECT_TRUE(s.remove(t, 2, "a"));
+  EXPECT_TRUE(s.commit(t));
+  EXPECT_FALSE(s.open_table(2, {{2, "a", 700, row("a"), {}}}, {}, {}));
+  EXPECT_FALSE(s.latest(2, "a"));
+  s.mark_unread(3);
+  s.drop_table(3);
+  EXPECT_FALSE(s.is_unread(3));
+  EXPECT_FALSE(s.open_table(3, {{3, "a", 700, row("a"), {}}}, {}, {}));
+  EXPECT_EQ(s.keys(3), 0u);
+}
+
+// DROP TABLE needs none of the rows.
+TEST(TxnStore, AnUnreadTableIsDroppedByACommit) {
+  Store s;
+  s.mark_unread(2);
+  auto t = s.begin();
+  s.unmake_table(t, 2);
+  EXPECT_TRUE(s.commit(t));
+  EXPECT_FALSE(s.is_unread(2));
 }
 
 std::vector<std::string> current_values(Store& s, Transaction& t, uint64_t table) {

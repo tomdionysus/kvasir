@@ -12,6 +12,7 @@
 #include <map>
 #include <optional>
 #include <set>
+#include <stdexcept>
 #include <string>
 #include <utility>
 #include <vector>
@@ -47,6 +48,18 @@ namespace kvasir::txn {
 using Row = std::vector<std::optional<std::string>>;
 
 class Store;
+
+// Thrown by whatever would read or change the contents of a table marked unread
+// (Store::mark_unread), before it changed anything. Whoever ran it undoes its
+// statement, has the table read (Tables), and runs it again.
+class TableUnread : public std::runtime_error {
+ public:
+  explicit TableUnread(TableId table) : std::runtime_error("table " + table.text() + " is not read yet"), _table(table) {}
+  TableId table() const noexcept { return _table; }
+
+ private:
+  TableId _table;
+};
 
 // One transaction's state. Belongs to one session; the store reads and
 // changes it only under its own lock, through the calls below.
@@ -286,9 +299,16 @@ class Store {
   void unmake_table(Transaction& t, TableId table);
   // A table is made: snapshots taken before now cannot read it.
   void create_table(TableId table);
-  // A table is made as the agreement was read to hold all of it, when the node
-  // opens: `rows`, `names` and `counters` are that table's.
-  void open_table(TableId table, std::vector<AgreedRow> rows, std::vector<AgreedName> names, const std::vector<Counters>& counters);
+  // The table is there and what it holds is not known here: until open_table()
+  // or drop_table(), its rows, names, counters and locks are refused with
+  // TableUnread, never taken for an empty table's.
+  void mark_unread(TableId table);
+  bool is_unread(TableId table) const;
+  // A table marked unread is made as the agreement was read to hold all of it:
+  // `rows`, `names` and `counters` are that table's. Every snapshot sees it,
+  // those taken before it was read too. False, and nothing done, when it is not
+  // marked: it was read already, or dropped while it was.
+  bool open_table(TableId table, std::vector<AgreedRow> rows, std::vector<AgreedName> names, const std::vector<Counters>& counters);
   // Whether `t` may read the table: false when its snapshot is older than the
   // table. A transaction with no snapshot may.
   bool readable(const Transaction& t, TableId table) const;

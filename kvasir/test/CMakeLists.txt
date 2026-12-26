@@ -42,6 +42,7 @@ add_executable(kvasir_tests
   txn_commit_sim_test.cpp
   txn_cross_range_sim_test.cpp
   txn_ledger_commits_test.cpp
+    txn_ledger_tables_test.cpp
   txn_range_commit_test.cpp
   txn_range_committers_test.cpp
   txn_range_proposer_test.cpp

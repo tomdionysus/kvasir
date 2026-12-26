@@ -688,7 +688,11 @@ void Store::create_table(TableId table) {
   _tables[table].created = ++_last_commit;
 }
 
-void Store::open_table(TableId table, std::vector<AgreedRow> rows, std::vector<AgreedName> names, const std::vector<Counters>& counters) {
+void Store::mark_unread(TableId) {}
+
+bool Store::is_unread(TableId) const { return false; }
+
+bool Store::open_table(TableId table, std::vector<AgreedRow> rows, std::vector<AgreedName> names, const std::vector<Counters>& counters) {
   dannan::contract::Lock lock(_mutex);
   auto& opened = _tables[table];
   opened.created = ++_last_commit;
@@ -700,6 +704,7 @@ void Store::open_table(TableId table, std::vector<AgreedRow> rows, std::vector<A
     opened.next_auto = std::max(opened.next_auto, agreed.next_auto);
     opened.next_row_id = std::max(opened.next_row_id, agreed.next_row_id);
   }
+  return true;
 }
 
 bool Store::readable(const Transaction& t, TableId table) const {
